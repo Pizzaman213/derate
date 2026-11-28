@@ -13,11 +13,11 @@ import secrets
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from .config import (
+from ..config import (
     CLAUDE_AUTHORIZE_URL, CLAUDE_CLIENT_ID, CLAUDE_CODE_VERSION,
     CLAUDE_REDIRECT_URI, CLAUDE_SCOPES,
 )
-from .errors import SignInError
+from ..errors import SignInError
 
 ATTEMPT_UNKNOWN = "This sign-in expired or the coordinator restarted. Start again."
 BAD_CALLBACK = "Paste the Claude authorization code as code#state, or the complete callback URL containing code and state."

@@ -11,9 +11,9 @@ import logging
 import re
 from typing import Any
 
-from ..contracts.modality import Modality
-from ..contracts.providers import ProviderModel
-from .kinds import KindSpec, PricingUnit
+from ...contracts.modality import Modality
+from ...contracts.providers import ProviderModel
+from ..kinds import KindSpec, PricingUnit
 
 log = logging.getLogger(__name__)
 

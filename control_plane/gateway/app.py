@@ -51,7 +51,7 @@ from control_plane.contracts.auth import AuditAction
 from control_plane.deploy.autoadopt import ContainerAutoAdopter
 from control_plane.inventory import api as inventory_api
 from control_plane.paths import data_path
-from control_plane.providers.autoadopt import RuntimeAutoAdopter
+from control_plane.providers.local.autoadopt import RuntimeAutoAdopter
 
 from . import auth_api, authz, chainwatch, engine_targets, keys_api
 from .admission import AdmissionController

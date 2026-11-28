@@ -193,7 +193,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         driven from, so an empty one means there is nothing to add.
         """
         try:
-            from control_plane.providers.serialization import kinds_public
+            from control_plane.providers.state.serialization import kinds_public
 
             return bool(kinds_public())
         except Exception:

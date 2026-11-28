@@ -79,7 +79,7 @@ KEY_EXPIRY_WARN_DAYS_MAX = 365
 KEY_CHECK_STARTUP_DELAY_S = 30.0
 
 # How often the background scan re-probes the roster for a runtime nobody
-# has adopted yet (control_plane/providers/autoadopt.py). Short enough that
+# has adopted yet (control_plane/providers/local/autoadopt.py). Short enough that
 # "auto" feels immediate -- detect_runtime's own timeout is 1.5s per probe
 # kind and there is currently one kind, so a full-roster round is cheap --
 # and independent of PROVIDER_REFRESH_S above, which is about refreshing an

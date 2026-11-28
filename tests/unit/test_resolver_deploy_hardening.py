@@ -347,7 +347,7 @@ def test_avatar_answers_from_the_cache_are_not_charged(monkeypatch):
 
 
 def test_logo_file_names_are_hashed_and_distinct():
-    from control_plane.providers.logos import _safe
+    from control_plane.providers.catalog.logos import _safe
 
     a, b = _safe("a" * 64 + "x"), _safe("a" * 64 + "y")
     assert a != b and len(a) == 16 and all(c in "0123456789abcdef" for c in a)
@@ -357,7 +357,7 @@ def test_logo_file_names_are_hashed_and_distinct():
 def test_logo_cache_prune_evicts_expired(tmp_path):
     import asyncio
 
-    from control_plane.providers.logos import LogoCache
+    from control_plane.providers.catalog.logos import LogoCache
 
     cache = LogoCache(tmp_path)
     cache.remember_miss("gone", permanent=True, now=0.0)

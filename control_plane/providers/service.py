@@ -36,8 +36,8 @@ import httpx
 from ..contracts.providers import Provider, ProviderKind, ProviderModel
 from ..netliteral import is_numeric_host_literal
 from ..contracts.routing import RouteTarget, TargetKind
-from . import chatgpt_sign_in as siwc
-from . import claude_sign_in as claude
+from .signin import chatgpt as siwc
+from .signin import claude as claude
 from .config import (
     CHATGPT_DISCOVERY_URL,
     CHATGPT_PLAN_SCOPE,
@@ -69,7 +69,7 @@ from .config import (
     WRITE_TIMEOUT_S,
     data_dir,
 )
-from .discovery import parse_endpoints, parse_models, recognized_envelope
+from .catalog.discovery import parse_endpoints, parse_models, recognized_envelope
 from .errors import (
     PullRefusedError,
     PullUnsupportedError,
@@ -82,11 +82,11 @@ from .errors import (
     UpstreamError,
 )
 from .kinds import ChatWire, KindSpec, auth_headers, join_url, native_base, spec_for
-from .oauth_store import OAuthStore, SignInRecord
-from .responses_adapter import ResponsesToChat, chat_to_responses
-from .anthropic_adapter import MessagesToChat, chat_to_messages
+from .state.oauth_store import OAuthStore, SignInRecord
+from .adapters.responses import ResponsesToChat, chat_to_responses
+from .adapters.anthropic import MessagesToChat, chat_to_messages
 from .runtime import KeyCheck, ProviderRuntime, jittered_delay, parse_retry_after, utc_day
-from .secrets import (
+from .state.secrets import (
     MINTED_REF_RE,
     OPERATOR_REF_RE,
     Redactor,
@@ -95,10 +95,10 @@ from .secrets import (
     has_known_key_shape,
     looks_like_secret,
 )
-from .serialization import assert_no_key_material, provider_public_dict
-from .store import ProviderStore
+from .state.serialization import assert_no_key_material, provider_public_dict
+from .state.store import ProviderStore
 from ..limits.service import estimate_prompt_tokens
-from .usage import Usage, UsageSniffer
+from .adapters.usage import Usage, UsageSniffer
 
 log = logging.getLogger(__name__)
 
@@ -2010,7 +2010,7 @@ class ProviderService:
         ``GET /api/providers/{id}/models``. The one surface that is not
         filtered, because it is the one the operator chooses from.
         """
-        from .serialization import model_public_dict
+        from .state.serialization import model_public_dict
 
         entry = self._entry(provider_id)
         now = self._now()
@@ -2452,7 +2452,7 @@ class ProviderService:
 
     def public_models(self, provider_id: str) -> list[dict]:
         """``GET /api/providers/{id}/models``."""
-        from .serialization import model_public_dict
+        from .state.serialization import model_public_dict
 
         entry = self._entry(provider_id)
         now = self._now()

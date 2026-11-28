@@ -30,7 +30,7 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     """A cache per test, and no module state carried between them."""
-    from control_plane.providers.logos import LogoCache
+    from control_plane.providers.catalog.logos import LogoCache
 
     monkeypatch.setattr(avatars, "_cache", LogoCache(tmp_path / "avatars"))
     monkeypatch.setattr(avatars, "_locks", {})

@@ -25,7 +25,7 @@ from pathlib import Path
 import httpx
 
 from ..contracts.providers import ProviderKind
-from .secrets import SecretStore
+from .state.secrets import SecretStore
 from .service import ProviderService, minted_ref
 
 STUB_KEY_VALUE = "sk-or-v1-stub00000000000000000000000000000000000000"

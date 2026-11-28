@@ -645,8 +645,8 @@ and that is deliberate rather than an oversight: `logos`, `detect` and `usage`
 are reached as submodules by the four call sites that want them —
 `resolver/avatars.py` and `gateway/internal_api.py` for `logos`,
 `gateway/runtime_api.py` for `detect`, `gateway/proxy.py` for `usage`
-(`from control_plane.providers.logos import LogoCache`,
-`from ..providers.detect import detect_runtime`) — which keeps the package's
+(`from control_plane.providers.catalog.logos import LogoCache`,
+`from ..providers.local.detect import detect_runtime`) — which keeps the package's
 top-level import from dragging a cosmetic fetcher and a LAN prober into every
 site that only wanted `UpstreamError`. `Redactor`, `SecretRedactingFilter` and
 `looks_like_secret` reach this file from `control_plane/redaction.py` by way of

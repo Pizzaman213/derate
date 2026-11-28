@@ -5,7 +5,7 @@
 // answers.
 //
 // What makes this one worth having: keyfield.ts is a port of
-// control_plane/providers/secrets.py `looks_like_secret`, and a port drifts.
+// control_plane/providers/state/secrets.py `looks_like_secret`, and a port drifts.
 // The drift is invisible to types on both sides and shows up as a form that
 // warns about input the server accepts, or stays quiet about input it refuses.
 // So the expectations here are not restated by hand -- they are computed by
@@ -85,9 +85,9 @@ const python = JSON.parse(
       '-c',
       [
         'import inspect, json, re, sys',
-        'from control_plane.providers.secrets import looks_like_secret',
+        'from control_plane.providers.state.secrets import looks_like_secret',
         'from control_plane.providers.service import ProviderService, minted_ref',
-        'from control_plane.providers.serialization import kinds_public',
+        'from control_plane.providers.state.serialization import kinds_public',
         'cases = json.load(sys.stdin)',
         'status = inspect.getsource(ProviderService.key_status)',
         'print(json.dumps({',

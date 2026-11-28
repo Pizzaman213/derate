@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from control_plane.providers.anthropic_adapter import (
+from control_plane.providers.adapters.anthropic import (
     MAX_EVENT_BYTES,
     MessagesToChat,
     chat_to_messages,

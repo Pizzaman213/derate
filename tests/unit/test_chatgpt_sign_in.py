@@ -28,7 +28,7 @@ from control_plane.providers import (
     UpstreamError,
 )
 from control_plane.providers.config import CHATGPT_REDIRECT_URI
-from control_plane.providers.responses_adapter import ResponsesToChat, chat_to_responses
+from control_plane.providers.adapters.responses import ResponsesToChat, chat_to_responses
 
 ISSUER = "https://auth.openai.com"
 JWKS_URI = f"{ISSUER}/.well-known/jwks.json"
@@ -726,7 +726,7 @@ def test_a_refusal_after_the_state_check_is_reported_to_the_poll(tmp_path):
     ],
 )
 def test_a_malformed_tool_shape_is_a_value_error_not_a_500(body):
-    from control_plane.providers.responses_adapter import chat_to_responses
+    from control_plane.providers.adapters.responses import chat_to_responses
 
     with pytest.raises(ValueError):
         chat_to_responses(body, "m")

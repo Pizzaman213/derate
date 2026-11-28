@@ -117,7 +117,7 @@ class GatewaySettings:
     #
     # Registers a runtime detect_runtime() finds on a roster node (e.g.
     # Ollama) as a provider on a timer, instead of only when a human opens
-    # that node's sheet and clicks Adopt (control_plane/providers/autoadopt.py).
+    # that node's sheet and clicks Adopt (control_plane/providers/local/autoadopt.py).
     auto_adopt_runtimes: bool = field(
         default_factory=lambda: _env_flag("DERATE_AUTO_ADOPT_RUNTIMES", True)
     )

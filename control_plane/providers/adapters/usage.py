@@ -22,7 +22,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from .config import USAGE_BODY_LIMIT_BYTES, USAGE_TAIL_BYTES
+from ..config import USAGE_BODY_LIMIT_BYTES, USAGE_TAIL_BYTES
 
 log = logging.getLogger(__name__)
 

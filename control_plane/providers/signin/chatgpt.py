@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, quote, unquote_plus, urlencode, urlsplit
 
 import jwt
 
-from .config import (
+from ..config import (
     CHATGPT_AGENT_NAME,
     CHATGPT_AUTHORIZE_URL,
     CHATGPT_ISSUER,
@@ -37,7 +37,7 @@ from .config import (
     CHATGPT_RESOURCE,
     CHATGPT_SCOPES,
 )
-from .errors import SignInError
+from ..errors import SignInError
 
 #: The client id a first authorisation registers under. The callback carries
 #: the id OpenAI issued in its place, and that one is used from then on.

@@ -92,7 +92,7 @@ def cache():
     """
     global _cache
     if _cache is None:
-        from ..providers.logos import LogoCache
+        from ..providers.catalog.logos import LogoCache
 
         _cache = LogoCache(paths.data_dir() / "avatars")
     return _cache
@@ -186,7 +186,7 @@ async def fetch(owner: str) -> tuple[bytes, str] | None:
     """
     import httpx
 
-    from ..providers.logos import fetch_image
+    from ..providers.catalog.logos import fetch_image
 
     async with httpx.AsyncClient(
         timeout=_TIMEOUT_S,

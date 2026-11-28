@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from control_plane.gateway import GatewaySettings, create_app, internal_api
 from control_plane.gateway.enroll_api import build_command, install_script_bytes
-from control_plane.providers.logos import LogoCache
+from control_plane.providers.catalog.logos import LogoCache
 from tests.fixtures import SPARK_01, SPARK_02
 from tests.unit.test_enrollment import FakeClient
 from tests.unit.test_gateway import (
