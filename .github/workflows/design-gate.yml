@@ -48,5 +48,9 @@ jobs:
           BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
         run: VALIDATE_BASE="$BASE" npm --prefix .omp run validate -- --fast
 
+      # tokens.flat.json is generated and gitignored, so a fresh checkout has
+      # none and `check` reports it stale. Build it, then check the build.
       - name: Tokens and icons
-        run: npm --prefix .omp run check
+        run: |
+          npm --prefix .omp run tokens:build
+          npm --prefix .omp run check
