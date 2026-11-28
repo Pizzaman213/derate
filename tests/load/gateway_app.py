@@ -337,7 +337,7 @@ def _write_credentials(app, path: str) -> None:
 
     response = TestClient(app).post(
         "/api/setup/admin",
-        json={"username": "loadtest", "email": "loadtest@derate.test", "password": "loadtest-password-0"},
+        json={"username": "loadtest", "email": "loadtest@derate.test", "password": "harness-secret-pw-0"},
     )
     if response.status_code != 200:
         raise SystemExit(
@@ -345,6 +345,17 @@ def _write_credentials(app, path: str) -> None:
             "(point DERATE_DATA_DIR at an empty directory)"
         )
     cookie = response.cookies.get("derate_session")
+    # The default key is held to DEFAULT_KEY_RPM (120) and DEFAULT_KEY_MAX_CONCURRENT
+    # (16): a harness offering hundreds of requests a second would measure the
+    # limiter and call it a gateway failure. Lift both so what is under test is
+    # the proxy path, not the key's quota.
+    lifted = TestClient(app).patch(
+        f"/api/keys/{response.json()['key']['key_id']}",
+        json={"limits": {"rpm": 1e9, "max_concurrent": 100_000}},
+        cookies={"derate_session": cookie},
+    )
+    if lifted.status_code != 200:
+        raise SystemExit(f"load gateway could not lift the key's limits: {lifted.status_code} {lifted.text}")
     creds = {
         "authorization": f"Bearer {response.json()['secret_once']}",
         "cookie": f"derate_session={cookie}",

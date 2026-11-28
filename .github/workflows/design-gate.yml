@@ -1,0 +1,52 @@
+# The design gate (`cd .omp && npm run validate -- --fast`) on every pull
+# request: line budgets, generated-file staleness, literal colours, native
+# <select>, inline SVG, missing tests, duplicate functions, and the design
+# pack's own tokens and icons.
+#
+# Static only. The pytest and UI-verifier halves of `validate` already run in
+# publish-image.yml's `unit` and `functional` jobs; repeating them here would
+# need a coordinator and an admin login for nothing. The change is measured
+# against the PR's base branch, so history is fetched in full -- a shallow
+# clone has no merge-base and the gate exits 1 saying so.
+name: design-gate
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: design-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  design:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Install design pack
+        working-directory: .omp
+        run: npm install --ignore-scripts --no-package-lock
+
+      # origin/<base> on a PR; on a push to main or dev there is no base, so
+      # the change is measured against the previous commit.
+      - name: Gate
+        env:
+          BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
+        run: VALIDATE_BASE="$BASE" npm --prefix .omp run validate -- --fast
+
+      - name: Tokens and icons
+        run: npm --prefix .omp run check

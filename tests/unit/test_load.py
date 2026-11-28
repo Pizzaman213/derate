@@ -74,7 +74,11 @@ def test_abandoned_streams_release_every_commitment(cluster):
             )
         )
     )
-    assert result["abandoned"] > 0, "the probe never actually hung up on anything"
+    assert result["abandoned"] > 0, (
+        "the probe never actually hung up on anything",
+        result["errors"],
+        result["ok"],
+    )
 
     deadline = time.time() + 20.0
     probe = {}
