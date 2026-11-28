@@ -32,6 +32,9 @@ NODE_UNHEALTHY = "node_unhealthy"
 BACKEND_LOST = "backend_lost"
 FIT_MISS = "fit_miss"
 STOP_ESCALATED = "stop_escalated"
+#: Reported by launch/checks/ibcheck.py at READY: NCCL found no InfiniBand
+#: device and is using TCP. Informational; the launch is not refused.
+INTERCONNECT_DEGRADED = "interconnect_degraded"
 RECONCILED = "reconciled"
 #: A container derate never recorded a launch for, adopted into the same
 #: state machine as anything reconcile() rehydrates. See

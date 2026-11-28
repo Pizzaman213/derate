@@ -3,6 +3,10 @@
     "tests/unit/test_gateway.py": {
       "max": 7544,
       "reason": "CI-flake fix for test_memory_pressure_never_kills_in_flight_work (wait for the held request, try/finally): record 7536 + 8 lines of this change"
+    },
+    "control_plane/deploy/manager.py": {
+      "max": 3156,
+      "reason": "launch-time checks (canary, bound-port watchdog, interconnect report): record 3101 + 55 lines of call sites. The decision logic lives in control_plane/launch/checks/ (ready.py, canary.py, watchdog.py, ibcheck.py); only the import, one _Record field, the constructor hook, three wait-loop calls and two thin methods are here"
     }
   }
 }
