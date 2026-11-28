@@ -4,6 +4,7 @@ import { useAuth } from '../state/auth'
 import { useBackend } from '../state/backend'
 import { MetricsProvider } from '../state/metrics'
 import { SelectionProvider } from '../state/selection'
+import { HoverProvider } from '../state/hover'
 import { TelemetryProvider } from '../state/telemetry'
 import { useRouter, type Dest } from '../state/router'
 import { Header } from './Header'
@@ -137,7 +138,10 @@ export function AppShell() {
 
 function Frame({ dest }: { dest: Dest }) {
   useFirstRunRedirect(dest)
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  // Collapsed until somebody opens it: the rail is on demand, on every load and
+  // every destination. Nothing opens it for them, and nothing remembers an
+  // earlier opening across reloads.
+  const [sidebarOpen, setSidebarOpen] = useState(false)
   // What the sidebar was before a wide destination collapsed it, so leaving
   // one restores the choice rather than silently reopening a rail somebody had
   // deliberately closed.
@@ -145,7 +149,7 @@ function Frame({ dest }: { dest: Dest }) {
   // Mirrors the state so the effect below can read the current value without
   // taking it as a dependency -- it must run when the destination changes and
   // not when somebody toggles the rail.
-  const openRef = useRef(true)
+  const openRef = useRef(false)
   const setSidebar = (open: boolean) => {
     openRef.current = open
     setSidebarOpen(open)
@@ -167,6 +171,7 @@ function Frame({ dest }: { dest: Dest }) {
 
   return (
     <SelectionProvider>
+      <HoverProvider>
       <Header dest={dest} />
       <HealthBanner />
 
@@ -227,6 +232,7 @@ function Frame({ dest }: { dest: Dest }) {
       </div>
 
       <Sheet />
+      </HoverProvider>
     </SelectionProvider>
   )
 }

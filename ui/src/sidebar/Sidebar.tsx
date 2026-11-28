@@ -4,6 +4,8 @@ import { ActivitySection } from './ActivitySection'
 import { PlanSection } from './PlanSection'
 import { RoutingSection } from './RoutingSection'
 import { CostSection } from './CostSection'
+import { LinkDetailSection } from './LinkDetailSection'
+import { SidebarWindowProvider } from './window'
 
 /** The `aside` sections. Four are ported from mockups-next/derate.html: nodes,
  *  the scoped plan, that deployment's routing, and its cost per Mtok. Each
@@ -16,15 +18,18 @@ import { CostSection } from './CostSection'
  *  download. It renders nothing at all when nothing is arriving. */
 export function Sidebar() {
   return (
-    <>
+    <SidebarWindowProvider>
       {/* First on purpose: "something is wrong" outranks "here are the
           machines". The rail's order is an argument, not a layout. */}
       <AlertsSection />
       <RosterSection />
+      {/* A selected link gets its own detail block directly under the roster.
+          A selected node does not: its roster card opens larger instead. */}
+      <LinkDetailSection />
       <ActivitySection />
       <PlanSection />
       <RoutingSection />
       <CostSection />
-    </>
+    </SidebarWindowProvider>
   )
 }

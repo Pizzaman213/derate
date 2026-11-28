@@ -377,3 +377,34 @@ already say it makes the rail worse.
 and computed from a settings-poll snapshot; the provenance line under it would
 then describe inputs other than the ones that produced it, which is the one
 thing this section exists to avoid.
+
+
+## Sidebar upgrade (selection detail, traces, headroom)
+
+Added on branch `sidebar-upgrade`; each item names its file.
+
+- **Selection follows the graph.** `LinkDetailSection` (selected link: all-reduce
+  GB/s, latency, `tuningState`, Calibrate reading the SERVER's `measuring`)
+  renders under the roster. A selected NODE has no separate block: its roster
+  card opens larger (taller traces with a value per trace).
+- **Hover both ways.** `state/hover.tsx` is ephemeral (not the URL, unlike
+  selection). A roster card sets it, `WiringCanvas` reads it and adds `.hl`;
+  graph node/edge hover sets it and the card gets `data-hl`.
+- **Traces and scrub.** `Spark` wraps `ChartCell` with a pointer scrub;
+  `useNodeSeries` reads the 60 s ring for `live` and the archive for `5m/1h/24h`.
+  `window.tsx` is the SIDEBAR's window -- the graph has no time axis to follow.
+- **Headroom.** `headroom.ts`: used%, free GiB, the largest capacity-walk row
+  that fits, and a launch-ready / won't-fit chip for the selected model. No chip
+  when either side is unknown; capacity is sized on the probed node, not per node.
+- **Plan inline.** The planner's `reason` is shown by default via `Verbatim`;
+  only `rejected` folds. `PlanDiagram` draws boxes joined by the measured GB/s.
+- **Routing.** One target collapses to a single line. Otherwise configured weight
+  beside the observed share of completed requests (`routingview.ts`), in-flight,
+  tok/s, and a MEAN duration -- the wire has no per-target p50, rpm or cooldown.
+- **Cost.** Inline $/kWh field (same `patchSettings` as Settings), tok/J without a
+  rate, $/Mtok with one, and the nearest priced remote for comparison (`cost.ts`).
+- **Alerts.** `derivedAlertRows` folds four conditions from wire the rail already
+  reads (memory > 90%, failed calibration, failed deployment, open circuit) into
+  the same rows as the server's alerts.
+
+Pure logic is pinned by `panel.check.mjs`.

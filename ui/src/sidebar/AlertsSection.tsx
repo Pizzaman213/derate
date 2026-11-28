@@ -1,6 +1,9 @@
 import type { AlertsReport } from '../api/types'
-import { useAlerts } from '../state/resources'
-import { alertRows, countLabel } from './alerts'
+import { useAlerts, useCluster, useRouting, useTopology } from '../state/resources'
+import { useMetrics } from '../state/metrics'
+import { nodeLive } from '../state/live'
+import { fromState, nodeName } from '../state/names'
+import { alertRows, countLabel, derivedAlertRows } from './alerts'
 import { Lamp } from '../components/Lamp'
 import { Verbatim } from '../components/Verbatim'
 
@@ -21,7 +24,30 @@ import { Verbatim } from '../components/Verbatim'
  */
 export function AlertsSection() {
   const alerts = useAlerts()
-  const rows = alertRows((alerts.data as AlertsReport | null) ?? null, Date.now() / 1000)
+  const cluster = useCluster()
+  const topology = useTopology()
+  const routing = useRouting()
+  const { frame, stale } = useMetrics()
+
+  // The server's rows first (they carry `since` and counts), then the ones the
+  // rail can fold from the wire it already reads. Same row shape, same render.
+  const rows = [
+    ...alertRows((alerts.data as AlertsReport | null) ?? null, Date.now() / 1000),
+    ...derivedAlertRows({
+      nodes: (cluster.data?.nodes ?? []).map((n) => ({
+        id: n.profile.node_id,
+        label: nodeName(fromState(n)),
+        memoryUsedPct: nodeLive(n, frame, stale).memory_used_pct,
+      })),
+      links: (topology.data?.edges ?? []).map((e) => ({ a: e.src, b: e.dst, tuning: e.tuning })),
+      deployments: (cluster.data?.deployments ?? []).map((d) => ({
+        served_name: d.served_name,
+        state: d.state,
+        last_error: d.last_error,
+      })),
+      routing: routing.data ?? [],
+    }),
+  ]
 
   if (rows.length === 0) return null
 
