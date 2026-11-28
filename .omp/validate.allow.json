@@ -3,6 +3,18 @@
     "tests/unit/test_gateway.py": {
       "max": 7544,
       "reason": "CI-flake fix for test_memory_pressure_never_kills_in_flight_work (wait for the held request, try/finally): record 7536 + 8 lines of this change"
+    },
+    "control_plane/gateway/app.py": {
+      "max": 818,
+      "reason": "Settings -> Update: +1 router import, +1 include_router"
+    },
+    "install.sh": {
+      "max": 932,
+      "reason": "Settings -> Update: +3 lines passing DERATE_IMAGE into the container (the node cannot otherwise learn its channel)"
+    },
+    "ui/src/api/client.ts": {
+      "max": 1707,
+      "reason": "Settings -> Update: +1 type import, +2 Backend methods (updateStatus, applyUpdate)"
     }
   }
 }

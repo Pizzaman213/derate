@@ -2,8 +2,8 @@
 
 The cards behind the Settings destination: which coordinator this browser talks
 to, the machines and providers behind it, what they are allowed to cost, and
-what this project has said it will not build. Fifteen files: thirteen modules
-`tabs/SettingsTab.tsx` composes into seven sub-tabs, and two `*.check.mjs`
+what this project has said it will not build. Seventeen files: fourteen modules
+`tabs/SettingsTab.tsx` composes into the sub-tabs, and three `*.check.mjs`
 verifiers nothing in the app imports.
 
 One rule governs the folder and it is a negative: **no API key is ever
@@ -35,6 +35,7 @@ email it is signed in as.
 | `ReliabilityCard.tsx` | 61 | one toggle, `auto_restart_crashed_deployments`, with its source |
 | `ClusterCard.tsx` | 42 | five read-only cluster facts, and two rows deliberately absent |
 | `AppearanceCard.tsx` | 29 | the theme select, moved out of the header |
+| `UpdateCard.tsx` / `update.ts` | 98 / 20 | the Update tab: the branch this node follows (read off its image name), whether a newer build exists, and a pull-and-swap button |
 
 ## `ProvidersCard.tsx`
 

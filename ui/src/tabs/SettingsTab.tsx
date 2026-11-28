@@ -13,6 +13,7 @@ import { AdminsCard } from './settings/AdminsCard'
 import { SessionsCard } from './settings/SessionsCard'
 import { PricingCard } from './settings/PricingCard'
 import { AppearanceCard } from './settings/AppearanceCard'
+import { UpdateCard } from './settings/UpdateCard'
 import { ScopeCards } from './settings/ScopeCards'
 import { FilesystemsCard } from './storage/FilesystemsCard'
 import { ModelCacheCard } from './storage/ModelCacheCard'
@@ -29,6 +30,7 @@ type Sub =
   | 'policy'
   | 'admins'
   | 'audit'
+  | 'update'
   | 'appearance'
   | 'about'
 
@@ -44,6 +46,7 @@ const SUBS: { id: Sub; label: string }[] = [
   { id: 'policy', label: 'Policy' },
   { id: 'admins', label: 'Admins' },
   { id: 'audit', label: 'Audit log' },
+  { id: 'update', label: 'Update' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'about', label: 'About' },
 ]
@@ -53,7 +56,7 @@ const SUBS: { id: Sub; label: string }[] = [
  *  are spending their disk on, and what this project has said it will not
  *  build.
  *
- *  Ten sub-tabs (`.subs`, the same bar the Dashboard uses) rather than the
+ *  Eleven sub-tabs (`.subs`, the same bar the Dashboard uses) rather than the
  *  one nine-card column this used to be. The column was not merely long: it
  *  ran four unrelated jobs together, and roughly half its height was the
  *  About cards, which are documentation and never change. Splitting on the
@@ -174,6 +177,11 @@ export function SettingsTab() {
 
       <div id="st-audit" role="tabpanel" aria-labelledby="st-tab-audit" hidden={sub !== 'audit'}>
         <AuditTab />
+      </div>
+
+      <div id="st-update" role="tabpanel" aria-labelledby="st-tab-update" hidden={sub !== 'update'}>
+        {/* Mounted only while open: every poll asks the registry. */}
+        {sub === 'update' ? <UpdateCard /> : null}
       </div>
 
       <div

@@ -857,6 +857,18 @@
       "methods": [
         "GET"
       ],
+      "path": "/api/update"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/update"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
       "path": "/api/usage"
     },
     {

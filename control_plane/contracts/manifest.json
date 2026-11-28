@@ -3150,7 +3150,7 @@
     "DERATE_IMAGE": {
       "default": "ghcr.io/pizzaman213/derate/node:latest",
       "owner": "install.sh",
-      "note": ""
+      "note": "the image this node was installed from; install.sh passes it into the container and Settings -> Update (control_plane/update.py) derives the main/dev channel from it"
     },
     "DERATE_IMAGE_DIGEST": {
       "default": null,

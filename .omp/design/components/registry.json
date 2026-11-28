@@ -2048,6 +2048,16 @@
       "icons": []
     },
     {
+      "name": "UpdateCard",
+      "kind": "screen",
+      "path": "ui/src/tabs/settings/UpdateCard.tsx",
+      "tokens": [
+        "fault",
+        "space-8"
+      ],
+      "icons": []
+    },
+    {
       "name": "ContainmentCard",
       "kind": "screen",
       "path": "ui/src/tabs/settings/ContainmentCard.tsx",

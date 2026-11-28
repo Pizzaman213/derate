@@ -695,7 +695,7 @@ the canonical value.
 
 ## HTTP surface
 
-### Coordinator gateway (156 routes)
+### Coordinator gateway (158 routes)
 
 | Method | Path |
 |---|---|
@@ -841,6 +841,8 @@ the canonical value.
 | DELETE | `/api/storage/cache/resolver` |
 | DELETE | `/api/storage/nodes/{node_id}/models/{folder}` |
 | GET | `/api/topology` |
+| GET | `/api/update` |
+| POST | `/api/update` |
 | GET | `/api/usage` |
 | POST | `/api/wiring` |
 | GET | `/auth/callback` |
@@ -916,7 +918,7 @@ default. A blank default means absence is itself the answer.
 | `DERATE_HF_TOKEN` |  | `control_plane/resolver/hf.py` — gated repositories |
 | `DERATE_HOST` | `0.0.0.0` | `control_plane/gateway/main.py` |
 | `DERATE_HOST_RESERVE_MIB` |  | `control_plane/registry/config.py` — how much unified memory to leave the OS on a GB10 |
-| `DERATE_IMAGE` | `ghcr.io/pizzaman213/derate/node:latest` | `install.sh` |
+| `DERATE_IMAGE` | `ghcr.io/pizzaman213/derate/node:latest` | `install.sh` — the image this node was installed from; install.sh passes it into the container and Settings -> Update (control_plane/update.py) derives the main/dev channel from it |
 | `DERATE_IMAGE_DIGEST` |  | `control_plane/gateway/enroll_api.py` — the sha256 digest this node's image was installed by; install.sh --digest sets it, and the join command then pins it |
 | `DERATE_INSTALL_SH` |  | `control_plane/gateway/enroll_api.py` — override the installer script the coordinator serves |
 | `DERATE_JOIN` |  | `control_plane/registry/config.py` — unset: find the coordinator over mDNS |

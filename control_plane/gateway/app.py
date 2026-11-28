@@ -46,6 +46,7 @@ from . import (
     setup_api,
     shell_api,
     ui_api,
+    update_api,
 )
 from control_plane.contracts.auth import AuditAction
 from control_plane.deploy.autoadopt import ContainerAutoAdopter
@@ -772,6 +773,7 @@ def create_app(
 
     # Above the mount, same rule as every router here.
     app.include_router(alerts_api.create_router(ctx))
+    app.include_router(update_api.create_router(ctx))
 
     @app.get("/healthz")
     async def healthz():
