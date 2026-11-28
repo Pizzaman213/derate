@@ -14,8 +14,10 @@ keeps saying ``runtime`` -- ``Deployment.runtime``, the API payloads, the UI
 and ``docs/CONTRACTS.md`` are unchanged, because ``contracts/`` is frozen and a
 cosmetic rename would cost a record migration for nothing.
 
-**The import rule, which is the reason this is a top-level package rather than
-``deploy/engines/``.** Nothing here may import ``deploy``, ``gateway``,
+**The import rule, which is the reason this lives under ``launch/`` rather
+than ``deploy/engines/``** (it was ``control_plane/engines/``; ``launch/__init__``
+is kept empty of imports so the move costs nothing). Nothing here may import
+``deploy``, ``gateway``,
 ``resolver`` or ``registry`` -- only the standard library and ``contracts``.
 ``control_plane/deploy/__init__.py`` eagerly pulls in the manager, the sparkrun
 adapter, the event bus, recipes, the store and the stub, so ``from
