@@ -24,6 +24,7 @@ email it is signed in as.
 | `AddNodeCard.tsx` | 332 | where a node's join token comes from, and there is nowhere else to look |
 | `ProviderBackupPanel.tsx` | 213 | the alias map — which local name a provider's model answers to |
 | `keyfield.check.mjs` | 203 | the verifier that computes its expectations by running the server's own Python |
+| `TailscaleCard.tsx` | — | a button that reveals the commands to put `/v1` on your tailnet (`tailscale.ts` builds them; `tailscale.check.mjs` verifies) |
 | `CoordinatorCard.tsx` | 175 | which gateway this browser tab talks to, and a probe that finds out if it answers |
 | `NodesCard.tsx` | 167 | the node table, plus discovered candidates and the one click that admits them |
 | `ContainmentCard.tsx` | 165 | the three mutable cost and locality settings, each showing its `SettingSource` |
