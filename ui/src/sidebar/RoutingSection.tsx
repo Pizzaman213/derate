@@ -7,6 +7,7 @@ import { useBackend } from '../state/backend'
 import { Lamp } from '../components/Lamp'
 import { Select, type SelectOption } from '../components/Select'
 import { Verbatim, VerbatimList } from '../components/Verbatim'
+import { isSingleTarget, meanLabel, observedShares } from './routingview'
 
 // Ported from mockups-next/js/sidebar.js `sidebar()`'s weights block plus
 // js/routing.js's NOTES, extended from five policies to the wire's seven
@@ -65,6 +66,11 @@ export function RoutingSection() {
     )
   }
 
+  // One target: nothing to route and no policy that could matter, so the
+  // section does not appear at all.
+  if (isSingleTarget(cfg.targets)) return null
+
+  const shares = observedShares(cfg.targets)
   const policy = pending ?? cfg.policy
   const help = POLICIES.find((p) => p.value === policy)?.help ?? ''
   const proportional = PROPORTIONAL.has(policy)
@@ -132,24 +138,19 @@ export function RoutingSection() {
             target={t}
             proportional={proportional}
             policy={policy}
+            observed={shares.get(t.target_id) ?? null}
           />
         ))}
       </div>
 
       <div className="unit" style={{ marginTop: 'var(--space-4)' }}>
-        {cfg.targets.length > 1 ? (
-          <>
-            {help}
-            <br />
-            <span className="muted">
-              {proportional
-                ? 'Bars are the configured share.'
-                : 'Bars show where traffic is going right now, not a configured share — this policy does not set one.'}
-            </span>
-          </>
-        ) : (
-          'Single target. Policy has no effect.'
-        )}
+        {help}
+        <br />
+        <span className="muted">
+          {proportional
+            ? 'Bars are the configured share; "actual" is the share of completed requests.'
+            : 'Bars show where traffic is going right now, not a configured share — this policy does not set one.'}
+        </span>
       </div>
     </section>
   )
@@ -159,10 +160,13 @@ function TargetWeight({
   target: t,
   proportional,
   policy,
+  observed,
 }: {
   target: RouteTarget
   proportional: boolean
   policy: RoutingPolicy
+  /** Share of completed requests actually sent here, 0..1, or null if none yet. */
+  observed: number | null
 }) {
   const pctv = Math.round(t.weight * 100)
   const label = targetLabel(t)
@@ -228,6 +232,16 @@ function TargetWeight({
           {t.kind === 'remote' ? (policy === 'local_first' ? ' · backup' : ' · remote') : ''}
         </span>
         {zeroReason ? <span>· {zeroReason}</span> : null}
+      </div>
+
+      <div className="unit mono" style={{ display: 'flex', gap: 'var(--space-8)', flexWrap: 'wrap' }}>
+        <span>{proportional ? `configured ${pctv}%` : `weight ${pctv}%`}</span>
+        <span>{observed == null ? 'no traffic yet' : `actual ${Math.round(observed * 100)}%`}</span>
+        <span>{t.outstanding} in flight</span>
+        {t.counters?.decode_tps != null ? <span>{t.counters.decode_tps.toFixed(0)} tok/s</span> : null}
+        {meanLabel(t) ? <span>{meanLabel(t)}</span> : null}
+        {(t.counters?.failed ?? 0) > 0 ? <span>{t.counters!.failed} failed</span> : null}
+        {t.circuit === 'open' ? <span>benched</span> : null}
       </div>
 
       {t.admission_blocks && t.admission_blocks.length > 0 ? (

@@ -16,7 +16,8 @@ import {
   type OnBeforeDelete,
 } from '@xyflow/react'
 import type { RoutingConfig } from '../../api/types'
-import { useSelection } from '../../state/selection'
+import { useSelection, linkKey } from '../../state/selection'
+import { useHover } from '../../state/hover'
 import type { Block, Size, Wire, XY } from './doc'
 import { EditorContext, type EditorApi } from './blocks/editor'
 import { MergeBlock, SplitBlock } from './blocks/Balancer'
@@ -110,6 +111,7 @@ export function WiringCanvas({
   onRemoveServed,
 }: Props) {
   const { selectNode, selectDep, selectLink, openSheet } = useSelection()
+  const { hoverNode, hoverLink, setHoverNode, setHoverLink } = useHover()
   const registry = useRef<Record<string, PathLike>>({}).current
   // React Flow's own view state per block -- where it is while being dragged,
   // what it measured, whether it is selected. The nodes themselves are derived
@@ -131,11 +133,12 @@ export function WiringCanvas({
           // first, then takes it away (onBeforeDelete below).
           deletable: b.kind === 'limit' || b.kind === 'model' || (b.kind === 'split' && b.removable),
           selected: v?.selected,
+          className: b.kind === 'machine' && b.node_id === hoverNode ? 'hl' : undefined,
           measured: v?.measured,
           dragging: v?.dragging,
         }
       }),
-    [blocks, positions, view],
+    [blocks, positions, view, hoverNode],
   )
   const nodesRef = useRef(nodes)
   nodesRef.current = nodes
@@ -155,11 +158,12 @@ export function WiringCanvas({
         selectable: w.editable || w.link != null,
         focusable: w.editable || w.link != null,
         selected: selectedEdges.has(w.id),
+        className: w.link && hoverLink === linkKey(w.link.a, w.link.b) ? 'hl' : undefined,
         ariaLabel: w.link
           ? `Link ${w.link.a} to ${w.link.b}, ${w.label ?? ''}`
           : `${w.type} wire from ${w.from.block} to ${w.to.block}`,
       })),
-    [wires, selectedEdges],
+    [wires, selectedEdges, hoverLink],
   )
 
   const onNodesChange = useCallback(
@@ -354,6 +358,10 @@ export function WiringCanvas({
             onNodeClick={onNodeClick}
             onNodeDoubleClick={onNodeDoubleClick}
             onEdgeClick={onEdgeClick}
+            onNodeMouseEnter={(_, n) => { if (n.data.block.kind === 'machine') setHoverNode(n.data.block.node_id) }}
+            onNodeMouseLeave={() => setHoverNode(null)}
+            onEdgeMouseEnter={(_, e) => { const l = e.data?.wire.link; if (l) setHoverLink(linkKey(l.a, l.b)) }}
+            onEdgeMouseLeave={() => setHoverLink(null)}
             zoomOnDoubleClick={false}
             deleteKeyCode={DELETE_KEYS}
             minZoom={0.25}

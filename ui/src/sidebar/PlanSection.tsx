@@ -4,6 +4,7 @@ import { useCluster } from '../state/resources'
 import { Disclosure } from '../components/Panel'
 import { Verbatim, VerbatimList } from '../components/Verbatim'
 import { fmt, planShortFromDegrees } from '../format'
+import { PlanDiagram } from './PlanDiagram'
 import { runners } from '../tabs/models/rows'
 
 // Ported from mockups-next/js/sidebar.js `sidebar()`'s plan block. The
@@ -35,6 +36,10 @@ export function PlanSection() {
   }
 
   const plan = dep.plan
+  // A one-machine plan has no split to explain and no link to measure: the
+  // section would only restate "single node". It appears when the model is
+  // actually spread across machines.
+  if (plan.node_ids.length <= 1) return null
   // A plan "spans" when it placed the model across more than one node --
   // exactly the case a measured link figure describes. A single-node plan
   // has no inter-node link to report, so the field is dashed rather than
@@ -49,15 +54,17 @@ export function PlanSection() {
         <span className="mono">{spanning ? `${fmt(plan.measured_link_gbps, 1)} GB/s` : '—'}</span>
       </div>
 
-      <Disclosure summary="why" open={open} onToggle={() => setOpen((o) => !o)}>
-        <Verbatim text={plan.reason} size="label" />
-        {plan.rejected.length > 0 ? (
-          <>
-            <div className="unit" style={{ marginTop: 'var(--space-8)' }}>Rejected</div>
-            <VerbatimList items={plan.rejected} />
-          </>
-        ) : null}
-      </Disclosure>
+      <PlanDiagram plan={plan} />
+
+      {/* The planner's sentence is the product, so it is shown by default and
+          verbatim; only the rejected alternatives -- the long part -- fold. */}
+      <Verbatim text={plan.reason} size="label" />
+
+      {plan.rejected.length > 0 ? (
+        <Disclosure summary={`rejected (${plan.rejected.length})`} open={open} onToggle={() => setOpen((o) => !o)}>
+          <VerbatimList items={plan.rejected} />
+        </Disclosure>
+      ) : null}
     </section>
   )
 }

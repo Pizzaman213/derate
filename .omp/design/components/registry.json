@@ -1169,6 +1169,7 @@
       "kind": "screen",
       "path": "ui/src/sidebar/CostSection.tsx",
       "tokens": [
+        "fault",
         "space-2",
         "space-4",
         "space-6"
@@ -1189,15 +1190,20 @@
       "kind": "screen",
       "path": "ui/src/sidebar/RosterSection.tsx",
       "tokens": [
+        "ink",
         "ink-muted",
+        "live",
         "opacity-55",
         "radius",
+        "radius-sm",
         "rule",
         "space-12",
         "space-2",
         "space-3",
         "space-4",
-        "space-6"
+        "space-6",
+        "space-8",
+        "warn"
       ],
       "icons": []
     },
@@ -2301,6 +2307,53 @@
       "name": "UsageTab",
       "kind": "screen",
       "path": "ui/src/tabs/UsageTab.tsx",
+      "tokens": [],
+      "icons": []
+    },
+    {
+      "name": "LinkDetailSection",
+      "kind": "screen",
+      "path": "ui/src/sidebar/LinkDetailSection.tsx",
+      "tokens": [
+        "fault",
+        "space-6",
+        "space-8"
+      ],
+      "icons": []
+    },
+    {
+      "name": "PlanDiagram",
+      "kind": "screen",
+      "path": "ui/src/sidebar/PlanDiagram.tsx",
+      "tokens": [
+        "ink",
+        "radius-sm",
+        "space-2",
+        "space-24",
+        "space-6"
+      ],
+      "icons": []
+    },
+    {
+      "name": "Spark",
+      "kind": "screen",
+      "path": "ui/src/sidebar/Spark.tsx",
+      "tokens": [
+        "ink-muted"
+      ],
+      "icons": []
+    },
+    {
+      "name": "SidebarWindowProvider",
+      "kind": "screen",
+      "path": "ui/src/sidebar/window.tsx",
+      "tokens": [],
+      "icons": []
+    },
+    {
+      "name": "HoverProvider",
+      "kind": "screen",
+      "path": "ui/src/state/hover.tsx",
       "tokens": [],
       "icons": []
     }

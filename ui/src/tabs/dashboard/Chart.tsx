@@ -393,7 +393,17 @@ function clock(t: number): string {
 /** The bare trace used in the deployments strip's spark cell: same gap
  *  semantics as `Chart`, none of its chrome -- there is no room for a title or
  *  an axis in a 24px row, and no reason to spend a canvas on one. */
-export function ChartCell({ points, label }: { points: TelemetryPoint[]; label: string }) {
+export function ChartCell({
+  points,
+  label,
+  height = CELL_H,
+}: {
+  points: TelemetryPoint[]
+  label: string
+  /** Rendered height in px. The drawing stretches (`preserveAspectRatio="none"`), so a taller
+   *  cell is the same trace with more vertical room, never a different one. */
+  height?: number
+}) {
   const b = bounds(points)
   if (!b || points.length < 2) {
     return <span className="unit">no samples yet</span>
@@ -422,7 +432,7 @@ export function ChartCell({ points, label }: { points: TelemetryPoint[]; label: 
     <svg
       viewBox={`0 0 ${CELL_W} ${CELL_H}`}
       preserveAspectRatio="none"
-      style={{ width: '100%', height: CELL_H, display: 'block' }}
+      style={{ width: '100%', height, display: 'block' }}
       role="img"
       aria-label={label}
     >

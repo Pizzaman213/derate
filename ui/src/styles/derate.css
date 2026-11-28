@@ -3592,3 +3592,43 @@ button.wrow-title:focus-visible {
   background: none !important;
   box-shadow: none;
 }
+
+/* Sidebar node cards: two lines at rest; traces, fit and deployment slide open
+   for the node being looked at (hovered here or in the graph, or selected).
+   grid-template-rows 0fr -> 1fr animates height without measuring it. */
+.node-card .node-more {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 240ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease;
+}
+.node-card .node-more-inner {
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  gap: var(--space-4);
+}
+.node-card:hover .node-more,
+.node-card:focus-visible .node-more,
+.node-card[data-open='true'] .node-more {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .node-card .node-more { transition: none; }
+}
+
+/* The window toggle in the Nodes heading: text, not chips. */
+.winline { display: inline-flex; gap: var(--space-8); }
+.winline button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--ink-muted);
+}
+.winline button[aria-pressed='true'] {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
