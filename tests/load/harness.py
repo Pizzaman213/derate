@@ -54,9 +54,27 @@ RATE_PER_DRIVER = 2000.0
 GATEWAY_HEADERS: dict[str, str] = {}
 
 
+def _cores_exist(cores: str) -> bool:
+    """True when every core in a ``taskset -c`` list is one this process may use.
+
+    The layout is written for a 16-core box. On a 4-core CI runner
+    ``taskset -c 6-13`` exits 1 before the child starts, which would read as a
+    gateway that never came up.
+    """
+    try:
+        have = os.sched_getaffinity(0)
+    except AttributeError:  # not Linux: there is no taskset either
+        return False
+    want: set[int] = set()
+    for part in cores.split(","):
+        lo, _, hi = part.partition("-")
+        want.update(range(int(lo), int(hi or lo) + 1))
+    return want <= have
+
+
 def _taskset(cores: str) -> list[str]:
     exe = shutil.which("taskset")
-    return [exe, "-c", cores] if exe else []
+    return [exe, "-c", cores] if exe and _cores_exist(cores) else []
 
 
 # Where subprocess logs go. NEVER a pipe: a pipe nobody drains fills its 64 KB
