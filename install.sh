@@ -389,6 +389,9 @@ set -- "$@" -e "DERATE_PORT=$PORT" -e "DERATE_AGENT_PORT=$AGENT_PORT"
 [ -n "$NAME" ]  && set -- "$@" -e "DERATE_NODE_ID=$NAME"
 # So this node, as a coordinator, hands the same digest to the nodes it adds.
 [ -n "$IMAGE_DIGEST" ] && set -- "$@" -e "DERATE_IMAGE_DIGEST=$IMAGE_DIGEST"
+# Which release channel this node follows (main = .../node, dev = .../node-dev):
+# Settings -> Update reads it, because the image name is the only place it exists.
+set -- "$@" -e "DERATE_IMAGE=$IMAGE"
 set -- "$@" "$IMAGE"
 
 # The GPU. Held apart from the rest of the run because a Docker that cannot

@@ -119,6 +119,9 @@ export const useActivity = () => useResource((b) => b.activity(), 2000)
 // does not become more true at a higher poll rate. Mounted in exactly one
 // place -- the sidebar's Alerts section -- because `useResource` does not
 // deduplicate.
+// Settings -> Update. Each read asks the registry for the latest digest, so
+// this is slow on purpose and mounted only while that tab is open.
+export const useUpdateStatus = () => useResource((b) => b.updateStatus(), 10000)
 export const useAlerts = () => useResource((b) => b.alerts(), 5000)
 // What is resident on one node's GPU. Only mounted while a node sheet is open,
 // and every poll costs an nvidia-smi call on that node, so it matches the

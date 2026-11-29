@@ -116,7 +116,8 @@ _DECLARED = (
        "read inside the model container, not on the node"),
     _v("DERATE_SPARKRUN_BIN", None, "control_plane/deploy/sparkrun.py",
        "unset: whatever `sparkrun` resolves to on PATH"),
-    _v("DERATE_IMAGE", "ghcr.io/pizzaman213/derate/node:latest", "install.sh", ""),
+    _v("DERATE_IMAGE", "ghcr.io/pizzaman213/derate/node:latest", "install.sh",
+       "the image this node was installed from; install.sh passes it into the container and Settings -> Update (control_plane/update.py) derives the main/dev channel from it"),
     _v("DERATE_ENTRYPOINT", None, "docker/entrypoint.sh", ""),
 
     _v("DERATE_NCCL_ENV", None, "control_plane/deploy/manager.py",

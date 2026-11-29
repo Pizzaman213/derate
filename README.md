@@ -50,7 +50,7 @@ under Docker Desktop, `--gpus` needs the NVIDIA container toolkit, and
 
    ```bash
    f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/Pizzaman213/derate/main/install.sh -o "$f" \
-     && echo "0ca3bc3d3e86e6e0382b796525c2daa696b2c772fc3394f48646c3de6f0b807c  $f" | sha256sum -c - \
+     && echo "6b82e0bb85e114d712bff9a79739b3c32e2a5d2e159173f6fbb53a86007da48a  $f" | sha256sum -c - \
      && sh "$f"
    ```
 

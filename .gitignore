@@ -50,3 +50,4 @@ logs/
 
 # local git worktrees for the PR split
 .worktrees/
+.claude/worktrees/

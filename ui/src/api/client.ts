@@ -7,6 +7,7 @@ import { apiToken } from './apiToken'
 import { apiUrl } from './origin'
 import { scrub } from './redact'
 import { createThinkSplitter } from './think'
+import type { UpdateStatus } from './updateTypes'
 import type { ThinkSplit } from './think'
 import type {
   AlertsReport,
@@ -452,6 +453,10 @@ export interface Backend {
    *  fan-out to the node agents, unlike `storage()`. */
   activity(): Promise<Activity>
   alerts(): Promise<AlertsReport>
+  /** Settings -> Update. */
+  updateStatus(): Promise<UpdateStatus>
+  /** Starts the pull and swap; answers 202 and the status reports progress. */
+  applyUpdate(): Promise<{ started: boolean }>
   addProvider(spec: ProviderSpec): Promise<Provider>
   /** Whether remote authorization was revoked. Claude returns false (local
    *  removal only); key-based providers return null. */
@@ -1533,6 +1538,8 @@ export const httpBackend: Backend = {
     }),
   activity: () => req<Activity>('/api/activity'),
   alerts: () => req<AlertsReport>('/api/alerts'),
+  updateStatus: () => req<UpdateStatus>('/api/update'),
+  applyUpdate: () => req<{ started: boolean }>('/api/update', { method: 'POST' }),
   addProvider: (spec) =>
     req<Provider>('/api/providers', { method: 'POST', body: JSON.stringify(spec) }),
   removeProvider: (providerId) =>
