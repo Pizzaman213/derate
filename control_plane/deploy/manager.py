@@ -515,12 +515,11 @@ class DeploymentManager:
         self._probe_offset = 0
         self._id_factory = id_factory or (lambda: "d-%s" % uuid.uuid4().hex[:8])
         self._probe = probe_fn
-        # The one-token canary makes a real HTTP request, so it runs only
-        # against the real health probe. A test that injects a fake probe
-        # has a fake backend, and must not be sent to a port that is not there.
-        self._canary = canary_fn if canary_fn is not None else (
-            canary_check.check if probe_fn is probe else None
-        )
+        # The one-token canary makes a real HTTP request to the backend, so it
+        # is opt-in: None (the default) is off. node.py passes it for a real
+        # deployment; a test with a fake backend must not be sent to a port
+        # that is not there.
+        self._canary = canary_fn
         # `health_path` is an additive deviation from the pre-existing
         # `probe_fn` signature, exactly the situation
         # `gateway/livefit.py::_accepts_allocatable` already solves for a
@@ -2403,16 +2402,22 @@ class DeploymentManager:
                 )
                 if healthy:
                     refusal = self._pre_ready_checks(record, url)
+                    if deployment.state is not S.LAUNCHING:
+                        return  # stopped while the checks ran; stop() already said why
                     if refusal:
                         self._fail_launch(record, LaunchError(refusal, raw=""), post_mortem=True)
                         return
                     with self._lock:
+                        if deployment.state is not S.LAUNCHING:
+                            return
                         deployment.started_at = self._clock()
                         deployment.last_error = None
                         self._transition(record, S.READY)
                     return
                 last_reason = reason or last_reason
-                if port_watchdog.stalled(record.startup_complete_at, self._clock()):
+                if not wrong_model(reason) and port_watchdog.stalled(
+                    record.startup_complete_at, self._clock()
+                ):
                     self._fail_bound_port(record)
                     return
                 # The runtime saying it died. A solo launch execs the serve
@@ -2506,7 +2511,7 @@ class DeploymentManager:
 
     def _fail_bound_port(self, record: _Record) -> None:
         """The engine said it was up and the port never answered. Stop the
-        containers FIRST, then fail: the restart path relaunches after 5 s, and
+        containers FIRST, then fail: the restart path relaunches after its first backoff, and
         a relaunch that starts before the old pair is gone collides with it.
         No container-log post-mortem: the engine started fine, the cause is
         already known, and the streamed log is archived by _fail_launch."""

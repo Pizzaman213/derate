@@ -436,7 +436,9 @@ pin different digests. Neither says whether a newer image is safe to move to;
 that needs the arm64 image, so it is run by hand on a Spark:
 
 1. Change `ARG BASE` in **both** `audio.Dockerfile` and `tts.Dockerfile` to the
-   new digest (`python3 .github/scripts/vllm_freshness.py` prints it).
+   new digest (`python3 .github/scripts/vllm_freshness.py` prints a report
+   that includes it; it needs Docker and network, and exits 1 when the
+   registry is ahead, 2 when it cannot decide).
 2. Rebuild both images on the Spark and read the engine's version in the new
    one: `docker run --rm --entrypoint vllm <image> --version`.
 3. `python3 -m tests.model_sweep --arch` -- `VLLM_ARCHITECTURES` against the new

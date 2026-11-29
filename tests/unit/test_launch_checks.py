@@ -62,7 +62,7 @@ def test_the_canary_asks_for_exactly_one_token_on_the_chat_route():
     ],
 )
 def test_only_definite_breakage_is_a_failure(status, payload, error, expected):
-    assert canary.check(_post(status, payload, error), model="m").status == expected
+    assert canary.check(_post(status, payload, error), model="m", pause_s=0).status == expected
 
 
 # --------------------------------------------------------------------------
@@ -98,7 +98,7 @@ def server():
 
 def test_http_post_round_trips_and_sends_the_runtime_key(server):
     handler, origin = server
-    result = canary.check(canary.http_post(origin, api_key="sekret"), model="m", timeout=5)
+    result = canary.check(canary.http_post(origin, api_key="sekret"), model="m", timeout=5, pause_s=0)
     assert result.ok
     assert handler.seen_auth == ["Bearer sekret"]
 
@@ -108,11 +108,11 @@ def test_http_post_reads_error_statuses(server, status, expected):
     handler, origin = server
     handler.status = status
     handler.body = b'{"error":"x"}'
-    assert canary.check(canary.http_post(origin), model="m", timeout=5).status == expected
+    assert canary.check(canary.http_post(origin), model="m", timeout=5, pause_s=0).status == expected
 
 
 def test_a_port_nobody_is_listening_on_is_a_failure():
-    result = canary.check(canary.http_post("http://127.0.0.1:9"), model="m", timeout=2)
+    result = canary.check(canary.http_post("http://127.0.0.1:9"), model="m", timeout=2, pause_s=0)
     assert result.failed
 
 
@@ -212,20 +212,21 @@ def test_a_model_that_is_not_text_is_never_asked_to_chat(tmp_path, modality):
     manager.close()
 
 
-def test_the_canary_is_off_when_the_probe_is_a_test_double(tmp_path):
-    """A fake probe means a fake backend; a real request to it would fail every
-    existing test, and means nothing."""
+def test_the_canary_is_off_unless_one_is_given(tmp_path):
+    """A fake backend must never be sent a real request."""
     manager = make_manager(tmp_path, probe=FakeProbe())
     assert manager._canary is None
     manager.close()
 
 
-def test_the_canary_is_on_with_the_real_probe(tmp_path):
-    from control_plane.deploy.health import probe
+def test_node_py_turns_the_canary_on_for_a_real_deployment():
+    """The canary is opt-in, so the one production construction site has to opt
+    in. Read from source: building a whole node needs a registry and a socket."""
+    from pathlib import Path
 
-    manager = make_manager(tmp_path, probe=probe)
-    assert manager._canary is canary.check
-    manager.close()
+    node = (Path(__file__).resolve().parents[2] / "control_plane" / "node.py").read_text()
+    assert "canary_fn=canary_check.check" in node
+    assert "from control_plane.launch.checks import canary as canary_check" in node
 
 
 def test_a_port_that_never_binds_fails_fast_and_stops_the_containers(tmp_path):
@@ -278,3 +279,192 @@ def test_a_single_node_launch_is_not_asked_about_the_interconnect(tmp_path):
     assert wait_for(lambda: dep.state is S.READY)
     assert drain(manager.bus, ev.INTERCONNECT_DEGRADED) == []
     manager.close()
+
+
+# --------------------------------------------------------------------------
+# the runtime key must not leave the backend it was meant for
+# --------------------------------------------------------------------------
+
+
+def test_a_redirect_is_not_followed_so_the_key_never_reaches_another_host():
+    """urllib's default handler re-issues the request to ``Location`` carrying
+    every header but Content-*. Reproduced before the fix: the second host
+    received ``Bearer derate-SECRET``."""
+    seen: list = []
+
+    class Other(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        do_POST = do_GET
+
+        def log_message(self, *a):
+            pass
+
+    other = HTTPServer(("127.0.0.1", 0), Other)
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+
+    class Redirector(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1:%d/x" % other.server_address[1])
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    front = HTTPServer(("127.0.0.1", 0), Redirector)
+    threading.Thread(target=front.serve_forever, daemon=True).start()
+    try:
+        origin = "http://127.0.0.1:%d" % front.server_address[1]
+        result = canary.check(canary.http_post(origin, api_key="derate-SECRET"), model="m", timeout=5, pause_s=0)
+    finally:
+        front.shutdown()
+        other.shutdown()
+    assert result.status == "inconclusive"
+    assert seen == [], "the runtime key was sent to a second host: %r" % seen
+
+
+def test_a_key_echoed_in_an_error_body_is_removed_before_the_body_is_cut(server):
+    """The detail keeps 300 characters of the backend's body. A key that
+    straddles character 300 would survive an exact-match scrub as a prefix."""
+    handler, origin = server
+    key = "derate-abc123_" + "s" * 40
+    handler.status = 500
+    handler.body = json.dumps({"error": "x" * 280 + key + " rejected"}).encode()
+    result = canary.check(canary.http_post(origin, api_key=key), model="m", timeout=5, pause_s=0)
+    assert result.failed
+    # The cut at 300 characters may trim the closing bracket; the point is that
+    # no part of the key survives it.
+    assert "derate-" not in result.detail and "[redacted" in result.detail
+
+
+# --------------------------------------------------------------------------
+# found by the break-it review
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("result", [ok("fine"), failed("canary says no")], ids=["ok", "failed"])
+def test_a_stop_during_the_canary_is_neither_a_crash_nor_overwritten(tmp_path, result):
+    """The canary can run for minutes after the port answers. stop() moves a
+    LAUNCHING deployment to FAILED meanwhile; the waiter then tried FAILED ->
+    READY (IllegalTransition on its thread) or overwrote the operator's reason."""
+    entered, release, errors = threading.Event(), threading.Event(), []
+    previous = threading.excepthook
+    threading.excepthook = errors.append
+
+    def slow(post, model):
+        entered.set()
+        release.wait(5)
+        return result
+
+    manager, dep = _launch(tmp_path, canary_fn=slow)
+    try:
+        assert entered.wait(5)
+        manager.stop(dep.deployment_id)
+        reason = dep.last_error
+        release.set()
+        time.sleep(0.3)
+    finally:
+        threading.excepthook = previous
+    assert errors == [], errors
+    assert dep.state is S.FAILED
+    assert dep.last_error == reason
+    manager.close()
+
+
+def test_a_slow_dripping_body_is_cut_off_at_the_deadline():
+    """urlopen's timeout bounds each socket read, so one byte every 0.3 s never
+    trips it. Measured before the fix: 20 s held against timeout=1.0."""
+
+    class Drip(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            try:
+                for _ in range(100):
+                    self.wfile.write(b" ")
+                    self.wfile.flush()
+                    time.sleep(0.3)
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+
+    httpd = HTTPServer(("127.0.0.1", 0), Drip)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        post = canary.http_post("http://127.0.0.1:%d" % httpd.server_address[1])
+        started = time.monotonic()
+        status, _payload, error = post(canary.CHAT_PATH, {}, 1.5)
+        elapsed = time.monotonic() - started
+    finally:
+        httpd.shutdown()
+    assert status is None and error
+    assert elapsed < 5, elapsed
+
+
+def _replies(*items):
+    queue, calls = list(items), []
+
+    def post(path, body, timeout):
+        calls.append(1)
+        return queue.pop(0)
+
+    post.calls = calls
+    return post
+
+
+def test_a_cold_first_failure_is_retried_once():
+    post = _replies((500, "cold", None), (200, {"choices": [{}]}, None))
+    assert canary.check(post, model="m", pause_s=0).ok and len(post.calls) == 2
+
+
+def test_a_second_failure_is_final():
+    post = _replies((500, "a", None), (None, None, "refused"))
+    assert canary.check(post, model="m", pause_s=0).failed and len(post.calls) == 2
+
+
+@pytest.mark.parametrize("reply", [(400, "no chat", None), (200, {"choices": [{}]}, None)])
+def test_an_answer_that_is_not_a_failure_is_not_retried(reply):
+    post = _replies(reply)
+    canary.check(post, model="m", pause_s=0)
+    assert len(post.calls) == 1
+
+
+def test_a_stranger_on_the_port_is_not_reported_as_a_port_that_never_bound(tmp_path):
+    """The watchdog's sentence says nothing is answering. A port that answers
+    with another model is a different fault, handled by the identity probe."""
+
+    def stranger(url, timeout=3.0, expect_model=None, api_key=None):
+        return False, "%s is serving other, not %s -- something else is already on this port." % (
+            url, expect_model)
+
+    offset = [0.0]
+    manager, dep = _launch(
+        tmp_path, probe=stranger, output=["INFO:     Application startup complete."],
+        clock=lambda: time.time() + offset[0], ready_timeout_s=1_000_000.0,
+    )
+    record = manager._records[dep.deployment_id]
+    assert wait_for(lambda: record.startup_complete_at is not None)
+    offset[0] = watchdog.BOUND_PORT_GRACE_S + 10
+    time.sleep(0.3)
+    assert dep.state is S.LAUNCHING
+    manager.stop(dep.deployment_id)
+    manager.close()
+
+
+def test_the_startup_marker_matches_the_one_the_progress_table_reads():
+    """launch/ cannot import deploy/progress.py, so the literal exists twice.
+    This is what stops the copies drifting."""
+    from pathlib import Path
+
+    table = (Path(__file__).resolve().parents[2] / "control_plane" / "deploy" / "progress.py").read_text()
+    assert '"%s"' % watchdog.STARTUP_COMPLETE_MARK in table

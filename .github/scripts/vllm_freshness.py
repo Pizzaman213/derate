@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILES = ("docker/audio.Dockerfile", "docker/tts.Dockerfile")
 
 _BASE = re.compile(
-    r"^ARG BASE=(?P<image>[^@\s]+)@(?P<digest>sha256:[0-9a-f]{64})\s*$", re.MULTILINE
+    r"^ARG BASE=(?P<image>[A-Za-z0-9][^@\s]*)@(?P<digest>sha256:[0-9a-f]{64})\s*$", re.MULTILINE
 )
 
 
@@ -130,7 +130,19 @@ def main(
         "--consistency-only", action="store_true", help="compare the Dockerfiles only; no network"
     )
     args = parser.parse_args(argv)
+    try:
+        return _run(args, root, fetch_digest, fetch_pypi)
+    except Exception as exc:  # a crash must not read as "the registry moved on" (1)
+        print("vllm_freshness failed: %r" % (exc,), file=sys.stderr)
+        return 2
 
+
+def _run(
+    args: argparse.Namespace,
+    root: Path,
+    fetch_digest: Callable[[str], str | None],
+    fetch_pypi: Callable[[], str | None],
+) -> int:
     pins = read_pins(root)
     problems = consistency_problems(pins)
     if problems:

@@ -81,3 +81,19 @@ def test_the_report_names_both_digests_and_says_how_to_bump(tmp_path):
     text = out.read_text()
     assert DIGEST_A in text and DIGEST_B in text and "docker/README.md" in text
     assert "0.99.0" in text
+
+
+def test_an_image_reference_that_looks_like_a_docker_option_is_not_a_pin():
+    """The reference is handed to `docker buildx imagetools inspect` as an
+    argument; one starting with '-' would be read as a flag."""
+    assert vf.parse_pin("ARG BASE=--format@%s\n" % DIGEST_A) is None
+
+
+def test_a_crash_in_the_script_is_exit_2_not_exit_1(tmp_path):
+    """1 means 'the registry moved on' and opens an issue; a crash must not."""
+    root = _root(tmp_path, DIGEST_A, DIGEST_A)
+
+    def boom(image):
+        raise RuntimeError("docker exploded")
+
+    assert vf.main([], root=root, fetch_digest=boom, fetch_pypi=lambda: None) == 2

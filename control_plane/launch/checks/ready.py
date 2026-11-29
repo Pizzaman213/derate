@@ -3,7 +3,7 @@
 The manager hands in what it holds (the canary, a ``post`` bound to the
 backend, the launch log, two small callbacks) and gets back a reason to refuse
 the launch, or None. Kept here rather than in ``deploy/manager.py`` so that
-file, which is already far over its size budget, only carries the call.
+file, which is already far over its size budget, does not carry the decision logic.
 
 Only definite evidence refuses. A check that raises, or cannot tell, is logged
 and ignored: these exist to catch a launch that is broken, not to add a new way

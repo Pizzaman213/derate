@@ -13,9 +13,9 @@ problem with the check itself:
 
 | Check | When | What it does |
 |---|---|---|
-| `canary.py` | a text model is about to become READY | one `max_tokens=1` chat completion; refuses READY only on no answer or HTTP 5xx. A 4xx (base model, embedding) is inconclusive. Runs only with the real health probe. |
+| `canary.py` | a text model is about to become READY | one `max_tokens=1` chat completion, retried once; refuses READY only on no answer or HTTP 5xx. A 4xx (base model, embedding) is inconclusive. Opt-in: `DeploymentManager(canary_fn=...)`, passed by `node.py`. Never follows a redirect, so the runtime key cannot leave the backend. |
 | `watchdog.py` | while waiting for READY | the engine logged `Application startup complete` 90 s ago and the port still does not answer: fail now and stop the containers instead of waiting out the ready timeout. |
-| `ibcheck.py` | multi-node, at READY | NCCL said `NET/IB : No device found`: emit `interconnect_degraded`. Does not refuse the launch. NCCL only prints either line at `NCCL_DEBUG=INFO`, so without it the answer is inconclusive. |
+| `ibcheck.py` | multi-node, at READY | NCCL said `NET/IB : No device found`: emit `interconnect_degraded`. Does not refuse the launch. NCCL only prints either line at `NCCL_DEBUG=INFO`, so without it the answer is inconclusive. The event is on the bus only: no alert or screen consumes it yet. |
 
 Not here yet: a verdict-vs-reality diff (needs a real engine startup log to write the
 parser against, not a remembered one) and the native launcher with its

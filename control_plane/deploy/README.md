@@ -55,7 +55,7 @@ absence of a `True`. Unconfirmed after `stop_confirm_timeout_s` it escalates to
 the node agents (`_kill_through_agents`, `include_local=True`, because on a
 single-Spark cluster the workload is on the coordinator's own node), then lands
 in `STOPPED` with a `last_error` naming the cluster id and hosts and a
-`stop_escalated` event. A stop during `LAUNCHING` has no FSM edge, so it tears
+`stop_escalated` event. (`interconnect_degraded` is the other informational one: a multi-node launch's NCCL log said `NET/IB : No device found` at READY, so the ranks talk over TCP. Nothing consumes it yet.) A stop during `LAUNCHING` has no FSM edge, so it tears
 the container down and lands in `FAILED` with a `last_error` saying this was a
 request rather than a crash -- orphaning a workload because the diagram lacks an
 arrow is worse than the labelling question.

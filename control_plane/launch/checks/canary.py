@@ -24,6 +24,7 @@ never asked to chat.
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -40,6 +41,12 @@ DEFAULT_TIMEOUT_S = 120.0
 
 _MAX_BODY = 256 * 1024
 _SNIPPET = 300
+
+#: A first request after load can still hit a cold path and 5xx once. The restart
+#: budget clears only on READY, so failing a healthy-but-cold engine for that
+#: spends attempts it did not earn. One more try, a few seconds later.
+ATTEMPTS = 2
+RETRY_PAUSE_S = 5.0
 
 #: (HTTP status or None, parsed JSON body or None, transport error or None)
 Reply = tuple[int | None, Any, str | None]
@@ -60,8 +67,30 @@ def _snippet(payload: Any) -> str:
     return text[:_SNIPPET]
 
 
-def check(post: Post, *, model: str, timeout: float = DEFAULT_TIMEOUT_S) -> CheckResult:
-    """Ask for one token through *post* and judge what came back."""
+def check(
+    post: Post,
+    *,
+    model: str,
+    timeout: float = DEFAULT_TIMEOUT_S,
+    attempts: int = ATTEMPTS,
+    pause_s: float = RETRY_PAUSE_S,
+    sleep: Callable[[float], None] = time.sleep,
+) -> CheckResult:
+    """Ask for one token through *post* and judge what came back.
+
+    Only a ``failed`` answer is retried (``attempts`` in all); ``ok`` and
+    ``inconclusive`` are final the first time.
+    """
+    result = _once(post, model, timeout)
+    for _ in range(max(0, attempts - 1)):
+        if not result.failed:
+            break
+        sleep(pause_s)
+        result = _once(post, model, timeout)
+    return result
+
+
+def _once(post: Post, model: str, timeout: float) -> CheckResult:
     status, payload, error = post(CHAT_PATH, request_body(model), timeout)
     if status is None:
         return failed(
@@ -86,9 +115,51 @@ def check(post: Post, *, model: str, timeout: float = DEFAULT_TIMEOUT_S) -> Chec
     return inconclusive("unexpected HTTP %d" % status)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect. urllib re-issues the request to whatever
+    ``Location`` names and forwards every header but Content-*, so a backend
+    (or anything squatting on its port) could send the runtime key to another
+    host. A 3xx is returned as an ``HTTPError`` instead and judged
+    ``inconclusive`` -- a healthy engine does not redirect a completion."""
+
+    def redirect_request(self, *args, **kwargs):  # noqa: D401
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _read_bounded(stream: Any, deadline: float) -> bytes:
+    """Read up to ``_MAX_BODY`` bytes, giving up at *deadline*.
+
+    urlopen's timeout bounds each socket read, not the request: a server that
+    sends one byte every half second never trips it. A deadline checked between
+    small reads does.
+    """
+    # read1 returns as soon as ANY data has arrived; read(n) waits for all n
+    # bytes, which is exactly the slow drip this exists to bound.
+    reader = getattr(stream, "read1", None) or stream.read
+    chunks: list[bytes] = []
+    size = 0
+    while size < _MAX_BODY:
+        if time.monotonic() > deadline:
+            raise TimeoutError("the body did not finish within the time allowed")
+        chunk = reader(min(8192, _MAX_BODY - size))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        size += len(chunk)
+    return b"".join(chunks)
+
+
 def http_post(origin: str, *, api_key: str | None = None) -> Post:
     """A ``Post`` that talks to *origin* with urllib (no dependency, no event
-    loop: it runs on the manager's ready-waiter thread)."""
+    loop: it runs on the manager's ready-waiter thread).
+
+    The reply body is returned with *api_key* removed from it, BEFORE anything
+    truncates it: an error page that echoes the Authorization header would
+    otherwise leave a half-cut key that no exact-match scrub can find.
+    """
 
     def post(path: str, body: dict, timeout: float) -> Reply:
         headers = {"Content-Type": "application/json"}
@@ -100,18 +171,25 @@ def http_post(origin: str, *, api_key: str | None = None) -> Post:
             headers=headers,
             method="POST",
         )
+        deadline = time.monotonic() + timeout
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                raw = response.read(_MAX_BODY)
+            with _OPENER.open(request, timeout=timeout) as response:
+                raw = _read_bounded(response, deadline)
                 status = response.status
         except urllib.error.HTTPError as exc:
-            raw = exc.read(_MAX_BODY) if hasattr(exc, "read") else b""
+            try:
+                raw = _read_bounded(exc, deadline)
+            except (TimeoutError, OSError):
+                raw = b""
             status = exc.code
         except (urllib.error.URLError, OSError) as exc:
             return None, None, str(getattr(exc, "reason", exc))
+        text = raw.decode(errors="replace")
+        if api_key:
+            text = text.replace(api_key, "[redacted]")
         try:
-            return status, json.loads(raw), None
+            return status, json.loads(text), None
         except ValueError:
-            return status, raw.decode(errors="replace"), None
+            return status, text, None
 
     return post
