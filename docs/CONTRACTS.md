@@ -33,7 +33,7 @@ Every value that crosses the wire as a string.
 | `Modality` | `text`, `embedding`, `speech`, `transcription` | `control_plane.contracts.modality` |
 | `ParallelismKind` | `single_node`, `tensor`, `pipeline`, `expert`, `hybrid` | `control_plane.contracts.plan` |
 | `PrincipalVia` | `api_key`, `session` | `control_plane.contracts.auth` |
-| `ProviderKind` | `openrouter`, `openai`, `anthropic`, `together`, `groq`, `ollama`, `custom`, `chatgpt`, `claude_code` | `control_plane.contracts.providers` |
+| `ProviderKind` | `openrouter`, `openai`, `anthropic`, `together`, `groq`, `nvidia_nim`, `ollama`, `custom`, `chatgpt`, `claude_code` | `control_plane.contracts.providers` |
 | `RoutingPolicy` | `least_outstanding`, `round_robin`, `weighted_capacity`, `cache_affinity`, `failover`, `local_first`, `cost_aware` | `control_plane.contracts.routing` |
 | `SpeculativeMethod` | `mtp`, `dspark`, `ngram`, `eagle`, `eagle3`, `medusa`, `dflash` | `control_plane.contracts.plan` |
 | `TargetKind` | `local`, `remote` | `control_plane.contracts.routing` |

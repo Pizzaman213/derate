@@ -18,6 +18,7 @@ class ProviderKind(str, Enum):
     ANTHROPIC = "anthropic"
     TOGETHER = "together"
     GROQ = "groq"
+    NVIDIA_NIM = "nvidia_nim"  # NVIDIA API catalog; OpenAI-compatible
     # Another box on the LAN. We do not launch, supervise or kill anything on
     # it -- but we do ask it to fetch a model by name (POST
     # /api/providers/{id}/pull), which the original annotation here said we

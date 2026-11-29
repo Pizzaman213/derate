@@ -41,6 +41,7 @@ export type ProviderKind =
   | 'anthropic'
   | 'together'
   | 'groq'
+  | 'nvidia_nim'
   | 'ollama'
   | 'custom'
   | 'chatgpt'
