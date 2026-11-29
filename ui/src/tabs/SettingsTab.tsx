@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useRouter } from '../state/router'
 import { CoordinatorCard } from './settings/CoordinatorCard'
 import { ApiTokenCard } from './settings/ApiTokenCard'
+import { TailscaleCard } from './settings/TailscaleCard'
 import { AddNodeCard } from './settings/AddNodeCard'
 import { NodesCard } from './settings/NodesCard'
 import { InstanceCard } from './settings/InstanceCard'
@@ -124,6 +125,7 @@ export function SettingsTab() {
         <div className="settingsgrid">
           <CoordinatorCard />
           <ApiTokenCard />
+          <TailscaleCard />
           <ClusterCard />
         </div>
       </div>
