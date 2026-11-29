@@ -264,6 +264,26 @@ def test_unpublished_pricing_stays_none_rather_than_guessed(tmp_path):
     assert target.cost_per_mtok is None
 
 
+def test_nvidia_nim_is_a_fixed_home_bearer_kind_with_no_prices(tmp_path):
+    from control_plane.providers.kinds import AuthStyle, PricingUnit, spec_for
+
+    spec = spec_for(ProviderKind.NVIDIA_NIM)
+    assert spec.base_url == "https://integrate.api.nvidia.com/v1"
+    assert spec.auth is AuthStyle.BEARER and spec.pricing is PricingUnit.NONE
+    assert spec.requires_key and spec.forwardable
+    assert spec.supports_stream_usage is False
+
+    upstream = Upstream(models={"data": [{"id": "meta/llama-3.3-70b-instruct"}]})
+    service = make_service(tmp_path, upstream)
+    service.add({"provider_id": "nvidia_nim", "kind": ProviderKind.NVIDIA_NIM,
+                 "api_key_ref": KEY_REF})
+    enable_all(service, "nvidia_nim")
+    model = service.find_model("nvidia_nim", "meta/llama-3.3-70b-instruct")
+    assert model.input_cost_per_mtok is None
+    run(collect(service.forward("nvidia_nim", "meta/llama-3.3-70b-instruct", {"messages": []})))
+    assert service.public_dict("nvidia_nim")["unpriced_requests_today"] == 1
+
+
 def test_context_length_unknown_is_zero_not_invented(tmp_path):
     upstream = Upstream(models={"data": [{"id": "mystery-model"}]})
     service = make_service(tmp_path, upstream)

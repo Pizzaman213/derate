@@ -70,6 +70,8 @@ export function keyPlaceholder(kind: string): string {
     case 'chatgpt':
     case 'claude_code':
       return ''
+    case 'nvidia_nim':
+      return 'nvapi-…'
     default:
       return GENERIC_KEY_PLACEHOLDER
   }

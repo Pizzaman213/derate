@@ -1,6 +1,6 @@
 # Put somebody else's API behind the same endpoint
 
-A provider is a remote API — OpenRouter, OpenAI, a Groq key, an Ollama box on
+A provider is a remote API — OpenRouter, OpenAI, a Groq or NVIDIA NIM key, an Ollama box on
 the far side of the LAN — turned into an ordinary target on your own
 coordinator. Its models appear on your `/v1/models`, take requests on your
 `/v1/chat/completions`, get routed by the same policies as your own hardware,
@@ -18,6 +18,7 @@ kinds:
 | OpenAI | `https://api.openai.com/v1` | yes | Publishes no prices, so its spend is counted but not priced. |
 | Together AI | `https://api.together.xyz/v1` | yes | Publishes per-million prices. |
 | Groq | `https://api.groq.com/openai/v1` | yes | Publishes no prices. |
+| NVIDIA NIM | `https://integrate.api.nvidia.com/v1` | yes | NVIDIA API catalog, key starts `nvapi-`. Publishes no prices. |
 | Ollama | `http://localhost:11434/v1` | no | A server you run. Change the address — see below. |
 | Custom | you supply it | optional | Anything that speaks the OpenAI core. |
 

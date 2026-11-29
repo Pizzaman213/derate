@@ -155,6 +155,17 @@ _SPECS: dict[ProviderKind, KindSpec] = {
         pricing=PricingUnit.NONE,
         key_probe_path="models",
     ),
+    ProviderKind.NVIDIA_NIM: KindSpec(
+        kind=ProviderKind.NVIDIA_NIM,
+        display_name="NVIDIA NIM",
+        base_url="https://integrate.api.nvidia.com/v1",
+        models_path="models",
+        auth=AuthStyle.BEARER,
+        pricing=PricingUnit.NONE,
+        # NIM's strict request validation has not been shown to accept
+        # stream_options; an unexpected field is a 400, so leave it off.
+        supports_stream_usage=False,
+    ),
     ProviderKind.OLLAMA: KindSpec(
         kind=ProviderKind.OLLAMA,
         display_name="Ollama",

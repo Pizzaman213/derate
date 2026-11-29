@@ -81,6 +81,9 @@ _BRAND: dict[ProviderKind, tuple[str, ...]] = {
         "https://groq.com/apple-touch-icon.png",       # 200 png 6878
         "https://groq.com/favicon.svg",
     ),
+    ProviderKind.NVIDIA_NIM: (
+        "https://www.nvidia.com/favicon.ico",          # 200 ico
+    ),
     ProviderKind.OLLAMA: (
         "https://ollama.com/public/apple-touch-icon.png",  # 200 png 5579
     ),

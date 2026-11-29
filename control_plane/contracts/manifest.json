@@ -1746,6 +1746,7 @@
         "ANTHROPIC": "anthropic",
         "TOGETHER": "together",
         "GROQ": "groq",
+        "NVIDIA_NIM": "nvidia_nim",
         "OLLAMA": "ollama",
         "CUSTOM": "custom",
         "CHATGPT": "chatgpt",
