@@ -709,7 +709,7 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       `--headless` on workers. `links/collective.py` is already a working
       two-rank version of exactly that mechanism, proven on this fabric.
 - [x] **The engine package exists, and the launcher's table is pinned to it.**
-      `control_plane/engines/` -- `spec.py` (`EngineSpec`, was `RuntimeSpec`),
+      `control_plane/launch/engines/` -- `spec.py` (`EngineSpec`, was `RuntimeSpec`),
       one module per engine, and a registry whose whole point is that adding an
       engine should be one file plus one line. It is NOT that yet: adding one
       today still means six files before a launch works at all (`flags.py`,
@@ -718,7 +718,7 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       `deploy/README.md:284` has claimed "a fourth runtime is one entry in
       `RUNTIMES` and nowhere else" for a while; this is the work to make that
       sentence true rather than delete it.
-      Top-level rather than `deploy/engines/`, and that is the load-bearing
+      Under `launch/` (whose `__init__` stays empty of imports) rather than `deploy/engines/`, and that is the load-bearing
       part. `deploy/__init__.py` eagerly imports the manager, the sparkrun
       adapter and the event bus, so one constant costs the whole launcher --
       which is why every consumer outside the package defers the import into a
@@ -730,14 +730,14 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       subprocess, because `sys.modules` in the suite is already full of
       everything else pytest imported.
       **The table is duplicated on purpose, for now.** `flags.py` still owns
-      `RUNTIMES` and `engines/` holds a copy, because the cut is ~700 lines out
+      `RUNTIMES` and `launch/engines/` holds a copy, because the cut is ~700 lines out
       of a file with 1,197 uncommitted lines in a checkout several sessions are
       editing, and a move that lands mid-edit loses somebody's work. The copy is
       pinned field-for-field (84 parametrized assertions, one per engine per
       field) so it cannot drift while it waits. Next step is `flags.py`
       delegating, which deletes the copy rather than blessing it.
 - [x] **Ask the engine which flags it accepts, instead of guessing.**
-      `engines/flagcatalog.py` + `FLAG_PROBE` in each engine module. Measured
+      `launch/engines/flagcatalog.py` + `FLAG_PROBE` in each engine module. Measured
       against the pinned image on 2026-09-11: derate's template emits **16**
       distinct vLLM flags and the image's own parser declares **400 names
       across 295 options**, so 384 were reachable only as `extra_args` -- which

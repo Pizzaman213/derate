@@ -2,7 +2,7 @@
 
 Two different jobs, and the first one is temporary.
 
-``control_plane/engines/`` currently holds a COPY of ``deploy/flags.py``'s
+``control_plane/launch/engines/`` currently holds a COPY of ``deploy/flags.py``'s
 ``RUNTIMES``. That duplication is deliberate and short-lived -- the tree it is
 being lifted out of is shared with other sessions, and a 700-line cut landing
 in the middle of somebody else's edit loses work -- but a copy nothing checks
@@ -10,8 +10,9 @@ is exactly what this project's single-source rule exists to prevent. So the
 copy is pinned, field for field, until ``flags.py`` delegates and the copy
 stops existing.
 
-The second job is permanent: this package may not import the launcher, and
-that is the whole reason it is top-level rather than ``deploy/engines/``.
+The second job is permanent: this package may not import ``deploy`` and its
+neighbours, and that is the whole reason it lives under ``launch/`` -- itself
+kept free of those imports -- rather than in ``deploy/``.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from pathlib import Path
 import pytest
 
 from control_plane.deploy.flags import RUNTIMES, SUPPORTED_RUNTIMES
-from control_plane.engines import ENGINES, SUPPORTED, spec_for
+from control_plane.launch.engines import ENGINES, SUPPORTED, spec_for
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -61,25 +62,50 @@ def test_the_lookup_refuses_an_unknown_engine_the_way_the_launcher_does():
     assert "unknown runtime 'tensorrt'" in str(engines_said.value)
 
 
-def test_the_engine_package_does_not_import_the_launcher():
-    """The firewall rule, enforced rather than documented.
+def _leaked_after(statement: str) -> list[str]:
+    """Run *statement* in a fresh interpreter; report forbidden modules loaded.
 
     A subprocess because ``sys.modules`` in this one is already full of
     everything the rest of the suite imported -- asking the question in-process
-    would answer about pytest's imports, not about this package's.
+    would answer about pytest's imports, not about the package's.
     """
     probe = (
-        "import sys, control_plane.engines;"
+        "import sys; %s;"
         "print(':'.join(sorted(m for m in sys.modules"
-        " if m.startswith(%r))))" % (_FORBIDDEN,)
+        " if m.startswith(%r))))" % (statement, _FORBIDDEN)
     )
     done = subprocess.run(
         [sys.executable, "-c", probe],
         cwd=_ROOT, capture_output=True, text=True, timeout=60,
     )
     assert done.returncode == 0, done.stderr
-    leaked = [m for m in done.stdout.strip().split(":") if m]
+    return [m for m in done.stdout.strip().split(":") if m]
+
+
+def test_the_engine_package_does_not_import_the_launcher():
+    """The firewall rule, enforced rather than documented."""
+    leaked = _leaked_after("import control_plane.launch.engines")
     assert not leaked, (
-        "control_plane.engines pulled in %s. Nothing here may import the "
-        "launcher: see the package docstring for what that costs." % leaked
+        "control_plane.launch.engines pulled in %s. Nothing here may import "
+        "the launcher: see the package docstring for what that costs." % leaked
+    )
+
+
+def test_the_launch_package_alone_does_not_import_the_launcher():
+    """``launch/__init__`` runs before ``launch.engines`` does, so it is part
+    of the same firewall: a heavy import there would defeat the one above."""
+    leaked = _leaked_after("import control_plane.launch")
+    assert not leaked, (
+        "control_plane.launch pulled in %s. Keep launch/__init__.py free of "
+        "deploy, gateway, resolver and registry imports." % leaked
+    )
+
+
+def test_the_launcher_protocol_does_not_import_the_launcher():
+    """``protocol.py`` is where a convenient ``from control_plane.deploy...``
+    would be tempting (it describes ``SparkrunAdapter``). Keep it honest."""
+    leaked = _leaked_after("import control_plane.launch.protocol")
+    assert not leaked, (
+        "control_plane.launch.protocol pulled in %s. It describes the adapter "
+        "without importing it." % leaked
     )
