@@ -21,9 +21,9 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from .config import RUNTIME_AUTOADOPT_INTERVAL_S
+from ..config import RUNTIME_AUTOADOPT_INTERVAL_S
 from .detect import detect_runtime
-from .service import existing_provider_for
+from ..service import existing_provider_for
 
 log = logging.getLogger(__name__)
 

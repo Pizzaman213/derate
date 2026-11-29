@@ -27,7 +27,7 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 
-from .config import SECRETS_FILE, data_dir
+from ..config import SECRETS_FILE, data_dir
 
 from control_plane import envspec, fsutil
 

@@ -29,7 +29,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from ..contracts.providers import ProviderKind
+from ...contracts.providers import ProviderKind
 
 log = logging.getLogger(__name__)
 

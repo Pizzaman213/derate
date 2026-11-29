@@ -32,9 +32,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .. import paths
-from ..contracts.providers import Provider, ProviderKind
-from .kinds import spec_for
+from ... import paths
+from ...contracts.providers import Provider, ProviderKind
+from ..kinds import spec_for
 
 log = logging.getLogger(__name__)
 

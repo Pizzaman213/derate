@@ -36,7 +36,7 @@ from fastapi.responses import JSONResponse
 from starlette.responses import Response
 
 from ..contracts.auth import AuditAction
-from ..providers.detect import detect_runtime, set_resident
+from ..providers.local.detect import detect_runtime, set_resident
 from ..providers.service import existing_provider_for
 from . import errors, serialize
 from .authz import audit_request

@@ -886,7 +886,7 @@ def test_remote_audio_without_a_rate_stays_unpriced():
 
 
 def test_the_provider_day_reads_the_transcription_duration():
-    from control_plane.providers.usage import UsageSniffer
+    from control_plane.providers.adapters.usage import UsageSniffer
 
     sniffer = UsageSniffer(stream=False)
     sniffer.feed(b'{"text": "x", "duration": 120}')
@@ -900,7 +900,7 @@ def test_the_tail_parser_is_linear_and_never_raises():
     """A hostile upstream's body: one ``"usage",`` per eight bytes was a copy
     per candidate (quadratic), and a deep array escaped as RecursionError past
     every ``except ValueError`` and leaked the upstream connection."""
-    from control_plane.providers.usage import audio_duration_of, object_after_key
+    from control_plane.providers.adapters.usage import audio_duration_of, object_after_key
 
     started = time.monotonic()
     assert object_after_key(b'"usage",' * 1_048_576, "usage") is None

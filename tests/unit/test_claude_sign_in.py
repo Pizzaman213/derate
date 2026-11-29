@@ -1062,7 +1062,7 @@ def test_failed_exchange_scrubs_returned_credentials_and_submitted_code_from_sta
     ("abcd\ud800xx", "43e", "d144b"),
 ])
 def test_billing_prefix_matches_independent_javascript_utf16_vectors(text, suffix, cch):
-    from control_plane.providers.claude_sign_in import billing_prefix
+    from control_plane.providers.signin.claude import billing_prefix
 
     assert billing_prefix(text) == (
         f"x-anthropic-billing-header: cc_version={CLAUDE_CODE_VERSION}.{suffix}; "

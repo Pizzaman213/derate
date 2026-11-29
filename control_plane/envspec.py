@@ -285,7 +285,7 @@ DYNAMIC: tuple[DynamicEnv, ...] = (
     DynamicEnv(
         prefix="DERATE_SECRET_",
         suffix="",
-        owner="control_plane/providers/secrets.py",
+        owner="control_plane/providers/state/secrets.py",
         note=(
             "an operator-provided provider key a provider's api_key_ref may "
             "name; no other environment variable is ever resolved as a key"

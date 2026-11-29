@@ -1413,7 +1413,7 @@ def test_provider_kinds_carries_no_key_material():
 
 def _logo_app(monkeypatch, tmp_path, body=b"\x89PNG\r\n\x1a\n", content_type="image/png"):
     """A gateway whose logo fetches are answered from memory, not the network."""
-    from control_plane.providers import logos
+    from control_plane.providers.catalog import logos
 
     monkeypatch.setenv("DERATE_DATA_DIR", str(tmp_path))
     logos_seen = []

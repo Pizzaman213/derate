@@ -40,7 +40,7 @@ from control_plane.redaction import Redactor
 
 from control_plane.limits.service import CHARS_PER_TOKEN
 from control_plane.providers.config import USAGE_TAIL_BYTES
-from control_plane.providers.usage import (
+from control_plane.providers.adapters.usage import (
     UsageSniffer,
     audio_duration_of,
     duration_after_key,

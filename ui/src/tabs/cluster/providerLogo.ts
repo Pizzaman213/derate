@@ -8,7 +8,7 @@
  *  bus, the URL is our own coordinator through `apiUrl`, there is no rate
  *  limit, and the browser's HTTP cache already deduplicates it. The
  *  coordinator does the caching, the backoff and the negative caching -- see
- *  `control_plane/providers/logos.py` -- so repeating any of it here would be
+ *  `control_plane/providers/catalog/logos.py` -- so repeating any of it here would be
  *  two caches disagreeing about one picture.
  *
  *  What IS kept from owner.ts is the discipline: a miss is remembered, and it

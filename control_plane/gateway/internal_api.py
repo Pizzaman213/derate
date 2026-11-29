@@ -1222,7 +1222,7 @@ def _logo_cache():
     """
     global _LOGOS
     if _LOGOS is None:
-        from control_plane.providers.logos import LogoCache
+        from control_plane.providers.catalog.logos import LogoCache
 
         _LOGOS = LogoCache()
     return _LOGOS
@@ -1235,7 +1235,7 @@ async def _warm_logo(cache, provider) -> None:
     renders into one request; the miss it records on failure is what stops a
     vendor without a favicon costing a fetch per repaint.
     """
-    from control_plane.providers.logos import fetch_logo
+    from control_plane.providers.catalog.logos import fetch_logo
 
     lock = cache.lock_for(provider.provider_id)
     if lock.locked():
@@ -3234,7 +3234,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
 
         Static: no key material, nothing per-cluster, so it is cacheable.
         """
-        from control_plane.providers.serialization import kinds_public
+        from control_plane.providers.state.serialization import kinds_public
 
         return JSONResponse(
             kinds_public(), headers={"cache-control": "public, max-age=300"}

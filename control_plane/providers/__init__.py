@@ -23,7 +23,7 @@ it is written to ``secrets.json`` and what lands on the record is the name.
 """
 
 from .config import REDACTED
-from .discovery import parse_models
+from .catalog.discovery import parse_models
 from .errors import (
     AdapterUnsupportedError,
     MissingKeyError,
@@ -35,8 +35,8 @@ from .errors import (
 )
 from .kinds import KindSpec, known_kinds, spec_for
 from .runtime import ProviderRuntime
-from .secrets import Redactor, SecretRedactingFilter, SecretStore, looks_like_secret
-from .serialization import (
+from .state.secrets import Redactor, SecretRedactingFilter, SecretStore, looks_like_secret
+from .state.serialization import (
     assert_no_key_material,
     kinds_public,
     model_public_dict,
@@ -44,7 +44,7 @@ from .serialization import (
 )
 from .service import ProviderService, UpstreamResponse
 from .stub import build_stub_service, stub_transport
-from .store import ProviderStore
+from .state.store import ProviderStore
 
 __all__ = [
     "AdapterUnsupportedError",
