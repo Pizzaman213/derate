@@ -1,0 +1,69 @@
+# Is the vLLM base image derate builds on still what the registry serves?
+#
+# docker/audio.Dockerfile and docker/tts.Dockerfile pin the same nightly base
+# by digest and say "bump the two together". This compares that pin with what
+# the registry serves now and keeps ONE issue up to date: opened when the
+# registry has moved on, edited in place while it stays ahead, closed when the
+# pin catches up. It never fails a build over drift -- being behind a nightly is
+# information, not a fault.
+#
+# It cannot tell whether the newer image is safe to move to. That needs the
+# arm64 image (tests.model_sweep --arch, the flag-catalogue diff), which a
+# hosted runner cannot run and publish-image.yml deliberately will not put on a
+# self-hosted one for a public repository. The issue says so and points at the
+# procedure in docker/README.md.
+#
+# The Dockerfiles disagreeing with each other is the one thing that fails the
+# run (exit 2), as does a registry that cannot be read.
+name: vllm freshness
+
+on:
+  schedule:
+    # Mondays 06:41 UTC, off the hour like docker-scan.
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Check that buildx can read a registry
+        run: docker buildx version
+      - name: Compare the pin with the registry
+        id: compare
+        run: |
+          set +e
+          python3 .github/scripts/vllm_freshness.py --report "$RUNNER_TEMP/report.md"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+      - name: Keep one issue up to date
+        if: steps.compare.outputs.code == '0' || steps.compare.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.compare.outputs.code }}
+        run: |
+          export TITLE="vLLM base image: the registry has a newer build than the Dockerfiles pin"
+          title="$TITLE"
+          # Exact title match: --search is fuzzy and could pick up another issue.
+          number="$(gh issue list --state open --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')"
+          if [ "$CODE" = "1" ]; then
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --body-file "$RUNNER_TEMP/report.md"
+            else
+              gh issue create --title "$title" --body-file "$RUNNER_TEMP/report.md"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --comment "The pin matches the registry again."
+          fi
+      - name: Fail on an unreadable registry or disagreeing pins
+        if: steps.compare.outputs.code != '0' && steps.compare.outputs.code != '1'
+        run: |
+          echo "the Dockerfile pins disagree, the registry could not be read, or the script crashed; see the first step" >&2
+          exit 1

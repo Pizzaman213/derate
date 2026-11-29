@@ -76,6 +76,7 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
     clothes -- so it must never be reachable from this composition root.
     """
     from control_plane.deploy.manager import DeploymentManager
+    from control_plane.launch.checks import canary as canary_check
     from control_plane.fit.calculator import FitCalculator
     from control_plane.gateway.deps import GatewayDeps
     from control_plane.gateway.settings import GatewaySettings
@@ -114,7 +115,9 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
     # FitCalculator does not implement. The no-arg default resolves to
     # control_plane.fit's module-level helpers when they exist.
     planner = Planner()
-    deployments = DeploymentManager(registry=registry, state_dir=config.data_dir)
+    deployments = DeploymentManager(
+        registry=registry, state_dir=config.data_dir, canary_fn=canary_check.check
+    )
     providers = ProviderService(data_path=config.data_dir)
     # The log files opened in main() started with a fresh Redactor, which knows
     # the vendor key shapes but no actual value. This is the first moment a

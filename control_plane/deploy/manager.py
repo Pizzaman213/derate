@@ -87,11 +87,13 @@ from .flags import (
     speculative_refusal,
 )
 from .recipes import check_extra_args_safe, check_recipe_identifiers
-from .sparkrun import LaunchError, SparkrunAdapter, default_served_name, is_oom
+from .sparkrun import LaunchError, SparkrunAdapter, backend_origin, default_served_name, is_oom
 from .utilization import utilization_for
 from .store import TERMINAL_RECORDS_KEPT, DeploymentStore, safe_deployment_id
 
 from control_plane.paths import data_dir
+from control_plane.launch.checks import canary as canary_check, ready as ready_checks
+from control_plane.launch.checks import watchdog as port_watchdog
 from control_plane.resolver import imageprobe
 
 from control_plane.redaction import REDACTED
@@ -420,6 +422,10 @@ class _Record:
     #: _maybe_snapshot_log takes one, to keep two ticks from both deciding a
     #: snapshot is due and racing the same file.
     log_snapshot_at: float = 0.0
+    #: clock() time the engine logged that it had finished starting (see
+    #: launch/checks/watchdog.py), or None while it has not. The bound-port
+    #: watchdog is measured from this.
+    startup_complete_at: float | None = None
 
     @property
     def cluster_id(self) -> str | None:
@@ -481,6 +487,7 @@ class DeploymentManager:
         clock: Callable[[], float] = time.time,
         id_factory: Callable[[], str] | None = None,
         probe_fn: Callable[..., tuple[bool, str | None]] = probe,
+        canary_fn: Callable[..., Any] | None = None,
         port_free_fn: Callable[[int], bool] = port_is_free,
         autostart: bool = True,
     ) -> None:
@@ -508,6 +515,11 @@ class DeploymentManager:
         self._probe_offset = 0
         self._id_factory = id_factory or (lambda: "d-%s" % uuid.uuid4().hex[:8])
         self._probe = probe_fn
+        # The one-token canary makes a real HTTP request to the backend, so it
+        # is opt-in: None (the default) is off. node.py passes it for a real
+        # deployment; a test with a fake backend must not be sent to a port
+        # that is not there.
+        self._canary = canary_fn
         # `health_path` is an additive deviation from the pre-existing
         # `probe_fn` signature, exactly the situation
         # `gateway/livefit.py::_accepts_allocatable` already solves for a
@@ -1839,6 +1851,8 @@ class DeploymentManager:
         for piece in clean_lines(line[:MAX_LINE_CHARS]):
             piece = _scrub_key(record, piece)
             with self._lock:
+                if record.startup_complete_at is None and port_watchdog.is_startup_complete(piece):
+                    record.startup_complete_at = self._clock()
                 buffer = record.log_lines
                 slot = frame_slot(buffer, piece)
                 if slot is None:
@@ -2387,12 +2401,25 @@ class DeploymentManager:
                     **self._key_kwargs(record),
                 )
                 if healthy:
+                    refusal = self._pre_ready_checks(record, url)
+                    if deployment.state is not S.LAUNCHING:
+                        return  # stopped while the checks ran; stop() already said why
+                    if refusal:
+                        self._fail_launch(record, LaunchError(refusal, raw=""), post_mortem=True)
+                        return
                     with self._lock:
+                        if deployment.state is not S.LAUNCHING:
+                            return
                         deployment.started_at = self._clock()
                         deployment.last_error = None
                         self._transition(record, S.READY)
                     return
                 last_reason = reason or last_reason
+                if not wrong_model(reason) and port_watchdog.stalled(
+                    record.startup_complete_at, self._clock()
+                ):
+                    self._fail_bound_port(record)
+                    return
                 # The runtime saying it died. A solo launch execs the serve
                 # command inside a container that sleeps forever, so the
                 # container check below is False only when the whole workload
@@ -2459,6 +2486,42 @@ class DeploymentManager:
                 ),
                 post_mortem=True,
             )
+
+    def _pre_ready_checks(self, record: _Record, url: str) -> str | None:
+        """A reason to refuse READY, or None. See launch/checks/ready.py."""
+        deployment = record.deployment
+        with self._lock:
+            lines = list(record.log_lines)
+
+        def degraded(detail: str) -> None:
+            logger.warning("%s: %s", deployment.deployment_id, detail)
+            self.bus.emit(
+                ev.INTERCONNECT_DEGRADED, deployment_id=deployment.deployment_id,
+                served_name=deployment.served_name, detail=detail,
+            )
+
+        return ready_checks.refusal(
+            canary=self._canary if deployment.modality is Modality.TEXT else None,
+            post=canary_check.http_post(
+                backend_origin(url), api_key=_key_kw(record).get("api_key")
+            ),
+            model=deployment.served_name, hosts=len(record.hosts or ()), log_lines=lines,
+            scrub=lambda text: _scrub_key(record, text), on_degraded=degraded,
+        )
+
+    def _fail_bound_port(self, record: _Record) -> None:
+        """The engine said it was up and the port never answered. Stop the
+        containers FIRST, then fail: the restart path relaunches after its first backoff, and
+        a relaunch that starts before the old pair is gone collides with it.
+        No container-log post-mortem: the engine started fine, the cause is
+        already known, and the streamed log is archived by _fail_launch."""
+        since = self._clock() - (record.startup_complete_at or self._clock())
+        try:
+            if record.cluster_id:
+                self.adapter.stop(record.cluster_id, hosts=record.hosts)
+        except Exception:
+            logger.warning("could not stop %s after its port never bound", record.cluster_id, exc_info=True)
+        self._fail_launch(record, LaunchError(port_watchdog.explain(since), raw=""))
 
     def _fail_launch(
         self, record: _Record, exc: LaunchError, *, post_mortem: bool = False

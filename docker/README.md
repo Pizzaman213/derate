@@ -426,6 +426,29 @@ these Dockerfiles over its local `sparkrun-eugr-vllm:latest` and tags the
 result with the ghcr name locally. What a launch actually ran is recorded on
 the deployment as `image` and the resolved `image_id`.
 
+### Bumping the base image
+
+`.github/workflows/vllm-freshness.yml` compares the digest both Dockerfiles pin
+with what the registry serves for `:latest`, weekly, and keeps one issue up to
+date (opened while the registry is ahead, closed when the pin catches up).
+`tests/unit/test_vllm_freshness.py` fails the suite if the two Dockerfiles ever
+pin different digests. Neither says whether a newer image is safe to move to;
+that needs the arm64 image, so it is run by hand on a Spark:
+
+1. Change `ARG BASE` in **both** `audio.Dockerfile` and `tts.Dockerfile` to the
+   new digest (`python3 .github/scripts/vllm_freshness.py` prints a report
+   that includes it; it needs Docker and network, and exits 1 when the
+   registry is ahead, 2 when it cannot decide).
+2. Rebuild both images on the Spark and read the engine's version in the new
+   one: `docker run --rm --entrypoint vllm <image> --version`.
+3. `python3 -m tests.model_sweep --arch` -- `VLLM_ARCHITECTURES` against the new
+   image's registry, in both directions.
+4. Re-run the flag-catalogue probe (`launch/engines/flagcatalog.py`) and
+   compare it with `launch/engines/vllm.py`; the `VLLM_KV_CACHE_DTYPES` and
+   parser lists are read off the image and have drifted before.
+5. Recalibrate anything keyed by the image (NCCL records, speculative
+   measurements): they MISS on a new image by design, so nothing stale is used.
+
 The install is `transformers>=4.57,<6` (pinned to a major because these
 checkpoints ship their architecture as remote code, written against one),
 `soundfile>=0.12`, `scipy>=1.11`, fastapi and uvicorn, followed by a build-time
