@@ -134,8 +134,8 @@ exists to keep off the screen.
 
 ## `keyshape.ts`
 
-Two predicates. `looksLikeSecret` is nine conservative patterns — `sk-or-v1-`,
-`sk-ant-`, `sk-proj-`, `sk-`, `gsk_`, `hf_`, `AIza`, `bearer <tail>`, an
+Two predicates. `looksLikeSecret` is ten conservative patterns — `sk-or-v1-`,
+`sk-ant-`, `sk-proj-`, `sk-`, `gsk_`, `nvapi-`, `hf_`, `AIza`, `bearer <tail>`, an
 `api_key=`/`access_token=` assignment — plus a shape rule: 32+ contiguous
 `[A-Za-z0-9_-]` mixing case and digits. `looksLikeRefName` is its exact inverse,
 with an empty string allowed and 128 characters as the ceiling.

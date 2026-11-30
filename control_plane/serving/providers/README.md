@@ -1,7 +1,7 @@
 # Providers (Agent I)
 
 Remote OpenAI-compatible upstreams as first-class route targets, alongside local
-deployments. OpenRouter, OpenAI, Together, Groq, an Ollama box on the LAN, or
+deployments. OpenRouter, OpenAI, Together, Groq, NVIDIA NIM, an Ollama box on the LAN, or
 anything with a base URL and a bearer token.
 
 The point is not to be a proxy service. The point is that the cluster is the

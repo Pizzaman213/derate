@@ -18,6 +18,7 @@ const KEY_PATTERNS: RegExp[] = [
   /\bsk-proj-[A-Za-z0-9_-]{16,}/,
   /\bsk-[A-Za-z0-9_-]{20,}/,
   /\bgsk_[A-Za-z0-9_-]{20,}/,
+  /\bnvapi-[A-Za-z0-9_-]{20,}/,
   /\bhf_[A-Za-z0-9]{20,}/,
   /\bAIza[A-Za-z0-9_-]{20,}/,
   /\bbearer\s+[A-Za-z0-9._-]{20,}/i,
