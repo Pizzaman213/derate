@@ -1,5 +1,5 @@
 // The four fields the composer sends nothing for today, even though the
-// gateway proxies all of them untouched (`control_plane/gateway/openai_api.py`
+// gateway proxies all of them untouched (`control_plane/serving/gateway/openai_api.py`
 // rewrites only `model` before forwarding the body). This is therefore almost
 // entirely frontend plumbing: the values live here as strings -- the natural
 // shape for a controlled text/number input mid-edit -- and are only parsed

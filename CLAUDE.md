@@ -148,34 +148,53 @@ verifier rather than a screen.
 ## Layout
 
 ```
+control_plane/ is five domain folders, a frozen contracts/ and node.py. A
+package's folder says what it is for; a filename that is unique today stays unique.
+
+control_plane/node.py      the real entry point: one process, role at runtime
 control_plane/contracts/   frozen. Change these in one place, announced, never
                            to unblock yourself -- the README calls this out as
                            the project's one failure mode.
-control_plane/registry/    node agent, discovery, join, health, telemetry
-control_plane/links/       measured interconnect bandwidth
-control_plane/resolver/    HuggingFace id -> ModelShape, quantization table
-control_plane/fit/         the blocking out-of-memory gate
-control_plane/planner/     TP/PP/EP from measured facts
-control_plane/deploy/      sparkrun adapter, lifecycle
-control_plane/gateway/     the one HTTP surface: /v1, /api, and the built UI.
-                           authz.py is the credential gate: a session on /api,
-                           a derate- key on /v1, everything else open by name.
-control_plane/auth/        admins (argon2id), sessions, login lockout, audit log
-control_plane/keys/        orgs and derate- API keys; keys/format.py is the key shape
-control_plane/limits/      30-day cycle counters, rpm/tpm/concurrency windows,
-                           per-request caps, local model pricing (limits.db)
-control_plane/providers/   remote upstreams as route targets
-control_plane/runtimes/    the inference servers derate ships itself. Runs
+control_plane/core/        stdlib-only leaf helpers every package imports:
+                           paths (data_dir, logs_dir), fsutil, envspec, version,
+                           update, humanize, netliteral, procmatch, and
+  redaction.py             the key scrubber, standard library only. It lives
+                           outside providers/ on purpose: every node needs it
+                           and the worker path may not import that package.
+                           providers/state/secrets.py re-exports all of it.
+  logfiles.py              node.log and proxy.log, in one folder
+control_plane/cluster/     the machines and the wire
+  registry/                node agent, discovery, join, health, per-node sampling
+  inventory/               what models this cluster knows about, merged once
+  links/                   measured interconnect bandwidth
+  telemetry/               the journal, the archive, retention
+  alerts.py                what is wrong right now, folded from events
+control_plane/models/      what to run and how
+  resolver/                HuggingFace id -> ModelShape, quantization table
+  fit/                     the blocking out-of-memory gate
+  planner/                 TP/PP/EP from measured facts
+  deploy/                  sparkrun adapter, lifecycle
+  engines/                 the inference engines derate can launch, one module each
+  runtimes/                the inference servers derate ships itself. Runs
                            INSIDE a model container (docker/tts.Dockerfile),
                            never in the node image: torch and transformers are
                            its dependencies and neither is in requirements.txt.
                            Nothing else in control_plane/ imports it.
-control_plane/redaction.py the key scrubber, standard library only. It lives
-                           outside providers/ on purpose: every node needs it
-                           and the worker path may not import that package.
-                           providers/secrets.py re-exports all of it.
-control_plane/logfiles.py  node.log and proxy.log, in one folder
-control_plane/node.py      the real entry point: one process, role at runtime
+  bench/                   measured records and what produces them:
+                           measurements, metrics_scrape, head_scan,
+                           computeprobe, and the prompt sets in bench_data/
+control_plane/access/      who may call
+  auth/                    admins (argon2id), sessions, login lockout, audit log
+  keys/                    orgs and derate- API keys; keys/format.py is the key shape
+  limits/                  30-day cycle counters, rpm/tpm/concurrency windows,
+                           per-request caps, local model pricing (limits.db)
+  auditlog.py, forensics.py  the audit mirror/sink, and the one-timeline reader
+                           (`python3 -m control_plane.access.forensics`)
+control_plane/serving/     the HTTP surface
+  gateway/                 the one HTTP surface: /v1, /api, and the built UI.
+                           authz.py is the credential gate: a session on /api,
+                           a derate- key on /v1, everything else open by name.
+  providers/               remote upstreams as route targets
 ui/                        the screen. See ui/README.md, which is thorough.
 tests/                     the suite is tests/unit/; everything beside it is not
                            collected -- the sweeps, fixtures/, resolver_data/, and
@@ -428,8 +447,8 @@ verdict.
 
 **Acceptance is measured, not assumed, and the range stays.**
 `python3 -m tests.spec_sweep` launches, drives three prompt sets from
-`control_plane/bench_data/`, and reads vLLM's own `vllm:spec_decode_*` counters through
-`control_plane/metrics_scrape.py`. The image exports
+`control_plane/models/bench/bench_data/`, and reads vLLM's own `vllm:spec_decode_*` counters through
+`control_plane/models/bench/metrics_scrape.py`. The image exports
 `num_accepted_tokens_per_pos`, which is CUMULATIVE acceptance per draft
 position (vLLM's own dashboard divides it by `num_drafts`) -- so one launch at
 k=10 answers for every k below it and `speculative_best_k` solves the curve
@@ -734,7 +753,7 @@ plugin does exactly this for exactly this reason.
 **sparkrun ships a real `llama-cpp` plugin, so this one is not a borrow.**
 Unlike `tts`, which sets `sparkrun_runtime="vllm"` because sparkrun has never
 heard of it, sparkrun's own `runtimes/llama_cpp.py` (that path is in ITS
-package, not derate's -- `control_plane/runtimes/` holds only `tts.py`)
+package, not derate's -- `control_plane/models/runtimes/` holds only `tts.py`)
 exists with `runtime_name = "llama-cpp"`, renders the recipe's `command:`
 verbatim, and resolves the GGUF into the
 container cache -- rewriting `-hf <repo>` to `-m <path>` on the way, which is
@@ -883,14 +902,14 @@ deliberate and commented: `fsutil` tests `hasattr(os, "fchmod")`, and `procs.py`
 refuses the kill verb off POSIX because `os.kill` there terminates what it is
 asked to probe.
 
-**`/data` is not a default any more.** `control_plane/paths.py::data_dir()` is
+**`/data` is not a default any more.** `control_plane/core/paths.py::data_dir()` is
 the single resolver: `DERATE_DATA_DIR`, else `/data` when writable, else the
 platform's application-state directory. Eleven modules used to re-type the
 fallback, and off Linux every one of them failed into a `log.warning` — which
 added up to a coordinator that regenerated its cluster token on every restart.
 
 **The logs are one folder, and `proxy.log` is not a grep of `node.log`.**
-`control_plane/logfiles.py` writes both into `paths.py::logs_dir()` --
+`control_plane/core/logfiles.py` writes both into `paths.py::logs_dir()` --
 `DERATE_LOG_DIR`, else `<project root>/logs`, next to the code rather than
 under `data_dir()` like everything else in `paths.py`. In the image that root
 is `/opt/derate`, which is a layer and *not* the `derate:/data` volume, so a
@@ -907,7 +926,7 @@ handler, not on a logger, because the loggers it covers are `gateway.*` and a
 vendor.
 
 **`tts` is a runtime like the other two, and its architecture list is a claim
-about `control_plane/runtimes/tts.py`.** A name belongs in
+about `control_plane/models/runtimes/tts.py`.** A name belongs in
 `TTS_ARCHITECTURES` once somebody has run that checkpoint through that server,
 never because the model card says TTS -- the server calls exactly
 `processor(...)`, `generate() -> codes`, `decode_audio(codes)`, and a

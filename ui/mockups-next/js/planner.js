@@ -4,7 +4,7 @@
    generated onclick= in this file resolves against global scope and
    module scope would break all twelve of them. */
 // ---------- launch command ----------
-// Mirrors _VLLM_COMMAND / _SGLANG_COMMAND in control_plane/deploy/flags.py.
+// Mirrors _VLLM_COMMAND / _SGLANG_COMMAND in control_plane/models/deploy/flags.py.
 // derate synthesizes a recipe per deployment whose command template
 // references every knob, because a sparkrun flag the template does not mention
 // is a SILENT no-op -- accepted, exit 0, and the setting never applied. Extra

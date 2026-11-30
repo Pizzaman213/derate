@@ -18,11 +18,11 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.gateway import GatewayDeps, GatewaySettings, create_app
-from control_plane.registry import NodeAgent, NodeNotFound
-from control_plane.registry.agent import create_agent_app
-from control_plane.registry.labels import MAX_LABEL_LEN, normalize_label
-from control_plane.registry.reach import (
+from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from control_plane.cluster.registry import NodeAgent, NodeNotFound
+from control_plane.cluster.registry.agent import create_agent_app
+from control_plane.cluster.registry.labels import MAX_LABEL_LEN, normalize_label
+from control_plane.cluster.registry.reach import (
     ReachLeg,
     UnusableTarget,
     dial,
@@ -30,7 +30,7 @@ from control_plane.registry.reach import (
     unknown_leg,
     validate_target,
 )
-from control_plane.registry.stub import StubRegistry
+from control_plane.cluster.registry.stub import StubRegistry
 from tests.fixtures import SPARK_01
 
 

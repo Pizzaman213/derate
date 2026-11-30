@@ -103,14 +103,14 @@ the voice-cloned path occasionally collapses -- ending after a couple of frames
 instead of speaking the sentence. Phase 0 needs only the tokenizer and runs in
 under a second; phases 1-5 load the full checkpoint through the same
 `AutoProcessor`/`AutoModel.from_pretrained(..., trust_remote_code=True)` call
-`control_plane.runtimes.tts.SpeechEngine.load()` makes, and never touch this
+`control_plane.models.runtimes.tts.SpeechEngine.load()` makes, and never touch this
 project's HTTP surface. Phase 6 (`--phase 6 --trials 30`, opt-in and slow) calls
 the real `SpeechEngine.synthesize()`.
 
 It ruled out a codec bug, a reference-length-accounting bug and a
 prompt-position bug; found and fixed a separate real defect -- an unregistered
 `<|speaker:0|>` tag fragmenting into garbage tokens on every conditioned prompt,
-now `_patch_reference_text_tag` in `control_plane/runtimes/tts.py`; and via a
+now `_patch_reference_text_tag` in `control_plane/models/runtimes/tts.py`; and via a
 39-trial sweep established that the collapse is rare and sentence-dependent
 rather than a broken prompt. The default `--max-new-tokens 32` is a sanity
 budget, not a reproduction: pass 512 for numbers comparable to a deployment.

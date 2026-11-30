@@ -115,7 +115,7 @@ image pull, the download, the compile and the graph capture all still report
 `null`, because nothing reports a denominator for any of them, and a bar
 filling at an invented rate is the thing this project refuses to ship.
 
-The phase vocabulary is the server's (`control_plane/deploy/progress.py`); the
+The phase vocabulary is the server's (`control_plane/models/deploy/progress.py`); the
 words on screen are `src/state/launchPhase.ts`, which the rail and the setup
 wizard share so they cannot drift into two ladders again.
 
@@ -286,7 +286,7 @@ means "you pick", and clearing the box types 0.
 
 **The coordinator has to answer a deep path with `index.html`.** Nothing exists
 on disk under `/models/meta-llama/Llama-3.1-8B`; the router in the page reads
-the path itself. `_UIStatics.get_response` in `control_plane/gateway/app.py`
+the path itself. `_UIStatics.get_response` in `control_plane/serving/gateway/app.py`
 does that, and deliberately does *not* do it for `/api`, `/v1` or a missing
 hashed asset. Break that and the links work exactly once -- for the person who
 never reloads. Vite's dev server does the same by default.
@@ -837,7 +837,7 @@ classic scripts and deliberately not ES modules, because every generated
 
 ## The seam with the coordinator
 
-`dist/` is the only artefact this folder ships. `control_plane/gateway/app.py`
+`dist/` is the only artefact this folder ships. `control_plane/serving/gateway/app.py`
 mounts it last, at `/`, from `settings.ui_dir` (`DERATE_UI_DIR`) -- last because
 Starlette matches in registration order and a mount at `/` shadows every router
 registered below it. The mount reads the directory per request, so a rebuild

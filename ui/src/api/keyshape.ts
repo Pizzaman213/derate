@@ -1,6 +1,6 @@
 // What a provider credential looks like, as two predicates.
 //
-// A port of control_plane/providers/state/secrets.py `looks_like_secret`. It lives
+// A port of control_plane/serving/providers/state/secrets.py `looks_like_secret`. It lives
 // beside redact.ts because that is one of its two callers -- the other is the
 // add-provider field in tabs/settings/keyfield.ts, which re-exports it -- and
 // because api/ must not import from tabs/.

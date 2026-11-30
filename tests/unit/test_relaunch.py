@@ -23,8 +23,8 @@ from control_plane.contracts import (
     SpeculativeSpec,
     Verdict,
 )
-from control_plane.deploy.relaunch import launch_request_from
-from control_plane.gateway.internal_api import (
+from control_plane.models.deploy.relaunch import launch_request_from
+from control_plane.serving.gateway.internal_api import (
     _parse_degrees,
     _parse_engine_options,
     _parse_node_ids,

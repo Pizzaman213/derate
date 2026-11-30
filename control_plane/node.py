@@ -18,7 +18,7 @@ A coordinator additionally:
    deployments, providers -- with ``strict=True`` so a missing wire is a
    startup crash, never a silent stub (the day-0 failure mode this package
    exists to close, audit C-1).
-4. Serves the real gateway (``control_plane.gateway.app.create_app``) on
+4. Serves the real gateway (``control_plane.serving.gateway.app.create_app``) on
    ``config.coordinator_port``, passing it ``runtime.identity.cluster_id``
    (never the settings default) and ``runtime.telemetry`` -- the one
    Telemetry bundle ``start_node`` already opened for this process, not a
@@ -31,10 +31,10 @@ the gateway server listens on a second socket too -- the edge cloudflared is
 pointed at -- under the same app and one lifespan; ``gateway/authz.py`` tells
 the two apart per connection from ``scope["server"]``.
 
-The worker path must stay light: nothing from ``control_plane.gateway``,
-``control_plane.deploy``, ``control_plane.providers``, ``control_plane.fit``,
-``control_plane.planner``, ``control_plane.links`` or
-``control_plane.resolver`` is imported unless this process is the
+The worker path must stay light: nothing from ``control_plane.serving.gateway``,
+``control_plane.models.deploy``, ``control_plane.serving.providers``, ``control_plane.models.fit``,
+``control_plane.models.planner``, ``control_plane.cluster.links`` or
+``control_plane.models.resolver`` is imported unless this process is the
 coordinator. Every one of those imports lives inside :func:`build_gateway_deps`
 or :func:`_serve_coordinator`, never at module scope.
 """
@@ -53,10 +53,10 @@ from typing import Callable
 
 import uvicorn
 
-from control_plane import logfiles
-from control_plane.redaction import Redactor, SecretRedactingFilter
-from control_plane.registry import NodeRuntime, RegistryConfig, start_node
-from control_plane.registry.config import ROLE_COORDINATOR
+from control_plane.core import logfiles
+from control_plane.core.redaction import Redactor, SecretRedactingFilter
+from control_plane.cluster.registry import NodeRuntime, RegistryConfig, start_node
+from control_plane.cluster.registry.config import ROLE_COORDINATOR
 
 log = logging.getLogger("control_plane.node")
 
@@ -71,21 +71,21 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
 
     ``strict=True`` on the returned deps: ``GatewayDeps.__post_init__`` raises
     if any port is missing rather than silently backfilling
-    ``control_plane.gateway.stubs`` fixtures. That silent backfill on a real
+    ``control_plane.serving.gateway.stubs`` fixtures. That silent backfill on a real
     deployment is audit C-1 -- a stub surface wearing a real gateway's
     clothes -- so it must never be reachable from this composition root.
     """
-    from control_plane.deploy.manager import DeploymentManager
-    from control_plane.fit.calculator import FitCalculator
-    from control_plane.gateway.deps import GatewayDeps
-    from control_plane.gateway.settings import GatewaySettings
-    from control_plane.links.service import LinkService
-    from control_plane.planner.planner import Planner
-    from control_plane.providers.service import ProviderService
-    from control_plane.deploy.flags import RUNTIMES as RUNTIME_SPECS
-    from control_plane.deploy.recipes import container_image
-    from control_plane.resolver import imageprobe
-    from control_plane.resolver.resolver import ModelResolver
+    from control_plane.models.deploy.manager import DeploymentManager
+    from control_plane.models.fit.calculator import FitCalculator
+    from control_plane.serving.gateway.deps import GatewayDeps
+    from control_plane.serving.gateway.settings import GatewaySettings
+    from control_plane.cluster.links.service import LinkService
+    from control_plane.models.planner.planner import Planner
+    from control_plane.serving.providers.service import ProviderService
+    from control_plane.models.deploy.flags import RUNTIMES as RUNTIME_SPECS
+    from control_plane.models.deploy.recipes import container_image
+    from control_plane.models.resolver import imageprobe
+    from control_plane.models.resolver.resolver import ModelResolver
 
     registry = runtime.registry
     if registry is None:
@@ -112,7 +112,7 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
     # Never Planner(fit=FitCalculator()): the planner's fit argument is its
     # own FitHelpers protocol (min_nodes_required/kv_bytes_per_token), which
     # FitCalculator does not implement. The no-arg default resolves to
-    # control_plane.fit's module-level helpers when they exist.
+    # control_plane.models.fit's module-level helpers when they exist.
     planner = Planner()
     deployments = DeploymentManager(registry=registry, state_dir=config.data_dir)
     providers = ProviderService(data_path=config.data_dir)
@@ -200,7 +200,7 @@ def _quiet_websocket_chatter() -> None:
 
 
 def _config(app, *, host: str, port: int) -> uvicorn.Config:
-    from control_plane.gateway.settings import uvicorn_proxy_kwargs
+    from control_plane.serving.gateway.settings import uvicorn_proxy_kwargs
 
     _quiet_websocket_chatter()
     # access_log=False: gateway.access (authz.on_request_done) is the access
@@ -339,7 +339,7 @@ def _is_loopback_host(host: str) -> bool:
 
 async def _serve_coordinator(runtime: NodeRuntime, config: RegistryConfig) -> None:
     """Worker duties, plus the real gateway on the coordinator port."""
-    from control_plane.gateway.app import create_app
+    from control_plane.serving.gateway.app import create_app
 
     deps = build_gateway_deps(runtime, config)
     # runtime.telemetry is the one Telemetry bundle start_node already built

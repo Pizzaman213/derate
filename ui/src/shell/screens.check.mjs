@@ -94,13 +94,13 @@ const someKey = Array.isArray(keys) ? (keys.find((k) => !k.is_admin_key) ?? keys
 const secretScan = (text) =>
   JSON.parse(execFileSync('python3', ['-c', [
     'import json, sys',
-    'from control_plane.providers.state.secrets import Redactor, SecretStore',
+    'from control_plane.serving.providers.state.secrets import Redactor, SecretStore',
     'store = SecretStore()',
     'values = [v for v in store._load_file().values() if v]',
     'values += [v for k, v in __import__("os").environ.items() if k.endswith("_API_KEY") and v]',
     // The ChatGPT sign-in tokens live in oauth.json, not secrets.json.
-    'from control_plane.paths import data_dir',
-    'from control_plane.providers.state.oauth_store import OAuthStore',
+    'from control_plane.core.paths import data_dir',
+    'from control_plane.serving.providers.state.oauth_store import OAuthStore',
     'values += [v for v in OAuthStore(data_dir() / "oauth.json", redactor=Redactor()).token_values() if v]',
     'r = Redactor()',
     '[r.remember(v) for v in values]',

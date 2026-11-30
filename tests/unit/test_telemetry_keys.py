@@ -16,11 +16,11 @@ import pytest
 
 from control_plane.contracts import telemetry as contract
 from control_plane.contracts.telemetry import USAGE_GROUP_BY, FieldError
-from control_plane.telemetry import query, retention
-from control_plane.telemetry.archive import Archive
-from control_plane.telemetry.engine_metrics import EngineMetricsPoller, SpecSample
-from control_plane.telemetry.hist import Hist, merged
-from control_plane.telemetry.records import (
+from control_plane.cluster.telemetry import query, retention
+from control_plane.cluster.telemetry.archive import Archive
+from control_plane.cluster.telemetry.engine_metrics import EngineMetricsPoller, SpecSample
+from control_plane.cluster.telemetry.hist import Hist, merged
+from control_plane.cluster.telemetry.records import (
     REQUEST_RECORD_FIELDS,
     RequestRecord,
     RequestTrace,
@@ -550,7 +550,7 @@ def test_a_hostile_position_label_is_bounded():
     """One line from a worker used to allocate a list as long as its label."""
     import time
 
-    from control_plane.telemetry.engine_metrics import MAX_SPEC_POSITIONS, parse_spec
+    from control_plane.cluster.telemetry.engine_metrics import MAX_SPEC_POSITIONS, parse_spec
 
     text = (
         'vllm:spec_decode_num_accepted_tokens_per_pos_total{position="0"} 3\n'

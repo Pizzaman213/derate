@@ -1,5 +1,5 @@
 // The gateway answers /api only to an admin session and /v1 only to a `derate-`
-// API key (control_plane/gateway/authz.py). Every verifier that talks to a
+// API key (control_plane/serving/gateway/authz.py). Every verifier that talks to a
 // live coordinator imports this file for its side effect: it logs in once as
 // $DERATE_CHECK_ADMIN_USER and wraps `globalThis.fetch` so a request to
 // $DERATE_CHECK_ORIGIN carries the session cookie on /api and

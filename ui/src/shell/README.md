@@ -185,7 +185,7 @@ than of an animation mid-stride:
 
 **The secret scan runs the server's own `Redactor`, not a shape heuristic.**
 `secretScan()` shells `python3` into the repo root, loads
-`control_plane.providers.state.secrets`, primes a `Redactor` with every value in the
+`control_plane.serving.providers.state.secrets`, primes a `Redactor` with every value in the
 real `SecretStore` plus every `*_API_KEY` in the environment, and asks
 `contains_secret(document.body.innerText)`. The first cut used
 `looks_like_secret()` on every long word and flagged

@@ -213,7 +213,7 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
 # 40 MB re-fetched through QEMU for arm64 to record a twelve-character string.
 # At the end it invalidates nothing but itself.
 #
-# Empty on a plain `docker build`, which is honest: control_plane/version.py
+# Empty on a plain `docker build`, which is honest: control_plane/core/version.py
 # renders that as "an unidentified build" rather than inventing one.
 # docker/build.sh passes it, and so does .github/workflows/publish-image.yml --
 # .dockerignore drops .git, so an unstamped image has no second source to fall
@@ -225,7 +225,7 @@ LABEL org.opencontainers.image.title="derate/node" \
       org.opencontainers.image.source="https://github.com/Pizzaman213/derate" \
       org.opencontainers.image.revision="${DERATE_BUILD}"
 
-# Read by control_plane.version.build_id() and reported on /agent/profile and
+# Read by control_plane.core.version.build_id() and reported on /agent/profile and
 # /agent/health, so a node running an old image can be told apart from a node
 # whose hardware genuinely cannot be identified. Those two used to render
 # identically, which is how a working Raspberry Pi came to read as a fault.

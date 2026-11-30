@@ -1600,7 +1600,7 @@ export interface SpeculativeCounters {
 }
 
 /** One standing condition: something that is wrong right now, not something
- *  that happened. See `control_plane/alerts.py` for the fold and for why this
+ *  that happened. See `control_plane/cluster/alerts.py` for the fold and for why this
  *  is a separate surface from `/api/history/events`. */
 export interface Alert {
   key: string
@@ -1726,7 +1726,7 @@ export interface ServedModel {
 /** The containers `POST /v1/audio/speech` will encode into.
  *
  *  libsndfile's list, which is the tts runtime's whole encoder
- *  (`control_plane/runtimes/tts.py::FORMATS`). `aac` is deliberately absent
+ *  (`control_plane/models/runtimes/tts.py::FORMATS`). `aac` is deliberately absent
  *  rather than offered and refused: libsndfile cannot write it, and a client
  *  that asked for AAC and got MP3 under `Content-Type: audio/aac` fails
  *  somewhere much further away than here. A provider that accepts `aac` will
@@ -2657,7 +2657,7 @@ export interface CacheClearResult {
 //
 // `GET /api/history/{nodes,requests,events,logs}`. These routes shipped with
 // the durable-telemetry package and had no client at all until the node sheet
-// grew charts; `control_plane/telemetry/query.py` is the shape below.
+// grew charts; `control_plane/cluster/telemetry/query.py` is the shape below.
 //
 // Two things about them drive every type here. First, the SAME route answers
 // with raw columns or rolled-up columns depending on how wide the window is
@@ -2901,7 +2901,7 @@ export interface LaunchActivity {
   /** Which slow step it is on: 'preparing' | 'downloading' | 'loading' |
    *  'starting'. Null before anything has been read, and deliberately not
    *  narrowed to a union here -- the server owns this vocabulary
-   *  (control_plane/deploy/progress.py) and a UI that fails to compile
+   *  (control_plane/models/deploy/progress.py) and a UI that fails to compile
    *  against a phase it has not heard of would be worse than one that shows
    *  the sentence and no tick. */
   phase: string | null
@@ -2944,7 +2944,7 @@ export interface DeploymentLogs {
   lines: string[]
   /** `archive` and `snapshot` are both a one-time read of a file on disk
    *  rather than a live source, same as `read` -- see
-   *  `control_plane/deploy/manager.py::log_tail` for what puts a deployment
+   *  `control_plane/models/deploy/manager.py::log_tail` for what puts a deployment
    *  in each one. */
   source: 'buffer' | 'archive' | 'snapshot' | 'read' | 'none' | 'unavailable'
   cluster_id?: string | null
@@ -2952,7 +2952,7 @@ export interface DeploymentLogs {
 
 /** `GET /api/nodes/{id}/logs`. A tail of `node.log` or `proxy.log` -- the
  *  control plane's own process log on that machine, written by
- *  `control_plane/logfiles.py` -- not a deployment's serving log
+ *  `control_plane/core/logfiles.py` -- not a deployment's serving log
  *  (`DeploymentLogs` above) and not the structured, queryable archive
  *  (`HistoryEnvelope`). `available: false` means the file does not exist yet
  *  or could not be read, with `reason` saying which, verbatim. `truncated`

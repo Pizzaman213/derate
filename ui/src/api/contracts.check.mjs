@@ -114,7 +114,7 @@ function setLiteral(source, name) {
 
 const rows = readFileSync(join(here, '..', 'tabs', 'models', 'rows.ts'), 'utf8')
 check(
-  'rows.ts TERMINAL mirrors control_plane.deploy.fsm.TERMINAL',
+  'rows.ts TERMINAL mirrors control_plane.models.deploy.fsm.TERMINAL',
   setLiteral(rows, 'TERMINAL'),
   manifest.derived.deployment_terminal_states.value,
 )
@@ -144,7 +144,7 @@ const expected = JSON.parse(
       '-c',
       [
         'import json, sys, types',
-        'from control_plane.gateway.internal_api import _plan_label',
+        'from control_plane.serving.gateway.internal_api import _plan_label',
         'cases = json.load(sys.stdin)',
         'print(json.dumps([_plan_label(types.SimpleNamespace(**c)) for c in cases]))',
       ].join('\n'),

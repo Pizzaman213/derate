@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from control_plane.deploy.flags import VLLM_KV_CACHE_DTYPES
-from control_plane.engines import vllm
-from control_plane.engines.flagcatalog import (
+from control_plane.models.deploy.flags import VLLM_KV_CACHE_DTYPES
+from control_plane.models.engines import vllm
+from control_plane.models.engines.flagcatalog import (
     Catalogue,
     flag_name,
     flag_refusal,

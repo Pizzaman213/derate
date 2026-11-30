@@ -4,7 +4,7 @@
  *  rail's activity rows -- and before this file they drew two different ones,
  *  because the wizard inferred its phases from bytes appearing on disk and the
  *  rail had nothing to draw at all. The server reads them now
- *  (`control_plane/deploy/progress.py`), off sparkrun's output and the
+ *  (`control_plane/models/deploy/progress.py`), off sparkrun's output and the
  *  backend's own log, and owns the vocabulary and its order. What lives here
  *  is the half a person reads.
  *

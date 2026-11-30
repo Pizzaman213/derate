@@ -33,7 +33,7 @@ from control_plane.contracts.auth import (
     UsageActuals,
 )
 from control_plane.contracts.telemetry import CostBasis
-from control_plane.limits import (
+from control_plane.access.limits import (
     LimitKind,
     LimitService,
     PricingStore,
@@ -42,7 +42,7 @@ from control_plane.limits import (
     kind_of,
     parse_limit_type,
 )
-from control_plane.limits.cycle import CYCLE_S
+from control_plane.access.limits.cycle import CYCLE_S
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMIT_SET = json.loads((ROOT / ".omp/work/auth-keys/sets/limit_types.json").read_text())["members"]
@@ -702,7 +702,7 @@ def test_settle_never_raises_when_the_store_fails_and_still_frees_the_slot(h, ca
     conn.execute("DROP TABLE cycle_counters")
     conn.commit()
     conn.close()
-    with caplog.at_level("ERROR", logger="control_plane.limits"):
+    with caplog.at_level("ERROR", logger="control_plane.access.limits"):
         h.settle(res, prompt=1, completion=1)
     assert "was not counted" in caplog.text
     assert h.check()[0].allowed

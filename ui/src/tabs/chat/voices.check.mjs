@@ -10,7 +10,7 @@
 // Two classes of bug live here, and `tsc` sees neither.
 //
 //   1. `SPEECH_FORMATS` is a copy of a Python dict. The format list in
-//      `api/types.ts` and `FORMATS` in `control_plane/runtimes/tts.py` are the
+//      `api/types.ts` and `FORMATS` in `control_plane/models/runtimes/tts.py` are the
 //      same fact in two languages, and nothing in either build compares them.
 //      An option the server refuses is a dropdown entry that always 400s.
 //
@@ -43,7 +43,7 @@ const get = async (p) => {
 // ── 1. The format list against the server that has to accept it ──────────────
 
 const ttsSource = readFileSync(
-  fileURLToPath(new URL('../../../../control_plane/runtimes/tts.py', import.meta.url)),
+  fileURLToPath(new URL('../../../../control_plane/models/runtimes/tts.py', import.meta.url)),
   'utf8',
 )
 // The `FORMATS: dict[str, AudioFormat] = { ... }` block, keys only.

@@ -21,7 +21,7 @@ const MINTED_REF_SUFFIX = '_API_KEY'
 const MAX_REF_LEN = 64
 
 /** The secrets.json name a pasted key is stored under for this provider.
- *  Mirrors `minted_ref` in control_plane/providers/service.py. */
+ *  Mirrors `minted_ref` in control_plane/serving/providers/service.py. */
 export function mintedRef(providerId: string): string {
   const stem =
     providerId.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').toUpperCase() || 'PROVIDER'

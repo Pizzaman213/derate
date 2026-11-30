@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from control_plane.deploy.prefetch import Prefetcher
-from control_plane.registry import modelcache
+from control_plane.models.deploy.prefetch import Prefetcher
+from control_plane.cluster.registry import modelcache
 
 REPO = "acme/tiny"
 
@@ -64,7 +64,7 @@ def _wait(pred, timeout=15.0):
 def test_rate_and_eta_come_from_successive_ticks_and_pause_clears_them(tmp_path, monkeypatch):
     from collections import deque
 
-    import control_plane.deploy.prefetch as prefetch
+    import control_plane.models.deploy.prefetch as prefetch
 
     cache = tmp_path / "hub"
     cache.mkdir()
@@ -205,9 +205,9 @@ class _FakeRegistry:
 def test_download_routes_and_activity_rows(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from control_plane.deploy import prefetch
-    from control_plane.gateway import create_app, internal_api
-    from control_plane.resolver.hf import ModelInfo
+    from control_plane.models.deploy import prefetch
+    from control_plane.serving.gateway import create_app, internal_api
+    from control_plane.models.resolver.hf import ModelInfo
     from tests.unit.test_gateway import GIB, _pull_setup
 
     fake = _FakeRegistry()

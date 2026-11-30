@@ -14,14 +14,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from control_plane.contracts import DeploymentOrigin, DeploymentState as S  # noqa: E402
-from control_plane.deploy import events as ev  # noqa: E402
-from control_plane.deploy.adopt import (  # noqa: E402
+from control_plane.models.deploy import events as ev  # noqa: E402
+from control_plane.models.deploy.adopt import (  # noqa: E402
     cluster_id_from_container_name,
     parse_serve_command,
 )
-from control_plane.deploy.autoadopt import ContainerAutoAdopter  # noqa: E402
-from control_plane.deploy.manager import DeploymentManager  # noqa: E402
-from control_plane.procmatch import matches_deployment  # noqa: E402
+from control_plane.models.deploy.autoadopt import ContainerAutoAdopter  # noqa: E402
+from control_plane.models.deploy.manager import DeploymentManager  # noqa: E402
+from control_plane.core.procmatch import matches_deployment  # noqa: E402
 from tests import fixtures as fx  # noqa: E402
 
 VLLM_COMMAND = (
@@ -74,6 +74,28 @@ def test_a_tts_serve_command_parses_as_its_own_runtime():
     assert spec.model_id == "derate/audio8-tts-preview-0.6b"
     assert spec.served_name == "Audio8-TTS-Preview-0.6b"
     assert spec.port == 8090
+
+
+def test_a_tts_server_run_from_a_checkout_is_adopted_too():
+    """The image ships `control_plane.runtimes.tts`; the source tree has it at
+    `control_plane.models.runtimes.tts`. Both spellings are the same server."""
+    in_tree = TTS_COMMAND.replace("control_plane.runtimes.tts", "control_plane.models.runtimes.tts")
+    assert in_tree != TTS_COMMAND
+    spec = parse_serve_command(in_tree)
+    assert spec is not None
+    assert spec.runtime == "tts"
+
+
+def test_the_rendered_tts_command_names_the_module_the_image_ships():
+    """docker/tts.Dockerfile copies the runtime to the path the template runs.
+    If they drift, every tts launch clears every gate and dies at load."""
+    from pathlib import Path
+
+    from control_plane.models.deploy.flags import runtime_spec
+
+    dockerfile = (Path(__file__).resolve().parents[2] / "docker" / "tts.Dockerfile").read_text()
+    assert "/opt/derate/control_plane/runtimes/" in dockerfile
+    assert "python3 -m control_plane.runtimes.tts" in runtime_spec("tts").command_template
 
 
 def test_an_sglang_serve_command_reads_its_own_flag_names():

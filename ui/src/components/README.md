@@ -38,7 +38,7 @@ here — 22 modules take one or both. `Verbatim` is a `<p>` with
 `whiteSpace: 'pre-wrap'`, `fontWeight: 400` and `color: var(--ink)`, and no
 other behaviour: there is no truncation, no line clamp, no summary mode and no
 sentence-casing, so no call site can apply one by accident. The strings it
-carries are `control_plane/fit/`'s refusals and `control_plane/planner/`'s
+carries are `control_plane/models/fit/`'s refusals and `control_plane/models/planner/`'s
 reasons, which name the term that blew the budget and the specific change that
 would work. Shortening one does not tidy the screen; it deletes the sentence
 that says what to change.

@@ -17,7 +17,7 @@ import type { NodeStateDTO, TopologyNode } from '../api/types'
  *     the app is talking about is a worse bug than a duplicate name.
  */
 
-/** Mirrors `MAX_LABEL_LEN` in control_plane/registry/labels.py. Enforced there
+/** Mirrors `MAX_LABEL_LEN` in control_plane/cluster/registry/labels.py. Enforced there
  *  -- this only stops the field accepting what the gateway is going to refuse,
  *  so the rejection arrives as a full input rather than as an error message. */
 export const MAX_LABEL_LEN = 48

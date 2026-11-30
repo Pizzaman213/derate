@@ -80,7 +80,7 @@ export function deviceClassLabel(cls: string | undefined): string {
 
 /** The plan caption, spelled exactly as the server spells it.
  *
- *  A port of `control_plane/gateway/internal_api.py::_plan_label`, and it had
+ *  A port of `control_plane/serving/gateway/internal_api.py::_plan_label`, and it had
  *  drifted twice over: it never read `data_parallel`, and it joined with ' · '
  *  where the server joins with ' + '. The cluster floor plates render the
  *  server's own string (TopologyDeployment.plan) while every other screen

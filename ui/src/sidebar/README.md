@@ -145,7 +145,7 @@ stable ordering under moving numbers, and that `download:<pull_id>` and
 and React drops a duplicate-keyed row silently.
 
 **Both ends decline by default, by construction.**
-`control_plane/deploy/progress.py::_fraction` returns `None` unless a line
+`control_plane/models/deploy/progress.py::_fraction` returns `None` unless a line
 matched `_SHARDS_RE` or `_FETCHING_RE` — a count a program printed about its
 own work — and there is no fraction and no ETA at all for the image pull, the
 compile or the graph capture, because none of them reports a total.

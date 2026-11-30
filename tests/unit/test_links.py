@@ -16,7 +16,7 @@ import time
 import pytest
 
 from control_plane.contracts.hardware import LinkMeasurement
-from control_plane.links import (
+from control_plane.cluster.links import (
     IB_TO_NCCL_RATIO,
     AnnotatedLink,
     Endpoint,
@@ -29,15 +29,15 @@ from control_plane.links import (
     inspect_ports,
     pair_key,
 )
-from control_plane.links.measure import IbWriteBwMeasurer, TcpMeasurer
-from control_plane.links.parsers import (
+from control_plane.cluster.links.measure import IbWriteBwMeasurer, TcpMeasurer
+from control_plane.cluster.links.parsers import (
     parse_ib_lat,
     parse_ib_write_bw,
     parse_iperf3,
     parse_nccl_perf,
 )
-from control_plane.links.record import LinkAnnotation, annotate, from_json, to_json
-from control_plane.links.runner import CommandResult
+from control_plane.cluster.links.record import LinkAnnotation, annotate, from_json, to_json
+from control_plane.cluster.links.runner import CommandResult
 from tests.fixtures import LINK_SPARK_10G
 
 T0 = 1_788_912_000.0  # a fixed clock, so nothing here depends on wall time
@@ -522,8 +522,8 @@ def test_ib_scaling_note_is_honest_when_gdr_is_enabled(monkeypatch):
     """When GDR is on, the scaling note must not falsely claim a GDR-disabled path."""
     # When GDR enabled=True, the scaling note must be honest: it must not claim
     # to approximate "the GDR-disabled NCCL path" since we have evidence GDR is active.
-    import control_plane.links.measure as measure_module
-    from control_plane.links.gdr import GdrEvidence
+    import control_plane.cluster.links.measure as measure_module
+    from control_plane.cluster.links.gdr import GdrEvidence
 
     def mock_detect_gdr(nccl_output, runner):
         return GdrEvidence(enabled=True, source="test", detail="GDR enabled for test")
@@ -588,8 +588,8 @@ def test_the_bandwidth_estimate_survives_a_missing_ib_write_lat():
 
 
 def test_tcp_probe_labels_itself_as_an_upper_bound(monkeypatch):
-    monkeypatch.setattr("control_plane.links.measure.tcp_throughput_gbps", lambda *a, **k: 11.8)
-    monkeypatch.setattr("control_plane.links.measure.tcp_rtt_us", lambda *a, **k: 55.0)
+    monkeypatch.setattr("control_plane.cluster.links.measure.tcp_throughput_gbps", lambda *a, **k: 11.8)
+    monkeypatch.setattr("control_plane.cluster.links.measure.tcp_rtt_us", lambda *a, **k: 55.0)
     result = TcpMeasurer(FakeRunner(files=SYSFS_TWO_PORTS), clock=lambda: T0).measure(
         Endpoint("a", "h1", is_local=True), Endpoint("b", "h2")
     )
@@ -1067,7 +1067,7 @@ class FakeCollective:
 
     def __call__(self, *, image, sizes, master_addr, peer_host, iface=None,
                  env=None, **kw):
-        from control_plane.links.collective import CollectiveResult
+        from control_plane.cluster.links.collective import CollectiveResult
 
         env = env or {}
         key = tuple(sorted(env.items()))
@@ -1085,7 +1085,7 @@ class FakeCollective:
 
 
 def _calibrating_service(tmp_path, monkeypatch, fake, *, records=None):
-    from control_plane import measurements as M
+    from control_plane.models.bench import measurements as M
 
     monkeypatch.setattr(M, "nccl_records_dir", lambda: records or (tmp_path / "nccl"))
     return LinkService(
@@ -1101,7 +1101,7 @@ def _calibrating_service(tmp_path, monkeypatch, fake, *, records=None):
 def test_calibration_times_every_candidate_and_stores_a_row_per_size(tmp_path, monkeypatch):
     """The body of `calibrate`, which until now no test reached at all -- the
     only one that called it returned at the not-an-endpoint guard."""
-    from control_plane import measurements as M
+    from control_plane.models.bench import measurements as M
 
     D, B = M.DECODE_COLLECTIVE_BYTES, M.BULK_COLLECTIVE_BYTES
     fake = FakeCollective({
@@ -1128,7 +1128,7 @@ def test_calibration_times_every_candidate_and_stores_a_row_per_size(tmp_path, m
 def test_a_candidate_that_will_not_run_is_recorded_and_the_rest_continue(tmp_path, monkeypatch):
     """"Nobody tried" and "tried and the fabric refused" are different answers,
     and an absent record cannot tell them apart."""
-    from control_plane import measurements as M
+    from control_plane.models.bench import measurements as M
 
     D, B = M.DECODE_COLLECTIVE_BYTES, M.BULK_COLLECTIVE_BYTES
     fake = FakeCollective(
@@ -1150,7 +1150,7 @@ def test_a_default_that_cannot_run_stops_the_calibration(tmp_path, monkeypatch):
     """Every candidate is measured against the default. With no default there
     is nothing to be better than, so spending the fabric on the rest would
     produce rows nothing can read."""
-    from control_plane import measurements as M
+    from control_plane.models.bench import measurements as M
 
     fake = FakeCollective({}, fail={()})
     service = _calibrating_service(tmp_path, monkeypatch, fake)
@@ -1164,7 +1164,7 @@ def test_calibration_names_the_bootstrap_interface_when_it_can_find_one(tmp_path
     """NCCL picks its own out-of-band address otherwise, and on this estate it
     picked a stray /30 the coordinator could not route to and hung until the
     timeout -- which reads exactly like a fabric fault and is not one."""
-    from control_plane.links import collective
+    from control_plane.cluster.links import collective
 
     monkeypatch.setattr(collective, "local_interface_for", lambda addr: "enP7s7")
     fake = FakeCollective()
@@ -1177,7 +1177,7 @@ def test_a_measurement_of_an_unknown_pair_really_calibrates_it(tmp_path, monkeyp
     """End to end through the trigger, with the real `calibrate` rather than a
     stub for it -- the earlier trigger test monkeypatched the whole thing, so
     it proved the call happened and nothing about what the call did."""
-    from control_plane import measurements as M
+    from control_plane.models.bench import measurements as M
 
     D, B = M.DECODE_COLLECTIVE_BYTES, M.BULK_COLLECTIVE_BYTES
     fake = FakeCollective({
@@ -1208,7 +1208,7 @@ def test_the_ladder_prefers_a_real_collective_over_a_scaled_estimate():
     a measurement -- and until this rung existed the estimate always won by
     default, since nccl-tests is installed nowhere in this estate.
     """
-    from control_plane.links.measure import default_measurer
+    from control_plane.cluster.links.measure import default_measurer
 
     methods = [m.method for m in default_measurer()._measurers]
     assert methods.index("nccl-torch") < methods.index("ib_write_bw")
@@ -1221,8 +1221,8 @@ def test_the_collective_rung_reports_a_collective_latency_not_a_write(monkeypatc
     ladder has produced: the rung below reports None rather than passing off an
     `ib_write_lat` -- a one-sided 2-byte RDMA write -- as the cost of a
     two-rank all-reduce."""
-    from control_plane.links import collective
-    from control_plane.links.measure import TorchNcclMeasurer
+    from control_plane.cluster.links import collective
+    from control_plane.cluster.links.measure import TorchNcclMeasurer
 
     def fake_run(**kw):
         return collective.CollectiveResult(
@@ -1255,8 +1255,8 @@ def test_a_fabric_that_will_not_complete_falls_through_rather_than_inventing(mon
     """None, so the ladder descends. The alternative -- a zero, or the
     estimate's number wearing this rung's method name -- is the invented
     figure this whole package exists to refuse."""
-    from control_plane.links import collective
-    from control_plane.links.measure import TorchNcclMeasurer
+    from control_plane.cluster.links import collective
+    from control_plane.cluster.links.measure import TorchNcclMeasurer
 
     monkeypatch.setattr(
         collective, "run_collective",
@@ -1270,7 +1270,7 @@ def test_a_fabric_that_will_not_complete_falls_through_rather_than_inventing(mon
 def test_the_rung_refuses_a_pair_this_host_is_not_part_of(monkeypatch):
     """Rank 0 has to run somewhere. A coordinator that is neither endpoint
     would be timing someone else's fabric."""
-    from control_plane.links.measure import TorchNcclMeasurer
+    from control_plane.cluster.links.measure import TorchNcclMeasurer
 
     m = TorchNcclMeasurer(FakeRunner(), clock=lambda: T0, image="img")
     assert m.measure(Endpoint("a", "h1"), Endpoint("b", "h2")) is None
@@ -1281,8 +1281,8 @@ def test_the_estimate_says_when_it_covered_one_rail_of_several():
     half the fabric. Running perftest twice and adding would be inventing an
     aggregate; saying which rail it drove is the honest fix, and the
     nccl-torch rung above is the real one -- NCCL binds every rail itself."""
-    from control_plane.links.measure import _active_devices, _single_rail_note
-    from control_plane.links.qsfp import PortInfo, PortStatus
+    from control_plane.cluster.links.measure import _active_devices, _single_rail_note
+    from control_plane.cluster.links.qsfp import PortInfo, PortStatus
 
     two = PortStatus(ports=(
         PortInfo(name="rocep1s0f0:1", active=True),
@@ -1306,7 +1306,7 @@ def test_available_is_true_when_the_image_is_here(monkeypatch):
     returned False, and the ladder would have descended to the estimate for
     ever while the rung worked perfectly when called directly.
     """
-    from control_plane.links.measure import TorchNcclMeasurer
+    from control_plane.cluster.links.measure import TorchNcclMeasurer
 
     class HasImage(FakeRunner):
         def which(self, name):
@@ -1321,7 +1321,7 @@ def test_available_is_true_when_the_image_is_here(monkeypatch):
 
 def test_available_is_false_without_docker_or_without_the_image():
     """Both are real states on a node that can still measure other rungs."""
-    from control_plane.links.measure import TorchNcclMeasurer
+    from control_plane.cluster.links.measure import TorchNcclMeasurer
 
     class NoDocker(FakeRunner):
         def which(self, name):

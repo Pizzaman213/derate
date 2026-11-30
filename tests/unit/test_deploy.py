@@ -36,7 +36,7 @@ from control_plane.contracts import (  # noqa: E402
     ParallelismKind,
     ParallelismPlan,
 )
-from control_plane.deploy import (  # noqa: E402
+from control_plane.models.deploy import (  # noqa: E402
     DeploymentManager,
     DeploymentStore,
     DuplicateDeployment,
@@ -49,13 +49,13 @@ from control_plane.deploy import (  # noqa: E402
     StubDeploymentManager,
     backend_origin,
 )
-from control_plane.deploy import events as ev  # noqa: E402
-from control_plane.deploy import health  # noqa: E402
-from control_plane.deploy import recipes  # noqa: E402
-from control_plane.deploy.flags import KNOBS_BY_NAME, RUNTIMES  # noqa: E402
-from control_plane.deploy.fsm import LEGAL, SERVING, TERMINAL  # noqa: E402
-from control_plane.deploy.recipes import materialize, synthesize  # noqa: E402
-from control_plane.deploy.sparkrun import default_served_name, is_oom  # noqa: E402
+from control_plane.models.deploy import events as ev  # noqa: E402
+from control_plane.models.deploy import health  # noqa: E402
+from control_plane.models.deploy import recipes  # noqa: E402
+from control_plane.models.deploy.flags import KNOBS_BY_NAME, RUNTIMES  # noqa: E402
+from control_plane.models.deploy.fsm import LEGAL, SERVING, TERMINAL  # noqa: E402
+from control_plane.models.deploy.recipes import materialize, synthesize  # noqa: E402
+from control_plane.models.deploy.sparkrun import default_served_name, is_oom  # noqa: E402
 from tests import fixtures as fx  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -225,7 +225,7 @@ class FakeAdapter(SparkrunAdapter):
         self.running.add(cluster_id)
         hosts = self.hosts_for(plan.node_ids)
         chosen = port if port is not None else self.base_port
-        from control_plane.deploy.sparkrun import LaunchResult
+        from control_plane.models.deploy.sparkrun import LaunchResult
 
         return LaunchResult(
             cluster_id=cluster_id,
@@ -490,7 +490,7 @@ def test_unknown_node_id_falls_back_to_the_id_itself(tmp_path):
 
 def test_flag_table_is_the_only_place_flags_are_spelled():
     """Guard against flags creeping back into the code as string literals."""
-    source = (REPO / "control_plane" / "deploy" / "sparkrun.py").read_text()
+    source = (REPO / "control_plane" / "models" / "deploy" / "sparkrun.py").read_text()
     for knob in KNOBS_BY_NAME.values():
         if knob.cli_flag:
             assert knob.cli_flag not in source, (
@@ -661,7 +661,7 @@ def test_a_runtime_that_cannot_shard_refuses_the_degrees_before_the_launch():
     starts one server, and sits in LAUNCHING until the health timeout. The
     refusal has to come from the runtime table, which is the only thing that
     knows."""
-    from control_plane.deploy.flags import sharding_refusal
+    from control_plane.models.deploy.flags import sharding_refusal
 
     assert sharding_refusal("tts", 1, 1) is None
     for degrees in ((2, 1, 1, 1), (1, 2, 1, 1), (1, 1, 2, 1), (1, 1, 1, 2)):
@@ -678,7 +678,7 @@ def test_a_runtime_that_cannot_shard_refuses_the_degrees_before_the_launch():
 
 
 def test_render_cudagraph_capture_sizes_renders_plain_space_separated_ints():
-    from control_plane.deploy.flags import render_cudagraph_capture_sizes
+    from control_plane.models.deploy.flags import render_cudagraph_capture_sizes
 
     assert render_cudagraph_capture_sizes([1, 2, 4, 8]) == "1 2 4 8"
     # Every element round-trips through int() before rendering, so there is
@@ -698,14 +698,14 @@ def test_render_cudagraph_capture_sizes_renders_plain_space_separated_ints():
     ],
 )
 def test_render_cudagraph_capture_sizes_rejects_bad_input(sizes):
-    from control_plane.deploy.flags import render_cudagraph_capture_sizes
+    from control_plane.models.deploy.flags import render_cudagraph_capture_sizes
 
     with pytest.raises(ValueError):
         render_cudagraph_capture_sizes(sizes)
 
 
 def test_only_vllm_is_told_about_graph_capture_trim():
-    from control_plane.deploy.flags import graph_capture_refusal
+    from control_plane.models.deploy.flags import graph_capture_refusal
 
     assert graph_capture_refusal("vllm", True, None) is None
     assert graph_capture_refusal("vllm", False, (1, 2, 4)) is None
@@ -1461,7 +1461,7 @@ def test_health_probe_hits_the_origin_not_the_v1_base(tmp_path):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     _t.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        from control_plane.deploy.health import probe as real_probe
+        from control_plane.models.deploy.health import probe as real_probe
 
         url = "http://127.0.0.1:%d/v1" % server.server_port
         healthy, reason = real_probe(url, timeout=2.0)
@@ -1498,7 +1498,7 @@ def test_health_path_is_tried_first_when_given(tmp_path):
     """`RuntimeSpec.health_path` was dead data until today -- nothing read
     it. This is the read: a caller that passes it gets it tried before the
     module's own default ladder."""
-    from control_plane.deploy.health import probe as real_probe
+    from control_plane.models.deploy.health import probe as real_probe
 
     server, seen = _health_server("/custom")
     try:
@@ -1513,7 +1513,7 @@ def test_health_path_is_tried_first_when_given(tmp_path):
 def test_health_path_falls_back_to_the_usual_ladder(tmp_path):
     """A runtime-specific path that does not answer is not the end of the
     probe -- the existing `/health` then `/v1/models` fallback still runs."""
-    from control_plane.deploy.health import probe as real_probe
+    from control_plane.models.deploy.health import probe as real_probe
 
     server, seen = _health_server("/v1/models")
     try:
@@ -1529,7 +1529,7 @@ def test_health_path_omitted_is_pixel_identical_to_before(tmp_path):
     """The regression net: every runtime's real `health_path` is `"/health"`
     today, so passing nothing -- what every caller did before this existed --
     must still try exactly `/health` once, not `/health` twice."""
-    from control_plane.deploy.health import probe as real_probe
+    from control_plane.models.deploy.health import probe as real_probe
 
     server, seen = _health_server("/health")
     try:
@@ -1544,7 +1544,7 @@ def test_health_path_omitted_is_pixel_identical_to_before(tmp_path):
 def test_health_path_equal_to_the_default_is_not_tried_twice(tmp_path):
     """Passing `health_path="/health"` explicitly -- what every runtime's
     spec actually holds today -- must not double the round trip either."""
-    from control_plane.deploy.health import probe as real_probe
+    from control_plane.models.deploy.health import probe as real_probe
 
     server, seen = _health_server("/health")
     try:
@@ -1561,7 +1561,7 @@ def test_the_manager_threads_the_runtimes_own_health_path_through(tmp_path):
     records its kwargs sees sglang's real `health_path` -- and, monkeypatched
     to something else, sees THAT instead, proving the manager reads the spec
     rather than a remembered constant."""
-    from control_plane.deploy import flags as flags_module
+    from control_plane.models.deploy import flags as flags_module
 
     calls: list[dict] = []
 
@@ -1650,7 +1650,7 @@ def test_death_within_the_fifteen_second_bar():
     test_hanging_health_endpoint_still_fails_within_fifteen_seconds below for
     the M-15 case this arithmetic alone does not cover.
     """
-    from control_plane.deploy.manager import HEALTH_FAIL_THRESHOLD, POLL_INTERVAL_S
+    from control_plane.models.deploy.manager import HEALTH_FAIL_THRESHOLD, POLL_INTERVAL_S
 
     assert POLL_INTERVAL_S * HEALTH_FAIL_THRESHOLD <= 15.0
 
@@ -1702,7 +1702,7 @@ def test_hanging_health_endpoint_still_fails_within_fifteen_seconds(tmp_path):
     the real bound by one full poll_interval_s.
     """
     hang_port, stop_accepting, acceptor, server = _start_hanging_server()
-    from control_plane.deploy.health import probe as real_probe
+    from control_plane.models.deploy.health import probe as real_probe
 
     hanging = {"on": False}
 
@@ -1755,7 +1755,7 @@ def test_hanging_health_endpoints_still_fail_within_fifteen_seconds_at_scale(tmp
     past the n=6 threshold where the old arithmetic broke.
     """
     hang_port, stop_accepting, acceptor, server = _start_hanging_server()
-    from control_plane.deploy.health import probe as real_probe
+    from control_plane.models.deploy.health import probe as real_probe
 
     hanging = {"on": False}
 
@@ -2904,7 +2904,7 @@ def test_stub_fakes_the_lifecycle_with_timers():
 
 
 def test_stub_default_launch_time_is_three_seconds():
-    from control_plane.deploy.stub import LAUNCH_SECONDS
+    from control_plane.models.deploy.stub import LAUNCH_SECONDS
 
     assert LAUNCH_SECONDS == 3.0
 
@@ -3000,7 +3000,7 @@ def test_the_rendered_command_is_accepted_by_real_sparkrun(tmp_path):
     assert "--revision %s --code-revision %s" % (sha, sha) in output
     assert "--tokenizer-revision %s" % sha in output
     # And the handle we track it by is parseable out of the output.
-    from control_plane.deploy.sparkrun import CLUSTER_ID_RE, HEAD_HOST_RE
+    from control_plane.models.deploy.sparkrun import CLUSTER_ID_RE, HEAD_HOST_RE
 
     assert CLUSTER_ID_RE.search(output)
     assert HEAD_HOST_RE.search(output).group(1) == fx.SPARK_01.address
@@ -3017,7 +3017,7 @@ def test_the_cluster_handle_is_read_from_every_sparkrun_that_prints_one():
     "exited 0 but printed no cluster id", was recorded FAILED, and left a
     workload running that nothing had a handle to stop.
     """
-    from control_plane.deploy.sparkrun import CLUSTER_ID_RE
+    from control_plane.models.deploy.sparkrun import CLUSTER_ID_RE
 
     cases = {
         # 0.2.40
@@ -3038,7 +3038,7 @@ def test_the_cluster_handle_is_read_from_every_sparkrun_that_prints_one():
 
 @needs_sparkrun
 def test_synthesized_recipes_validate_for_every_runtime(tmp_path):
-    from control_plane.deploy.flags import SUPPORTED_RUNTIMES
+    from control_plane.models.deploy.flags import SUPPORTED_RUNTIMES
 
     # Every runtime in the table, not a list typed here: a new one that writes
     # a recipe sparkrun will not read is exactly what this test is for, and it
@@ -3066,14 +3066,14 @@ def test_synthesized_recipes_validate_for_every_runtime(tmp_path):
 
 @needs_sparkrun
 def test_we_can_still_talk_to_the_sparkrun_we_verified_against():
-    from control_plane.deploy.flags import SPARKRUN_VERIFIED_VERSION
+    from control_plane.models.deploy.flags import SPARKRUN_VERIFIED_VERSION
 
     version = SparkrunAdapter().version()
     assert version, "sparkrun --version returned nothing"
     if version != SPARKRUN_VERIFIED_VERSION:
         pytest.skip(
             "sparkrun %s installed, flags verified against %s; re-verify "
-            "control_plane/deploy/flags.py" % (version, SPARKRUN_VERIFIED_VERSION)
+            "control_plane/models/deploy/flags.py" % (version, SPARKRUN_VERIFIED_VERSION)
         )
 
 
@@ -3271,7 +3271,7 @@ def test_the_vllm_recipe_asks_for_the_kv_cache_the_plan_costed(tmp_path):
     releasing trips an assert ("Error in memory profiling"). Given this flag,
     determine_available_memory returns the figure and reaches neither.
     """
-    from control_plane.deploy.recipes import synthesize
+    from control_plane.models.deploy.recipes import synthesize
 
     spec = synthesize(
         fx.QWEN3_30B_A3B, fx.single_node_plan(), "vllm", 8192, 64, "m",
@@ -3289,7 +3289,7 @@ def test_the_vllm_recipe_asks_for_the_kv_cache_the_plan_costed(tmp_path):
 def test_no_budget_renders_exactly_what_it_always_did(tmp_path):
     """Absent, the runtime sizes its own cache as before. An embedding model
     has no KV cache at all, and a zero here would be a request for none."""
-    from control_plane.deploy.recipes import synthesize
+    from control_plane.models.deploy.recipes import synthesize
 
     spec = synthesize(
         fx.QWEN3_30B_A3B, fx.single_node_plan(), "vllm", 8192, 64, "m",
@@ -3303,7 +3303,7 @@ def test_no_budget_renders_exactly_what_it_always_did(tmp_path):
 def test_a_runtime_that_cannot_be_told_its_kv_size_is_not_told(tmp_path):
     """sglang has no such flag, and the tts server is derate's own. A knob
     invented for one runtime must not appear in another's command line."""
-    from control_plane.deploy.recipes import synthesize
+    from control_plane.models.deploy.recipes import synthesize
 
     for runtime in ("sglang", "tts"):
         spec = synthesize(
@@ -3364,7 +3364,7 @@ def test_a_record_written_before_the_graph_capture_fields_existed_still_decodes(
     """store.encode()/decode() are hand-written, not a generic dataclass
     walker (see the codec's own comment), so a new field has to be added to
     both explicitly or it silently vanishes across a coordinator restart."""
-    from control_plane.deploy import store as store_module
+    from control_plane.models.deploy import store as store_module
 
     dep = _terminal_dep(0)
     raw = store_module.encode(dep)
@@ -3397,7 +3397,7 @@ def test_the_store_keeps_only_the_newest_terminal_records(tmp_path):
     """
     import os
 
-    from control_plane.deploy.store import DeploymentStore
+    from control_plane.models.deploy.store import DeploymentStore
 
     store = DeploymentStore(tmp_path / "deployments")
     for i in range(20):
@@ -3418,7 +3418,7 @@ def test_the_store_keeps_only_the_newest_terminal_records(tmp_path):
 
 def test_the_store_does_not_read_a_thing_while_it_is_under_the_cap(tmp_path):
     """Called on every terminal transition, so the common case is a listing."""
-    from control_plane.deploy.store import DeploymentStore
+    from control_plane.models.deploy.store import DeploymentStore
 
     store = DeploymentStore(tmp_path / "deployments")
     for i in range(3):
@@ -3431,7 +3431,7 @@ def test_the_store_does_not_read_a_thing_while_it_is_under_the_cap(tmp_path):
 def test_a_terminal_transition_sweeps_the_surplus(tmp_path):
     """Not only reconcile(): a restart-time sweep cannot hold against a loop
     that writes a record every twenty seconds."""
-    from control_plane.deploy import store as store_module
+    from control_plane.models.deploy import store as store_module
 
     probe = FakeProbe()
     manager = make_manager(tmp_path, probe=probe, poll_interval_s=0.01)
@@ -3472,7 +3472,7 @@ def test_a_failed_launch_keeps_its_log_where_the_next_attempt_cannot_reach_it(tm
     buffer and was unrecoverable eight minutes later, because the coordinator
     had restarted and the container had been relaunched.
     """
-    from control_plane.deploy.manager import FAILED_LOG_DIR
+    from control_plane.models.deploy.manager import FAILED_LOG_DIR
 
     probe = FakeProbe()
     manager = make_manager(tmp_path, probe=probe, poll_interval_s=0.01)
@@ -3500,7 +3500,7 @@ def test_a_failed_launch_keeps_its_log_where_the_next_attempt_cannot_reach_it(tm
 
 def test_the_kept_log_is_what_log_tail_answers_once_the_buffer_is_gone(tmp_path):
     """A restarted coordinator has the record and none of the lines."""
-    from control_plane.deploy.manager import FAILED_LOG_DIR
+    from control_plane.models.deploy.manager import FAILED_LOG_DIR
 
     probe = FakeProbe()
     manager = make_manager(tmp_path, probe=probe, poll_interval_s=0.01)
@@ -3538,7 +3538,7 @@ def test_a_slow_serving_snapshot_cannot_resurrect_the_file_the_archive_ate(tmp_p
     `sparkrun logs`, which returned instantly from the fake, and the race
     simply never opened wide enough to see.
     """
-    from control_plane.deploy.manager import FAILED_LOG_DIR
+    from control_plane.models.deploy.manager import FAILED_LOG_DIR
 
     probe = FakeProbe()
     manager = make_manager(tmp_path, probe=probe, poll_interval_s=0.01)
@@ -3572,7 +3572,7 @@ def test_a_slow_serving_snapshot_cannot_resurrect_the_file_the_archive_ate(tmp_p
 def test_a_measured_record_reaches_the_launch_without_anyone_asking(tmp_path, monkeypatch):
     """The point of calibrating: a pair that has been measured launches tuned,
     with no operator action and no flag."""
-    from control_plane import measurements as M
+    from control_plane.models.bench import measurements as M
 
     records = tmp_path / "nccl"
     monkeypatch.setattr(M, "nccl_records_dir", lambda: records)
@@ -3602,7 +3602,7 @@ def test_prefill_heavy_traffic_bumps_the_setting_at_the_next_launch(tmp_path, mo
     the next launch is the only moment the choice exists. Which is why the
     input has to be what the LAST incarnation actually served.
     """
-    from control_plane import measurements as M
+    from control_plane.models.bench import measurements as M
 
     monkeypatch.setattr(M, "nccl_records_dir", lambda: tmp_path / "nccl")
     monkeypatch.setattr(M, "workload_records_dir", lambda: tmp_path / "work")
@@ -3636,7 +3636,7 @@ def test_interactive_traffic_keeps_the_setting_that_regresses_nothing(tmp_path, 
     """The same records, the same pair, different traffic -- and the decode
     guard holds. This is the case the guard exists for: a regression here is
     paid dozens of times per output token."""
-    from control_plane import measurements as M
+    from control_plane.models.bench import measurements as M
 
     monkeypatch.setattr(M, "nccl_records_dir", lambda: tmp_path / "nccl")
     monkeypatch.setattr(M, "workload_records_dir", lambda: tmp_path / "work")
@@ -3666,7 +3666,7 @@ def test_interactive_traffic_keeps_the_setting_that_regresses_nothing(tmp_path, 
 def test_the_operator_setting_wins_over_the_record(tmp_path, monkeypatch):
     """The escape hatch. A value measured since, or one this box needs for a
     reason no sweep captured, must not be argued with by a stored row."""
-    from control_plane import measurements as M
+    from control_plane.models.bench import measurements as M
 
     records = tmp_path / "nccl"
     monkeypatch.setattr(M, "nccl_records_dir", lambda: records)
@@ -3690,7 +3690,7 @@ def test_an_unmeasured_pair_launches_exactly_as_it_always_did(tmp_path, monkeypa
     """`{}` is the ordinary answer and it is not a gap. Every launch before
     calibration existed was untuned, and one that finds no record has to be
     identical to those -- not tuned with somebody else's numbers."""
-    from control_plane import measurements as M
+    from control_plane.models.bench import measurements as M
 
     monkeypatch.setattr(M, "nccl_records_dir", lambda: tmp_path / "empty")
     monkeypatch.delenv("DERATE_NCCL_ENV", raising=False)
@@ -3747,7 +3747,7 @@ def test_the_tunable_table_is_the_images_own(tmp_path):
     """Read off libnccl.so.2's string table, not a changelog -- the same
     evidence rule VLLM_KV_CACHE_DTYPES follows. The small-message knobs are
     the ones derate's regime turns on, so their absence would be the bug."""
-    from control_plane.deploy.flags import NCCL_TUNABLES
+    from control_plane.models.deploy.flags import NCCL_TUNABLES
 
     for name in (
         "NCCL_PROTO", "NCCL_ALGO", "NCCL_MIN_NCHANNELS", "NCCL_MAX_NCHANNELS",
@@ -3809,7 +3809,7 @@ def test_the_width_the_gate_sized_with_reaches_the_engine(tmp_path):
 def test_the_record_survives_a_round_trip_through_the_store(tmp_path):
     """A restart that forgot the width would relaunch at the model's own and
     silently halve the context a second time -- the identical bug, moved."""
-    from control_plane.deploy import store
+    from control_plane.models.deploy import store
 
     manager = make_manager(tmp_path)
     d = manager.launch(
@@ -3883,7 +3883,7 @@ def test_a_dtype_this_build_cannot_request_raises_before_a_recipe_exists(tmp_pat
 def test_the_refusal_names_what_a_runtime_cannot_be_told(tmp_path):
     """Same shape as speculative_refusal and graph_capture_refusal: asked
     before a launch, never discovered by one."""
-    from control_plane.deploy.flags import kv_cache_dtype_refusal
+    from control_plane.models.deploy.flags import kv_cache_dtype_refusal
 
     assert kv_cache_dtype_refusal("vllm", "fp8") is None
     assert kv_cache_dtype_refusal("vllm", "fp16") is None
@@ -3900,7 +3900,7 @@ def test_the_accepted_values_come_from_the_image_not_a_changelog():
     """`VLLM_KV_CACHE_DTYPES` was read off the pinned image's own
     CacheConfig. Everything derate can RENDER must be in it, or the launch
     dies at load having cleared every gate."""
-    from control_plane.deploy.flags import (
+    from control_plane.models.deploy.flags import (
         VLLM_KV_CACHE_DTYPES, _KV_DTYPE_TO_VLLM, render_kv_cache_dtype,
     )
     for key, rendered in _KV_DTYPE_TO_VLLM.items():
@@ -3911,7 +3911,7 @@ def test_the_accepted_values_come_from_the_image_not_a_changelog():
 
 def test_only_the_newest_failed_logs_are_kept(tmp_path):
     """A box that fails a lot is the one you want the last few from."""
-    from control_plane.deploy.manager import FAILED_LOG_DIR, FAILED_LOGS_KEPT
+    from control_plane.models.deploy.manager import FAILED_LOG_DIR, FAILED_LOGS_KEPT
 
     probe = FakeProbe()
     manager = make_manager(tmp_path, probe=probe, poll_interval_s=0.01)
@@ -3989,7 +3989,7 @@ def test_the_in_memory_records_are_capped_the_same_way_disk_is(tmp_path):
     """Disk and the route were both bounded and `_records` was not, so the
     crash loop that left 200 files held 1,094 entries in the process. The
     route's own limit hid it."""
-    from control_plane.deploy.store import TERMINAL_RECORDS_KEPT
+    from control_plane.models.deploy.store import TERMINAL_RECORDS_KEPT
 
     manager = make_manager(tmp_path)
     # Real failures, not forced transitions: the adapter refuses every launch,
@@ -4029,7 +4029,7 @@ def test_a_kept_log_is_never_visible_half_written(tmp_path):
     later when the content landed. The fix is the same one
     `deploy/store.py` already uses for a deployment record.
     """
-    from control_plane.deploy.manager import _atomic_log_write
+    from control_plane.models.deploy.manager import _atomic_log_write
 
     path = tmp_path / "d-1.log"
     _atomic_log_write(path, "INFO first\n")
@@ -4060,7 +4060,7 @@ def test_the_write_in_flight_is_not_mistaken_for_a_kept_log(tmp_path):
     """`_prune_serving_logs` globs `*.log` and keeps the newest N. A temp
     file named `*.log` would be counted as one of them -- and could evict a
     real snapshot."""
-    from control_plane.deploy.manager import _atomic_log_write
+    from control_plane.models.deploy.manager import _atomic_log_write
     import tempfile as _tempfile
 
     seen = []
@@ -4082,7 +4082,7 @@ def test_the_serving_snapshot_is_not_retaken_every_tick(tmp_path):
     """A `sparkrun logs` round trip to every serving deployment on every 5s
     health tick is a cost nobody asked to pay per model. Cadence is its own
     clock, controlled here rather than by real sleeps."""
-    from control_plane.deploy.manager import SERVING_LOG_SNAPSHOT_S
+    from control_plane.models.deploy.manager import SERVING_LOG_SNAPSHOT_S
 
     class FakeClock:
         def __init__(self, start: float) -> None:
@@ -4128,7 +4128,7 @@ def test_archive_log_falls_back_to_the_serving_snapshot_when_the_buffer_is_empty
     often leaves an unreachable host or a container whose log the next
     attempt has already truncated, which is the case this is standing in
     for."""
-    from control_plane.deploy.manager import FAILED_LOG_DIR
+    from control_plane.models.deploy.manager import FAILED_LOG_DIR
 
     probe = FakeProbe()
     manager = make_manager(tmp_path, probe=probe, poll_interval_s=0.01)
@@ -4453,7 +4453,7 @@ def test_image_starts_on_host_networking_and_answers_agent_health():
 
         import urllib.request
 
-        from control_plane.deploy.health import probe as real_probe
+        from control_plane.models.deploy.health import probe as real_probe
 
         # /agent/health exists in both roles and lives on the agent port.
         agent_url = "http://127.0.0.1:%d" % agent_port
@@ -4603,7 +4603,7 @@ def test_concurrently_hanging_probes_share_one_absolute_deadline(tmp_path):
 def test_probe_rotation_covers_every_deployment_past_the_worker_cap(tmp_path, monkeypatch):
     """Past MAX_PROBE_WORKERS the window rotates: nothing is permanently
     unprobed, it is just probed every ceil(n/cap) ticks."""
-    import control_plane.deploy.manager as manager_module
+    import control_plane.models.deploy.manager as manager_module
 
     probed = []
 
@@ -4629,7 +4629,7 @@ def test_probe_rotation_covers_every_deployment_past_the_worker_cap(tmp_path, mo
 
 def test_bare_yaml_null_spellings_are_rejected_as_command_values():
     """'~', '.' and '..' pass no gate: '~' is YAML null and shell home."""
-    from control_plane.deploy.recipes import _check_command_safe
+    from control_plane.models.deploy.recipes import _check_command_safe
 
     for bad in ("~", ".", ".."):
         with pytest.raises(ValueError):
@@ -4722,7 +4722,7 @@ def test_manual_degrees_reach_both_the_recipe_and_the_command_line(tmp_path):
 
 
 def test_a_launch_failure_is_explained_from_a_literal_marker():
-    from control_plane.deploy import progress
+    from control_plane.models.deploy import progress
 
     assert progress.explain_failure(
         "docker: error during connect: Post http: dial unix /var/run/docker.sock: "
@@ -4735,7 +4735,7 @@ def test_a_launch_failure_is_explained_from_a_literal_marker():
 
 
 def test_preflight_refuses_only_a_container_with_no_docker_socket(tmp_path, monkeypatch):
-    from control_plane.deploy import progress, sparkrun
+    from control_plane.models.deploy import progress, sparkrun
 
     dockerenv = tmp_path / ".dockerenv"
     dockerenv.write_text("")
@@ -4757,7 +4757,7 @@ def test_the_launcher_and_the_runtime_are_read_for_their_own_phases():
     project launches. If either changes wording, this is what notices --
     which is the whole reason the markers are literals and not a heuristic.
     """
-    from control_plane.deploy import progress
+    from control_plane.models.deploy import progress
 
     pulling = progress.from_launcher(
         "Pulling image: ghcr.io/spark-arena/dgx-vllm-eugr-nightly:latest..."
@@ -4796,7 +4796,7 @@ def test_a_real_launch_walks_the_ladder_in_order():
     matched only the second, and would have reported `preparing` through a
     whole launch.
     """
-    from control_plane.deploy import progress
+    from control_plane.models.deploy import progress
 
     printed = [
         "[1/6] Preparing",
@@ -4832,7 +4832,7 @@ def test_only_the_shard_loader_reports_a_fraction():
     so reading the line naively reports the FIRST frame -- a launch whose bar
     is stuck at 0% for the whole load.
     """
-    from control_plane.deploy import progress
+    from control_plane.models.deploy import progress
 
     frames = (
         "Loading safetensors checkpoint shards:   0% Completed | 0/3 [00:00<?, ?it/s]\r"
@@ -4861,7 +4861,7 @@ def test_the_only_estimates_are_the_ones_the_work_made_about_itself():
     frame. The other two steps report no total at all and get no estimate,
     because one extrapolated here is a number people plan around.
     """
-    from control_plane.deploy import progress
+    from control_plane.models.deploy import progress
 
     fetching = progress.from_launcher(
         "Fetching 16 files:  19%|#########  | 3/16 [00:45<03:15, 15.0s/it]"
@@ -4945,7 +4945,7 @@ def test_a_phase_never_walks_backwards():
     come back with an older marker. Left alone that un-ticks a step, which
     reads as something going wrong.
     """
-    from control_plane.deploy import progress
+    from control_plane.models.deploy import progress
 
     loading = progress.LaunchProgress("loading", "1/3", fraction=1 / 3)
     starting = progress.LaunchProgress("starting", "Capturing CUDA graphs")
@@ -5012,7 +5012,7 @@ def test_a_runtime_that_dies_inside_a_live_container_fails_the_launch_now():
     refused"; the log said the engine refused to start because 49.56 of 121.69
     GiB were free against a 0.9 utilization target, thirty seconds in.
     """
-    from control_plane.deploy import progress
+    from control_plane.models.deploy import progress
 
     died = progress.from_runtime_log(
         "(EngineCore pid=350) ERROR 09-07 21:38:43 [core.py:1385] EngineCore "
@@ -5056,8 +5056,8 @@ def test_the_tts_server_announces_its_own_death_and_the_marker_is_one_string():
     `runtimes.tts` (torch and transformers are its dependencies and it runs
     inside a model container), so the copy is checked here instead of trusted.
     """
-    from control_plane.deploy import progress
-    from control_plane.runtimes import tts
+    from control_plane.models.deploy import progress
+    from control_plane.models.runtimes import tts
 
     assert tts.FATAL_MARKER in progress._RUNTIME_FATAL
 
@@ -5098,7 +5098,7 @@ def test_sglang_announces_its_own_death_too():
     launch's does, and nothing here matched a single line sglang printed.
     These are that launch's own lines, not invented ones.
     """
-    from control_plane.deploy import progress
+    from control_plane.models.deploy import progress
 
     died = progress.from_runtime_log(
         "[2026-09-10 21:18:40] Received sigquit from a child process. It "
@@ -5134,7 +5134,7 @@ def test_the_tts_server_prints_the_marker_before_it_gives_up(caplog, monkeypatch
     """
     import logging
 
-    from control_plane.runtimes import tts
+    from control_plane.models.runtimes import tts
 
     def _explode(self):
         raise RuntimeError("a model without a codec is not one")
@@ -5167,7 +5167,7 @@ def test_a_config_error_before_enginecore_forks_is_also_fatal():
     would have watched a container that was never going to answer for the
     full readiness timeout, same as the case above.
     """
-    from control_plane.deploy import progress
+    from control_plane.models.deploy import progress
 
     died = progress.from_runtime_log(
         "(APIServer pid=93) Traceback (most recent call last):\n"
@@ -5228,7 +5228,7 @@ def test_the_startup_memory_refusal_is_recognised_as_a_fit_miss():
     by. On GB10 this is the expected shape of a miss: the static ceiling says
     the model fits and the OS is sharing the same pool.
     """
-    from control_plane.deploy.sparkrun import is_oom
+    from control_plane.models.deploy.sparkrun import is_oom
 
     assert is_oom(
         "ValueError: Free memory on device cuda:0 (49.56/121.69 GiB) on startup "
@@ -5248,7 +5248,7 @@ def test_the_compile_cache_is_pointed_somewhere_that_survives_the_container(tmp_
     cold -- minutes, after the download is over, with nothing on screen
     saying why.
     """
-    from control_plane.deploy.flags import RUNTIME_CACHE_DIR, runtime_spec
+    from control_plane.models.deploy.flags import RUNTIME_CACHE_DIR, runtime_spec
 
     recipe = recipes.synthesize(
         fx.GPT_OSS_120B,
@@ -5380,7 +5380,7 @@ def test_the_share_asked_for_is_the_share_the_plan_needs():
     right; the flag ignored it.
     """
     from control_plane.contracts import DEFAULT_GUARDRAIL
-    from control_plane.deploy.utilization import utilization_for
+    from control_plane.models.deploy.utilization import utilization_for
 
     GIB = 1024**3
     total = int(120.56 * GIB)
@@ -5417,7 +5417,7 @@ def test_an_unknown_reading_degrades_rather_than_refusing():
     request but an arbitrary one.
     """
     from control_plane.contracts import DEFAULT_GUARDRAIL
-    from control_plane.deploy.utilization import MIN_UTILIZATION, utilization_for
+    from control_plane.models.deploy.utilization import MIN_UTILIZATION, utilization_for
 
     GIB = 1024**3
     assert utilization_for(
@@ -5609,8 +5609,8 @@ def test_the_readiness_probe_is_given_a_timeout_it_can_be_held_to(tmp_path):
     could spend 9s inside a loop whose caller asked to poll every 3. Every
     other probe site in the file either derives a timeout or passes one.
     """
-    from control_plane.deploy.health import HEALTH_PATHS
-    from control_plane.deploy.manager import MIN_PROBE_TIMEOUT_S
+    from control_plane.models.deploy.health import HEALTH_PATHS
+    from control_plane.models.deploy.manager import MIN_PROBE_TIMEOUT_S
 
     manager = make_manager(tmp_path, ready_poll_interval_s=3.0)
     try:
@@ -5719,7 +5719,7 @@ def test_a_pure_data_parallel_plan_is_refused_before_it_is_attempted():
     tensor x pipeline is 1 never emits `--master-port`, so rank 1 was never
     launched and the head waited for it until the 128s timeout.
     """
-    from control_plane.deploy.flags import data_parallel_refusal, sharding_refusal
+    from control_plane.models.deploy.flags import data_parallel_refusal, sharding_refusal
 
     refusal = data_parallel_refusal(1, 1, 2, "0.2.40")
     assert refusal is not None
@@ -5745,7 +5745,7 @@ def test_the_data_parallel_refusal_lifts_on_a_launcher_that_fixed_it():
     EP=2/DP=2 across two Sparks -- both ranks resident, a completion served, and
     vLLM's own system_fingerprint ending `-dp2-ep`.
     """
-    from control_plane.deploy.flags import (
+    from control_plane.models.deploy.flags import (
         SPARKRUN_DATA_PARALLEL_VERSION,
         data_parallel_refusal,
         launcher_does_data_parallel,
@@ -5826,7 +5826,7 @@ def test_containers_are_unprivileged(tmp_path):
 
 
 def test_the_compile_cache_is_one_per_model():
-    from control_plane.deploy.flags import cache_env_for, runtime_spec
+    from control_plane.models.deploy.flags import cache_env_for, runtime_spec
 
     for runtime in ("vllm", "sglang"):
         spec = runtime_spec(runtime)
@@ -5840,7 +5840,7 @@ def test_the_compile_cache_is_one_per_model():
 
 
 def test_the_manager_mints_a_key_the_payload_never_shows(tmp_path):
-    from control_plane.gateway.serialize import deployment_payload
+    from control_plane.serving.gateway.serialize import deployment_payload
 
     manager = make_manager(tmp_path)
     deployment = manager.launch(
@@ -5887,7 +5887,7 @@ def test_the_key_and_revision_survive_a_restart(tmp_path):
 
 
 def test_launch_output_never_keeps_the_key(tmp_path):
-    from control_plane.deploy.manager import _scrub_key
+    from control_plane.models.deploy.manager import _scrub_key
 
     class R:
         handle = {"runtime_api_key": "cd" * 32}
@@ -5897,7 +5897,7 @@ def test_launch_output_never_keeps_the_key(tmp_path):
 
 
 def test_sparkrun_inherits_only_allowlisted_environment(monkeypatch):
-    from control_plane.deploy.sparkrun import sparkrun_env
+    from control_plane.models.deploy.sparkrun import sparkrun_env
 
     environ = {
         "PATH": "/usr/bin", "HOME": "/home/x", "SSH_AUTH_SOCK": "/tmp/a",
@@ -5968,7 +5968,7 @@ def test_the_manager_refuses_speculative_decoding_off_vllm(tmp_path):
 
 
 def test_speculative_tokens_reach_the_recipe_and_survive_the_store(tmp_path):
-    from control_plane.deploy.store import decode, encode
+    from control_plane.models.deploy.store import decode, encode
 
     manager = make_manager(tmp_path)
     deployment = manager.launch(
@@ -6008,7 +6008,7 @@ def test_shard_progress_regex_is_linear_on_a_hostile_line():
     """R-4: a long digit run must not stall the coordinator's loop."""
     import time as _time
 
-    from control_plane.deploy.progress import from_runtime_log
+    from control_plane.models.deploy.progress import from_runtime_log
 
     started = _time.perf_counter()
     from_runtime_log("Loading safetensors checkpoint shards " + "1" * 50_000)
@@ -6017,7 +6017,7 @@ def test_shard_progress_regex_is_linear_on_a_hostile_line():
 
 def test_remote_code_launch_withholds_the_hub_token_for_an_ungated_repo():
     """R-6: opted-in remote code does not get HF_TOKEN unless the repo needs it."""
-    from control_plane.deploy.sparkrun import sparkrun_env
+    from control_plane.models.deploy.sparkrun import sparkrun_env
 
     environ = {"PATH": "/usr/bin", "HF_TOKEN": "hf", "HUGGING_FACE_HUB_TOKEN": "hf2"}
     assert sparkrun_env(environ, hub_token=False) == {"PATH": "/usr/bin"}

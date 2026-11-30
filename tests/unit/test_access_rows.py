@@ -3,7 +3,7 @@
 The gate writes one ``AccessRecord`` per request -- open paths included --
 with the address and source port, the credential, the redacted query string
 and the status, and the archive keeps it in its own ``access`` table that
-``python3 -m control_plane.forensics`` reads.
+``python3 -m control_plane.access.forensics`` reads.
 """
 
 from __future__ import annotations
@@ -15,10 +15,10 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from control_plane import forensics
-from control_plane.gateway import create_app
-from control_plane.telemetry.archive import Archive
-from control_plane.telemetry.records import KIND_ACCESS, AccessRecord
+from control_plane.access import forensics
+from control_plane.serving.gateway import create_app
+from control_plane.cluster.telemetry.archive import Archive
+from control_plane.cluster.telemetry.records import KIND_ACCESS, AccessRecord
 
 pytestmark = pytest.mark.raw_http
 
@@ -182,7 +182,7 @@ def test_a_newline_in_the_path_cannot_forge_an_access_line(gate, caplog):
 def keyed(tmp_path, monkeypatch):
     from starlette.routing import WebSocketRoute
 
-    from control_plane.gateway import authz
+    from control_plane.serving.gateway import authz
 
     monkeypatch.setenv("DERATE_DATA_DIR", str(tmp_path))
     app = create_app()

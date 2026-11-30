@@ -1,4 +1,4 @@
-"""control_plane/gateway/auth.py -- the optional bearer-token gate on /api.
+"""control_plane/serving/gateway/auth.py -- the optional bearer-token gate on /api.
 
 Unlike csrf.py, this is off by default: DERATE_API_TOKEN unset means every
 existing no-auth workflow (ui/check.mjs, tests/model_sweep, loadtest.py, this
@@ -10,8 +10,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.gateway import GatewayDeps, GatewaySettings, create_app
-from control_plane.gateway.auth import is_unauthorized
+from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from control_plane.serving.gateway.auth import is_unauthorized
 
 # ---------------------------------------------------------------------------
 # pure logic
@@ -156,7 +156,7 @@ def test_a_flood_without_the_token_goes_quiet_and_leaves_a_security_row(caplog):
     import logging
 
     from control_plane.contracts.auth import AuditAction
-    from control_plane.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
+    from control_plane.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
 
     app = create_app(GatewayDeps(), settings=GatewaySettings(api_token="secret"))
     client = TestClient(app, client=("192.0.2.80", 1))

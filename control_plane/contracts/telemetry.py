@@ -1,6 +1,6 @@
 """The per-request telemetry record's vocabulary.
 
-``control_plane/telemetry/records.py::RequestRecord`` is the row; this is the
+``control_plane/cluster/telemetry/records.py::RequestRecord`` is the row; this is the
 list of its column names and the closed vocabularies a few of them draw from,
 so the UI, the archive schema and the usage API agree on one spelling.
 

@@ -1,12 +1,12 @@
 """The coordinator's own listener on OpenAI's 127.0.0.1:1455 redirect
-(``control_plane/gateway/loopback.py``), over a real socket."""
+(``control_plane/serving/gateway/loopback.py``), over a real socket."""
 
 from __future__ import annotations
 
 import asyncio
 import socket
 
-from control_plane.gateway.loopback import LoopbackCallback
+from control_plane.serving.gateway.loopback import LoopbackCallback
 
 
 def _free_port() -> int:

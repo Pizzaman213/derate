@@ -615,7 +615,7 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
       is the KV offload tier, a different store.
 - [ ] Scheduled model swaps (time-based placement)
 - [ ] Auto-eviction policy (currently always manual)
-- [x] Alerting — node down, cap reached, OOM. `control_plane/alerts.py` folds
+- [x] Alerting — node down, cap reached, OOM. `control_plane/cluster/alerts.py` folds
       the three into standing conditions and `GET /api/alerts` answers what is
       wrong RIGHT NOW; the rail draws them above the roster, because "something
       is wrong" outranks "here are the machines".
@@ -709,7 +709,7 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       `--headless` on workers. `links/collective.py` is already a working
       two-rank version of exactly that mechanism, proven on this fabric.
 - [x] **The engine package exists, and the launcher's table is pinned to it.**
-      `control_plane/engines/` -- `spec.py` (`EngineSpec`, was `RuntimeSpec`),
+      `control_plane/models/engines/` -- `spec.py` (`EngineSpec`, was `RuntimeSpec`),
       one module per engine, and a registry whose whole point is that adding an
       engine should be one file plus one line. It is NOT that yet: adding one
       today still means six files before a launch works at all (`flags.py`,

@@ -1,7 +1,7 @@
 """The centralized log folder: one place, two files, nothing leaked.
 
 No network and no GPU. Every test here guards one of the three properties
-``control_plane/logfiles.py`` claims: a startup that cannot write files still
+``control_plane/core/logfiles.py`` claims: a startup that cannot write files still
 starts, a key never reaches a file, and the folder is bounded.
 
 The handlers go on the *real* root logger, because that is the only place they
@@ -18,11 +18,11 @@ import pathlib
 
 import pytest
 
-from control_plane import logfiles
+from control_plane.core import logfiles
 import re
 
-from control_plane.paths import logs_dir
-from control_plane.redaction import Redactor
+from control_plane.core.paths import logs_dir
+from control_plane.core.redaction import Redactor
 
 REAL_KEY = "sk-or-v1-0123456789abcdef0123456789abcdef"
 
@@ -97,7 +97,7 @@ class TestTheTwoFiles:
 
     def test_the_wide_file_takes_everything(self, tmp_path):
         logfiles.install(directory=tmp_path, level="DEBUG")
-        logging.getLogger("control_plane.registry.roster").info("roster line")
+        logging.getLogger("control_plane.cluster.registry.roster").info("roster line")
         logging.getLogger("gateway.proxy").info("proxy line")
         wide = _read(tmp_path, logfiles.NODE_LOG)
         assert "roster line" in wide
@@ -105,8 +105,8 @@ class TestTheTwoFiles:
 
     def test_the_narrow_file_takes_only_the_request_path(self, tmp_path):
         logfiles.install(directory=tmp_path, level="DEBUG")
-        logging.getLogger("control_plane.registry.roster").info("roster line")
-        logging.getLogger("control_plane.links.service").info("link line")
+        logging.getLogger("control_plane.cluster.registry.roster").info("roster line")
+        logging.getLogger("control_plane.cluster.links.service").info("link line")
         for name in logfiles.PROXY_LOGGERS:
             logging.getLogger(name).info("from %s", name)
         narrow = _read(tmp_path, logfiles.PROXY_LOG)
@@ -116,9 +116,9 @@ class TestTheTwoFiles:
             assert f"from {name}" in narrow
 
     def test_a_child_of_a_proxy_logger_is_the_proxy(self, tmp_path):
-        """``control_plane.providers`` is a prefix, not an exact name."""
+        """``control_plane.serving.providers`` is a prefix, not an exact name."""
         logfiles.install(directory=tmp_path, level="DEBUG")
-        logging.getLogger("control_plane.providers.service").warning("upstream 502")
+        logging.getLogger("control_plane.serving.providers.service").warning("upstream 502")
         assert "upstream 502" in _read(tmp_path, logfiles.PROXY_LOG)
 
     def test_a_traceback_stays_whole_in_the_narrow_file(self, tmp_path):
@@ -359,7 +359,7 @@ class TestPrivateAndUTC:
 def test_importing_logfiles_does_not_pull_the_provider_stack():
     """``node.py``'s contract: a worker imports nothing from providers.
 
-    This is why the scrubber lives in ``control_plane/redaction.py``. The
+    This is why the scrubber lives in ``control_plane/core/redaction.py``. The
     import is done in a subprocess because the rest of the suite has long since
     imported everything.
     """
@@ -367,9 +367,9 @@ def test_importing_logfiles_does_not_pull_the_provider_stack():
     import sys
 
     code = (
-        "import sys; import control_plane.logfiles; "
+        "import sys; import control_plane.core.logfiles; "
         "print('httpx' in sys.modules, "
-        "[m for m in sys.modules if m.startswith('control_plane.providers')])"
+        "[m for m in sys.modules if m.startswith('control_plane.serving.providers')])"
     )
     out = subprocess.run(
         [sys.executable, "-c", code],

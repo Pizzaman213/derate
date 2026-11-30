@@ -18,7 +18,7 @@ const S={
     {id:'brev-h100',gpu:'H100 80GB',addr:'10.0.4.19',cc:'9.0',drv:'560.35.03',tot:80.0,adr:76.0,seen:'11 s ago',miss:0,unified:0,bw:3350,remote:1,lat:41,rate:2.30,
       slots:[null],w:340,t:54,cpu:8,tps:186,thr:100,cost:0.310,req:0}
   ],
-  // Shaped like control_plane/links/record.py: the measurement, plus an
+  // Shaped like control_plane/cluster/links/record.py: the measurement, plus an
   // annotation carrying HOW it was obtained. record.py:1-13 is explicit that a
   // number from ib_write_bw and scaled is a different KIND of fact from one
   // NCCL produced, and that the difference has to survive the trip to the UI.

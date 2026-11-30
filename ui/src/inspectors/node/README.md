@@ -205,7 +205,7 @@ operator opens. Empty saves as "no name" through the same `commit()` path as a
 rename — a control that could set a name but never clear one is a trap, and
 giving Clear its own request would give it its own, missing, error handling.
 `maxLength` is `MAX_LABEL_LEN` (48), mirrored from
-`control_plane/registry/labels.py`; the gateway's own sentence is what renders
+`control_plane/cluster/registry/labels.py`; the gateway's own sentence is what renders
 on a refusal, because it is the thing that knows the limit.
 
 ## `ServingBlock.tsx`
@@ -344,7 +344,7 @@ thing keeping the section readable — it was not enough. "Everything" could onl
 ever show forty `uvicorn.access` lines, because the coordinator polls each node
 at 1 Hz and, measured on a three-node cluster, those polls were **99.6% of the
 log stream and 81% of every row in the archive**. They are no longer recorded
-(`NOISY_LOGGERS` in `control_plane/telemetry/config.py`, overridable with
+(`NOISY_LOGGERS` in `control_plane/cluster/telemetry/config.py`, overridable with
 `DERATE_TELEMETRY_QUIET_LOGGERS`), so the chip now does what it says.
 
 On `live` both boxes are replaced by one sentence: events and log lines are
@@ -357,7 +357,7 @@ line until then.
 ## `NodeLogFiles.tsx`
 
 `NodeLogFiles({ nodeId })` tails `node.log` or `proxy.log` — the control
-plane's own process log (`control_plane/logfiles.py`), not a served model's
+plane's own process log (`control_plane/core/logfiles.py`), not a served model's
 stdout (`DeploymentLog`) and not the structured archive (`EventsAndLogs`
 above). `GET /api/nodes/{id}/logs` proxies to the node agent's own
 `GET /agent/logs`, the same shape `_agent_processes` already uses to reach a
@@ -409,7 +409,7 @@ frame — is fine at token rates and would melt at the throughput of a `find /`.
 
 `keyIsCarriable()` tests the key against the RFC 6455 token grammar before
 opening anything. The key travels as the second WebSocket subprotocol after
-`derate-shell` (the same constant as `control_plane/registry/shell_route.py`
+`derate-shell` (the same constant as `control_plane/cluster/registry/shell_route.py`
 and `gateway/shell_api.py`), and a key containing a space, comma or quote
 cannot be carried in one at all — checked here so the answer is a sentence
 rather than a handshake that fails for no stated reason.

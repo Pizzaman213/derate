@@ -26,9 +26,9 @@ from control_plane.contracts import (
     ParallelismKind,
     ParallelismPlan,
 )
-from control_plane.deploy import recipes
-from control_plane.deploy.adopt import parse_serve_command
-from control_plane.deploy.flags import (
+from control_plane.models.deploy import recipes
+from control_plane.models.deploy.adopt import parse_serve_command
+from control_plane.models.deploy.flags import (
     RUNTIMES,
     SUPPORTED_RUNTIMES,
     is_hub_gguf_blob,
@@ -482,6 +482,6 @@ def test_the_flags_table_and_the_resolver_table_know_the_same_runtimes():
     manifest. Asserted here as well because the failure it prevents is specific
     and silent: a runtime the launcher can start and the resolver has never
     heard of answers `unknown runtime` for every model."""
-    from control_plane.resolver.support import RUNTIMES as RESOLVER_RUNTIMES
+    from control_plane.models.resolver.support import RUNTIMES as RESOLVER_RUNTIMES
 
     assert set(RUNTIMES) == set(RESOLVER_RUNTIMES)

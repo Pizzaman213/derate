@@ -8,8 +8,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.gateway import create_app
-from control_plane.providers import SignInError, UpstreamError
+from control_plane.serving.gateway import create_app
+from control_plane.serving.providers import SignInError, UpstreamError
 from tests.unit.test_claude_sign_in import ACCESS, CODE, REFRESH, FakeAnthropic, make_service
 from tests.unit.test_gateway import build_deps
 

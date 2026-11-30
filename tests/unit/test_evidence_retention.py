@@ -11,9 +11,9 @@ from __future__ import annotations
 import asyncio
 import json
 
-from control_plane.telemetry import retention
-from control_plane.telemetry.archive import Archive
-from control_plane.telemetry.records import (
+from control_plane.cluster.telemetry import retention
+from control_plane.cluster.telemetry.archive import Archive
+from control_plane.cluster.telemetry.records import (
     KIND_ACCESS,
     KIND_EVENT,
     KIND_REQUEST,
@@ -22,7 +22,7 @@ from control_plane.telemetry.records import (
     RecordsOnlySink,
     RequestRecord,
 )
-from control_plane.telemetry.service import Telemetry
+from control_plane.cluster.telemetry.service import Telemetry
 
 DAY = 86400.0
 NOW = 1_800_000_000.0
@@ -169,7 +169,7 @@ def test_size_cap_drops_anonymous_access_before_attributed_rows(tmp_path, monkey
 def test_telemetry_off_still_journals_agent_events(tmp_path, monkeypatch):
     """EV-2: DERATE_TELEMETRY=0 must not switch off the agent's record."""
     from control_plane.contracts import DeviceClass, NodeProfile
-    from control_plane.registry.agent import NodeAgent
+    from control_plane.cluster.registry.agent import NodeAgent
 
     monkeypatch.setenv("DERATE_TELEMETRY", "0")
     telemetry = Telemetry.from_env(root=tmp_path, node_id="n1")

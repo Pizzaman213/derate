@@ -17,8 +17,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from control_plane.contracts.quant import BYTES_PER_PARAM, QUANT_INFO
-from control_plane.gateway import GatewayDeps, GatewaySettings, create_app
-from control_plane.resolver import StubResolver as DetailResolver
+from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from control_plane.models.resolver import StubResolver as DetailResolver
 from tests.unit.test_gateway import (
     FakeRegistry,
     _no_gpu_profile,
@@ -109,7 +109,7 @@ def test_quant_table_carries_a_verdict_per_runtime(client):
     here: this assertion is about completeness, and spelling the runtimes out
     would turn every new one into a test failure instead of a covered case.
     """
-    from control_plane.resolver.support import RUNTIMES
+    from control_plane.models.resolver.support import RUNTIMES
 
     rows = client.get("/api/models/quant-table").json()["schemes"]
     levels = {"supported", "unverified", "unsupported"}
@@ -280,9 +280,9 @@ def test_a_scheme_is_launchable_when_some_runtime_here_loads_it(
     """
     from dataclasses import replace
 
-    from control_plane.gateway.serialize import resolution_payload
-    from control_plane.resolver.support import build_verdict
-    from control_plane.resolver.types import ParamSource, QuantSource, Resolution
+    from control_plane.serving.gateway.serialize import resolution_payload
+    from control_plane.models.resolver.support import build_verdict
+    from control_plane.models.resolver.types import ParamSource, QuantSource, Resolution
     from tests.fixtures import MODEL_SHAPES
 
     shape = replace(MODEL_SHAPES["llama-3.3-70b"], dtype=dtype)
@@ -310,9 +310,9 @@ def test_a_scheme_no_runtime_loads_is_refused_with_the_runtime_s_own_sentence(
     the runtime's own words rather than a rewrite."""
     from dataclasses import replace
 
-    from control_plane.gateway.serialize import resolution_payload
-    from control_plane.resolver.support import build_verdict
-    from control_plane.resolver.types import ParamSource, QuantSource, Resolution
+    from control_plane.serving.gateway.serialize import resolution_payload
+    from control_plane.models.resolver.support import build_verdict
+    from control_plane.models.resolver.types import ParamSource, QuantSource, Resolution
     from tests.fixtures import MODEL_SHAPES
 
     shape = replace(MODEL_SHAPES["llama-3.3-70b"], dtype="q4_k_m")
@@ -346,9 +346,9 @@ def test_a_remote_gguf_file_is_launchable_and_a_local_one_is_not():
     enough that the button is never drawn."""
     from dataclasses import replace
 
-    from control_plane.gateway.serialize import resolution_payload
-    from control_plane.resolver.support import build_verdict
-    from control_plane.resolver.types import ParamSource, QuantSource, Resolution
+    from control_plane.serving.gateway.serialize import resolution_payload
+    from control_plane.models.resolver.support import build_verdict
+    from control_plane.models.resolver.types import ParamSource, QuantSource, Resolution
     from tests.fixtures import MODEL_SHAPES
 
     shape = replace(
@@ -390,9 +390,9 @@ def test_mtp_params_are_reported_as_excluded_rather_than_silently_dropped():
     it. Both figures ship so a reader comparing against the repo's own
     parameter count sees why they differ instead of finding a discrepancy.
     """
-    from control_plane.gateway.serialize import resolution_payload
-    from control_plane.resolver.support import build_verdict
-    from control_plane.resolver.types import ParamSource, QuantSource, Resolution
+    from control_plane.serving.gateway.serialize import resolution_payload
+    from control_plane.models.resolver.support import build_verdict
+    from control_plane.models.resolver.types import ParamSource, QuantSource, Resolution
     from tests.fixtures import MODEL_SHAPES
 
     shape = MODEL_SHAPES["deepseek-v3"]
@@ -424,7 +424,7 @@ def test_param_breakdown_carries_both_totals(client):
     """total is what a runtime loads; total_with_mtp is what a weight index
     counts. An entry cached before the field existed reports null, which the UI
     renders as an em dash -- correct, not a bug."""
-    from control_plane.resolver.params import ParamBreakdown
+    from control_plane.models.resolver.params import ParamBreakdown
 
     data = ParamBreakdown(embedding=10, attention=20, mtp=5).as_dict()
     assert data["total_with_mtp"] - data["total"] == data["mtp"]
@@ -479,8 +479,8 @@ def test_search_says_when_no_token_is_set(client):
 def test_hub_search_raises_rather_than_returning_an_empty_list_on_a_rate_limit():
     """"No such model" and "the hub would not answer" are different facts, and
     returning [] for both makes a rate limit look like an empty catalogue."""
-    from control_plane.resolver.hf import HubClient
-    from control_plane.resolver.types import MetadataUnavailable
+    from control_plane.models.resolver.hf import HubClient
+    from control_plane.models.resolver.types import MetadataUnavailable
 
     class _Resp:
         status_code = 429
@@ -496,7 +496,7 @@ def test_hub_search_raises_rather_than_returning_an_empty_list_on_a_rate_limit()
 
 
 def test_hub_search_still_returns_empty_for_an_ordinary_miss():
-    from control_plane.resolver.hf import HubClient
+    from control_plane.models.resolver.hf import HubClient
 
     class _Resp:
         status_code = 404
@@ -533,7 +533,7 @@ class TestAnUnsizedVariantIsNeverJudged:
 
     @staticmethod
     def _variant(repo_id, *, launchable, file_bytes):
-        from control_plane.resolver.types import QuantVariant
+        from control_plane.models.resolver.types import QuantVariant
 
         return QuantVariant(
             dtype="nvfp4",
@@ -545,12 +545,12 @@ class TestAnUnsizedVariantIsNeverJudged:
         )
 
     def test_a_launchable_variant_with_no_measured_shards_is_unsized(self):
-        from control_plane.gateway.capacity_api import _unsized
+        from control_plane.serving.gateway.capacity_api import _unsized
 
         assert _unsized(self._variant("acme/x-NVFP4", launchable=True, file_bytes=None))
 
     def test_a_measured_variant_is_judged(self):
-        from control_plane.gateway.capacity_api import _unsized
+        from control_plane.serving.gateway.capacity_api import _unsized
 
         assert not _unsized(
             self._variant("acme/x-NVFP4", launchable=True, file_bytes=132_680_249_378)
@@ -559,14 +559,14 @@ class TestAnUnsizedVariantIsNeverJudged:
     def test_a_gguf_row_is_never_caught_by_this(self):
         """A GGUF variant is not launchable and is priced from its own measured
         files. 51 of the 58 rows on the model above were measured GGUF."""
-        from control_plane.gateway.capacity_api import _unsized
+        from control_plane.serving.gateway.capacity_api import _unsized
 
         assert not _unsized(
             self._variant("acme/x-GGUF", launchable=False, file_bytes=None)
         )
 
     def test_the_refusal_names_the_repository_and_why(self):
-        from control_plane.gateway.capacity_api import _unsized_reason
+        from control_plane.serving.gateway.capacity_api import _unsized_reason
 
         reason = _unsized_reason(
             self._variant(
@@ -582,7 +582,7 @@ class TestAnUnsizedVariantIsNeverJudged:
         """``_recommend`` filters on ``fits``, and an unjudged row has none --
         so this holds by construction. Pinned because the construction is what
         would silently change."""
-        from control_plane.gateway.capacity_api import _recommend
+        from control_plane.serving.gateway.capacity_api import _recommend
 
         rows = [
             {
@@ -599,7 +599,7 @@ class TestAnUnsizedVariantIsNeverJudged:
         assert _recommend(rows) is None
 
     def test_an_unsized_row_sorts_below_every_judged_one(self):
-        from control_plane.gateway.capacity_api import _ranked
+        from control_plane.serving.gateway.capacity_api import _ranked
 
         rows = _ranked(
             [
@@ -641,7 +641,7 @@ class TestVariantOrdering:
         }
 
     def _ordered(self, rows):
-        from control_plane.gateway.capacity_api import _ranked
+        from control_plane.serving.gateway.capacity_api import _ranked
 
         return [r["label"] for r in _ranked(rows)]
 
@@ -680,7 +680,7 @@ class TestVariantOrdering:
         assert self._ordered(rows) == ["fits", "refused", "unjudged"]
 
     def test_rank_is_stamped_on_every_row(self):
-        from control_plane.gateway.capacity_api import _ranked
+        from control_plane.serving.gateway.capacity_api import _ranked
 
         rows = _ranked([self._row("a", "fits", 4.0), self._row("b", "fits", 8.0)])
         assert [r["rank"] for r in rows] == [0, 1]
@@ -688,7 +688,7 @@ class TestVariantOrdering:
     def test_the_recommendation_is_the_top_launchable_row(self):
         """Not a second maximum computed a second way. A recommendation that
         disagrees with the row at the top of the table is worse than none."""
-        from control_plane.gateway.capacity_api import _ranked, _recommend
+        from control_plane.serving.gateway.capacity_api import _ranked, _recommend
 
         rows = [
             self._row("gguf-biggest", "fits", 17.7, launchable=False),
@@ -699,7 +699,7 @@ class TestVariantOrdering:
         assert _recommend(rows)["label"] == "awq"
 
     def test_nothing_launchable_recommends_nothing(self):
-        from control_plane.gateway.capacity_api import _recommend
+        from control_plane.serving.gateway.capacity_api import _recommend
 
         rows = [self._row("gguf", "fits", 17.7, launchable=False)]
         assert _recommend(rows) is None
@@ -717,7 +717,7 @@ class TestVariantFailureCaching:
 
     @pytest.fixture(autouse=True)
     def _clean_caches(self):
-        from control_plane.gateway import capacity_api
+        from control_plane.serving.gateway import capacity_api
 
         capacity_api._variant_cache.clear()
         capacity_api._variant_fail_cache.clear()
@@ -734,7 +734,7 @@ class TestVariantFailureCaching:
         return TestClient(create_app(deps))
 
     def test_a_timeout_is_cached_so_the_retry_does_not_re_enumerate(self, monkeypatch):
-        from control_plane.gateway import capacity_api
+        from control_plane.serving.gateway import capacity_api
 
         # A timeout that costs nothing to produce: the point is the bookkeeping
         # around it, not the wall clock.
@@ -757,7 +757,7 @@ class TestVariantFailureCaching:
         assert len(calls) == 1, "the retry re-ran an enumeration it had already lost"
 
     def test_a_replayed_failure_says_it_is_replayed(self, monkeypatch):
-        from control_plane.gateway import capacity_api
+        from control_plane.serving.gateway import capacity_api
 
         monkeypatch.setattr(capacity_api, "_VARIANTS_TIMEOUT_S", 0.01)
 
@@ -778,7 +778,7 @@ class TestVariantFailureCaching:
         assert second.headers["Retry-After"] == "60"
 
     def test_the_message_survives_the_replay_word_for_word(self, monkeypatch):
-        from control_plane.gateway import capacity_api
+        from control_plane.serving.gateway import capacity_api
 
         monkeypatch.setattr(capacity_api, "_VARIANTS_TIMEOUT_S", 0.01)
 
@@ -798,7 +798,7 @@ class TestVariantFailureCaching:
     def test_a_missing_model_is_not_cached(self):
         """A 404 already fails on the first listing and is cheap; caching it
         would hide a repository that appeared a moment later."""
-        from control_plane.resolver.types import ModelNotFound
+        from control_plane.models.resolver.types import ModelNotFound
 
         calls = []
 
@@ -833,7 +833,7 @@ class TestVariantFailureCaching:
 
     def test_a_success_is_not_shadowed_by_a_stale_failure(self):
         """Belt and braces: the two caches must stay disjoint."""
-        from control_plane.gateway import capacity_api
+        from control_plane.serving.gateway import capacity_api
 
         with self._client(lambda model_id: []) as c:
             ok = c.get("/api/models/variants?model_id=acme/Fine")
@@ -858,7 +858,7 @@ class TestBatchedCapacity:
 
     @pytest.fixture(autouse=True)
     def _clean_caches(self):
-        from control_plane.gateway import capacity_api
+        from control_plane.serving.gateway import capacity_api
 
         capacity_api._resolve_cache.clear()
         capacity_api._resolve_fail_cache.clear()
@@ -875,7 +875,7 @@ class TestBatchedCapacity:
 
     def test_no_models_param_is_exactly_todays_answer(self, client):
         """The live UI sends no `models=`. That call must not have moved."""
-        from control_plane.fit.catalog import CURATED_MODELS
+        from control_plane.models.fit.catalog import CURATED_MODELS
 
         body = client.get("/api/capacity?context=8192&concurrency=1").json()
         answered = set(self._ids(body["live"] or body["static"]))
@@ -928,7 +928,7 @@ class TestBatchedCapacity:
         assert seen == set(asked)
 
     def test_over_the_cap_ids_are_reported_not_dropped(self, client):
-        from control_plane.gateway.capacity_api import MAX_CAPACITY_MODELS
+        from control_plane.serving.gateway.capacity_api import MAX_CAPACITY_MODELS
 
         asked = [f"acme/Model-{i}" for i in range(MAX_CAPACITY_MODELS + 8)]
         body = client.get("/api/capacity?models=" + ",".join(asked)).json()
@@ -953,7 +953,7 @@ class TestBatchedCapacity:
     def test_a_failed_resolve_is_not_re_asked_inside_the_negative_ttl(self, client):
         """`ShapeCache` never caches a failure, so without this every call pays
         a fresh hub round trip for a repo that will never stop failing."""
-        from control_plane.gateway import capacity_api
+        from control_plane.serving.gateway import capacity_api
 
         calls = []
         original = capacity_api._resolve
@@ -1004,20 +1004,20 @@ class TestBatchedCapacity:
 
 class TestParseModels:
     def test_order_is_preserved_and_duplicates_dropped(self):
-        from control_plane.gateway.capacity_api import _parse_models
+        from control_plane.serving.gateway.capacity_api import _parse_models
 
         ids, over = _parse_models("a/b, c/d ,, a/b , e/f")
         assert ids == ["a/b", "c/d", "e/f"]
         assert over == []
 
     def test_case_is_not_folded(self):
-        from control_plane.gateway.capacity_api import _parse_models
+        from control_plane.serving.gateway.capacity_api import _parse_models
 
         ids, _ = _parse_models("Qwen/Q,qwen/q")
         assert ids == ["Qwen/Q", "qwen/q"]
 
     def test_the_cap_splits_rather_than_truncates(self):
-        from control_plane.gateway.capacity_api import (
+        from control_plane.serving.gateway.capacity_api import (
             MAX_CAPACITY_MODELS,
             _parse_models,
         )
@@ -1029,7 +1029,7 @@ class TestParseModels:
         assert all(o["reason"] for o in over)
 
     def test_empty_is_empty(self):
-        from control_plane.gateway.capacity_api import _parse_models
+        from control_plane.serving.gateway.capacity_api import _parse_models
 
         assert _parse_models("") == ([], [])
         assert _parse_models("  ,  ,") == ([], [])
@@ -1052,7 +1052,7 @@ class TestCapacityWithNoConfiguration:
 
     @pytest.fixture(autouse=True)
     def _clean_caches(self):
-        from control_plane.gateway import capacity_api
+        from control_plane.serving.gateway import capacity_api
 
         capacity_api._resolve_cache.clear()
         capacity_api._resolve_fail_cache.clear()
@@ -1185,7 +1185,7 @@ class TestCapacityWithNoConfiguration:
         any small model on a big machine, which is not a window anybody asked
         for.
         """
-        from control_plane.fit.capacity import FALLBACK_CONTEXT
+        from control_plane.models.fit.capacity import FALLBACK_CONTEXT
 
         rows = self._rows(client.get("/api/capacity").json())
         assert rows
@@ -1316,7 +1316,7 @@ class _LadderResolver(DetailResolver):
     """
 
     def quant_variants(self, model_id: str):
-        from control_plane.resolver.types import QuantVariant
+        from control_plane.models.resolver.types import QuantVariant
 
         return [
             QuantVariant(
@@ -1349,7 +1349,7 @@ class TestLadderIsSizedOnTheMachinesThatWereNamed:
 
     @pytest.fixture()
     def client(self):
-        from control_plane.planner import Planner
+        from control_plane.models.planner import Planner
 
         deps = build_deps()
         deps.resolver = _LadderResolver()
@@ -1482,7 +1482,7 @@ class TestLadderIsSizedOnTheMachinesThatWereNamed:
         """Guards a silent degrade: a bad plan makes every rung's solve throw,
         and the derivation falls back to the 512-token search grain. Every row
         still says "fits" at 512, so nothing else in this file would notice."""
-        from control_plane.fit.capacity import MIN_USEFUL_CONTEXT
+        from control_plane.models.fit.capacity import MIN_USEFUL_CONTEXT
 
         _, rows = self._sized_on(client)
         judged = [r["context"] for r in rows if r["context"] is not None]

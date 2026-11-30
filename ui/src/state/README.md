@@ -287,7 +287,7 @@ Whatever is shown, `node_id` stays the identity: deployments, link measurements,
 routing targets and the saved graph arrangement are all keyed by it, so a
 renamed plate carries its id in the line beneath. `nameIndex` falls back to the
 id itself for anything not in the roster, because an id we cannot name is still
-an id. `MAX_LABEL_LEN` is 48 and mirrors `control_plane/registry/labels.py`,
+an id. `MAX_LABEL_LEN` is 48 and mirrors `control_plane/cluster/registry/labels.py`,
 purely so the rejection arrives as a full input rather than as an error message.
 
 ## `live.ts`
@@ -317,7 +317,7 @@ would hide the remaining gap.
 
 `LAUNCH_PHASES` is `preparing`, `downloading`, `loading`, `starting`, `serving`,
 and `LAUNCH_PHASE_LABEL` is what each is called on screen. The server owns the
-vocabulary and its order (`control_plane/deploy/progress.py`, read off
+vocabulary and its order (`control_plane/models/deploy/progress.py`, read off
 sparkrun's output and the backend's own log); what lives here is the half a
 person reads. Two screens draw this ladder -- the first-run wizard's stepper and
 the rail's activity rows -- and before this file they drew two different ones,

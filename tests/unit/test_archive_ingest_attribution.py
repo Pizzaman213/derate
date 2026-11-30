@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import json
 
-from control_plane.telemetry.archive import Archive
-from control_plane.telemetry.records import KIND_REQUEST
+from control_plane.cluster.telemetry.archive import Archive
+from control_plane.cluster.telemetry.records import KIND_REQUEST
 
 
 def _page(seq: int, **body) -> dict:

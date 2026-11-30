@@ -22,7 +22,7 @@
 # pulls onto every node that has served a model. It is arm64, it carries a
 # torch built against this hardware's CUDA, and reusing it means the layers
 # below are the only new bytes a node has to fetch. Bump this together with
-# DERATE_VLLM_IMAGE in control_plane/deploy/flags.py, or pass --build-arg.
+# DERATE_VLLM_IMAGE in control_plane/models/deploy/flags.py, or pass --build-arg.
 # Pinned by digest 2026-11-18. The base the tts image on the Sparks was built
 # from on 2026-09-07 is a local sparkrun-eugr-vllm:latest (vLLM 0.28.1rc1,
 # transformers 5.16.1, image id sha256:d25ccc68...) that was never pulled from
@@ -57,12 +57,18 @@ RUN pip install --no-cache-dir \
                    if f not in soundfile.available_formats()]; \
         sys.exit('libsndfile in this base cannot write: %s' % missing) if missing else None"
 
-# Only what the server needs. `control_plane/runtimes/` imports nothing else in
+# Only what the server needs. `control_plane/models/runtimes/` imports nothing else in
 # the package, and copying the whole control plane would put the coordinator's
 # code -- and its dependency list -- inside the model container for no reason.
 WORKDIR /opt/derate
 COPY control_plane/__init__.py /opt/derate/control_plane/__init__.py
-COPY control_plane/runtimes/ /opt/derate/control_plane/runtimes/
+# The image's module is `control_plane.runtimes.tts`, NOT the source tree's
+# `control_plane.models.runtimes.tts`: that name is what deploy/flags.py renders
+# and what every image already built on a Spark answers to, so the 2026-11-30
+# regroup of control_plane/ moved the source and left the image's interface
+# alone. Rename it here only together with flags.py, engines/tts.py and adopt.py,
+# and only with every node's image rebuilt.
+COPY control_plane/models/runtimes/ /opt/derate/control_plane/runtimes/
 ENV PYTHONPATH=/opt/derate \
     PYTHONUNBUFFERED=1
 
@@ -88,6 +94,6 @@ EXPOSE 8100
 
 # No ENTRYPOINT. sparkrun runs the recipe's `command`, which is
 # `python3 -m control_plane.runtimes.tts ...` with every knob the planner and
-# the fit gate decided on -- see control_plane/deploy/flags.py. An entrypoint
+# the fit gate decided on -- see control_plane/models/deploy/flags.py. An entrypoint
 # here would be a second opinion about how to start the server.
 CMD ["python3", "-m", "control_plane.runtimes.tts", "--help"]

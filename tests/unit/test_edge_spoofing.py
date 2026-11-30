@@ -27,7 +27,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from control_plane.gateway import create_app
+from control_plane.serving.gateway import create_app
 
 pytestmark = pytest.mark.raw_http
 
@@ -392,7 +392,7 @@ def test_a_flood_stops_being_written_down_but_is_still_counted(world, caplog):
     import logging
 
     from control_plane.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN, AuditAction
-    from control_plane.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
+    from control_plane.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
 
     caller = {"CF-Connecting-IP": "203.0.113.120"}
     bad = _bearer("derate-bbbbbbbbbb_" + "x" * 43)
@@ -418,8 +418,8 @@ def test_cross_origin_refusals_fold_per_64_and_go_quiet(world, caplog):
     import logging
 
     from control_plane.contracts.auth import AuditAction
-    from control_plane.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
-    from control_plane.gateway.secevents import _DETAIL_MAX
+    from control_plane.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
+    from control_plane.serving.gateway.secevents import _DETAIL_MAX
 
     origin = "https://evil.example/" + "a" * 10_000
     with caplog.at_level(logging.INFO):
@@ -446,7 +446,7 @@ def test_a_socket_to_an_unrouted_path_is_closed_not_a_traceback(tmp_path, monkey
     """Mount("/") matches websocket scopes too, and StaticFiles asserts http:
     every socket to an unrouted path was an uncaught AssertionError and a
     traceback in node.log, from the edge with no key at all."""
-    from control_plane.gateway import GatewayDeps, GatewaySettings
+    from control_plane.serving.gateway import GatewayDeps, GatewaySettings
 
     ui = tmp_path / "ui"
     ui.mkdir()
@@ -470,8 +470,8 @@ def test_sockets_to_an_unrouted_path_go_quiet_past_the_budget_and_are_counted(tm
     import logging
 
     from control_plane.contracts.auth import AuditAction
-    from control_plane.gateway import GatewayDeps, GatewaySettings
-    from control_plane.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
+    from control_plane.serving.gateway import GatewayDeps, GatewaySettings
+    from control_plane.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
 
     ui = tmp_path / "ui"
     ui.mkdir()
@@ -517,7 +517,7 @@ def test_socket_floods_go_quiet_past_their_budgets(world, caplog):
     import logging
 
     from control_plane.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN
-    from control_plane.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
+    from control_plane.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
 
     def attempts(path: str, ip: str, n: int, headers: dict | None = None) -> set[int]:
         codes = set()

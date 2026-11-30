@@ -1,6 +1,6 @@
 // Who is looking at this screen, as the coordinator sees it.
 //
-// The gateway answers /api only to a session (control_plane/gateway/authz.py),
+// The gateway answers /api only to a session (control_plane/serving/gateway/authz.py),
 // so the first question every load asks is `GET /api/auth/state`: is there an
 // admin at all (no -> /setup), and does this browser hold a session (no ->
 // /login). Everything that polls -- the metrics stream, the telemetry strip,

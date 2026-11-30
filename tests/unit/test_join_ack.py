@@ -21,23 +21,23 @@ import time
 import pytest
 
 from control_plane.contracts import DeviceClass, NodeProfile
-from control_plane.registry import JoinRejected, joinproof
-from control_plane.registry.agent import NodeAgent
-from control_plane.registry.bootstrap import (
+from control_plane.cluster.registry import JoinRejected, joinproof
+from control_plane.cluster.registry.agent import NodeAgent
+from control_plane.cluster.registry.bootstrap import (
     RoleDecision,
     post_join,
     reannounce,
     rejoin_until_admitted,
     resolve_role,
 )
-from control_plane.registry.config import ROLE_WORKER, RegistryConfig
-from control_plane.registry.discovery import Advertiser, DiscoveredPeer
-from control_plane.registry.identity import (
+from control_plane.cluster.registry.config import ROLE_WORKER, RegistryConfig
+from control_plane.cluster.registry.discovery import Advertiser, DiscoveredPeer
+from control_plane.cluster.registry.identity import (
     ClusterIdentity,
     agent_token,
     load_or_create_identity,
 )
-from control_plane.registry.startup import NodeRuntime
+from control_plane.cluster.registry.startup import NodeRuntime
 
 NODE = NodeProfile(
     node_id="spark-02",

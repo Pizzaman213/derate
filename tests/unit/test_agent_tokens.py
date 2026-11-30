@@ -17,9 +17,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from control_plane.contracts import DeviceClass, NodeProfile
-from control_plane.registry.agent import NodeAgent, create_agent_app
-from control_plane.registry.identity import agent_token
-from control_plane.telemetry.journal import Journal
+from control_plane.cluster.registry.agent import NodeAgent, create_agent_app
+from control_plane.cluster.registry.identity import agent_token
+from control_plane.cluster.telemetry.journal import Journal
 from tests.unit.test_registry import FakeClient, make_profile, make_registry, run
 
 CLUSTER = "cluster-secret"
@@ -73,7 +73,7 @@ def test_the_agent_token_is_per_node_and_not_the_cluster_token():
 
 def test_the_cluster_token_is_refused_and_the_refusal_journalled(journal, caplog):
     client = _client(journal, client=("10.0.0.66", 4242))
-    with caplog.at_level(logging.WARNING, logger="control_plane.registry.agent"):
+    with caplog.at_level(logging.WARNING, logger="control_plane.cluster.registry.agent"):
         res = client.get("/agent/journal", params={"since": 0},
                          headers={"X-Derate-Token": CLUSTER})
     assert res.status_code == 403
@@ -103,7 +103,7 @@ def test_a_non_ascii_token_is_a_refusal_not_a_500(journal):
 
 def test_a_refusal_flood_is_journalled_once_a_minute_per_peer(journal, caplog):
     client = _client(journal, client=("10.0.0.66", 4242))
-    with caplog.at_level(logging.WARNING, logger="control_plane.registry.agent"):
+    with caplog.at_level(logging.WARNING, logger="control_plane.cluster.registry.agent"):
         for _ in range(50):
             assert client.get("/agent/processes", headers={"X-Derate-Token": "x"}).status_code == 403
     refused = [e for e in _agent_events(journal) if e["type"] == "agent_refused"]
@@ -167,7 +167,7 @@ def test_a_cache_delete_is_journalled_with_the_peer(journal, tmp_path, monkeypat
 
 
 def test_a_kill_is_journalled_with_the_peer(journal, monkeypatch):
-    from control_plane.registry import agent as agent_mod
+    from control_plane.cluster.registry import agent as agent_mod
 
     class Result:
         def as_dict(self):
@@ -251,7 +251,7 @@ def test_the_coordinator_presents_each_node_its_own_token(tmp_path):
 def test_forensics_reads_agent_events_as_their_own_source():
     import sqlite3
 
-    from control_plane.forensics import agent_events
+    from control_plane.access.forensics import agent_events
 
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
@@ -286,9 +286,9 @@ def test_forensics_reads_agent_events_as_their_own_source():
 def test_the_derived_token_is_refused_once_migrated(tmp_path, journal):
     """N-2: spark-03 holds the cluster token and derives spark-02's old agent
     token from it; once spark-02 has migrated that opens nothing."""
-    from control_plane.registry import joinproof
-    from control_plane.registry.roster import save_roster
-    from control_plane.registry.serde import profile_to_dict
+    from control_plane.cluster.registry import joinproof
+    from control_plane.cluster.registry.roster import save_roster
+    from control_plane.cluster.registry.serde import profile_to_dict
     import time
 
     client = FakeClient()
@@ -336,7 +336,7 @@ def test_a_refusal_warning_carries_the_count_of_the_window_before(journal, caplo
     clock = [1000.0]
     agent = NodeAgent(profile(), token=AGENT, sink=journal, clock=lambda: clock[0])
     http = TestClient(create_agent_app(agent), client=("10.0.0.66", 4242))
-    with caplog.at_level(logging.WARNING, logger="control_plane.registry.agent"):
+    with caplog.at_level(logging.WARNING, logger="control_plane.cluster.registry.agent"):
         for _ in range(5):
             http.get("/agent/processes", headers={"X-Derate-Token": "x"})
         clock[0] += 61
@@ -349,7 +349,7 @@ def test_a_refusal_warning_carries_the_count_of_the_window_before(journal, caplo
 def test_a_runtime_api_key_never_reaches_the_process_list(tmp_path, monkeypatch):
     """N-2: SGLang's ``--api-key`` is the bearer that opens its port directly;
     the agent's process list is a token holder's read and must not hand it on."""
-    from control_plane.registry import telemetry as reg_telemetry
+    from control_plane.cluster.registry import telemetry as reg_telemetry
 
     argv = ["python3", "-m", "sglang.launch_server", "--api-key", "s3cr3t-bearer",
             "--port", "8000"]

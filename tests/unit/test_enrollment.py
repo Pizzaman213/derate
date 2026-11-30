@@ -30,18 +30,18 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.gateway import enroll_api
-from control_plane.gateway.app import create_app
-from control_plane.gateway.deps import GatewayDeps
-from control_plane.registry import JoinRejected, Registry, RegistryConfig
-from control_plane.registry.bootstrap import adopt_credentials
-from control_plane.registry.enrollment import (
+from control_plane.serving.gateway import enroll_api
+from control_plane.serving.gateway.app import create_app
+from control_plane.serving.gateway.deps import GatewayDeps
+from control_plane.cluster.registry import JoinRejected, Registry, RegistryConfig
+from control_plane.cluster.registry.bootstrap import adopt_credentials
+from control_plane.cluster.registry.enrollment import (
     DEFAULT_TTL_S,
     MAX_TTL_S,
     EnrollmentStore,
 )
-from control_plane.registry.identity import CLUSTER_FILE
-from control_plane.registry.roster import ROSTER_FILE
+from control_plane.cluster.registry.identity import CLUSTER_FILE
+from control_plane.cluster.registry.roster import ROSTER_FILE
 
 from tests.fixtures import SPARK_01, SPARK_02
 from tests.unit.test_registry import FakeClient, join_proof, make_registry, run
@@ -405,7 +405,7 @@ def test_adopt_is_a_no_op_without_a_handover(tmp_path):
 def test_rejoin_loop_adopts_before_it_returns(tmp_path):
     """The admission's agent token is persisted before the loop returns, so
     the next process life presents it rather than the enrollment token."""
-    from control_plane.registry.bootstrap import RoleDecision, rejoin_until_admitted
+    from control_plane.cluster.registry.bootstrap import RoleDecision, rejoin_until_admitted
 
     config = RegistryConfig(data_dir=tmp_path, token="ej_one_shot")
     presented = []
@@ -549,7 +549,7 @@ def test_install_route_sits_above_the_static_mount(tmp_path):
     ui.mkdir()
     (ui / "index.html").write_text("<!doctype html><title>derate</title>")
 
-    from control_plane.gateway.settings import GatewaySettings
+    from control_plane.serving.gateway.settings import GatewaySettings
 
     client = FakeClient()
     config = RegistryConfig(data_dir=tmp_path, token="t", agent_port=8081)
@@ -576,7 +576,7 @@ def test_index_is_never_cached_but_hashed_assets_are(tmp_path):
     entirely. Lives beside the mount-order test above because it is the same
     mount and the same class of silent failure.
     """
-    from control_plane.gateway.settings import GatewaySettings
+    from control_plane.serving.gateway.settings import GatewaySettings
 
     ui = tmp_path / "ui"
     (ui / "assets").mkdir(parents=True)

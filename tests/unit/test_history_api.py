@@ -19,11 +19,11 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.gateway import GatewayDeps, GatewaySettings, create_app
-from control_plane.registry.telemetry import TelemetrySample
-from control_plane.telemetry import KIND_EVENT, KIND_LOG, KIND_SAMPLE
-from control_plane.telemetry.archive import Archive, open_archive
-from control_plane.telemetry.service import Telemetry
+from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from control_plane.cluster.registry.telemetry import TelemetrySample
+from control_plane.cluster.telemetry import KIND_EVENT, KIND_LOG, KIND_SAMPLE
+from control_plane.cluster.telemetry.archive import Archive, open_archive
+from control_plane.cluster.telemetry.service import Telemetry
 
 #: /api/history/nodes is deliberately absent: it has a ring fallback and is
 #: covered by its own truth table below. These three have nothing behind them
@@ -345,7 +345,7 @@ def test_the_access_log_is_excluded_by_default_and_recoverable(live):
                 "body": {
                     "ts": now - 3,
                     "level": "WARNING",
-                    "logger": "control_plane.links.measure",
+                    "logger": "control_plane.cluster.links.measure",
                     "message": "no usable measurement",
                 },
             },
@@ -361,16 +361,16 @@ def test_the_access_log_is_excluded_by_default_and_recoverable(live):
             "/api/history/logs", params={"from": "-1h", "exclude": "httpx"}
         ).json()
 
-    assert [r["logger"] for r in clean["logs"]] == ["control_plane.links.measure"]
+    assert [r["logger"] for r in clean["logs"]] == ["control_plane.cluster.links.measure"]
     assert {r["logger"] for r in everything["logs"]} == {
         "uvicorn.access",
         "httpx",
-        "control_plane.links.measure",
+        "control_plane.cluster.links.measure",
     }
     # An explicit list replaces the default rather than adding to it.
     assert {r["logger"] for r in narrowed["logs"]} == {
         "uvicorn.access",
-        "control_plane.links.measure",
+        "control_plane.cluster.links.measure",
     }
 
 
@@ -479,7 +479,7 @@ def test_logs_are_queryable_by_level_and_substring(live):
                 "body": {
                     "ts": now - 5,
                     "level": "ERROR",
-                    "logger": "control_plane.deploy.manager",
+                    "logger": "control_plane.models.deploy.manager",
                     "message": "d-a failed: CUDA out of memory",
                 },
             },
@@ -489,7 +489,7 @@ def test_logs_are_queryable_by_level_and_substring(live):
                 "body": {
                     "ts": now - 4,
                     "level": "INFO",
-                    "logger": "control_plane.gateway",
+                    "logger": "control_plane.serving.gateway",
                     "message": "routine",
                 },
             },

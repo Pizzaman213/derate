@@ -1,9 +1,9 @@
 """Inbound authentication: admins, sessions, orgs, API keys, limits, audit.
 
 The gateway used to answer anyone who could reach it. These are the shapes the
-four services that close that agree on -- ``control_plane/auth`` (admins,
-sessions, the audit log), ``control_plane/keys`` (orgs and ``derate-`` keys),
-``control_plane/limits`` (cycle counters, rate windows, local pricing) -- and
+four services that close that agree on -- ``control_plane/access/auth`` (admins,
+sessions, the audit log), ``control_plane/access/keys`` (orgs and ``derate-`` keys),
+``control_plane/access/limits`` (cycle counters, rate windows, local pricing) -- and
 the ``Principal`` the gateway attaches to every request it lets through.
 
 Two rules carried by these types rather than by a comment somewhere else:
