@@ -129,7 +129,7 @@ will still give you, and it only counts processes in its own namespace.
 
 ## One endpoint
 
-`control_plane/gateway/` is the only HTTP surface: 77 routes on the
+`control_plane/serving/gateway/` is the only HTTP surface: 77 routes on the
 coordinator, of which `/v1/models`, `/v1/chat/completions`, `/v1/completions`,
 `/v1/embeddings` and the audio routes are the OpenAI-compatible ones. Every
 model in the cluster is listed there, whether it is a deployment this control
@@ -143,7 +143,7 @@ throttling node sheds share on its own, while outstanding counts and the
 admitting flag are re-read on every selection, so a critical memory event takes
 effect on the next request rather than at the next refresh.
 
-`control_plane/providers/` makes OpenRouter, OpenAI, Anthropic, Together,
+`control_plane/serving/providers/` makes OpenRouter, OpenAI, Anthropic, Together,
 Groq, Ollama, and any OpenAI-compatible URL as `custom` into ordinary route
 targets. No provider API key is ever rendered:
 responses are scrubbed on the way to the screen, and there is no inverse.
@@ -155,7 +155,7 @@ does not use or fall back to an API key, but [Anthropic does not permit this
 third-party subscription routing](https://code.claude.com/docs/en/legal-and-compliance)
 and may restrict the account. Account-level extra usage can still be billed.
 Removing it from derate deletes local tokens, not remote Claude authorization.
-See `control_plane/providers/README.md` for supported requests and live-verification limits.
+See `control_plane/serving/providers/README.md` for supported requests and live-verification limits.
 
 The endpoint is not open. `/v1` answers only to a derate API key,
 `Authorization: Bearer derate-<id>_<secret>`, minted on the **Keys** screen and
@@ -175,7 +175,7 @@ records the key that sent it, so each key has its own usage page.
 ## The cluster
 
 A node announces itself over mDNS and the coordinator holds the roster;
-`control_plane/registry/` owns discovery, join, health and telemetry. One image
+`control_plane/cluster/registry/` owns discovery, join, health and telemetry. One image
 and one container serve both roles, decided at runtime — there is no separate
 worker build, which is why **Install** below is nearly the same line twice.
 
@@ -247,15 +247,15 @@ chain, so re-verifying it from the receiver's copy exposes them.
 | Package | What it does |
 |---|---|
 | `control_plane/contracts/` | The frozen types every other package agrees on |
-| `control_plane/registry/` | Node agent, mDNS discovery, join, health, telemetry |
-| `control_plane/links/` | Measures real interconnect bandwidth. The number everything turns on. |
-| `control_plane/resolver/` | HuggingFace id to `ModelShape`. Owns the quantization table. |
-| `control_plane/fit/` | The blocking out-of-memory gate. Refuses, and says what to change. |
-| `control_plane/planner/` | Chooses TP, PP, EP from measured facts |
-| `control_plane/deploy/` | sparkrun adapter, launch lifecycle, progress classification |
-| `control_plane/gateway/` | One OpenAI endpoint, routing, admission control, and the built UI |
-| `control_plane/providers/` | OpenRouter and other remote upstreams as route targets |
-| `control_plane/runtimes/` | The inference servers derate ships itself. Runs inside a model container. |
+| `control_plane/cluster/registry/` | Node agent, mDNS discovery, join, health, telemetry |
+| `control_plane/cluster/links/` | Measures real interconnect bandwidth. The number everything turns on. |
+| `control_plane/models/resolver/` | HuggingFace id to `ModelShape`. Owns the quantization table. |
+| `control_plane/models/fit/` | The blocking out-of-memory gate. Refuses, and says what to change. |
+| `control_plane/models/planner/` | Chooses TP, PP, EP from measured facts |
+| `control_plane/models/deploy/` | sparkrun adapter, launch lifecycle, progress classification |
+| `control_plane/serving/gateway/` | One OpenAI endpoint, routing, admission control, and the built UI |
+| `control_plane/serving/providers/` | OpenRouter and other remote upstreams as route targets |
+| `control_plane/models/runtimes/` | The inference servers derate ships itself. Runs inside a model container. |
 | `ui/` | The screen. Cluster graph, plan panel, refusal states. |
 
 ## Voice and TTS
@@ -272,7 +272,7 @@ other model; an **OpenAI-compatible server on the LAN** (Kokoro-FastAPI,
 openedai-speech) added as a `custom` provider; a **Whisper deployment** on vLLM,
 fit-checked like anything else and kept off the chat routes; or a **TTS
 deployment** on the `tts` runtime, derate's own server
-(`control_plane/runtimes/tts.py`), because neither vLLM nor SGLang serves
+(`control_plane/models/runtimes/tts.py`), because neither vLLM nor SGLang serves
 `/v1/audio/speech` at all.
 
 It writes `wav`, `mp3`, `flac`, `opus` and `pcm`; `aac` and `speed` are refused

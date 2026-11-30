@@ -18,8 +18,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from control_plane.contracts import DeviceClass, NodeProfile
-from control_plane.registry import modelcache
-from control_plane.registry.agent import NodeAgent, create_agent_app
+from control_plane.cluster.registry import modelcache
+from control_plane.cluster.registry.agent import NodeAgent, create_agent_app
 
 
 def profile(node_id="spark-01"):
@@ -285,8 +285,8 @@ def test_a_credentialled_delete_works_end_to_end(tmp_path, monkeypatch):
 
 
 def _gateway_with(deployments, agent_url="http://198.51.100.9:8081"):
-    from control_plane.gateway.app import create_app
-    from control_plane.gateway.deps import GatewayDeps
+    from control_plane.serving.gateway.app import create_app
+    from control_plane.serving.gateway.deps import GatewayDeps
 
     class _Deployments:
         def list(self):
@@ -417,7 +417,7 @@ def test_the_gateways_terminal_set_matches_the_fsm():
     """internal_api spells the terminal states rather than importing
     deploy.fsm, to keep the deployment manager out of the gateway's request
     module. This is what stops the two copies drifting."""
-    from control_plane.deploy import fsm
-    from control_plane.gateway.internal_api import _TERMINAL_STATES
+    from control_plane.models.deploy import fsm
+    from control_plane.serving.gateway.internal_api import _TERMINAL_STATES
 
     assert _TERMINAL_STATES == fsm.TERMINAL

@@ -458,7 +458,7 @@ limit that a single Models grid is already over. It did not work: ~45 publishers
 tripped the limit, the backoff doubled from a minute towards half an hour, and
 every card sat on two letters for that whole window. It looked intermittent
 because the limit is a burst window that recovers on its own.
-`control_plane/resolver/avatars.py` asks the hub once per publisher ever and
+`control_plane/models/resolver/avatars.py` asks the hub once per publisher ever and
 serves the bytes same-origin over `GET /api/publishers/avatars?owners=…`, so
 `avatarUrl(owner)` is synchronous, safe to call from render, and queues a name it
 has not seen. `subscribeAvatars(fn)` is how a grid hears that a batch landed —

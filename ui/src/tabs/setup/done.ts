@@ -23,7 +23,7 @@ export type DoneReading =
   | { kind: 'nothing' }
 
 /** The line the deploy manager puts between its own explanation and the
- *  launcher's dump (`control_plane/deploy/manager.py::_fail_launch`). */
+ *  launcher's dump (`control_plane/models/deploy/manager.py::_fail_launch`). */
 export const SPARKRUN_OUTPUT_MARK = '\n--- sparkrun output ---\n'
 
 /** The pick decides when there is a deployment for it -- a failed pick is

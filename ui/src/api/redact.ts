@@ -41,7 +41,7 @@ import { looksLikeRefName } from './keyshape'
 const KEY_LIKE =
   /^(api_?key|runtime_api_key|secret|token|authorization|auth|password|bearer|access_token|refresh_token|id_token)$/i
 
-/** Mirrors `control_plane/keys/format.py::KEY_PATTERN`. */
+/** Mirrors `control_plane/access/keys/format.py::KEY_PATTERN`. */
 export const KEY_PATTERN = /\bderate-[a-z0-9]{10}_[A-Za-z0-9_-]{32,}/g
 
 /** Anything that looks like a credential is replaced before it reaches a

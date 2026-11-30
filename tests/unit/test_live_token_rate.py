@@ -10,8 +10,8 @@ twice, and a fast stream cannot overrun the window's fixed-size buffer.
 
 from __future__ import annotations
 
-from control_plane.gateway.proxy import _StreamAccounting
-from control_plane.gateway.stats import TargetStats
+from control_plane.serving.gateway.proxy import _StreamAccounting
+from control_plane.serving.gateway.stats import TargetStats
 
 
 def test_rate_rises_while_streaming_not_after() -> None:

@@ -34,9 +34,9 @@ PyYAML==6.0.3
 requests==2.34.2
 # Host facts on the two platforms with no /proc: memory, CPU utilisation,
 # process liveness and process kill. The Linux readers are unchanged and do
-# not go through it -- see control_plane/registry/hostfacts.py.
+# not go through it -- see control_plane/cluster/registry/hostfacts.py.
 psutil==7.2.2
-# Admin passwords are hashed with argon2id (control_plane/auth). There is no
+# Admin passwords are hashed with argon2id (control_plane/access/auth). There is no
 # fallback hasher on purpose: a weaker one would be the one that ships.
 argon2-cffi==25.1.0
 # The ChatGPT sign-in's ID token is checked against OpenAI's JWKS before it is stored.
@@ -44,10 +44,10 @@ argon2-cffi==25.1.0
 PyJWT[crypto]==2.15.1
 # PyJWT's RS256/ES256 verification backend for that same ID-token check.
 cryptography==50.0.0
-# Weight prefetch (control_plane/deploy/prefetch_worker.py) calls the same
+# Weight prefetch (control_plane/models/deploy/prefetch_worker.py) calls the same
 # snapshot_download sparkrun does, into the same cache. Already a sparkrun
 # transitive; named because derate imports it directly.
 huggingface-hub==1.8.0
-# NVIDIA's cluster launcher (control_plane/deploy/sparkrun.py). Bump only after
-# re-checking control_plane/deploy/flags.py against the new version.
+# NVIDIA's cluster launcher (control_plane/models/deploy/sparkrun.py). Bump only after
+# re-checking control_plane/models/deploy/flags.py against the new version.
 sparkrun==0.2.40

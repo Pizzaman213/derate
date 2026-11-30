@@ -4,7 +4,7 @@
       "max": 7544,
       "reason": "CI-flake fix for test_memory_pressure_never_kills_in_flight_work (wait for the held request, try/finally): record 7536 + 8 lines of this change"
     },
-    "control_plane/gateway/app.py": {
+    "control_plane/serving/gateway/app.py": {
       "max": 818,
       "reason": "Settings -> Update: +1 router import, +1 include_router"
     },
@@ -15,6 +15,10 @@
     "ui/src/api/client.ts": {
       "max": 1707,
       "reason": "Settings -> Update: +1 type import, +2 Backend methods (updateStatus, applyUpdate)"
+    },
+    "control_plane/serving/gateway/authz.py": {
+      "max": 1599,
+      "reason": "control_plane regroup: `from control_plane import auditlog, paths` became two imports (access/ and core/), +1 line"
     }
   }
 }

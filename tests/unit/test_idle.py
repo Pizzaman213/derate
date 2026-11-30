@@ -9,10 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from control_plane.contracts import DeploymentState, Lifecycle
-from control_plane.gateway import create_app
-from control_plane.gateway.idle import IdleMonitor, boot_relaunch
-from control_plane.gateway.internal_api import _parse_lifecycle
-from control_plane.gateway.stats import StatsRegistry
+from control_plane.serving.gateway import create_app
+from control_plane.serving.gateway.idle import IdleMonitor, boot_relaunch
+from control_plane.serving.gateway.internal_api import _parse_lifecycle
+from control_plane.serving.gateway.stats import StatsRegistry
 from tests.unit.test_gateway import FakeDeployments, build_deps, make_deployment
 
 S = DeploymentState

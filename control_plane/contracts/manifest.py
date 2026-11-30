@@ -171,7 +171,7 @@ def reflect_derived() -> dict:
 
 def reflect_env() -> dict:
     """Every environment variable this project reads, and its default."""
-    from control_plane import envspec
+    from control_plane.core import envspec
 
     return {
         name: {

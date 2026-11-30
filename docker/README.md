@@ -377,7 +377,7 @@ The other half of the script is the build id. `DERATE_BUILD` is resolved here
 from `git rev-parse --short=12 HEAD`, suffixed `+dirty` when `git diff --quiet
 HEAD` fails, and passed in as a build arg — resolved in the script rather than
 in the Dockerfile because the build context does not carry `.git`. It is the
-only source `control_plane/version.py` treats as exact for a shipped container,
+only source `control_plane/core/version.py` treats as exact for a shipped container,
 and that module exists because of a Raspberry Pi whose roster line read *"device
 class is not recognized"* for a fault that was entirely in the software, with
 nothing anywhere able to say which build was running. No git available prints
@@ -434,7 +434,7 @@ scipy is there for one job: 44.1 kHz to 48 kHz for opus, which libsndfile will
 not write at the rate these codecs produce. Without it the server still serves
 the other four and refuses opus by name.
 
-It copies `control_plane/__init__.py` and `control_plane/runtimes/` and nothing
+It copies `control_plane/__init__.py` and `control_plane/models/runtimes/` and nothing
 else, because copying the whole control plane would put the coordinator's code
 and its dependency list inside a model container for no reason. `ENV
 DERATE_TTS_VOICE_DIR=/voices` is for running the image by hand; a derate launch
@@ -492,7 +492,7 @@ built into this image", which is what makes it obvious in a browser rather than
 in a build log.
 
 The two model images are consumed by name, from
-`control_plane/deploy/flags.py::RUNTIMES`:
+`control_plane/models/deploy/flags.py::RUNTIMES`:
 
 ```python
 RUNTIMES["vllm"].default_image      # ghcr.io/pizzaman213/derate/vllm-audio:latest
@@ -503,8 +503,8 @@ RUNTIMES["tts"].default_image_env   # DERATE_TTS_IMAGE
 
 `recipes.container_image(spec, env)` is what resolves the pair, so the env
 variable always wins and the default is only a default.
-`control_plane/runtimes/` is the code that runs inside the tts image, and
-`control_plane/version.py` is the only reader of `DERATE_BUILD`.
+`control_plane/models/runtimes/` is the code that runs inside the tts image, and
+`control_plane/core/version.py` is the only reader of `DERATE_BUILD`.
 
 ## The tts image is not in the registry
 

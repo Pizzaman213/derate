@@ -18,18 +18,18 @@ from contextlib import contextmanager
 
 import pytest
 
-from control_plane.deploy.events import FIT_MISS, EventBus
-from control_plane.telemetry import KIND_SAMPLE, RequestRecord, RequestTrace
-from control_plane.telemetry.archive import Archive
-from control_plane.telemetry.events import SOURCE_DEPLOY, GatewayEvents, journal_events
-from control_plane.telemetry.hist import Hist, merged
-from control_plane.telemetry.journal import Journal
-from control_plane.telemetry.loghandler import install, uninstall
-from control_plane.telemetry.query import nodes as q_nodes
-from control_plane.telemetry.query import pick_step, requests as q_requests
-from control_plane.telemetry.query import resolve_window
-from control_plane.telemetry.retention import STEP_1H, STEP_1M, compact
-from control_plane.telemetry.service import Telemetry
+from control_plane.models.deploy.events import FIT_MISS, EventBus
+from control_plane.cluster.telemetry import KIND_SAMPLE, RequestRecord, RequestTrace
+from control_plane.cluster.telemetry.archive import Archive
+from control_plane.cluster.telemetry.events import SOURCE_DEPLOY, GatewayEvents, journal_events
+from control_plane.cluster.telemetry.hist import Hist, merged
+from control_plane.cluster.telemetry.journal import Journal
+from control_plane.cluster.telemetry.loghandler import install, uninstall
+from control_plane.cluster.telemetry.query import nodes as q_nodes
+from control_plane.cluster.telemetry.query import pick_step, requests as q_requests
+from control_plane.cluster.telemetry.query import resolve_window
+from control_plane.cluster.telemetry.retention import STEP_1H, STEP_1M, compact
+from control_plane.cluster.telemetry.service import Telemetry
 
 
 @pytest.fixture
@@ -203,7 +203,7 @@ def test_one_trim_pass_writes_one_gap_not_one_per_batch(tmp_path):
     seen = []
     handler = logging.Handler()
     handler.emit = lambda record: seen.append(record.getMessage())
-    log = logging.getLogger("control_plane.telemetry.journal")
+    log = logging.getLogger("control_plane.cluster.telemetry.journal")
     log.addHandler(handler)
     try:
         j.trim()
@@ -265,7 +265,7 @@ def test_the_journal_size_cap_is_settable_from_the_environment(monkeypatch):
     """DERATE_TELEMETRY_MAX_BYTES is documented in docs/CONTRACTS.md and did
     nothing: the reader had no callers, because the constant was the default.
     It is the first knob anyone reaches for when a journal misbehaves."""
-    from control_plane.telemetry import config as tconfig
+    from control_plane.cluster.telemetry import config as tconfig
 
     monkeypatch.setenv("DERATE_TELEMETRY_MAX_BYTES", "12345")
     assert tconfig.journal_max_bytes() == 12345
@@ -318,7 +318,7 @@ def test_a_cursor_never_goes_backwards(archive):
 
 
 def test_one_unreachable_node_does_not_stop_the_others(tmp_path, archive):
-    from control_plane.telemetry.collector import Collector
+    from control_plane.cluster.telemetry.collector import Collector
 
     good = Journal(tmp_path / "good.db", node_id="good")
     good.start()
@@ -344,7 +344,7 @@ def test_one_unreachable_node_does_not_stop_the_others(tmp_path, archive):
 
 
 def test_a_backlog_drains_over_several_capped_polls(tmp_path, archive):
-    from control_plane.telemetry.collector import Collector
+    from control_plane.cluster.telemetry.collector import Collector
 
     j = Journal(tmp_path / "j.db", node_id="worker")
     j.start()
@@ -507,7 +507,7 @@ def test_a_late_arriving_backlog_is_rolled_not_missed(archive):
 
 
 def test_retention_deletes_past_the_horizon(archive, monkeypatch):
-    from control_plane.telemetry import config as tconfig
+    from control_plane.cluster.telemetry import config as tconfig
 
     monkeypatch.setattr(tconfig, "SAMPLES_RAW_RETENTION_S", 1800.0)
     now = _fill(archive, hours=2)
@@ -549,7 +549,7 @@ def test_gaps_are_aged_out_and_the_meaningless_ones_dropped(archive):
     gap overlapping a window on every history query -- so an accumulation of
     them is payload on every poll of every screen. A live archive reached 773
     rows, 772 of them zero-width, and a three-row log response was 74 KB."""
-    from control_plane.telemetry import config as tconfig
+    from control_plane.cluster.telemetry import config as tconfig
 
     now = _fill(archive, hours=2)
     archive.note_gap("spark-01", now - 300, now - 240, "journal_size_cap")
@@ -679,7 +679,7 @@ def test_debug_stays_local_and_the_journal_never_logs_itself(journal):
     try:
         logging.getLogger("gateway.proxy").debug("chatty")
         logging.getLogger("gateway.proxy").warning("worth keeping")
-        logging.getLogger("control_plane.telemetry.journal").warning("would loop")
+        logging.getLogger("control_plane.cluster.telemetry.journal").warning("would loop")
         drain(journal)
         kept = [json.loads(r["body"]) for r in journal.read(0, 100)["rows"]]
         assert [r["message"] for r in kept] == ["worth keeping"]
@@ -770,7 +770,7 @@ def test_an_empty_quiet_list_records_everything_again(journal):
 
 
 def test_quiet_loggers_reads_the_environment(monkeypatch):
-    from control_plane.telemetry import config as tconfig
+    from control_plane.cluster.telemetry import config as tconfig
 
     monkeypatch.delenv("DERATE_TELEMETRY_QUIET_LOGGERS", raising=False)
     assert tconfig.quiet_loggers() == tconfig.NOISY_LOGGERS
@@ -884,7 +884,7 @@ def test_rows_are_not_lost_when_a_write_fails(tmp_path, monkeypatch):
     fails, those rows must go back rather than vanish."""
     import sqlite3
 
-    from control_plane.telemetry import journal as journal_module
+    from control_plane.cluster.telemetry import journal as journal_module
 
     j = Journal(tmp_path / "j.db", node_id="n")
     for i in range(10):
@@ -946,8 +946,8 @@ def test_a_worker_journal_reaches_the_coordinator_over_the_agent_api(tmp_path, a
     """
     from fastapi.testclient import TestClient
 
-    from control_plane.registry.agent import NodeAgent, create_agent_app
-    from control_plane.telemetry.collector import Collector
+    from control_plane.cluster.registry.agent import NodeAgent, create_agent_app
+    from control_plane.cluster.telemetry.collector import Collector
     import tests.fixtures as fixtures
 
     worker_profile = fixtures.NODE_PROFILES["spark-02"]
@@ -1090,8 +1090,8 @@ def test_the_ring_answers_node_history_when_there_is_no_archive(no_telemetry):
     """
     from fastapi.testclient import TestClient
 
-    from control_plane.gateway import create_app
-    from control_plane.registry.telemetry import TelemetrySample
+    from control_plane.serving.gateway import create_app
+    from control_plane.cluster.registry.telemetry import TelemetrySample
     import tests.unit.test_gateway as gw
 
     now = time.time()
@@ -1146,7 +1146,7 @@ def no_telemetry(monkeypatch, tmp_path):
     These two tests assert a 503, and they used to pass for a reason that had
     nothing to do with them: `data_dir()` returned `/data`, which is not
     writable on a developer box, so telemetry disabled itself and there was no
-    archive to answer from. Consolidating onto `control_plane/paths.py` fixed
+    archive to answer from. Consolidating onto `control_plane/core/paths.py` fixed
     that fallback -- telemetry now resolves a writable application-state
     directory, initialises for real, and the refusal these tests exist to check
     is never reached.
@@ -1163,7 +1163,7 @@ def no_telemetry(monkeypatch, tmp_path):
 def test_a_registry_without_a_ring_still_refuses_honestly(no_telemetry):
     from fastapi.testclient import TestClient
 
-    from control_plane.gateway import create_app
+    from control_plane.serving.gateway import create_app
     import tests.unit.test_gateway as gw
 
     with TestClient(create_app(gw.build_deps())) as client:
@@ -1234,9 +1234,9 @@ def test_a_worker_does_not_drag_in_the_deployment_manager():
     import sys
 
     probe = (
-        "import sys; import control_plane.telemetry.service; "
+        "import sys; import control_plane.cluster.telemetry.service; "
         "print(sorted(m for m in sys.modules "
-        "if m.startswith('control_plane.deploy')))"
+        "if m.startswith('control_plane.models.deploy')))"
     )
     out = subprocess.run(
         [sys.executable, "-c", probe], capture_output=True, text=True, check=True
@@ -1289,7 +1289,7 @@ def _cols(path, table="samples"):
 
 def _strip_new_columns(path):
     """Rewind a file to the shape it had before the additive columns existed."""
-    from control_plane.telemetry.archive import _ADDITIONS
+    from control_plane.cluster.telemetry.archive import _ADDITIONS
 
     conn = sqlite3.connect(path)
     try:
@@ -1396,7 +1396,7 @@ def test_a_bucket_of_throttle_bits_unions_rather_than_maxes(tmp_path):
     and the power cap disappears from the record entirely. The bits are
     disjoint, so a sum of per-bit maxima reconstructs the OR exactly.
     """
-    from control_plane.telemetry import retention
+    from control_plane.cluster.telemetry import retention
 
     archive = Archive(tmp_path / "bits.db")
     base = 1_700_000_040.0  # a minute boundary, so one bucket holds them all
@@ -1425,7 +1425,7 @@ def test_a_bucket_nothing_could_answer_reports_unknown_rather_than_healthy(tmp_p
     separate count every CPU-only and every old-agent row would read as
     "checked, not throttled" and dilute the figure toward zero.
     """
-    from control_plane.telemetry import retention
+    from control_plane.cluster.telemetry import retention
 
     archive = Archive(tmp_path / "unknown.db")
     base = 1_700_000_040.0
@@ -1450,7 +1450,7 @@ def test_an_hourly_average_ignores_the_minutes_that_had_no_reading():
     had no reading reports half the true average -- and it does so exactly
     during a fleet upgrade, when the chart is least trustworthy.
     """
-    from control_plane.telemetry.retention import _weighted_avg
+    from control_plane.cluster.telemetry.retention import _weighted_avg
 
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE r(n INTEGER, x REAL)")
@@ -1491,7 +1491,7 @@ def test_a_registry_event_records_its_subject_not_just_its_observer():
     journal's owner. So an event the coordinator emits about spark-02 lands
     under the coordinator's id, and /api/history/events?node_id= filters the
     observer. Carrying the subject in the body is what makes it recoverable."""
-    from control_plane.telemetry.events import RegistryEvents, SOURCE_REGISTRY
+    from control_plane.cluster.telemetry.events import RegistryEvents, SOURCE_REGISTRY
 
     sink = _Recorder()
     events = RegistryEvents(sink=sink, node_id="coordinator")
@@ -1508,8 +1508,8 @@ def test_a_profile_change_records_what_moved_and_what_it_moved_from():
     then logged only device_class -- the one field a driver upgrade does not
     move. A driver going 580.173.02 -> 581.0.1 logged 'gb10 -> gb10'."""
     from control_plane.contracts import DeviceClass, NodeProfile
-    from control_plane.registry.profiles import profile_diff
-    from control_plane.telemetry.events import RegistryEvents
+    from control_plane.cluster.registry.profiles import profile_diff
+    from control_plane.cluster.telemetry.events import RegistryEvents
 
     def profile(**kw):
         base = dict(
@@ -1533,7 +1533,7 @@ def test_a_profile_that_did_not_change_records_nothing():
     """The diff is the trigger as well as the payload. Without this, a 60s
     re-probe timer would write a row a minute per node into the one table
     retention never evicts."""
-    from control_plane.telemetry.events import RegistryEvents
+    from control_plane.cluster.telemetry.events import RegistryEvents
 
     sink = _Recorder()
     RegistryEvents(sink=sink).profile_changed("spark-01", {}, reason="reprobe")
@@ -1544,9 +1544,9 @@ def test_a_node_going_down_and_coming_back_records_one_of_each(tmp_path):
     """Both edges must be guarded. The unhealthy branch already had
     `and state.healthy`; the recovery branch did not, and without a guard it
     would emit on every heartbeat of a healthy node forever."""
-    from control_plane.registry.config import HEARTBEAT_MISSES_UNHEALTHY, RegistryConfig
-    from control_plane.registry.registry import Registry
-    from control_plane.telemetry.events import RegistryEvents
+    from control_plane.cluster.registry.config import HEARTBEAT_MISSES_UNHEALTHY, RegistryConfig
+    from control_plane.cluster.registry.registry import Registry
+    from control_plane.cluster.telemetry.events import RegistryEvents
 
     sink = _Recorder()
     # tmp_path, not the default: a Registry built bare reads and WRITES the real
@@ -1590,9 +1590,9 @@ def test_a_flapping_probe_records_nothing_and_a_wedged_one_records_once(monkeypa
     reaches three and so never fires at all, which is the case that would
     otherwise be noisiest.
     """
-    import control_plane.registry.agent as agent_mod
-    from control_plane.registry.agent import NodeAgent
-    from control_plane.registry.telemetry import TelemetrySample
+    import control_plane.cluster.registry.agent as agent_mod
+    from control_plane.cluster.registry.agent import NodeAgent
+    from control_plane.cluster.registry.telemetry import TelemetrySample
 
     def run(pattern):
         sink = _Recorder()

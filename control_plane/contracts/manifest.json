@@ -2786,69 +2786,69 @@
   },
   "derived": {
     "binary_byte_formatter": {
-      "canonical": "control_plane.humanize:binary_bytes",
-      "value": "<function control_plane.humanize.binary_bytes>",
+      "canonical": "control_plane.core.humanize:binary_bytes",
+      "value": "<function control_plane.core.humanize.binary_bytes>",
       "why": "a rendering concern, not a contract, and the fit calculator that wrote it needs it in the same sentence as a refusal. Kept out of planner/comm.py on purpose: that one formats transfer volumes beside decimal GB/s bandwidths and is right to stay decimal",
       "copies": [
-        "control_plane.fit.calculator:_gib"
+        "control_plane.models.fit.calculator:_gib"
       ],
       "restated_at": []
     },
     "default_agent_port": {
-      "canonical": "control_plane.registry.config:DEFAULT_AGENT_PORT",
+      "canonical": "control_plane.cluster.registry.config:DEFAULT_AGENT_PORT",
       "value": 8081,
       "why": "the node agent's own default, read by everything that dials one",
       "copies": [],
       "restated_at": [
-        "control_plane/gateway/settings.py",
-        "control_plane/gateway/enroll_api.py",
-        "control_plane/registry/agent.py",
+        "control_plane/serving/gateway/settings.py",
+        "control_plane/serving/gateway/enroll_api.py",
+        "control_plane/cluster/registry/agent.py",
         "install.sh",
         "compose.yaml"
       ]
     },
     "default_coordinator_port": {
-      "canonical": "control_plane.registry.config:DEFAULT_COORDINATOR_PORT",
+      "canonical": "control_plane.cluster.registry.config:DEFAULT_COORDINATOR_PORT",
       "value": 8080,
       "why": "the coordinator's own default, same reason",
       "copies": [],
       "restated_at": [
-        "control_plane/gateway/main.py",
-        "control_plane/deploy/sparkrun.py",
+        "control_plane/serving/gateway/main.py",
+        "control_plane/models/deploy/sparkrun.py",
         "install.sh",
         "compose.yaml"
       ]
     },
     "deployment_serving_states": {
-      "canonical": "control_plane.deploy.fsm:SERVING",
+      "canonical": "control_plane.models.deploy.fsm:SERVING",
       "value": [
         "degraded",
         "ready"
       ],
       "why": "same as the terminal set: derived from the enum, enforced by the fsm",
       "copies": [
-        "control_plane.gateway.states:SERVING"
+        "control_plane.serving.gateway.states:SERVING"
       ],
       "restated_at": []
     },
     "deployment_terminal_states": {
-      "canonical": "control_plane.deploy.fsm:TERMINAL",
+      "canonical": "control_plane.models.deploy.fsm:TERMINAL",
       "value": [
         "failed",
         "stopped"
       ],
       "why": "a judgement about DeploymentState rather than part of it, and it belongs beside the transition table that enforces it. The gateway cannot import it -- the deploy package __init__ pulls the manager, the sparkrun adapter and the event bus into a request module -- so gateway/states.py holds the gateway's one spelling and this holds the two together",
       "copies": [
-        "control_plane.gateway.states:TERMINAL"
+        "control_plane.serving.gateway.states:TERMINAL"
       ],
       "restated_at": []
     },
     "derate_key_pattern": {
-      "canonical": "control_plane.keys.format:KEY_PATTERN",
+      "canonical": "control_plane.access.keys.format:KEY_PATTERN",
       "value": "\\bderate-[a-z0-9]{10}_[A-Za-z0-9_\\-]{32,}",
       "why": "the key format belongs to the keys package; redaction.py may import nothing from it (every node, including the worker path, imports the scrubber), so it holds a copy of the pattern it scrubs by. ui/src/api/redact.ts KEY_PATTERN is a third, TypeScript, copy",
       "copies": [
-        "control_plane.redaction:KEY_PATTERN"
+        "control_plane.core.redaction:KEY_PATTERN"
       ],
       "restated_at": [
         "ui/src/api/redact.ts",
@@ -2861,24 +2861,24 @@
       "why": "a policy about the lockout rather than a shape: anyone can type a username, so the bare-username lock is a denial of service on the real admin and is capped short. auth/service.py enforces it; the auth README and the forensics runbook state the number",
       "copies": [],
       "restated_at": [
-        "control_plane/auth/README.md",
+        "control_plane/access/auth/README.md",
         "docs/FORENSICS.md"
       ]
     },
     "node_roles": {
-      "canonical": "control_plane.registry.config:ROLE_COORDINATOR",
+      "canonical": "control_plane.cluster.registry.config:ROLE_COORDINATOR",
       "value": "coordinator",
       "why": "the role a node takes is the registry's question to answer",
       "copies": [],
       "restated_at": []
     },
     "redacted_placeholder": {
-      "canonical": "control_plane.redaction:REDACTED",
+      "canonical": "control_plane.core.redaction:REDACTED",
       "value": "***",
       "why": "it belongs with the scrubber that writes it, and that scrubber is no longer inside the provider package -- logfiles.py redacts on every node, and the worker path may not import providers",
       "copies": [
-        "control_plane.providers.config:REDACTED",
-        "control_plane.gateway.serialize:REDACTED"
+        "control_plane.serving.providers.config:REDACTED",
+        "control_plane.serving.gateway.serialize:REDACTED"
       ],
       "restated_at": []
     },
@@ -2952,12 +2952,12 @@
       ],
       "why": "the record is a dataclass in telemetry/, the column list is a contract the archive schema, the usage API and the UI read",
       "copies": [
-        "control_plane.telemetry.records:REQUEST_RECORD_FIELDS"
+        "control_plane.cluster.telemetry.records:REQUEST_RECORD_FIELDS"
       ],
       "restated_at": []
     },
     "runtime_names": {
-      "canonical": "control_plane.deploy.flags:SUPPORTED_RUNTIMES",
+      "canonical": "control_plane.models.deploy.flags:SUPPORTED_RUNTIMES",
       "value": [
         "vllm",
         "sglang",
@@ -2966,7 +2966,7 @@
       ],
       "why": "the launcher owns which runtimes exist, because a runtime without a RuntimeSpec cannot be launched whatever else claims to know it",
       "copies": [
-        "control_plane.resolver.support:RUNTIMES"
+        "control_plane.models.resolver.support:RUNTIMES"
       ],
       "restated_at": []
     }
@@ -2974,17 +2974,17 @@
   "env": {
     "DERATE_AGENT_PORT": {
       "default": "8081",
-      "owner": "control_plane/registry/agent.py",
+      "owner": "control_plane/cluster/registry/agent.py",
       "note": "the node agent's port; docker/placeholder_app.py defaults it to DERATE_PORT instead, which is a fork only reachable by running that file directly"
     },
     "DERATE_ALLOWED_ORIGINS": {
       "default": "",
-      "owner": "control_plane/gateway/settings.py",
+      "owner": "control_plane/serving/gateway/settings.py",
       "note": ""
     },
     "DERATE_ALLOW_BRIDGE": {
       "default": null,
-      "owner": "control_plane/registry/config.py",
+      "owner": "control_plane/cluster/registry/config.py",
       "note": "the container refuses bridge networking unless this is set"
     },
     "DERATE_API_KEY": {
@@ -2994,32 +2994,32 @@
     },
     "DERATE_API_TOKEN": {
       "default": null,
-      "owner": "control_plane/gateway/settings.py",
+      "owner": "control_plane/serving/gateway/settings.py",
       "note": "opt-in bearer token gating /api (see gateway/auth.py); unset is a no-op"
     },
     "DERATE_AUDIT_LOG_DAYS": {
       "default": "400",
-      "owner": "control_plane/auditlog.py",
+      "owner": "control_plane/access/auditlog.py",
       "note": "days of logs/audit/*.jsonl kept on disk"
     },
     "DERATE_AUDIT_SINK": {
       "default": "",
-      "owner": "control_plane/auditlog.py",
+      "owner": "control_plane/access/auditlog.py",
       "note": "remote copy of every audit row: udp://host:port or tcp://host:port (RFC 5424 syslog), http(s)://... (NDJSON POST); empty = no remote copy"
     },
     "DERATE_AUDIT_SINK_TOKEN": {
       "default": "",
-      "owner": "control_plane/auditlog.py",
+      "owner": "control_plane/access/auditlog.py",
       "note": "bearer token sent to an http(s) audit sink; never rendered"
     },
     "DERATE_AUTO_ADOPT_CONTAINERS": {
       "default": "1",
-      "owner": "control_plane/gateway/settings.py",
+      "owner": "control_plane/serving/gateway/settings.py",
       "note": "0 disables the background scan that reconstructs a deployment record for a derate-launched sparkrun container running with no matching entry in the deployment store"
     },
     "DERATE_AUTO_ADOPT_RUNTIMES": {
       "default": "1",
-      "owner": "control_plane/gateway/settings.py",
+      "owner": "control_plane/serving/gateway/settings.py",
       "note": "0 disables the background scan that registers a detected external runtime (e.g. Ollama) as a provider without a human clicking Adopt; the manual POST /api/nodes/{id}/runtime route is unaffected either way"
     },
     "DERATE_BASE_URL": {
@@ -3029,12 +3029,12 @@
     },
     "DERATE_BUILD": {
       "default": null,
-      "owner": "control_plane/version.py",
+      "owner": "control_plane/core/version.py",
       "note": "stamped into the image; absent means a source checkout"
     },
     "DERATE_CACHE_DIR": {
       "default": null,
-      "owner": "control_plane/resolver/cache.py",
+      "owner": "control_plane/models/resolver/cache.py",
       "note": "also read by registry/storage.py"
     },
     "DERATE_CHECK_ADMIN_PASSWORD": {
@@ -3069,7 +3069,7 @@
     },
     "DERATE_CLUSTER_ID": {
       "default": null,
-      "owner": "control_plane/registry/config.py",
+      "owner": "control_plane/cluster/registry/config.py",
       "note": ""
     },
     "DERATE_DATA": {
@@ -3079,7 +3079,7 @@
     },
     "DERATE_DATA_DIR": {
       "default": null,
-      "owner": "control_plane/paths.py",
+      "owner": "control_plane/core/paths.py",
       "note": "unset: /data when writable, else the platform application-state dir"
     },
     "DERATE_E2E_ORIGIN": {
@@ -3089,22 +3089,22 @@
     },
     "DERATE_EDGE_CLIENT_HEADER": {
       "default": "cf-connecting-ip",
-      "owner": "control_plane/gateway/settings.py",
+      "owner": "control_plane/serving/gateway/settings.py",
       "note": "header naming the real client on an edge connection; a request without a valid IP in it is refused 400"
     },
     "DERATE_EDGE_HOST": {
       "default": "127.0.0.1",
-      "owner": "control_plane/gateway/settings.py",
+      "owner": "control_plane/serving/gateway/settings.py",
       "note": "address the edge socket binds; loopback when cloudflared runs on this host, the docker bridge address when it is a container"
     },
     "DERATE_EDGE_PORT": {
       "default": "",
-      "owner": "control_plane/gateway/settings.py",
+      "owner": "control_plane/serving/gateway/settings.py",
       "note": "second listener for a WAN edge (cloudflared): answers /v1/** only, takes the client address from DERATE_EDGE_CLIENT_HEADER, forces https; unset = no edge socket"
     },
     "DERATE_ELECTRICITY_RATE": {
       "default": "0",
-      "owner": "control_plane/gateway/main.py",
+      "owner": "control_plane/serving/gateway/main.py",
       "note": "currency per kWh; 0 means the spend screen shows no power cost"
     },
     "DERATE_ENTRYPOINT": {
@@ -3124,52 +3124,52 @@
     },
     "DERATE_HF_CACHE": {
       "default": null,
-      "owner": "control_plane/registry/modelcache.py",
+      "owner": "control_plane/cluster/registry/modelcache.py",
       "note": ""
     },
     "DERATE_HF_TIMEOUT": {
       "default": "8.0",
-      "owner": "control_plane/resolver/hf.py",
+      "owner": "control_plane/models/resolver/hf.py",
       "note": ""
     },
     "DERATE_HF_TOKEN": {
       "default": null,
-      "owner": "control_plane/resolver/hf.py",
+      "owner": "control_plane/models/resolver/hf.py",
       "note": "gated repositories"
     },
     "DERATE_HOST": {
       "default": "0.0.0.0",
-      "owner": "control_plane/gateway/main.py",
+      "owner": "control_plane/serving/gateway/main.py",
       "note": ""
     },
     "DERATE_HOST_RESERVE_MIB": {
       "default": null,
-      "owner": "control_plane/registry/config.py",
+      "owner": "control_plane/cluster/registry/config.py",
       "note": "how much unified memory to leave the OS on a GB10"
     },
     "DERATE_IMAGE": {
       "default": "ghcr.io/pizzaman213/derate/node:latest",
       "owner": "install.sh",
-      "note": "the image this node was installed from; install.sh passes it into the container and Settings -> Update (control_plane/update.py) derives the main/dev channel from it"
+      "note": "the image this node was installed from; install.sh passes it into the container and Settings -> Update (control_plane/core/update.py) derives the main/dev channel from it"
     },
     "DERATE_IMAGE_DIGEST": {
       "default": null,
-      "owner": "control_plane/gateway/enroll_api.py",
+      "owner": "control_plane/serving/gateway/enroll_api.py",
       "note": "the sha256 digest this node's image was installed by; install.sh --digest sets it, and the join command then pins it"
     },
     "DERATE_INSTALL_SH": {
       "default": null,
-      "owner": "control_plane/gateway/enroll_api.py",
+      "owner": "control_plane/serving/gateway/enroll_api.py",
       "note": "override the installer script the coordinator serves"
     },
     "DERATE_JOIN": {
       "default": null,
-      "owner": "control_plane/registry/config.py",
+      "owner": "control_plane/cluster/registry/config.py",
       "note": "unset: find the coordinator over mDNS"
     },
     "DERATE_LLAMACPP_IMAGE": {
       "default": null,
-      "owner": "control_plane/deploy/flags.py",
+      "owner": "control_plane/models/deploy/flags.py",
       "note": "the CPU runtime's image; the default is a CPU build, so a CUDA llama.cpp tag has to be named here to be used"
     },
     "DERATE_LOAD_LOGS": {
@@ -3179,52 +3179,52 @@
     },
     "DERATE_LOG_BACKUPS": {
       "default": "LOG_BACKUPS",
-      "owner": "control_plane/logfiles.py",
+      "owner": "control_plane/core/logfiles.py",
       "note": "rotated files kept, per file"
     },
     "DERATE_LOG_DIR": {
       "default": null,
-      "owner": "control_plane/paths.py",
+      "owner": "control_plane/core/paths.py",
       "note": "where node.log, proxy.log and audit/ are written; unset means <data dir>/logs, which is on the volume and survives docker rm"
     },
     "DERATE_LOG_FILES": {
       "default": "1",
-      "owner": "control_plane/logfiles.py",
+      "owner": "control_plane/core/logfiles.py",
       "note": "0 to write no files at all -- stderr and the telemetry journal are unaffected either way"
     },
     "DERATE_LOG_LEVEL": {
       "default": "INFO",
-      "owner": "control_plane/gateway/main.py",
+      "owner": "control_plane/serving/gateway/main.py",
       "note": ""
     },
     "DERATE_LOG_MAX_BYTES": {
       "default": "LOG_MAX_BYTES",
-      "owner": "control_plane/logfiles.py",
+      "owner": "control_plane/core/logfiles.py",
       "note": "rotation size, per file"
     },
     "DERATE_MODEL_DIRS": {
       "default": null,
-      "owner": "control_plane/resolver/resolver.py",
+      "owner": "control_plane/models/resolver/resolver.py",
       "note": "colon-separated directories a local model path may resolve under, beside the HF cache and the data dir; anything else is refused"
     },
     "DERATE_MPIRUN": {
       "default": null,
-      "owner": "control_plane/links/measure.py",
+      "owner": "control_plane/cluster/links/measure.py",
       "note": ""
     },
     "DERATE_MPIRUN_ARGS": {
       "default": "",
-      "owner": "control_plane/links/measure.py",
+      "owner": "control_plane/cluster/links/measure.py",
       "note": ""
     },
     "DERATE_NCCL_AUTOCALIBRATE": {
       "default": "1",
-      "owner": "control_plane/links/service.py",
+      "owner": "control_plane/cluster/links/service.py",
       "note": "0 stops a link measurement also calibrating a never-calibrated pair. Calibration costs one two-rank collective per candidate setting and runs only when nothing is stored for that pair and image, so it is once per pair per image rather than per measurement"
     },
     "DERATE_NCCL_ENV": {
       "default": null,
-      "owner": "control_plane/deploy/manager.py",
+      "owner": "control_plane/models/deploy/manager.py",
       "note": "NAME=VALUE,... rendered into a multi-rank launch's recipe env: block. Every name is checked against the image's own NCCL_TUNABLES first, because NCCL ignores an unknown one silently. No default on purpose: nothing has measured a collective on this fabric, and NCCL already picks a protocol by message size. See tests/nccl_sweep.py"
     },
     "DERATE_NCCL_MASTER": {
@@ -3239,117 +3239,117 @@
     },
     "DERATE_NCCL_TESTS_DIR": {
       "default": null,
-      "owner": "control_plane/links/measure.py",
+      "owner": "control_plane/cluster/links/measure.py",
       "note": ""
     },
     "DERATE_NODE_ID": {
       "default": null,
-      "owner": "control_plane/registry/config.py",
+      "owner": "control_plane/cluster/registry/config.py",
       "note": "unset: derived from the hostname"
     },
     "DERATE_OFFLINE": {
       "default": null,
-      "owner": "control_plane/resolver/resolver.py",
+      "owner": "control_plane/models/resolver/resolver.py",
       "note": "answer from cache and fixtures, never reach the network"
     },
     "DERATE_PORT": {
       "default": "8080",
-      "owner": "control_plane/gateway/main.py",
+      "owner": "control_plane/serving/gateway/main.py",
       "note": "the coordinator's HTTP port; DEFAULT_COORDINATOR_PORT is the same number"
     },
     "DERATE_PUBLIC_ORIGIN": {
       "default": "",
-      "owner": "control_plane/gateway/settings.py",
+      "owner": "control_plane/serving/gateway/settings.py",
       "note": "the origin browsers use when a TLS terminator fronts the gateway, e.g. https://derate.example; drives the cookie's Secure flag and CSRF"
     },
     "DERATE_PULL_HEADROOM": {
       "default": "0.8",
-      "owner": "control_plane/providers/config.py",
+      "owner": "control_plane/serving/providers/config.py",
       "note": ""
     },
     "DERATE_REQUESTS_RETENTION_DAYS": {
       "default": "90",
-      "owner": "control_plane/telemetry/config.py",
+      "owner": "control_plane/cluster/telemetry/config.py",
       "note": "days the archive keeps requests and access rows; not scaled by DERATE_TELEMETRY_RETENTION_DAYS"
     },
     "DERATE_RESOLVER_TTL": {
       "default": "24 * 3600",
-      "owner": "control_plane/resolver/cache.py",
+      "owner": "control_plane/models/resolver/cache.py",
       "note": "seconds; a pinned commit sha never expires whatever this says"
     },
     "DERATE_ROLE": {
       "default": "auto",
-      "owner": "control_plane/registry/config.py",
+      "owner": "control_plane/cluster/registry/config.py",
       "note": "auto | coordinator | worker; auto becomes coordinator when none is found"
     },
     "DERATE_SGLANG_IMAGE": {
       "default": null,
-      "owner": "control_plane/deploy/flags.py",
+      "owner": "control_plane/models/deploy/flags.py",
       "note": ""
     },
     "DERATE_SHELL": {
       "default": "0",
-      "owner": "control_plane/registry/shell_config.py",
+      "owner": "control_plane/cluster/registry/shell_config.py",
       "note": "off unless explicitly enabled"
     },
     "DERATE_SHELL_BINARY": {
       "default": "DEFAULT_SHELL",
-      "owner": "control_plane/registry/shell_config.py",
+      "owner": "control_plane/cluster/registry/shell_config.py",
       "note": ""
     },
     "DERATE_SHELL_IDLE_S": {
       "default": "1800",
-      "owner": "control_plane/registry/shell_config.py",
+      "owner": "control_plane/cluster/registry/shell_config.py",
       "note": ""
     },
     "DERATE_SHELL_KEY": {
       "default": "",
-      "owner": "control_plane/registry/shell_config.py",
+      "owner": "control_plane/cluster/registry/shell_config.py",
       "note": ""
     },
     "DERATE_SHELL_ORIGINS": {
       "default": "",
-      "owner": "control_plane/registry/shell_config.py",
+      "owner": "control_plane/cluster/registry/shell_config.py",
       "note": ""
     },
     "DERATE_SHELL_SESSION": {
       "default": null,
-      "owner": "control_plane/registry/shell.py",
+      "owner": "control_plane/cluster/registry/shell.py",
       "note": "set by the server into the session it spawns; not operator-facing"
     },
     "DERATE_SPARKRUN_BIN": {
       "default": null,
-      "owner": "control_plane/deploy/sparkrun.py",
+      "owner": "control_plane/models/deploy/sparkrun.py",
       "note": "unset: whatever `sparkrun` resolves to on PATH"
     },
     "DERATE_TELEMETRY": {
       "default": "1",
-      "owner": "control_plane/telemetry/config.py",
+      "owner": "control_plane/cluster/telemetry/config.py",
       "note": "0 switches metrics, events and log capture off; /v1 request rows and access rows are evidence and are still recorded"
     },
     "DERATE_TELEMETRY_LOG_LEVEL": {
       "default": "LOG_SHIP_LEVEL",
-      "owner": "control_plane/telemetry/config.py",
+      "owner": "control_plane/cluster/telemetry/config.py",
       "note": ""
     },
     "DERATE_TELEMETRY_MAX_BYTES": {
       "default": null,
-      "owner": "control_plane/telemetry/config.py",
+      "owner": "control_plane/cluster/telemetry/config.py",
       "note": ""
     },
     "DERATE_TELEMETRY_QUIET_LOGGERS": {
       "default": null,
-      "owner": "control_plane/telemetry/config.py",
+      "owner": "control_plane/cluster/telemetry/config.py",
       "note": ""
     },
     "DERATE_TELEMETRY_RETENTION_DAYS": {
       "default": "30",
-      "owner": "control_plane/telemetry/config.py",
+      "owner": "control_plane/cluster/telemetry/config.py",
       "note": ""
     },
     "DERATE_TELEMETRY_SHIP_INTERVAL_S": {
       "default": "5",
-      "owner": "control_plane/telemetry/config.py",
+      "owner": "control_plane/cluster/telemetry/config.py",
       "note": ""
     },
     "DERATE_TEST_AUDIO": {
@@ -3364,47 +3364,47 @@
     },
     "DERATE_TOKEN": {
       "default": null,
-      "owner": "control_plane/registry/config.py",
+      "owner": "control_plane/cluster/registry/config.py",
       "note": "unset: the coordinator generates one and persists it"
     },
     "DERATE_TRUSTED_PROXIES": {
       "default": "",
-      "owner": "control_plane/gateway/settings.py",
+      "owner": "control_plane/serving/gateway/settings.py",
       "note": "comma-separated IPs/CIDRs allowed to set X-Forwarded-For/-Proto; empty = proxy headers ignored and the peer address is the client"
     },
     "DERATE_TTS_API_KEY": {
       "default": null,
-      "owner": "control_plane/runtimes/tts.py",
+      "owner": "control_plane/models/runtimes/tts.py",
       "note": "set by the recipe: the bearer the tts runtime requires on /v1; unset means the runtime answers unauthenticated"
     },
     "DERATE_TTS_DEFAULT_VOICES": {
       "default": "1",
-      "owner": "control_plane/runtimes/tts.py",
+      "owner": "control_plane/models/runtimes/tts.py",
       "note": "0 leaves an empty voice directory empty instead of fetching a starter library"
     },
     "DERATE_TTS_IMAGE": {
       "default": null,
-      "owner": "control_plane/deploy/flags.py",
+      "owner": "control_plane/models/deploy/flags.py",
       "note": ""
     },
     "DERATE_TTS_VOICE_DIR": {
       "default": null,
-      "owner": "control_plane/runtimes/tts.py",
+      "owner": "control_plane/models/runtimes/tts.py",
       "note": "read inside the model container, not on the node"
     },
     "DERATE_UI_DIR": {
       "default": null,
-      "owner": "control_plane/gateway/settings.py",
+      "owner": "control_plane/serving/gateway/settings.py",
       "note": "the built UI to serve; absent means the API answers and no screen does"
     },
     "DERATE_VLLM_IMAGE": {
       "default": null,
-      "owner": "control_plane/deploy/flags.py",
+      "owner": "control_plane/models/deploy/flags.py",
       "note": ""
     },
     "DERATE_VLLM_IMAGE_AMD64": {
       "default": null,
-      "owner": "control_plane/deploy/flags.py",
+      "owner": "control_plane/models/deploy/flags.py",
       "note": "the vllm image for an x86 (amd64) machine; DERATE_VLLM_IMAGE is the arm64 one the DGX Sparks run"
     }
   }

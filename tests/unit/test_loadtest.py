@@ -544,7 +544,7 @@ def test_hammer_pins_the_router_off_its_rotation_by_default():
 
 def gateway_transport():
     """A real gateway app, reachable over ASGI rather than a socket."""
-    from control_plane.gateway.app import create_app
+    from control_plane.serving.gateway.app import create_app
 
     from tests.unit.test_gateway import build_deps, two_unequal_replicas
 

@@ -45,7 +45,7 @@ from "stalled". `Starting` takes the block's place whenever `dep.state` is
 arriving.
 
 Everything in it is read, not inferred. The server classifies the launch in
-`control_plane/deploy/progress.py` from sparkrun's output and the backend's own
+`control_plane/models/deploy/progress.py` from sparkrun's output and the backend's own
 log; this draws what it says, over the `LAUNCH_PHASES` ladder from
 `state/launchPhase.ts` — `preparing`, `downloading`, `loading`, `starting`,
 `serving` — which the first-run wizard's stepper walks too, from the same

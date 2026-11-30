@@ -95,7 +95,7 @@ nobody asked for. `IMAGE_REPOS` searches `derate/node` as well as the current
 GHCR name, so an upgrade still finds a container installed before that move.
 
 The coordinator serves these exact bytes at `GET /install.sh`
-(`control_plane/gateway/enroll_api.py`), reading `/opt/derate/install.sh` in
+(`control_plane/serving/gateway/enroll_api.py`), reading `/opt/derate/install.sh` in
 the image and falling back to the repo copy beside the code. **The script never
 contains a token** -- it serves the same bytes to everyone, and the token
 arrives on the command line the UI composes:
@@ -111,14 +111,14 @@ npm. `ARG SKIP_UI=1` writes a one-line placeholder `index.html` instead of
 building; a release build never sets it, because a UI that does not compile
 should fail the image loudly. Stage `deps` builds a venv from
 `requirements.lock` alone (`--require-hashes`, compiled from `requirements.txt`,
-which pins `sparkrun==0.2.40`, the version `control_plane/deploy/flags.py` was
+which pins `sparkrun==0.2.40`, the version `control_plane/models/deploy/flags.py` was
 verified against). The runtime
 stage copies that venv, `control_plane/`, `docker/`, `install.sh` and the built
 UI, and sets `NVIDIA_DRIVER_CAPABILITIES=utility` -- nvidia-smi and NVML and
 nothing more, since this image probes and samples and never runs a model. The
 `HEALTHCHECK` hits `/agent/health`, which exists in both roles; checking
 `/api/cluster` would mark every worker unhealthy. `ARG DERATE_BUILD` is empty
-on a plain `docker build`, and `control_plane/version.py` renders that as an
+on a plain `docker build`, and `control_plane/core/version.py` renders that as an
 unidentified build rather than inventing one.
 
 ## `compose.yaml`

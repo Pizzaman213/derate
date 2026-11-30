@@ -23,15 +23,15 @@ from control_plane.contracts import (
     ParallelismPlan,
     Verdict,
 )
-from control_plane.deploy import recipes
-from control_plane.deploy.flags import (
+from control_plane.models.deploy import recipes
+from control_plane.models.deploy.flags import (
     HF_ROPE_KEY,
     engine_options_refusal,
     render_engine_options,
 )
-from control_plane.deploy.store import decode, encode
-from control_plane.fit import FitCalculator
-from control_plane.gateway.internal_api import _parse_engine_options, _without_vision
+from control_plane.models.deploy.store import decode, encode
+from control_plane.models.fit import FitCalculator
+from control_plane.serving.gateway.internal_api import _parse_engine_options, _without_vision
 from tests.fixtures import SPARK_01
 
 JSON_GRAMMAR = re.compile(r'^\{[A-Za-z0-9_":.,{}-]*\}$')

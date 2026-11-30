@@ -7,7 +7,7 @@ import sqlite3
 import pytest
 from argon2 import PasswordHasher
 
-from control_plane.auth import AuthService, hash_cookie
+from control_plane.access.auth import AuthService, hash_cookie
 from control_plane.contracts.auth import (
     EMAIL_MAX_LEN,
     LOGIN_DELAY_MAX_S,
@@ -551,8 +551,8 @@ def test_audit_page_filters_and_pages(svc, clock):
 def test_no_audit_delete_path_exists():
     import inspect
 
-    import control_plane.auth.service as service
-    import control_plane.auth.store as store
+    import control_plane.access.auth.service as service
+    import control_plane.access.auth.store as store
 
     for module in (service, store):
         src = inspect.getsource(module).upper()
@@ -675,7 +675,7 @@ def test_revoke_all_ends_every_session_and_audits_the_count(svc):
 
 
 def test_chain_verifies_and_a_tampered_row_is_named(svc, tmp_path):
-    from control_plane.auth import verify
+    from control_plane.access.auth import verify
 
     svc.create_admin("root", PW, created_by=None, ip="1.1.1.1")
     for i in range(4):
@@ -748,7 +748,7 @@ def test_every_row_is_mirrored_to_a_private_append_only_file(tmp_path, clock, ha
     import json
     import stat
 
-    from control_plane.auditlog import AuditMirror
+    from control_plane.access.auditlog import AuditMirror
 
     mirror = AuditMirror(tmp_path / "logs" / "audit", clock=clock)
     svc = AuthService.open(tmp_path / "auth.db", clock=clock, hasher=hasher, mirror=mirror)
@@ -770,7 +770,7 @@ def test_every_row_is_mirrored_to_a_private_append_only_file(tmp_path, clock, ha
 
 
 def test_mirror_prunes_files_older_than_the_retention(tmp_path, clock):
-    from control_plane.auditlog import AuditMirror
+    from control_plane.access.auditlog import AuditMirror
 
     folder = tmp_path / "audit"
     folder.mkdir()

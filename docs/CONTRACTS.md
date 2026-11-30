@@ -629,69 +629,69 @@ the canonical value.
 
 ### `binary_byte_formatter`
 
-- **Canonical**: `control_plane.humanize:binary_bytes` = `<function control_plane.humanize.binary_bytes>`
+- **Canonical**: `control_plane.core.humanize:binary_bytes` = `<function control_plane.core.humanize.binary_bytes>`
 - **Why not in `contracts/`**: a rendering concern, not a contract, and the fit calculator that wrote it needs it in the same sentence as a refusal. Kept out of planner/comm.py on purpose: that one formats transfer volumes beside decimal GB/s bandwidths and is right to stay decimal
-- **Checked copies**: `control_plane.fit.calculator:_gib`
+- **Checked copies**: `control_plane.models.fit.calculator:_gib`
 
 ### `default_agent_port`
 
-- **Canonical**: `control_plane.registry.config:DEFAULT_AGENT_PORT` = `8081`
+- **Canonical**: `control_plane.cluster.registry.config:DEFAULT_AGENT_PORT` = `8081`
 - **Why not in `contracts/`**: the node agent's own default, read by everything that dials one
-- **Restated (not checkable)**: `control_plane/gateway/settings.py`, `control_plane/gateway/enroll_api.py`, `control_plane/registry/agent.py`, `install.sh`, `compose.yaml`
+- **Restated (not checkable)**: `control_plane/serving/gateway/settings.py`, `control_plane/serving/gateway/enroll_api.py`, `control_plane/cluster/registry/agent.py`, `install.sh`, `compose.yaml`
 
 ### `default_coordinator_port`
 
-- **Canonical**: `control_plane.registry.config:DEFAULT_COORDINATOR_PORT` = `8080`
+- **Canonical**: `control_plane.cluster.registry.config:DEFAULT_COORDINATOR_PORT` = `8080`
 - **Why not in `contracts/`**: the coordinator's own default, same reason
-- **Restated (not checkable)**: `control_plane/gateway/main.py`, `control_plane/deploy/sparkrun.py`, `install.sh`, `compose.yaml`
+- **Restated (not checkable)**: `control_plane/serving/gateway/main.py`, `control_plane/models/deploy/sparkrun.py`, `install.sh`, `compose.yaml`
 
 ### `deployment_serving_states`
 
-- **Canonical**: `control_plane.deploy.fsm:SERVING` = `degraded`, `ready`
+- **Canonical**: `control_plane.models.deploy.fsm:SERVING` = `degraded`, `ready`
 - **Why not in `contracts/`**: same as the terminal set: derived from the enum, enforced by the fsm
-- **Checked copies**: `control_plane.gateway.states:SERVING`
+- **Checked copies**: `control_plane.serving.gateway.states:SERVING`
 
 ### `deployment_terminal_states`
 
-- **Canonical**: `control_plane.deploy.fsm:TERMINAL` = `failed`, `stopped`
+- **Canonical**: `control_plane.models.deploy.fsm:TERMINAL` = `failed`, `stopped`
 - **Why not in `contracts/`**: a judgement about DeploymentState rather than part of it, and it belongs beside the transition table that enforces it. The gateway cannot import it -- the deploy package __init__ pulls the manager, the sparkrun adapter and the event bus into a request module -- so gateway/states.py holds the gateway's one spelling and this holds the two together
-- **Checked copies**: `control_plane.gateway.states:TERMINAL`
+- **Checked copies**: `control_plane.serving.gateway.states:TERMINAL`
 
 ### `derate_key_pattern`
 
-- **Canonical**: `control_plane.keys.format:KEY_PATTERN` = `\bderate-[a-z0-9]{10}_[A-Za-z0-9_\-]{32,}`
+- **Canonical**: `control_plane.access.keys.format:KEY_PATTERN` = `\bderate-[a-z0-9]{10}_[A-Za-z0-9_\-]{32,}`
 - **Why not in `contracts/`**: the key format belongs to the keys package; redaction.py may import nothing from it (every node, including the worker path, imports the scrubber), so it holds a copy of the pattern it scrubs by. ui/src/api/redact.ts KEY_PATTERN is a third, TypeScript, copy
-- **Checked copies**: `control_plane.redaction:KEY_PATTERN`
+- **Checked copies**: `control_plane.core.redaction:KEY_PATTERN`
 - **Restated (not checkable)**: `ui/src/api/redact.ts`, `ui/src/shell/screens.check.mjs`
 
 ### `login_lock_username_cap`
 
 - **Canonical**: `control_plane.contracts.auth:LOGIN_LOCK_USERNAME_MAX_S` = `300`
 - **Why not in `contracts/`**: a policy about the lockout rather than a shape: anyone can type a username, so the bare-username lock is a denial of service on the real admin and is capped short. auth/service.py enforces it; the auth README and the forensics runbook state the number
-- **Restated (not checkable)**: `control_plane/auth/README.md`, `docs/FORENSICS.md`
+- **Restated (not checkable)**: `control_plane/access/auth/README.md`, `docs/FORENSICS.md`
 
 ### `node_roles`
 
-- **Canonical**: `control_plane.registry.config:ROLE_COORDINATOR` = `coordinator`
+- **Canonical**: `control_plane.cluster.registry.config:ROLE_COORDINATOR` = `coordinator`
 - **Why not in `contracts/`**: the role a node takes is the registry's question to answer
 
 ### `redacted_placeholder`
 
-- **Canonical**: `control_plane.redaction:REDACTED` = `***`
+- **Canonical**: `control_plane.core.redaction:REDACTED` = `***`
 - **Why not in `contracts/`**: it belongs with the scrubber that writes it, and that scrubber is no longer inside the provider package -- logfiles.py redacts on every node, and the worker path may not import providers
-- **Checked copies**: `control_plane.providers.config:REDACTED`, `control_plane.gateway.serialize:REDACTED`
+- **Checked copies**: `control_plane.serving.providers.config:REDACTED`, `control_plane.serving.gateway.serialize:REDACTED`
 
 ### `request_record_fields`
 
 - **Canonical**: `control_plane.contracts.telemetry:REQUEST_RECORD_FIELDS` = `request_id`, `ts`, `served_name`, `node_id`, `target_id`, `target_kind`, `provider_id`, `deployment_id`, `policy`, `strength_source`, `attempt_no`, `attempts`, `retry_reason`, `status`, `error_code`, `error_class`, `prompt_tokens`, `completion_tokens`, `tokens`, `tokens_estimated`, `cost_usd`, `ttft_ms`, `decode_ms`, `duration_ms`, `parked_ms`, `streaming`, `body_bytes`, `admission_code`, `kv_bytes`, `key_id`, `key_name`, `org_id`, `client_ip`, `user_agent`, `model_requested`, `model_served`, `attempt_chain`, `fallback_used`, `fallback_reason`, `finish_reason`, `cancelled`, `limit_source`, `generation_ms`, `tokens_per_s`, `tpot_mean_ms`, `tpot_p95_ms`, `tail_ms`, `reasoning_tokens`, `cache_read_tokens`, `cache_write_tokens`, `max_tokens_requested`, `message_count`, `context_bucket`, `prefix_cache_hit_rate`, `cache_error`, `spec_num_drafts`, `spec_draft_tokens`, `spec_accepted_tokens`, `spec_acceptance_rate`, `spec_mean_accepted_len`, `spec_accepted_per_position`, `spec_decode_error`, `cost_basis`, `client_port`
 - **Why not in `contracts/`**: the record is a dataclass in telemetry/, the column list is a contract the archive schema, the usage API and the UI read
-- **Checked copies**: `control_plane.telemetry.records:REQUEST_RECORD_FIELDS`
+- **Checked copies**: `control_plane.cluster.telemetry.records:REQUEST_RECORD_FIELDS`
 
 ### `runtime_names`
 
-- **Canonical**: `control_plane.deploy.flags:SUPPORTED_RUNTIMES` = `vllm`, `sglang`, `tts`, `llamacpp`
+- **Canonical**: `control_plane.models.deploy.flags:SUPPORTED_RUNTIMES` = `vllm`, `sglang`, `tts`, `llamacpp`
 - **Why not in `contracts/`**: the launcher owns which runtimes exist, because a runtime without a RuntimeSpec cannot be launched whatever else claims to know it
-- **Checked copies**: `control_plane.resolver.support:RUNTIMES`
+- **Checked copies**: `control_plane.models.resolver.support:RUNTIMES`
 
 ## HTTP surface
 
@@ -883,90 +883,90 @@ default. A blank default means absence is itself the answer.
 
 | Variable | Default | Owner |
 |---|---|---|
-| `DERATE_AGENT_PORT` | `8081` | `control_plane/registry/agent.py` — the node agent's port; docker/placeholder_app.py defaults it to DERATE_PORT instead, which is a fork only reachable by running that file directly |
-| `DERATE_ALLOWED_ORIGINS` | `` | `control_plane/gateway/settings.py` |
-| `DERATE_ALLOW_BRIDGE` |  | `control_plane/registry/config.py` — the container refuses bridge networking unless this is set |
+| `DERATE_AGENT_PORT` | `8081` | `control_plane/cluster/registry/agent.py` — the node agent's port; docker/placeholder_app.py defaults it to DERATE_PORT instead, which is a fork only reachable by running that file directly |
+| `DERATE_ALLOWED_ORIGINS` | `` | `control_plane/serving/gateway/settings.py` |
+| `DERATE_ALLOW_BRIDGE` |  | `control_plane/cluster/registry/config.py` — the container refuses bridge networking unless this is set |
 | `DERATE_API_KEY` | `` | `tests/load/loadtest.py` |
-| `DERATE_API_TOKEN` |  | `control_plane/gateway/settings.py` — opt-in bearer token gating /api (see gateway/auth.py); unset is a no-op |
-| `DERATE_AUDIT_LOG_DAYS` | `400` | `control_plane/auditlog.py` — days of logs/audit/*.jsonl kept on disk |
-| `DERATE_AUDIT_SINK` | `` | `control_plane/auditlog.py` — remote copy of every audit row: udp://host:port or tcp://host:port (RFC 5424 syslog), http(s)://... (NDJSON POST); empty = no remote copy |
-| `DERATE_AUDIT_SINK_TOKEN` | `` | `control_plane/auditlog.py` — bearer token sent to an http(s) audit sink; never rendered |
-| `DERATE_AUTO_ADOPT_CONTAINERS` | `1` | `control_plane/gateway/settings.py` — 0 disables the background scan that reconstructs a deployment record for a derate-launched sparkrun container running with no matching entry in the deployment store |
-| `DERATE_AUTO_ADOPT_RUNTIMES` | `1` | `control_plane/gateway/settings.py` — 0 disables the background scan that registers a detected external runtime (e.g. Ollama) as a provider without a human clicking Adopt; the manual POST /api/nodes/{id}/runtime route is unaffected either way |
+| `DERATE_API_TOKEN` |  | `control_plane/serving/gateway/settings.py` — opt-in bearer token gating /api (see gateway/auth.py); unset is a no-op |
+| `DERATE_AUDIT_LOG_DAYS` | `400` | `control_plane/access/auditlog.py` — days of logs/audit/*.jsonl kept on disk |
+| `DERATE_AUDIT_SINK` | `` | `control_plane/access/auditlog.py` — remote copy of every audit row: udp://host:port or tcp://host:port (RFC 5424 syslog), http(s)://... (NDJSON POST); empty = no remote copy |
+| `DERATE_AUDIT_SINK_TOKEN` | `` | `control_plane/access/auditlog.py` — bearer token sent to an http(s) audit sink; never rendered |
+| `DERATE_AUTO_ADOPT_CONTAINERS` | `1` | `control_plane/serving/gateway/settings.py` — 0 disables the background scan that reconstructs a deployment record for a derate-launched sparkrun container running with no matching entry in the deployment store |
+| `DERATE_AUTO_ADOPT_RUNTIMES` | `1` | `control_plane/serving/gateway/settings.py` — 0 disables the background scan that registers a detected external runtime (e.g. Ollama) as a provider without a human clicking Adopt; the manual POST /api/nodes/{id}/runtime route is unaffected either way |
 | `DERATE_BASE_URL` | `http://localhost:8088` | `tests/load/loadtest.py` |
-| `DERATE_BUILD` |  | `control_plane/version.py` — stamped into the image; absent means a source checkout |
-| `DERATE_CACHE_DIR` |  | `control_plane/resolver/cache.py` — also read by registry/storage.py |
+| `DERATE_BUILD` |  | `control_plane/core/version.py` — stamped into the image; absent means a source checkout |
+| `DERATE_CACHE_DIR` |  | `control_plane/models/resolver/cache.py` — also read by registry/storage.py |
 | `DERATE_CHECK_ADMIN_PASSWORD` | `` | `ui/src/check/auth.mjs` — that admin's password |
 | `DERATE_CHECK_ADMIN_USER` | `` | `ui/src/check/auth.mjs` — the admin the live-API verifiers log in as; the gateway answers /api only to a session |
 | `DERATE_CHECK_API_KEY` | `` | `ui/src/check/auth.mjs` — a derate- key for verifiers that call /v1 directly |
 | `DERATE_CHECK_BROWSER` |  | `ui/src/check/browser.mjs` — an explicit Chromium path, for a machine whose Playwright cache is somewhere the finder does not look |
 | `DERATE_CHECK_ORIGIN` | `http://localhost:8088` | `ui/src/**/*.check.mjs` — which coordinator the live-API verifiers talk to |
 | `DERATE_CHECK_STRICT` |  | `ui/check.mjs` — 1 makes an unmet requirement a failure rather than its own column, which is the mode for a box where the coordinator is actually up |
-| `DERATE_CLUSTER_ID` |  | `control_plane/registry/config.py` |
+| `DERATE_CLUSTER_ID` |  | `control_plane/cluster/registry/config.py` |
 | `DERATE_DATA` | `/data` | `docker/entrypoint.sh` — SHELL ONLY. The entrypoint bridges it onto DERATE_DATA_DIR; no Python reads it. Overriding this alone moves nothing (audit defect M-17) |
-| `DERATE_DATA_DIR` |  | `control_plane/paths.py` — unset: /data when writable, else the platform application-state dir |
+| `DERATE_DATA_DIR` |  | `control_plane/core/paths.py` — unset: /data when writable, else the platform application-state dir |
 | `DERATE_E2E_ORIGIN` | `http://localhost:8088` | `tests/unit/test_gateway.py` — which coordinator the audio round trip launches real models on |
-| `DERATE_EDGE_CLIENT_HEADER` | `cf-connecting-ip` | `control_plane/gateway/settings.py` — header naming the real client on an edge connection; a request without a valid IP in it is refused 400 |
-| `DERATE_EDGE_HOST` | `127.0.0.1` | `control_plane/gateway/settings.py` — address the edge socket binds; loopback when cloudflared runs on this host, the docker bridge address when it is a container |
-| `DERATE_EDGE_PORT` | `` | `control_plane/gateway/settings.py` — second listener for a WAN edge (cloudflared): answers /v1/** only, takes the client address from DERATE_EDGE_CLIENT_HEADER, forces https; unset = no edge socket |
-| `DERATE_ELECTRICITY_RATE` | `0` | `control_plane/gateway/main.py` — currency per kWh; 0 means the spend screen shows no power cost |
+| `DERATE_EDGE_CLIENT_HEADER` | `cf-connecting-ip` | `control_plane/serving/gateway/settings.py` — header naming the real client on an edge connection; a request without a valid IP in it is refused 400 |
+| `DERATE_EDGE_HOST` | `127.0.0.1` | `control_plane/serving/gateway/settings.py` — address the edge socket binds; loopback when cloudflared runs on this host, the docker bridge address when it is a container |
+| `DERATE_EDGE_PORT` | `` | `control_plane/serving/gateway/settings.py` — second listener for a WAN edge (cloudflared): answers /v1/** only, takes the client address from DERATE_EDGE_CLIENT_HEADER, forces https; unset = no edge socket |
+| `DERATE_ELECTRICITY_RATE` | `0` | `control_plane/serving/gateway/main.py` — currency per kWh; 0 means the spend screen shows no power cost |
 | `DERATE_ENTRYPOINT` |  | `docker/entrypoint.sh` |
 | `DERATE_GALLERY_ONLY` |  | `.omp/tests/ui/layout.check.mjs` — comma-separated component names; run.mjs sets it to scope the gallery layout matrix to the components a ui:check path names |
 | `DERATE_GATEWAY` |  | `ui/vite.config.ts` — dev server only: which coordinator `npm run dev` proxies to |
-| `DERATE_HF_CACHE` |  | `control_plane/registry/modelcache.py` |
-| `DERATE_HF_TIMEOUT` | `8.0` | `control_plane/resolver/hf.py` |
-| `DERATE_HF_TOKEN` |  | `control_plane/resolver/hf.py` — gated repositories |
-| `DERATE_HOST` | `0.0.0.0` | `control_plane/gateway/main.py` |
-| `DERATE_HOST_RESERVE_MIB` |  | `control_plane/registry/config.py` — how much unified memory to leave the OS on a GB10 |
-| `DERATE_IMAGE` | `ghcr.io/pizzaman213/derate/node:latest` | `install.sh` — the image this node was installed from; install.sh passes it into the container and Settings -> Update (control_plane/update.py) derives the main/dev channel from it |
-| `DERATE_IMAGE_DIGEST` |  | `control_plane/gateway/enroll_api.py` — the sha256 digest this node's image was installed by; install.sh --digest sets it, and the join command then pins it |
-| `DERATE_INSTALL_SH` |  | `control_plane/gateway/enroll_api.py` — override the installer script the coordinator serves |
-| `DERATE_JOIN` |  | `control_plane/registry/config.py` — unset: find the coordinator over mDNS |
-| `DERATE_LLAMACPP_IMAGE` |  | `control_plane/deploy/flags.py` — the CPU runtime's image; the default is a CPU build, so a CUDA llama.cpp tag has to be named here to be used |
+| `DERATE_HF_CACHE` |  | `control_plane/cluster/registry/modelcache.py` |
+| `DERATE_HF_TIMEOUT` | `8.0` | `control_plane/models/resolver/hf.py` |
+| `DERATE_HF_TOKEN` |  | `control_plane/models/resolver/hf.py` — gated repositories |
+| `DERATE_HOST` | `0.0.0.0` | `control_plane/serving/gateway/main.py` |
+| `DERATE_HOST_RESERVE_MIB` |  | `control_plane/cluster/registry/config.py` — how much unified memory to leave the OS on a GB10 |
+| `DERATE_IMAGE` | `ghcr.io/pizzaman213/derate/node:latest` | `install.sh` — the image this node was installed from; install.sh passes it into the container and Settings -> Update (control_plane/core/update.py) derives the main/dev channel from it |
+| `DERATE_IMAGE_DIGEST` |  | `control_plane/serving/gateway/enroll_api.py` — the sha256 digest this node's image was installed by; install.sh --digest sets it, and the join command then pins it |
+| `DERATE_INSTALL_SH` |  | `control_plane/serving/gateway/enroll_api.py` — override the installer script the coordinator serves |
+| `DERATE_JOIN` |  | `control_plane/cluster/registry/config.py` — unset: find the coordinator over mDNS |
+| `DERATE_LLAMACPP_IMAGE` |  | `control_plane/models/deploy/flags.py` — the CPU runtime's image; the default is a CPU build, so a CUDA llama.cpp tag has to be named here to be used |
 | `DERATE_LOAD_LOGS` |  | `tests/load/harness.py` |
-| `DERATE_LOG_BACKUPS` | `LOG_BACKUPS` | `control_plane/logfiles.py` — rotated files kept, per file |
-| `DERATE_LOG_DIR` |  | `control_plane/paths.py` — where node.log, proxy.log and audit/ are written; unset means <data dir>/logs, which is on the volume and survives docker rm |
-| `DERATE_LOG_FILES` | `1` | `control_plane/logfiles.py` — 0 to write no files at all -- stderr and the telemetry journal are unaffected either way |
-| `DERATE_LOG_LEVEL` | `INFO` | `control_plane/gateway/main.py` |
-| `DERATE_LOG_MAX_BYTES` | `LOG_MAX_BYTES` | `control_plane/logfiles.py` — rotation size, per file |
-| `DERATE_MODEL_DIRS` |  | `control_plane/resolver/resolver.py` — colon-separated directories a local model path may resolve under, beside the HF cache and the data dir; anything else is refused |
-| `DERATE_MPIRUN` |  | `control_plane/links/measure.py` |
-| `DERATE_MPIRUN_ARGS` | `` | `control_plane/links/measure.py` |
-| `DERATE_NCCL_AUTOCALIBRATE` | `1` | `control_plane/links/service.py` — 0 stops a link measurement also calibrating a never-calibrated pair. Calibration costs one two-rank collective per candidate setting and runs only when nothing is stored for that pair and image, so it is once per pair per image rather than per measurement |
-| `DERATE_NCCL_ENV` |  | `control_plane/deploy/manager.py` — NAME=VALUE,... rendered into a multi-rank launch's recipe env: block. Every name is checked against the image's own NCCL_TUNABLES first, because NCCL ignores an unknown one silently. No default on purpose: nothing has measured a collective on this fabric, and NCCL already picks a protocol by message size. See tests/nccl_sweep.py |
+| `DERATE_LOG_BACKUPS` | `LOG_BACKUPS` | `control_plane/core/logfiles.py` — rotated files kept, per file |
+| `DERATE_LOG_DIR` |  | `control_plane/core/paths.py` — where node.log, proxy.log and audit/ are written; unset means <data dir>/logs, which is on the volume and survives docker rm |
+| `DERATE_LOG_FILES` | `1` | `control_plane/core/logfiles.py` — 0 to write no files at all -- stderr and the telemetry journal are unaffected either way |
+| `DERATE_LOG_LEVEL` | `INFO` | `control_plane/serving/gateway/main.py` |
+| `DERATE_LOG_MAX_BYTES` | `LOG_MAX_BYTES` | `control_plane/core/logfiles.py` — rotation size, per file |
+| `DERATE_MODEL_DIRS` |  | `control_plane/models/resolver/resolver.py` — colon-separated directories a local model path may resolve under, beside the HF cache and the data dir; anything else is refused |
+| `DERATE_MPIRUN` |  | `control_plane/cluster/links/measure.py` |
+| `DERATE_MPIRUN_ARGS` | `` | `control_plane/cluster/links/measure.py` |
+| `DERATE_NCCL_AUTOCALIBRATE` | `1` | `control_plane/cluster/links/service.py` — 0 stops a link measurement also calibrating a never-calibrated pair. Calibration costs one two-rank collective per candidate setting and runs only when nothing is stored for that pair and image, so it is once per pair per image rather than per measurement |
+| `DERATE_NCCL_ENV` |  | `control_plane/models/deploy/manager.py` — NAME=VALUE,... rendered into a multi-rank launch's recipe env: block. Every name is checked against the image's own NCCL_TUNABLES first, because NCCL ignores an unknown one silently. No default on purpose: nothing has measured a collective on this fabric, and NCCL already picks a protocol by message size. See tests/nccl_sweep.py |
 | `DERATE_NCCL_MASTER` | `127.0.0.1` | `tests/nccl_sweep.py` — rendezvous address for the two-rank collective harness |
 | `DERATE_NCCL_PORT` | `29555` | `tests/nccl_sweep.py` — rendezvous port for the same; not a served port |
-| `DERATE_NCCL_TESTS_DIR` |  | `control_plane/links/measure.py` |
-| `DERATE_NODE_ID` |  | `control_plane/registry/config.py` — unset: derived from the hostname |
-| `DERATE_OFFLINE` |  | `control_plane/resolver/resolver.py` — answer from cache and fixtures, never reach the network |
-| `DERATE_PORT` | `8080` | `control_plane/gateway/main.py` — the coordinator's HTTP port; DEFAULT_COORDINATOR_PORT is the same number |
-| `DERATE_PUBLIC_ORIGIN` | `` | `control_plane/gateway/settings.py` — the origin browsers use when a TLS terminator fronts the gateway, e.g. https://derate.example; drives the cookie's Secure flag and CSRF |
-| `DERATE_PULL_HEADROOM` | `0.8` | `control_plane/providers/config.py` |
-| `DERATE_REQUESTS_RETENTION_DAYS` | `90` | `control_plane/telemetry/config.py` — days the archive keeps requests and access rows; not scaled by DERATE_TELEMETRY_RETENTION_DAYS |
-| `DERATE_RESOLVER_TTL` | `24 * 3600` | `control_plane/resolver/cache.py` — seconds; a pinned commit sha never expires whatever this says |
-| `DERATE_ROLE` | `auto` | `control_plane/registry/config.py` — auto | coordinator | worker; auto becomes coordinator when none is found |
-| `DERATE_SGLANG_IMAGE` |  | `control_plane/deploy/flags.py` |
-| `DERATE_SHELL` | `0` | `control_plane/registry/shell_config.py` — off unless explicitly enabled |
-| `DERATE_SHELL_BINARY` | `DEFAULT_SHELL` | `control_plane/registry/shell_config.py` |
-| `DERATE_SHELL_IDLE_S` | `1800` | `control_plane/registry/shell_config.py` |
-| `DERATE_SHELL_KEY` | `` | `control_plane/registry/shell_config.py` |
-| `DERATE_SHELL_ORIGINS` | `` | `control_plane/registry/shell_config.py` |
-| `DERATE_SHELL_SESSION` |  | `control_plane/registry/shell.py` — set by the server into the session it spawns; not operator-facing |
-| `DERATE_SPARKRUN_BIN` |  | `control_plane/deploy/sparkrun.py` — unset: whatever `sparkrun` resolves to on PATH |
-| `DERATE_TELEMETRY` | `1` | `control_plane/telemetry/config.py` — 0 switches metrics, events and log capture off; /v1 request rows and access rows are evidence and are still recorded |
-| `DERATE_TELEMETRY_LOG_LEVEL` | `LOG_SHIP_LEVEL` | `control_plane/telemetry/config.py` |
-| `DERATE_TELEMETRY_MAX_BYTES` |  | `control_plane/telemetry/config.py` |
-| `DERATE_TELEMETRY_QUIET_LOGGERS` |  | `control_plane/telemetry/config.py` |
-| `DERATE_TELEMETRY_RETENTION_DAYS` | `30` | `control_plane/telemetry/config.py` |
-| `DERATE_TELEMETRY_SHIP_INTERVAL_S` | `5` | `control_plane/telemetry/config.py` |
+| `DERATE_NCCL_TESTS_DIR` |  | `control_plane/cluster/links/measure.py` |
+| `DERATE_NODE_ID` |  | `control_plane/cluster/registry/config.py` — unset: derived from the hostname |
+| `DERATE_OFFLINE` |  | `control_plane/models/resolver/resolver.py` — answer from cache and fixtures, never reach the network |
+| `DERATE_PORT` | `8080` | `control_plane/serving/gateway/main.py` — the coordinator's HTTP port; DEFAULT_COORDINATOR_PORT is the same number |
+| `DERATE_PUBLIC_ORIGIN` | `` | `control_plane/serving/gateway/settings.py` — the origin browsers use when a TLS terminator fronts the gateway, e.g. https://derate.example; drives the cookie's Secure flag and CSRF |
+| `DERATE_PULL_HEADROOM` | `0.8` | `control_plane/serving/providers/config.py` |
+| `DERATE_REQUESTS_RETENTION_DAYS` | `90` | `control_plane/cluster/telemetry/config.py` — days the archive keeps requests and access rows; not scaled by DERATE_TELEMETRY_RETENTION_DAYS |
+| `DERATE_RESOLVER_TTL` | `24 * 3600` | `control_plane/models/resolver/cache.py` — seconds; a pinned commit sha never expires whatever this says |
+| `DERATE_ROLE` | `auto` | `control_plane/cluster/registry/config.py` — auto | coordinator | worker; auto becomes coordinator when none is found |
+| `DERATE_SGLANG_IMAGE` |  | `control_plane/models/deploy/flags.py` |
+| `DERATE_SHELL` | `0` | `control_plane/cluster/registry/shell_config.py` — off unless explicitly enabled |
+| `DERATE_SHELL_BINARY` | `DEFAULT_SHELL` | `control_plane/cluster/registry/shell_config.py` |
+| `DERATE_SHELL_IDLE_S` | `1800` | `control_plane/cluster/registry/shell_config.py` |
+| `DERATE_SHELL_KEY` | `` | `control_plane/cluster/registry/shell_config.py` |
+| `DERATE_SHELL_ORIGINS` | `` | `control_plane/cluster/registry/shell_config.py` |
+| `DERATE_SHELL_SESSION` |  | `control_plane/cluster/registry/shell.py` — set by the server into the session it spawns; not operator-facing |
+| `DERATE_SPARKRUN_BIN` |  | `control_plane/models/deploy/sparkrun.py` — unset: whatever `sparkrun` resolves to on PATH |
+| `DERATE_TELEMETRY` | `1` | `control_plane/cluster/telemetry/config.py` — 0 switches metrics, events and log capture off; /v1 request rows and access rows are evidence and are still recorded |
+| `DERATE_TELEMETRY_LOG_LEVEL` | `LOG_SHIP_LEVEL` | `control_plane/cluster/telemetry/config.py` |
+| `DERATE_TELEMETRY_MAX_BYTES` |  | `control_plane/cluster/telemetry/config.py` |
+| `DERATE_TELEMETRY_QUIET_LOGGERS` |  | `control_plane/cluster/telemetry/config.py` |
+| `DERATE_TELEMETRY_RETENTION_DAYS` | `30` | `control_plane/cluster/telemetry/config.py` |
+| `DERATE_TELEMETRY_SHIP_INTERVAL_S` | `5` | `control_plane/cluster/telemetry/config.py` |
 | `DERATE_TEST_AUDIO` |  | `tests/unit/test_gateway.py` — cache the tts runtime's reference clip here, so rerunning the transcription half does not launch the speech model again |
 | `DERATE_TEST_NETWORK` |  | `tests/unit/test_resolver.py` — opt in to tests that reach HuggingFace |
-| `DERATE_TOKEN` |  | `control_plane/registry/config.py` — unset: the coordinator generates one and persists it |
-| `DERATE_TRUSTED_PROXIES` | `` | `control_plane/gateway/settings.py` — comma-separated IPs/CIDRs allowed to set X-Forwarded-For/-Proto; empty = proxy headers ignored and the peer address is the client |
-| `DERATE_TTS_API_KEY` |  | `control_plane/runtimes/tts.py` — set by the recipe: the bearer the tts runtime requires on /v1; unset means the runtime answers unauthenticated |
-| `DERATE_TTS_DEFAULT_VOICES` | `1` | `control_plane/runtimes/tts.py` — 0 leaves an empty voice directory empty instead of fetching a starter library |
-| `DERATE_TTS_IMAGE` |  | `control_plane/deploy/flags.py` |
-| `DERATE_TTS_VOICE_DIR` |  | `control_plane/runtimes/tts.py` — read inside the model container, not on the node |
-| `DERATE_UI_DIR` |  | `control_plane/gateway/settings.py` — the built UI to serve; absent means the API answers and no screen does |
-| `DERATE_VLLM_IMAGE` |  | `control_plane/deploy/flags.py` |
-| `DERATE_VLLM_IMAGE_AMD64` |  | `control_plane/deploy/flags.py` — the vllm image for an x86 (amd64) machine; DERATE_VLLM_IMAGE is the arm64 one the DGX Sparks run |
+| `DERATE_TOKEN` |  | `control_plane/cluster/registry/config.py` — unset: the coordinator generates one and persists it |
+| `DERATE_TRUSTED_PROXIES` | `` | `control_plane/serving/gateway/settings.py` — comma-separated IPs/CIDRs allowed to set X-Forwarded-For/-Proto; empty = proxy headers ignored and the peer address is the client |
+| `DERATE_TTS_API_KEY` |  | `control_plane/models/runtimes/tts.py` — set by the recipe: the bearer the tts runtime requires on /v1; unset means the runtime answers unauthenticated |
+| `DERATE_TTS_DEFAULT_VOICES` | `1` | `control_plane/models/runtimes/tts.py` — 0 leaves an empty voice directory empty instead of fetching a starter library |
+| `DERATE_TTS_IMAGE` |  | `control_plane/models/deploy/flags.py` |
+| `DERATE_TTS_VOICE_DIR` |  | `control_plane/models/runtimes/tts.py` — read inside the model container, not on the node |
+| `DERATE_UI_DIR` |  | `control_plane/serving/gateway/settings.py` — the built UI to serve; absent means the API answers and no screen does |
+| `DERATE_VLLM_IMAGE` |  | `control_plane/models/deploy/flags.py` |
+| `DERATE_VLLM_IMAGE_AMD64` |  | `control_plane/models/deploy/flags.py` — the vllm image for an x86 (amd64) machine; DERATE_VLLM_IMAGE is the arm64 one the DGX Sparks run |

@@ -48,20 +48,20 @@ the rows above it.
 | Package | What it claims |
 |---|---|
 | [`contracts/`](../control_plane/contracts/README.md) | The shapes every other package codes against, plus three generators that dump them so nothing restates them by hand. Nothing here imports back out. |
-| [`registry/`](../control_plane/registry/README.md) | The cluster's picture of itself — which machines exist, what they are, whether they are alive — and the node agent that is the whole of a worker. |
-| [`links/`](../control_plane/links/) | Measures what the interconnect actually delivers, rather than what the spec sheet claims. The gap between the two is the product. |
-| [`resolver/`](../control_plane/resolver/README.md) | A HuggingFace model id in, a complete `ModelShape` out, every field either read from real metadata or carrying a warning that it was not. |
-| [`fit/`](../control_plane/fit/README.md) | The blocking pre-launch out-of-memory gate. It refuses, and it names the term that blew the budget and the change that would work. |
-| [`planner/`](../control_plane/planner/README.md) | Picks tensor, pipeline, expert and data parallel degrees from measured hardware facts, and hands back a sentence naming what the decision turned on. |
-| [`deploy/`](../control_plane/deploy/README.md) | Turns an approved plan into a running sparkrun backend, watches it, and tears it down. Every phase a person sees is a line one of two programs actually printed. |
-| [`auth/`](../control_plane/auth/README.md) | Admin accounts, browser sessions, the login lockout and the append-only audit log, in `auth.db`. Fails closed: a store it cannot open is a 503, never an open door. |
-| [`keys/`](../control_plane/keys/README.md) | Orgs and the `derate-` API keys every `/v1` request carries, in `keys.db`. A secret is stored as its hash and shown once. |
-| [`limits/`](../control_plane/limits/README.md) | Per-key and per-org limits checked before dispatch, 30-day cycle counters, and local model pricing, in `limits.db`. A refusal names the limit that stopped it. |
-| [`gateway/`](../control_plane/gateway/README.md) | One OpenAI endpoint, seven routing policies, admission control, and the request path's answer to a node dying under it. |
-| [`providers/`](../control_plane/providers/README.md) | Remote OpenAI-compatible upstreams as first-class route targets, alongside local deployments. The cluster is the default; a paid API is the overflow valve. |
-| [`inventory/`](../control_plane/inventory/README.md) | One record per model, folded on the server from five sources. A materialized view that owns nothing and that nothing routes off. |
-| [`telemetry/`](../control_plane/telemetry/README.md) | Writes the per-request numbers down on the machine that produced them, before anything is averaged and the raw figures are gone. |
-| [`runtimes/`](../control_plane/runtimes/README.md) | The inference servers derate ships itself rather than launches. Runs inside a model container, never in the node image. |
+| [`registry/`](../control_plane/cluster/registry/README.md) | The cluster's picture of itself — which machines exist, what they are, whether they are alive — and the node agent that is the whole of a worker. |
+| [`links/`](../control_plane/cluster/links/) | Measures what the interconnect actually delivers, rather than what the spec sheet claims. The gap between the two is the product. |
+| [`resolver/`](../control_plane/models/resolver/README.md) | A HuggingFace model id in, a complete `ModelShape` out, every field either read from real metadata or carrying a warning that it was not. |
+| [`fit/`](../control_plane/models/fit/README.md) | The blocking pre-launch out-of-memory gate. It refuses, and it names the term that blew the budget and the change that would work. |
+| [`planner/`](../control_plane/models/planner/README.md) | Picks tensor, pipeline, expert and data parallel degrees from measured hardware facts, and hands back a sentence naming what the decision turned on. |
+| [`deploy/`](../control_plane/models/deploy/README.md) | Turns an approved plan into a running sparkrun backend, watches it, and tears it down. Every phase a person sees is a line one of two programs actually printed. |
+| [`auth/`](../control_plane/access/auth/README.md) | Admin accounts, browser sessions, the login lockout and the append-only audit log, in `auth.db`. Fails closed: a store it cannot open is a 503, never an open door. |
+| [`keys/`](../control_plane/access/keys/README.md) | Orgs and the `derate-` API keys every `/v1` request carries, in `keys.db`. A secret is stored as its hash and shown once. |
+| [`limits/`](../control_plane/access/limits/README.md) | Per-key and per-org limits checked before dispatch, 30-day cycle counters, and local model pricing, in `limits.db`. A refusal names the limit that stopped it. |
+| [`gateway/`](../control_plane/serving/gateway/README.md) | One OpenAI endpoint, seven routing policies, admission control, and the request path's answer to a node dying under it. |
+| [`providers/`](../control_plane/serving/providers/README.md) | Remote OpenAI-compatible upstreams as first-class route targets, alongside local deployments. The cluster is the default; a paid API is the overflow valve. |
+| [`inventory/`](../control_plane/cluster/inventory/README.md) | One record per model, folded on the server from five sources. A materialized view that owns nothing and that nothing routes off. |
+| [`telemetry/`](../control_plane/cluster/telemetry/README.md) | Writes the per-request numbers down on the machine that produced them, before anything is averaged and the raw figures are gone. |
+| [`runtimes/`](../control_plane/models/runtimes/README.md) | The inference servers derate ships itself rather than launches. Runs inside a model container, never in the node image. |
 
 ## The screen
 

@@ -15,9 +15,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from fastapi.testclient import TestClient
 
-from control_plane import logfiles
+from control_plane.core import logfiles
 from control_plane.contracts import DeviceClass, NodeProfile
-from control_plane.registry.agent import NodeAgent, create_agent_app
+from control_plane.cluster.registry.agent import NodeAgent, create_agent_app
 
 GIB = 1024**3
 
@@ -131,7 +131,7 @@ class FakeAgent:
 def _gateway(agent_url):
     """A gateway whose registry points at a real HTTP agent."""
     from tests.unit.test_gateway import FakeDeployments, FakeRegistry, build_deps
-    from control_plane.gateway.app import create_app
+    from control_plane.serving.gateway.app import create_app
 
     class Reg(FakeRegistry):
         def agent_url(self, node_id):

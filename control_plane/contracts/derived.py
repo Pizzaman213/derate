@@ -61,7 +61,7 @@ class DerivedFact:
 FACTS: tuple[DerivedFact, ...] = (
     DerivedFact(
         name="deployment_terminal_states",
-        canonical="control_plane.deploy.fsm:TERMINAL",
+        canonical="control_plane.models.deploy.fsm:TERMINAL",
         why=(
             "a judgement about DeploymentState rather than part of it, and it "
             "belongs beside the transition table that enforces it. The gateway "
@@ -70,78 +70,78 @@ FACTS: tuple[DerivedFact, ...] = (
             "gateway/states.py holds the gateway's one spelling and this holds "
             "the two together"
         ),
-        copies=("control_plane.gateway.states:TERMINAL",),
+        copies=("control_plane.serving.gateway.states:TERMINAL",),
         restated_at=(),
     ),
     DerivedFact(
         name="deployment_serving_states",
-        canonical="control_plane.deploy.fsm:SERVING",
+        canonical="control_plane.models.deploy.fsm:SERVING",
         why="same as the terminal set: derived from the enum, enforced by the fsm",
-        copies=("control_plane.gateway.states:SERVING",),
+        copies=("control_plane.serving.gateway.states:SERVING",),
         compare="members",
     ),
     DerivedFact(
         name="runtime_names",
-        canonical="control_plane.deploy.flags:SUPPORTED_RUNTIMES",
+        canonical="control_plane.models.deploy.flags:SUPPORTED_RUNTIMES",
         why=(
             "the launcher owns which runtimes exist, because a runtime without "
             "a RuntimeSpec cannot be launched whatever else claims to know it"
         ),
-        copies=("control_plane.resolver.support:RUNTIMES",),
+        copies=("control_plane.models.resolver.support:RUNTIMES",),
         compare="members",
     ),
     DerivedFact(
         name="binary_byte_formatter",
-        canonical="control_plane.humanize:binary_bytes",
+        canonical="control_plane.core.humanize:binary_bytes",
         why=(
             "a rendering concern, not a contract, and the fit calculator that "
             "wrote it needs it in the same sentence as a refusal. Kept out of "
             "planner/comm.py on purpose: that one formats transfer volumes "
             "beside decimal GB/s bandwidths and is right to stay decimal"
         ),
-        copies=("control_plane.fit.calculator:_gib",),
+        copies=("control_plane.models.fit.calculator:_gib",),
     ),
     DerivedFact(
         name="redacted_placeholder",
-        canonical="control_plane.redaction:REDACTED",
+        canonical="control_plane.core.redaction:REDACTED",
         why=(
             "it belongs with the scrubber that writes it, and that scrubber is "
             "no longer inside the provider package -- logfiles.py redacts on "
             "every node, and the worker path may not import providers"
         ),
         copies=(
-            "control_plane.providers.config:REDACTED",
-            "control_plane.gateway.serialize:REDACTED",
+            "control_plane.serving.providers.config:REDACTED",
+            "control_plane.serving.gateway.serialize:REDACTED",
         ),
     ),
     DerivedFact(
         name="default_agent_port",
-        canonical="control_plane.registry.config:DEFAULT_AGENT_PORT",
+        canonical="control_plane.cluster.registry.config:DEFAULT_AGENT_PORT",
         why="the node agent's own default, read by everything that dials one",
         copies=(),
         restated_at=(
-            "control_plane/gateway/settings.py",
-            "control_plane/gateway/enroll_api.py",
-            "control_plane/registry/agent.py",
+            "control_plane/serving/gateway/settings.py",
+            "control_plane/serving/gateway/enroll_api.py",
+            "control_plane/cluster/registry/agent.py",
             "install.sh",
             "compose.yaml",
         ),
     ),
     DerivedFact(
         name="default_coordinator_port",
-        canonical="control_plane.registry.config:DEFAULT_COORDINATOR_PORT",
+        canonical="control_plane.cluster.registry.config:DEFAULT_COORDINATOR_PORT",
         why="the coordinator's own default, same reason",
         copies=(),
         restated_at=(
-            "control_plane/gateway/main.py",
-            "control_plane/deploy/sparkrun.py",
+            "control_plane/serving/gateway/main.py",
+            "control_plane/models/deploy/sparkrun.py",
             "install.sh",
             "compose.yaml",
         ),
     ),
     DerivedFact(
         name="node_roles",
-        canonical="control_plane.registry.config:ROLE_COORDINATOR",
+        canonical="control_plane.cluster.registry.config:ROLE_COORDINATOR",
         why="the role a node takes is the registry's question to answer",
         copies=(),
     ),
@@ -152,12 +152,12 @@ FACTS: tuple[DerivedFact, ...] = (
             "the record is a dataclass in telemetry/, the column list is a "
             "contract the archive schema, the usage API and the UI read"
         ),
-        copies=("control_plane.telemetry.records:REQUEST_RECORD_FIELDS",),
+        copies=("control_plane.cluster.telemetry.records:REQUEST_RECORD_FIELDS",),
         compare="members",
     ),
     DerivedFact(
         name="derate_key_pattern",
-        canonical="control_plane.keys.format:KEY_PATTERN",
+        canonical="control_plane.access.keys.format:KEY_PATTERN",
         why=(
             "the key format belongs to the keys package; redaction.py may "
             "import nothing from it (every node, including the worker path, "
@@ -165,7 +165,7 @@ FACTS: tuple[DerivedFact, ...] = (
             "scrubs by. ui/src/api/redact.ts KEY_PATTERN is a third, TypeScript, "
             "copy"
         ),
-        copies=("control_plane.redaction:KEY_PATTERN",),
+        copies=("control_plane.core.redaction:KEY_PATTERN",),
         restated_at=("ui/src/api/redact.ts", "ui/src/shell/screens.check.mjs"),
     ),
     DerivedFact(
@@ -178,7 +178,7 @@ FACTS: tuple[DerivedFact, ...] = (
             "auth README and the forensics runbook state the number"
         ),
         copies=(),
-        restated_at=("control_plane/auth/README.md", "docs/FORENSICS.md"),
+        restated_at=("control_plane/access/auth/README.md", "docs/FORENSICS.md"),
     ),
 )
 

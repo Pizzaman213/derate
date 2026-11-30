@@ -29,19 +29,19 @@ from control_plane.contracts import (
     SpeculativeMethod,
     SpeculativeSpec,
 )
-from control_plane.deploy.flags import (
+from control_plane.models.deploy.flags import (
     render_speculative_config,
     speculative_refusal,
 )
-from control_plane.deploy.recipes import synthesize
-from control_plane.fit.calculator import (
+from control_plane.models.deploy.recipes import synthesize
+from control_plane.models.fit.calculator import (
     memory_breakdown,
     predict_decode_tps,
     speculative_decode_tps_range,
 )
-from control_plane.resolver import speculators
-from control_plane.resolver.config_map import map_config, vision_config
-from control_plane.resolver.params import analytic_breakdown, reconcile
+from control_plane.models.resolver import speculators
+from control_plane.models.resolver.config_map import map_config, vision_config
+from control_plane.models.resolver.params import analytic_breakdown, reconcile
 
 import tests.fixtures as fx
 
@@ -363,7 +363,7 @@ def test_a_recipe_without_speculation_gains_no_flag(tmp_path):
 def _client(*, resolver="full"):
     """The real ASGI app over the day-0 ports.
 
-    `resolver="full"` is `control_plane.resolver.stub.StubResolver`, which
+    `resolver="full"` is `control_plane.models.resolver.stub.StubResolver`, which
     implements `resolve_full` and so can say what a checkpoint declares. The
     gateway's own `StubResolver` deliberately cannot -- it has `resolve` and
     nothing else -- and `resolver="shape-only"` selects it, because "a resolver
@@ -373,9 +373,9 @@ def _client(*, resolver="full"):
     import dataclasses
 
     from fastapi.testclient import TestClient
-    from control_plane.gateway.app import create_app
-    from control_plane.fit import FitCalculator
-    from control_plane.resolver.stub import StubResolver as FullResolver
+    from control_plane.serving.gateway.app import create_app
+    from control_plane.models.fit import FitCalculator
+    from control_plane.models.resolver.stub import StubResolver as FullResolver
     from tests.unit.test_gateway import build_deps, FakeRegistry, make_node_profile
 
     registry = FakeRegistry()

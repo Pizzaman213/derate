@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import dataclasses
 
-from control_plane.fit.calculator import FitCalculator
-from control_plane.fit.capacity import (
+from control_plane.models.fit.calculator import FitCalculator
+from control_plane.models.fit.capacity import (
     MAX_DERIVED_CONCURRENCY,
     MIN_USEFUL_CONTEXT,
     concurrency_for,

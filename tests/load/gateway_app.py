@@ -34,8 +34,8 @@ from collections import deque
 from starlette.responses import JSONResponse
 
 from control_plane.contracts import Deployment, DeploymentState, Modality
-from control_plane.gateway import GatewayDeps, GatewaySettings, create_app
-from control_plane.gateway.stubs import (
+from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from control_plane.serving.gateway.stubs import (
     StubFit,
     StubLinks,
     StubPlanner,

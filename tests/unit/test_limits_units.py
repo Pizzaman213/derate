@@ -16,7 +16,7 @@ from control_plane.contracts.auth import (
     PricingPort,
 )
 from control_plane.contracts.telemetry import CostBasis
-from control_plane.limits import (
+from control_plane.access.limits import (
     LimitKind,
     LimitService,
     PricingStore,
@@ -26,9 +26,9 @@ from control_plane.limits import (
     model_limit_type,
     parse_limit_type,
 )
-from control_plane.limits.cycle import CYCLE_S
-from control_plane.limits.service import IMAGE_TOKENS_ESTIMATE
-from control_plane.limits.types import CYCLE_METRIC, FIXED_LIMIT_TYPES, KIND
+from control_plane.access.limits.cycle import CYCLE_S
+from control_plane.access.limits.service import IMAGE_TOKENS_ESTIMATE
+from control_plane.access.limits.types import CYCLE_METRIC, FIXED_LIMIT_TYPES, KIND
 
 # -- cycle_bounds ------------------------------------------------------------
 
@@ -294,7 +294,7 @@ def test_reasoning_and_documents_are_estimated_not_free():
 
 
 def test_tool_calls_are_measured_with_one_dumps_not_one_per_message(monkeypatch):
-    from control_plane.limits import service
+    from control_plane.access.limits import service
 
     calls: list[int] = []
     real = service.json.dumps
@@ -328,7 +328,7 @@ def test_calls_and_schemas_together_count_the_same_as_apart():
 
 @pytest.mark.parametrize("name", ["max_tokens", "max_completion_tokens", "max_output_tokens", "n_predict"])
 def test_minus_one_is_no_ceiling_and_other_non_positive_values_are_refused(name):
-    from control_plane.limits.service import requested_output
+    from control_plane.access.limits.service import requested_output
 
     assert requested_output({name: -1}) is None
     assert requested_output({name: -1.0}) is None

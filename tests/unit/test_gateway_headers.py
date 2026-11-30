@@ -12,9 +12,9 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.gateway.app import create_app
-from control_plane.gateway.headers import CSP_HTML
-from control_plane.gateway.settings import GatewaySettings
+from control_plane.serving.gateway.app import create_app
+from control_plane.serving.gateway.headers import CSP_HTML
+from control_plane.serving.gateway.settings import GatewaySettings
 from tests.unit.test_gateway import build_deps
 
 pytestmark = pytest.mark.raw_http

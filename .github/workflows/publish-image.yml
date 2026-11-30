@@ -219,7 +219,7 @@ jobs:
       # Isolated on purpose: 18080/18081, never 8080/8088, so this can never
       # collide with a real node. DERATE_ROLE is left unset -- the same
       # ~3s-mDNS-timeout-then-self-promote role resolution a lone real node
-      # already goes through (control_plane/registry/bootstrap.py) -- and
+      # already goes through (control_plane/cluster/registry/bootstrap.py) -- and
       # DERATE_UI_DIR points at the dist this job just built, so the
       # verifiers below see the UI this push would actually ship.
       - name: Start coordinator

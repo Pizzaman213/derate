@@ -44,8 +44,8 @@ _IMPLICIT = {"HEAD"}
 
 
 def _gateway_app():
-    from control_plane.gateway import GatewayDeps, GatewaySettings, create_app
-    from control_plane.gateway.stubs import (
+    from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
+    from control_plane.serving.gateway.stubs import (
         StubDeployments,
         StubLinks,
         StubPlanner,
@@ -53,7 +53,7 @@ def _gateway_app():
         StubRegistry,
         StubResolver,
     )
-    from control_plane.fit.stub import StubFit
+    from control_plane.models.fit.stub import StubFit
 
     deps = GatewayDeps(
         registry=StubRegistry(),
@@ -69,8 +69,8 @@ def _gateway_app():
 
 
 def _agent_app():
-    from control_plane.registry.agent import NodeAgent, create_agent_app
-    from control_plane.registry.config import RegistryConfig
+    from control_plane.cluster.registry.agent import NodeAgent, create_agent_app
+    from control_plane.cluster.registry.config import RegistryConfig
 
     return create_agent_app(NodeAgent(RegistryConfig.from_env({})))
 

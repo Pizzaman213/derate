@@ -1,26 +1,37 @@
 # control_plane
 
 One Python package, one process, one entry point: `python3 -m control_plane.node`.
-The fifteen subpackages under this directory are what that process composes; the
-ten modules sitting beside them are the leaves any of those fifteen may import,
-and which import none of them back. That constraint is the design rather than an
-accident of layout -- a module at this level has to be importable by a worker
-*and* by a coordinator, which is why the key scrubber lives here instead of
-inside `providers/`, where it was written.
+Everything else is grouped by domain, so the folder a file is in says what it
+is for:
 
-## Layout
+| Folder | Holds |
+|---|---|
+| `contracts/` | the frozen types, enums and constants. Changed in one place, announced |
+| `core/` | the leaves any package may import, and which import none of them back |
+| `cluster/` | `registry/`, `inventory/`, `links/`, `telemetry/`, `alerts.py` -- the machines and the wire |
+| `models/` | `resolver/`, `fit/`, `planner/`, `deploy/`, `engines/`, `runtimes/`, `bench/` -- what to run and how |
+| `access/` | `auth/`, `keys/`, `limits/`, `auditlog.py`, `forensics.py` -- who may call, and the record of it |
+| `serving/` | `gateway/`, `providers/` -- the HTTP surface and the upstreams it routes to |
+
+`core/` is a constraint rather than an accident of layout -- a module there has
+to be importable by a worker *and* by a coordinator, which is why the key
+scrubber lives there instead of inside `providers/`, where it was written.
+
+## Layout of `core/` and the root
 
 | File | Lines | What it owns |
 |---|---|---|
 | `node.py` | 253 | the composition root and the real entry point: one image, one process, role decided at runtime |
-| `logfiles.py` | 282 | `node.log` and `proxy.log`, in one folder, redacted at the handler |
-| `envspec.py` | 227 | every `DERATE_*` variable this project reads, its default, and the file that owns the read |
-| `paths.py` | 161 | the single resolver for the data root and for the log folder |
-| `redaction.py` | 160 | the key scrubber. Standard library only, so every node can import it |
-| `version.py` | 145 | which build this is -- best effort, never a guess |
-| `fsutil.py` | 113 | "restrict this file to this account", on a filesystem that may not do modes |
-| `humanize.py` | 47 | one binary byte formatter, because there were three |
-| `procmatch.py` | 39 | whether a running command line belongs to a deployment |
+| `core/logfiles.py` | 282 | `node.log` and `proxy.log`, in one folder, redacted at the handler |
+| `core/envspec.py` | 227 | every `DERATE_*` variable this project reads, its default, and the file that owns the read |
+| `core/paths.py` | 161 | the single resolver for the data root and for the log folder |
+| `core/redaction.py` | 160 | the key scrubber. Standard library only, so every node can import it |
+| `core/version.py` | 145 | which build this is -- best effort, never a guess |
+| `core/fsutil.py` | 113 | "restrict this file to this account", on a filesystem that may not do modes |
+| `core/humanize.py` | 47 | one binary byte formatter, because there were three |
+| `core/procmatch.py` | 39 | whether a running command line belongs to a deployment |
+| `core/netliteral.py` | 27 | host strings the resolver reads as addresses and `ipaddress` does not |
+| `core/update.py` | 283 | which release channel this node follows, and how to move it forward |
 | `__init__.py` | 1 | the tagline, and nothing else |
 
 ## `node.py`
@@ -72,7 +83,7 @@ neither of them; its surface is `check` and `max_context`.
 `Planner(fit=FitCalculator())` therefore constructs, starts, serves, and raises
 `AttributeError` inside `Planner._facts` the first time anybody asks for a plan.
 Left empty, the parameter resolves through `default_fit_helpers()`, which returns
-the `control_plane.fit` module when it exports both helpers and otherwise logs a
+the `control_plane.models.fit` module when it exports both helpers and otherwise logs a
 warning naming the substitution before handing back the conservative fallback.
 `ModelResolver` is handed `runtime_images` -- `container_image(spec)` for every
 runtime in `deploy.flags.RUNTIMES` that `resolver.imageprobe.SCRIPTS` knows how
@@ -86,7 +97,7 @@ Two rotating files in one folder, attached to the root logger. `node.log` is
 every record at `DERATE_LOG_LEVEL`; `proxy.log` is the same stream narrowed to
 the nine prefixes in `PROXY_LOGGERS` -- `gateway.proxy`, `gateway.openai`,
 `gateway.router`, `gateway.admission`, `gateway.parking`, `gateway.breaker`,
-`gateway.budget`, `gateway.errors` and all of `control_plane.providers`.
+`gateway.budget`, `gateway.errors` and all of `control_plane.serving.providers`.
 
 **The narrow file is not a grep of the wide one.** A traceback's continuation
 lines carry no logger name, so `grep gateway.proxy node.log` keeps `forward
@@ -171,7 +182,7 @@ still works and nothing else moved when the code did.
 **It is at this level because two rules could not both hold with it inside
 `providers/`.** `logfiles.py` writes files on every node and cannot write a line
 it has not scrubbed; `node.py` promises the worker path imports nothing from
-`control_plane.providers`. The rule it enforces is that `api_key_ref` is the
+`control_plane.serving.providers`. The rule it enforces is that `api_key_ref` is the
 *name* of an environment variable or of a key in `secrets.json` at 0600, never
 the key itself, and the `Redactor` is the backstop for when something goes wrong
 anyway -- an upstream answering `401 {"message": "Invalid API key sk-or-v1-..."}`
@@ -271,27 +282,26 @@ thing actually holding the pool.
 
 One line: `"""Derate: measure the link, plan the parallelism, refuse the OOM."""`
 No re-exports. Importing `control_plane` pulls in nothing, which is what lets
-`from control_plane import fsutil` be cheap on the worker path.
+`from control_plane.core import fsutil` be cheap on the worker path.
 
-## The twelve packages this one composes
+## The packages this one composes
 
 | Package | The claim it is responsible for |
 |---|---|
 | [`contracts/`](contracts/README.md) | the frozen types, enums and constants. Nobody edits one to unblock themselves |
-| [`registry/`](registry/) | the cluster's picture of itself: which machines exist, what they are, whether they are alive |
-| [`links/`](links/) | what the interconnect actually delivers, not what the spec sheet claims. Nothing downstream may hold it as a constant |
-| [`resolver/`](resolver/) | a HuggingFace id in, a complete `ModelShape` out, with provenance and real on-disk weight bytes |
-| [`fit/`](fit/README.md) | the blocking out-of-memory gate. It refuses, and names the term that blew the budget |
-| [`planner/`](planner/README.md) | TP/PP/EP/DP from measured facts, explained in a sentence the UI shows verbatim |
-| [`deploy/`](deploy/README.md) | the sparkrun adapter and the deployment lifecycle |
-| [`gateway/`](gateway/README.md) | the one HTTP surface: `/v1`, `/api`, and the built UI |
-| [`providers/`](providers/README.md) | remote OpenAI-compatible upstreams as first-class route targets |
-| [`inventory/`](inventory/README.md) | one materialized view of what models this cluster knows about, so fourteen screens stop each deriving their own |
-| [`telemetry/`](telemetry/README.md) | per-node SQLite journals, drained by the coordinator into a typed archive and rolled into buckets |
-| [`runtimes/`](runtimes/README.md) | the inference servers derate ships itself. Runs inside a model container, never in the node image |
+| [`cluster/registry/`](cluster/registry/README.md) | the cluster's picture of itself: which machines exist, what they are, whether they are alive |
+| [`cluster/links/`](cluster/links/README.md) | what the interconnect actually delivers, not what the spec sheet claims. Nothing downstream may hold it as a constant |
+| [`models/resolver/`](models/resolver/README.md) | a HuggingFace id in, a complete `ModelShape` out, with provenance and real on-disk weight bytes |
+| [`models/fit/`](models/fit/README.md) | the blocking out-of-memory gate. It refuses, and names the term that blew the budget |
+| [`models/planner/`](models/planner/README.md) | TP/PP/EP/DP from measured facts, explained in a sentence the UI shows verbatim |
+| [`models/deploy/`](models/deploy/README.md) | the sparkrun adapter and the deployment lifecycle |
+| [`serving/gateway/`](serving/gateway/README.md) | the one HTTP surface: `/v1`, `/api`, and the built UI |
+| [`serving/providers/`](serving/providers/README.md) | remote OpenAI-compatible upstreams as first-class route targets |
+| [`cluster/inventory/`](cluster/inventory/README.md) | one materialized view of what models this cluster knows about, so fourteen screens stop each deriving their own |
+| [`cluster/telemetry/`](cluster/telemetry/README.md) | per-node SQLite journals, drained by the coordinator into a typed archive and rolled into buckets |
+| [`models/runtimes/`](models/runtimes/README.md) | the inference servers derate ships itself. Runs inside a model container, never in the node image |
 
-Every link above lands on that package's own README, except `registry/`,
-`resolver/` and `links/`, which had none when this was written.
+Every link above lands on that package's own README.
 
 ## The seam with the packages below
 

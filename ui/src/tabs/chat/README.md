@@ -288,7 +288,7 @@ when nothing serves and so has to say which of its two reasons applies.
 
 `// requires: coordinator`. Two classes of bug, neither visible to `tsc`.
 `SPEECH_FORMATS` in `api/types.ts` is a copy of a Python dict: the file reads
-`FORMATS: dict[str, AudioFormat]` out of `control_plane/runtimes/tts.py` by
+`FORMATS: dict[str, AudioFormat]` out of `control_plane/models/runtimes/tts.py` by
 regex and compares the sorted key lists, because an option the server refuses
 is a dropdown entry that always 400s. It also asserts `aac` is absent --
 libsndfile cannot write it, and a client that asked for AAC and got MP3 under

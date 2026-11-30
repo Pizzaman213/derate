@@ -15,9 +15,9 @@ import time
 import httpx
 import pytest
 
-from control_plane.registry import ProbeFailed
-from control_plane.registry import registry as registry_mod
-from control_plane.registry.client import HttpAgentClient
+from control_plane.cluster.registry import ProbeFailed
+from control_plane.cluster.registry import registry as registry_mod
+from control_plane.cluster.registry.client import HttpAgentClient
 from tests.unit.test_registry import FakeClient, make_profile, make_registry, run
 
 

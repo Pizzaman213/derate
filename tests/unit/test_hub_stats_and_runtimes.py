@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.gateway import capacity_api, create_app
-from control_plane.resolver import StubResolver as DetailResolver
-from control_plane.resolver.hf import HubClient, hub_stats_from
+from control_plane.serving.gateway import capacity_api, create_app
+from control_plane.models.resolver import StubResolver as DetailResolver
+from control_plane.models.resolver.hf import HubClient, hub_stats_from
 from tests.unit.test_gateway import build_deps
 
 

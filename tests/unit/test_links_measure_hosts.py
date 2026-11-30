@@ -14,9 +14,9 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.gateway import create_app
-from control_plane.links.runner import CommandResult, SubprocessRunner
-from control_plane.links.service import LinkService
+from control_plane.serving.gateway import create_app
+from control_plane.cluster.links.runner import CommandResult, SubprocessRunner
+from control_plane.cluster.links.service import LinkService
 from tests.unit.test_gateway import StubLinks, build_deps
 
 INJECTION = "-oProxyCommand=touch /tmp/derate-pwned"

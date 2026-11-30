@@ -1,4 +1,4 @@
-"""control_plane/keys: the key format, and KeyService against a real keys.db."""
+"""control_plane/access/keys: the key format, and KeyService against a real keys.db."""
 
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ from control_plane.contracts.auth import (
     LimitExceedsOrg,
 )
 from control_plane.contracts.routing import RoutingPolicy
-from control_plane.keys import KeyService
-from control_plane.keys import format as kf
+from control_plane.access.keys import KeyService
+from control_plane.access.keys import format as kf
 
 DAY = 86400.0
 T0 = 1_800_000_000.0

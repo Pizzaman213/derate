@@ -22,13 +22,13 @@ rather than assumed.
 
 **Three workloads, never blended.** Acceptance is a property of the traffic, not
 of the model: ngram accepts most of what it drafts when the answer repeats the
-question and nearly none of it on open prose. `control_plane/bench_data/README.md` says
+question and nearly none of it on open prose. `control_plane/models/bench/bench_data/README.md` says
 what each set is for and why they are hand-written rather than generated.
 
 **Nothing here assumes an acceptance rate.** Every figure printed is either read
 off the engine's own counters or measured from requests this tool sent, and the
 records it writes carry the workload, the hardware and the image version they
-were taken under -- `control_plane/measurements.py` refuses to match a record
+were taken under -- `control_plane/models/bench/measurements.py` refuses to match a record
 across any of those changing.
 """
 
@@ -45,10 +45,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib import error, parse, request
 
-from control_plane import head_scan, measurements, metrics_scrape
-from control_plane.fit.calculator import speculative_best_k, speculative_overhead
+from control_plane.models.bench import head_scan, measurements, metrics_scrape
+from control_plane.models.fit.calculator import speculative_best_k, speculative_overhead
 
-DATA = Path(__file__).resolve().parents[1] / "control_plane" / "bench_data"
+DATA = Path(__file__).resolve().parents[1] / "control_plane" / "models" / "bench" / "bench_data"
 DEFAULT_BASE = "http://localhost:8088"
 
 #: A launch that is still coming up is normal for minutes -- image pull, weight
@@ -182,7 +182,7 @@ def engine_died(base: str, deployment_id: str) -> str | None:
     is silent, which is the whole reason that module keeps them in one place.
     """
     try:
-        from control_plane.deploy.progress import _RUNTIME_FATAL
+        from control_plane.models.deploy.progress import _RUNTIME_FATAL
     except Exception:
         return None
     try:
@@ -715,7 +715,7 @@ def _print_scan(model_id: str, base: float, scored: list, rejected: list,
 
 def run_scan(args) -> tuple[int, list]:
     """The scan. Returns (exit code, the shortlist as sweep options)."""
-    from control_plane.resolver import ModelResolver, imageprobe
+    from control_plane.models.resolver import ModelResolver, imageprobe
 
     model_id = args.model
     resolver = ModelResolver()

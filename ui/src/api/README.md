@@ -140,7 +140,7 @@ Two predicates. `looksLikeSecret` is nine conservative patterns — `sk-or-v1-`,
 `[A-Za-z0-9_-]` mixing case and digits. `looksLikeRefName` is its exact inverse,
 with an empty string allowed and 128 characters as the ceiling.
 
-It is a port of `control_plane/redaction.py::looks_like_secret`, which
+It is a port of `control_plane/core/redaction.py::looks_like_secret`, which
 `providers/secrets.py` re-exports and which every docstring on this side still
 cites by that second name. It lives here rather than in `tabs/settings/`
 because it has two callers — `redact.ts` and `tabs/settings/keyfield.ts`, which
@@ -177,7 +177,7 @@ Three things are checked. Every `export type X = 'a' | 'b'` union parsed out of
 `types.ts` against the manifest enum of the same name, values and order (the
 order is not load-bearing at runtime, but a reordering is a diff worth looking
 at). `TERMINAL` in `tabs/models/rows.ts` against
-`control_plane.deploy.fsm.TERMINAL`. And one cross-language port:
+`control_plane.models.deploy.fsm.TERMINAL`. And one cross-language port:
 `planShortFromDegrees` in `ui/src/format.ts` against
 `gateway/internal_api.py::_plan_label`, over 36 TP/PP/EP/DP combinations,
 bundled with `esbuild` so node can import the TypeScript. A Python enum with no

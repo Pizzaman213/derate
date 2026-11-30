@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from control_plane.contracts.routes import _collect as collect_routes
-from control_plane.gateway import create_app
+from control_plane.serving.gateway import create_app
 
 pytestmark = pytest.mark.raw_http
 

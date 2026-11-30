@@ -17,7 +17,7 @@ export const steps = [
     changed.filter((p) => p.endsWith('.tsx') && !p.endsWith('components/Icon.tsx') && !read(p).some((l) => /design-pack: data-svg/.test(l)))
       .flatMap((p) => scan([p], (l) => /<svg[\s>]/.test(l))) },
   { name: 'a changed contract, route or key/limit module has a changed test', run: () => {
-    const risky = changed.filter((p) => /^control_plane\/(contracts|keys|limits|auth)\/.*\.py$/.test(p) || /^control_plane\/gateway\/\w*_api\.py$/.test(p) || p === 'control_plane/gateway/authz.py')
+    const risky = changed.filter((p) => /^control_plane\/(contracts|access\/(keys|limits|auth))\/.*\.py$/.test(p) || /^control_plane\/serving\/gateway\/\w*_api\.py$/.test(p) || p === 'control_plane/serving/gateway/authz.py')
     const tests = changed.filter((p) => /^tests\/unit\/.*\.py$/.test(p))
     return risky.length && !tests.length ? [`changed ${risky.join(', ')} but no file under tests/unit/ changed`] : []
   } },

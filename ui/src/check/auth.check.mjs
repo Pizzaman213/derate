@@ -1,5 +1,5 @@
 // The session cookie check/auth.mjs lifts off a login answer. Over HTTPS the
-// gateway names it `__Host-derate_session` (control_plane/auth cookie prefix);
+// gateway names it `__Host-derate_session` (control_plane/access/auth cookie prefix);
 // a regex that only knew `derate_session` matched inside it and handed the
 // browser a cookie under the wrong name, so every /api call went out
 // unauthenticated. Hermetic: the login is answered by a stubbed fetch.

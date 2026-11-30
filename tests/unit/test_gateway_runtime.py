@@ -1,7 +1,7 @@
 """Package P-GW-B: audit rows H-9, H-1 (owed unit test), M-13, M-14, plus the
 strict-deps and static-UI enablers for C-1.
 
-This file owns tests for control_plane/gateway/{app,deps,proxy,openai_api,
+This file owns tests for control_plane/serving/gateway/{app,deps,proxy,openai_api,
 metrics,stats,settings}.py. tests/unit/test_gateway.py is a sibling package's file
 this wave; nothing here duplicates it, and nothing here imports from it, so
 this file has no dependency on how that one evolves.
@@ -36,16 +36,16 @@ from control_plane.contracts import (
     RouteTarget,
     TargetKind,
 )
-from control_plane.gateway import GatewayDeps, GatewaySettings, create_app
-from control_plane.gateway import app as app_module
-from control_plane.gateway import serialize, stubs
-from control_plane.gateway.proxy import (
+from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from control_plane.serving.gateway import app as app_module
+from control_plane.serving.gateway import serialize, stubs
+from control_plane.serving.gateway.proxy import (
     RETRY_SERVER_ERROR,
     RETRY_TRANSPORT,
     UpstreamProxy,
 )
-from control_plane.gateway.stats import StatsRegistry
-from control_plane.providers import (
+from control_plane.serving.gateway.stats import StatsRegistry
+from control_plane.serving.providers import (
     AdapterUnsupportedError,
     MissingKeyError,
     ProviderNotAdmittingError,
@@ -54,7 +54,7 @@ from control_plane.providers import (
     UpstreamError,
     UpstreamResponse,
 )
-from control_plane.telemetry import RequestTrace
+from control_plane.cluster.telemetry import RequestTrace
 
 # ---------------------------------------------------------------------------
 # shared fakes
@@ -1518,11 +1518,11 @@ def test_provider_misconfiguration_returns_the_half_open_probe(tmp_path):
     import httpx
 
     from control_plane.contracts import RouteTarget, TargetKind
-    from control_plane.gateway.breaker import CircuitBreaker, HALF_OPEN
-    from control_plane.gateway.proxy import UpstreamProxy
-    from control_plane.gateway.settings import GatewaySettings
-    from control_plane.gateway.stats import StatsRegistry
-    from control_plane.providers.errors import AdapterUnsupportedError, MissingKeyError
+    from control_plane.serving.gateway.breaker import CircuitBreaker, HALF_OPEN
+    from control_plane.serving.gateway.proxy import UpstreamProxy
+    from control_plane.serving.gateway.settings import GatewaySettings
+    from control_plane.serving.gateway.stats import StatsRegistry
+    from control_plane.serving.providers.errors import AdapterUnsupportedError, MissingKeyError
 
     for exc_type in (MissingKeyError, AdapterUnsupportedError):
         now = [1000.0]

@@ -35,7 +35,7 @@ ip, request_id, user_agent, session_id, status]))`, computed inside the write
 transaction, and `prev_hash` is the previous row's `row_hash`.
 
 ```bash
-python3 -m control_plane.auth.verify --db $case/data/auth.db --audit-dir $case/logs/audit
+python3 -m control_plane.access.auth.verify --db $case/data/auth.db --audit-dir $case/logs/audit
 # chain: ok (1834 rows, head 3f9a..., anchor head-file)   exit 0
 # chain: BROKEN at audit row 1207 (...)          exit 1
 ```
@@ -74,7 +74,7 @@ written after a truncation re-anchors `HEAD` on what is left -- the
 ## 3. Build the timeline
 
 ```bash
-python3 -m control_plane.forensics --since 2026-11-17T00:00:00Z \
+python3 -m control_plane.access.forensics --since 2026-11-17T00:00:00Z \
   --data-dir $case/data [--ip A.B.C.D] [--key derate-<id>] [--actor NAME] \
   [--request-id r-...] [--until ...] [--format text|jsonl]
 ```

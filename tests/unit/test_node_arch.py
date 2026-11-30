@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import dataclasses
 
-from control_plane.deploy import flags
-from control_plane.deploy.recipes import synthesize
-from control_plane.registry.probe import local_arch
-from control_plane.registry.serde import profile_from_dict, profile_to_dict
+from control_plane.models.deploy import flags
+from control_plane.models.deploy.recipes import synthesize
+from control_plane.cluster.registry.probe import local_arch
+from control_plane.cluster.registry.serde import profile_from_dict, profile_to_dict
 from tests import fixtures as fx
 
 VLLM = flags.RUNTIMES["vllm"]

@@ -13,7 +13,7 @@ import stat
 
 import pytest
 
-from control_plane.gateway.settings_store import (
+from control_plane.serving.gateway.settings_store import (
     MUTABLE_FIELDS,
     SCHEMA_VERSION,
     SettingsError,

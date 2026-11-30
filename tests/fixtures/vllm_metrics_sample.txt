@@ -1,5 +1,5 @@
 # Captured from the pinned image's /metrics with speculation on. Trimmed to the
-# series `control_plane/metrics_scrape.py` reads plus a few neighbours, so the
+# series `control_plane/models/bench/metrics_scrape.py` reads plus a few neighbours, so the
 # parser is exercised against real formatting -- HELP/TYPE lines, label sets,
 # the `_total` suffix prometheus_client appends, and an unrelated histogram it
 # must skip -- rather than against a body written to suit it.

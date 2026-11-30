@@ -8,7 +8,7 @@ script is what finally instrumented a real run: it found and ruled out a
 codec bug, a reference-length-accounting bug, and a prompt-position bug (all
 clean); found and fixed a real, separate defect (an unregistered `<|speaker:0|>`
 tag fragmenting into garbage tokens on every conditioned prompt -- see
-`_patch_reference_text_tag` in `control_plane/runtimes/tts.py`); and, via a
+`_patch_reference_text_tag` in `control_plane/models/runtimes/tts.py`); and, via a
 39-trial sweep through the real `SpeechEngine`, found the collapse itself is
 rare (roughly a percent or few, not "every time") and sentence-dependent, not
 a broken prompt. See 00-architecture.md's 2026-09-08 appendix for the full
@@ -26,7 +26,7 @@ the tool for picking that back up.
 Phase 0 needs only the tokenizer and runs in under a second. Phases 1-5 load
 the full checkpoint onto the GPU (or CPU, slower) via `AutoProcessor`/
 `AutoModel.from_pretrained(..., trust_remote_code=True)` -- the same call
-`control_plane.runtimes.tts.SpeechEngine.load()` makes -- and never go through
+`control_plane.models.runtimes.tts.SpeechEngine.load()` makes -- and never go through
 this project's own HTTP surface at all. Their default `--max-new-tokens 32` is
 a cheap sanity budget, not a faithful reproduction: pass `--max-new-tokens 512`
 (production's own default) for numbers comparable to a real deployment. Phase
@@ -42,7 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from control_plane.runtimes import tts  # noqa: E402
+from control_plane.models.runtimes import tts  # noqa: E402
 
 DEFAULT_MODEL = "Audio8/Audio8-TTS-Preview-0.6b"
 DEFAULT_SENTENCE = "The link is measured, not assumed."

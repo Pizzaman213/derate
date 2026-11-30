@@ -49,7 +49,7 @@ function targetLabel(t: RouteTarget): string {
  *
  *  Everything below is read, not inferred: the server classifies the launch
  *  from sparkrun's output and the backend's own log
- *  (`control_plane/deploy/progress.py`) and this draws what it says. The
+ *  (`control_plane/models/deploy/progress.py`) and this draws what it says. The
  *  ladder is the same one the first-run wizard walks, from the same module,
  *  so the two screens cannot drift into two vocabularies.
  *

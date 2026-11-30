@@ -5,8 +5,8 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane import update
-from control_plane.gateway.app import create_app
+from control_plane.core import update
+from control_plane.serving.gateway.app import create_app
 
 
 @pytest.mark.parametrize("image,want", [

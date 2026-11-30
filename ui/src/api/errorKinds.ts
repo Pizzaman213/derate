@@ -1,7 +1,7 @@
 /** Plain words for the failure classes a request row carries.
  *
  *  A usage bucket's `errors` is keyed by `error_class || error_code`
- *  (`control_plane/telemetry/retention.py`): either a refusal code the gateway
+ *  (`control_plane/cluster/telemetry/retention.py`): either a refusal code the gateway
  *  wrote (`no_target`, `limit_exceeded`, …) or the name of the exception that
  *  ended an attempt (`ReadTimeout`, `ClientDisconnected`, …). The set is open,
  *  so an unknown name is shown as itself rather than guessed at. */
