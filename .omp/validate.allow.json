@@ -19,6 +19,14 @@
     "control_plane/serving/gateway/authz.py": {
       "max": 1599,
       "reason": "control_plane regroup: `from control_plane import auditlog, paths` became two imports (access/ and core/), +1 line"
+    },
+    "tests/unit/test_providers.py": {
+      "max": 3599,
+      "reason": "#49 (NVIDIA NIM) grew it to 3599 on dev without moving the record; the control_plane regroup touches it only to rewrite an import path, +0 lines"
+    },
+    "ui/src/api/types.ts": {
+      "max": 3693,
+      "reason": "#49 (NVIDIA NIM) grew it to 3693 on dev without moving the record; the control_plane regroup touches it only to rewrite a comment's path, +0 lines"
     }
   }
 }
