@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -7 64 64">
+  <!-- The header's derate-mark (docs/screenshots/brand/build.py MARK), centred
+       in a square. Colours are the ink token from tokens.json: a favicon inherits no
+       currentColor, so both themes are baked in and the media query picks. -->
+  <style>
+    g { stroke: #1A1917; }
+    @media (prefers-color-scheme: dark) { g { stroke: #EDE9E0; } }
+  </style>
+  <g fill="none" stroke-width="6" stroke-linecap="square">
+    <path d="M26 25 V39 H56" opacity="0.32"/>
+    <path d="M8 25 H26 V11 H56"/>
+  </g>
+</svg>
