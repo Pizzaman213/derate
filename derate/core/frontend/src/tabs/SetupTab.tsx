@@ -840,7 +840,7 @@ function ModelStep({
  *  it could not tell an engine compiling from a download stalled -- both are a
  *  number that stopped moving. The server reads the phases now, off sparkrun's
  *  own output and the backend's own log (`/api/activity`, from
- *  derate/core/backend/deploy/progress.py), so this screen and the rail agree and
+ *  control_plane/deploy/progress.py), so this screen and the rail agree and
  *  neither is guessing.
  *
  *  What stays is the byte figure, because it is the one number a person can
