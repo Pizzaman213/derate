@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from control_plane.cluster import alerts as A
+from backend.cluster import alerts as A
 
 
 class Clock:

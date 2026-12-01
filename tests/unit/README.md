@@ -11,8 +11,8 @@ python3 -m pytest -q -m "not slow"            # the whole suite, ~2 minutes
 python3 -m pytest -q tests/unit/test_fit.py   # one module
 ```
 
-`pyproject.toml` sets `pythonpath = ["."]` and `testpaths = ["tests"]`, so
-`control_plane` and `tests.fixtures` import only when the root is the working
+`pyproject.toml` sets `pythonpath = [".", "core"]` and `testpaths = ["tests"]`, so
+`backend` and `tests.fixtures` import only when the root is the working
 directory. There is no `conftest.py` anywhere in the checkout: shared fixtures
 live in `tests/fixtures/__init__.py` and shared fakes are imported from
 `test_gateway.py` and `test_registry.py` by name, so every dependency between
@@ -187,7 +187,7 @@ thing that failed was asking it to transcribe.
 
 ## `test_gateway_csrf.py`
 
-Nine tests on `control_plane/serving/gateway/csrf.py`. `/api` has no per-request
+Nine tests on `derate/core/backend/serving/gateway/csrf.py`. `/api` has no per-request
 credential, so `is_cross_site_write` is the whole of what stands between "a page
 you opened" and "a page that rewrote your cluster" for any browser that can route
 to the coordinator. The pure-logic half pins the boundaries that matter: a GET is
@@ -239,7 +239,7 @@ waking it everywhere would change every other file's behaviour.
 
 ## `test_gateway_runtime.py`
 
-51 tests owning `control_plane/serving/gateway/{app,deps,proxy,openai_api,metrics,stats,settings}.py`.
+51 tests owning `derate/core/backend/serving/gateway/{app,deps,proxy,openai_api,metrics,stats,settings}.py`.
 It imports nothing from `test_gateway.py` and duplicates nothing in it, so it has
 no dependency on how that file evolves -- which is the point when two sessions
 own the two files. The proxy half exercises `UpstreamProxy` with `RETRY_TRANSPORT`
@@ -364,7 +364,7 @@ box being busy. Run it with `pytest tests/unit/test_load.py -m slow`.
 ## `test_loadtest.py`
 
 37 tests on `tests/load/loadtest.py`. That script is a client of the published
-API and imports nothing from `control_plane`, so nothing else in the suite would
+API and imports nothing from `backend`, so nothing else in the suite would
 touch it. What is pinned is the handful of things that go wrong silently: a paced
 run that sends one request and stops, a prompt a prefix cache can answer,
 a rung that blames the target for the harness's own stall, and
@@ -376,7 +376,7 @@ path; `HAMMER_PROMPT_FALLBACK`, `synth_prompt`, `prompt_tokens_for` and
 ## `test_logfiles.py`
 
 24 tests, no network and no GPU, guarding the three properties
-`control_plane/core/logfiles.py` claims: a startup that cannot write files still
+`derate/core/backend/core/logfiles.py` claims: a startup that cannot write files still
 starts, a key never reaches a file, and the folder is bounded. `REAL_KEY` is a
 real-shaped OpenRouter key checked for absence through the `Redactor`. The
 handlers go on the **real** root logger, because that is the only place they can
@@ -451,7 +451,7 @@ the reachability half.
 `test_answer_flips_when_only_the_measurement_changes` takes the frozen 10.2 GB/s
 fixture, changes two fields, and asserts the plan inverts.
 `test_no_bandwidth_is_hardcoded_in_the_planner` **greps every `*.py` in
-`control_plane/models/planner/`** for a literal shaped like a measured bandwidth --
+`derate/core/backend/models/planner/`** for a literal shaped like a measured bandwidth --
 `r"(?<![\w.])([1-9]\d\.\d{1,2}|9\.0)(?![\w])"`, one or two digits, a decimal
 point, one or two more -- skipping comments and docstrings. The pattern is shaped
 that way so it does not fire on the package's legitimate small constants: byte
@@ -547,7 +547,7 @@ these are the rules that replace those.
 Six tests, and the pattern is: one fact, one home, and a red test when a copy
 stops agreeing. `test_contracts.py` pins the shapes; this pins everything derived
 from them, which is where drift actually happened, because a shape has one obvious
-home and a fact about a shape has none. `control_plane/contracts/derived.py` names
+home and a fact about a shape has none. `derate/core/backend/contracts/derived.py` names
 every such fact and every site that restates it, and this file does the comparing
 via `manifest.resolve`. **Extend it by adding a row to `derived.py`, not by adding
 an assertion here.** `test_the_terminal_state_assertion_that_started_this_still_holds`
@@ -606,7 +606,7 @@ sessions edit at once.
 ## `test_tts_runtime.py`
 
 33 tests covering everything about the speech runtime that does not need a GPU.
-`control_plane/models/runtimes/tts.py` runs inside the model container where torch,
+`derate/core/backend/models/runtimes/tts.py` runs inside the model container where torch,
 transformers, soundfile and scipy live; none are in `requirements.txt`, so the
 module keeps them behind function-local imports and this file holds on a machine
 that has none of them. That is the point: **the refusals this server writes are
@@ -648,7 +648,7 @@ did not check them. Four modules carry the marker: `test_load.py` entirely,
 `test_deploy.py::test_image_builds_for_both_architectures` and
 `test_gateway.py::test_whisper_transcribes_what_the_tts_runtime_just_said`. A
 skip that reports green is the failure these are shaped to avoid --
-`TestAgainstTheImage` says so in its own docstring, naming `ui/check.mjs` one
+`TestAgainstTheImage` says so in its own docstring, naming `derate/core/frontend/check.mjs` one
 directory over as the same principle.
 
 **The environment is pinned, never inherited.** Any module that touches persisted
@@ -676,7 +676,7 @@ disconnect mid-stream, a cancelled scope, a half-closed connection -- do not exi
 in a mock.
 
 **A grep is a legitimate assertion when the property is "no literal exists".**
-`test_planner.py` reads `control_plane/models/planner/*.py` and fails on a
+`test_planner.py` reads `derate/core/backend/models/planner/*.py` and fails on a
 bandwidth-shaped number; `test_single_source.py` reads the whole tree for
 `DERATE_*`. Neither property is expressible as a call.
 
@@ -684,8 +684,8 @@ bandwidth-shaped number; `test_single_source.py` reads the whole tree for
 `test_contracts_manifest.py` goes red, run what the message names:
 
 ```bash
-python3 -m control_plane.contracts.manifest --write
-python3 -m control_plane.contracts.routes --write
-python3 -m control_plane.contracts.document --write
+PYTHONPATH=derate/core python3 -m backend.contracts.manifest --write
+PYTHONPATH=derate/core python3 -m backend.contracts.routes --write
+PYTHONPATH=derate/core python3 -m backend.contracts.document --write
 ```
 

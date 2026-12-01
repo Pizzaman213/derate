@@ -1,6 +1,6 @@
 """tests/fixtures/wiring_rules.json, read from the server's side.
 
-The same file is read by ui/src/tabs/cluster/doc.check.mjs, which turns each
+The same file is read by derate/core/frontend/src/tabs/cluster/doc.check.mjs, which turns each
 case's ``edit`` into ``ops`` through the editor's own document. Here each
 case's ``ops`` go to ``POST /api/wiring`` as a dry run and must come back as
 exactly its ``results`` -- so the sentences the editor shows are the ones the

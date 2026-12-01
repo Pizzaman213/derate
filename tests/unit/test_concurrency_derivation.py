@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import dataclasses
 
-from control_plane.models.fit.calculator import FitCalculator
-from control_plane.models.fit.capacity import (
+from backend.models.fit.calculator import FitCalculator
+from backend.models.fit.capacity import (
     MAX_DERIVED_CONCURRENCY,
     MIN_USEFUL_CONTEXT,
     concurrency_for,
@@ -98,7 +98,7 @@ class TestTheSeamItRestsOn:
     def test_max_seqs_agrees_with_a_real_fit_check(self):
         """The derived figure has to actually fit, or the gate refuses the
         launch the derivation just chose."""
-        from control_plane.contracts import FitRequest, Verdict
+        from backend.contracts import FitRequest, Verdict
 
         calc = FitCalculator()
         seqs = derive(QWEN3_30B_A3B)

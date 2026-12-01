@@ -12,12 +12,12 @@ import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.contracts.auth import (
+from backend.contracts.auth import (
     LOGIN_LOCK_THRESHOLD,
     SESSION_COOKIE,
     SESSION_COOKIE_SECURE,
 )
-from control_plane.serving.gateway import auth_api, create_app
+from backend.serving.gateway import auth_api, create_app
 
 pytestmark = pytest.mark.raw_http
 
@@ -239,8 +239,8 @@ def test_the_plain_cookie_keeps_its_name_over_http(app):
 
 
 def test_uvicorn_is_configured_without_a_server_header(monkeypatch):
-    from control_plane import node
-    from control_plane.serving.gateway import main as gateway_main
+    from backend import node
+    from backend.serving.gateway import main as gateway_main
 
     server = node._make_server(object(), host="127.0.0.1", port=18999)
     assert server.config.server_header is False

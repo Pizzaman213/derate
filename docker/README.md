@@ -317,7 +317,7 @@ counts from `wc -l`; `README.md` (this file) and `__pycache__` are omitted.
 | File | Lines | What it owns |
 |---|---|---|
 | `preflight.py` | 143 | the host-networking check, and nothing else |
-| `placeholder_app.py` | 123 | the stand-in from before `control_plane.node` existed; effectively dead |
+| `placeholder_app.py` | 123 | the stand-in from before `backend.node` existed; effectively dead |
 | `build.sh` | 110 | the multi-arch buildx wrapper, and the build id stamped into the image |
 | `tts.Dockerfile` | 84 | the model image the `tts` runtime launches |
 | `audio.Dockerfile` | 68 | the model image the `vllm` runtime launches, by default |
@@ -342,11 +342,11 @@ exactly what a bridged container gets, and that is the only branch that refuses.
 ## `placeholder_app.py`
 
 **Dead, and worth saying so rather than describing it as live.** It predates
-`control_plane.node`, and `entrypoint.sh` prefers that module whenever
+`backend.node`, and `entrypoint.sh` prefers that module whenever
 `importlib.util.find_spec` finds it — which it does in every shipped image, so
 this file has not been the process since. It is left in place as a stdlib-only
 server that boots, answers `/agent/health` and `/health` with
-`{"placeholder": true, "detail": "control_plane.node not present in this image"}`,
+`{"placeholder": true, "detail": "backend.node not present in this image"}`,
 and serves one page saying what is missing.
 
 One line in it is still load-bearing as a record. `AGENT_PORT` defaults to
@@ -377,7 +377,7 @@ The other half of the script is the build id. `DERATE_BUILD` is resolved here
 from `git rev-parse --short=12 HEAD`, suffixed `+dirty` when `git diff --quiet
 HEAD` fails, and passed in as a build arg — resolved in the script rather than
 in the Dockerfile because the build context does not carry `.git`. It is the
-only source `control_plane/core/version.py` treats as exact for a shipped container,
+only source `derate/core/backend/core/version.py` treats as exact for a shipped container,
 and that module exists because of a Raspberry Pi whose roster line read *"device
 class is not recognized"* for a fault that was entirely in the software, with
 nothing anywhere able to say which build was running. No git available prints
@@ -434,7 +434,7 @@ scipy is there for one job: 44.1 kHz to 48 kHz for opus, which libsndfile will
 not write at the rate these codecs produce. Without it the server still serves
 the other four and refuses opus by name.
 
-It copies `control_plane/__init__.py` and `control_plane/models/runtimes/` and nothing
+It copies `derate/core/backend/__init__.py` and `derate/core/backend/models/runtimes/` and nothing
 else, because copying the whole control plane would put the coordinator's code
 and its dependency list inside a model container for no reason. `ENV
 DERATE_TTS_VOICE_DIR=/voices` is for running the image by hand; a derate launch
@@ -476,7 +476,7 @@ Print `sparkrun --version`, or two warning lines saying that discovery,
 planning and the UI still work and a backend launch will be refused.
 
 Then dispatch, in order: arguments given exec verbatim; `DERATE_ENTRYPOINT`
-execs `python3 -m` on it; `control_plane.node` execs when importable; otherwise
+execs `python3 -m` on it; `backend.node` execs when importable; otherwise
 the placeholder.
 
 ## The seam with the root `Dockerfile` and with `deploy/`
@@ -492,7 +492,7 @@ built into this image", which is what makes it obvious in a browser rather than
 in a build log.
 
 The two model images are consumed by name, from
-`control_plane/models/deploy/flags.py::RUNTIMES`:
+`derate/core/backend/models/deploy/flags.py::RUNTIMES`:
 
 ```python
 RUNTIMES["vllm"].default_image      # ghcr.io/pizzaman213/derate/vllm-audio:latest
@@ -503,8 +503,8 @@ RUNTIMES["tts"].default_image_env   # DERATE_TTS_IMAGE
 
 `recipes.container_image(spec, env)` is what resolves the pair, so the env
 variable always wins and the default is only a default.
-`control_plane/models/runtimes/` is the code that runs inside the tts image, and
-`control_plane/core/version.py` is the only reader of `DERATE_BUILD`.
+`derate/core/backend/models/runtimes/` is the code that runs inside the tts image, and
+`derate/core/backend/core/version.py` is the only reader of `DERATE_BUILD`.
 
 ## The tts image is not in the registry
 
@@ -534,7 +534,7 @@ documents it. On a push to `main`, a `v*` tag, or `workflow_dispatch`, two jobs
 run: `verify` installs `requirements.lock` with `--require-hashes`, recompiles
 the lock from `requirements.txt` with `uv` and fails on any diff, and runs
 `python -m pytest -q -m "not slow"` from the repo root, then `npm ci`, `npm run
-typecheck`, `npm run build` and `npm run check` inside `ui/`; `publish` `needs`
+typecheck`, `npm run build` and `npm run check` inside `derate/core/frontend/`; `publish` `needs`
 it and buildx-pushes `linux/amd64,linux/arm64` to
 `ghcr.io/pizzaman213/derate/node`, tagged `latest` on the default branch plus
 the branch, the tag and the long SHA, with a SLSA provenance attestation and an

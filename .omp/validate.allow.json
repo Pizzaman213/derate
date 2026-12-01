@@ -4,7 +4,7 @@
       "max": 7544,
       "reason": "CI-flake fix for test_memory_pressure_never_kills_in_flight_work (wait for the held request, try/finally): record 7536 + 8 lines of this change"
     },
-    "control_plane/serving/gateway/app.py": {
+    "derate/core/backend/serving/gateway/app.py": {
       "max": 818,
       "reason": "Settings -> Update: +1 router import, +1 include_router"
     },
@@ -12,21 +12,21 @@
       "max": 932,
       "reason": "Settings -> Update: +3 lines passing DERATE_IMAGE into the container (the node cannot otherwise learn its channel)"
     },
-    "ui/src/api/client.ts": {
+    "derate/core/frontend/src/api/client.ts": {
       "max": 1707,
       "reason": "Settings -> Update: +1 type import, +2 Backend methods (updateStatus, applyUpdate)"
     },
-    "control_plane/serving/gateway/authz.py": {
+    "derate/core/backend/serving/gateway/authz.py": {
       "max": 1599,
-      "reason": "control_plane regroup: `from control_plane import auditlog, paths` became two imports (access/ and core/), +1 line"
+      "reason": "backend regroup: `from backend import auditlog, paths` became two imports (access/ and core/), +1 line"
     },
     "tests/unit/test_providers.py": {
       "max": 3599,
-      "reason": "#49 (NVIDIA NIM) grew it to 3599 on dev without moving the record; the control_plane regroup touches it only to rewrite an import path, +0 lines"
+      "reason": "#49 (NVIDIA NIM) grew it to 3599 on dev without moving the record; the backend regroup touches it only to rewrite an import path, +0 lines"
     },
-    "ui/src/api/types.ts": {
+    "derate/core/frontend/src/api/types.ts": {
       "max": 3693,
-      "reason": "#49 (NVIDIA NIM) grew it to 3693 on dev without moving the record; the control_plane regroup touches it only to rewrite a comment's path, +0 lines"
+      "reason": "#49 (NVIDIA NIM) grew it to 3693 on dev without moving the record; the backend regroup touches it only to rewrite a comment's path, +0 lines"
     }
   }
 }

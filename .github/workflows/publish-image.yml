@@ -47,7 +47,7 @@
 # first (ports 18080/18081, a throwaway data dir -- never :8080/:8088, which
 # a real node might be using) and runs `npm run check -- --strict`, which
 # turns a forgotten wire-up back into a red build. A new route-smoke step
-# drives every method+path `control_plane/contracts/routes.json` declares
+# drives every method+path `derate/core/backend/contracts/routes.json` declares
 # against that same coordinator and fails on a 5xx -- the one thing nothing
 # else in this workflow sends a real HTTP request to check.
 #
@@ -124,7 +124,7 @@ jobs:
             requirements.txt -o /tmp/requirements.lock
           diff -u -I '^#' requirements.lock /tmp/requirements.lock
 
-      # From the repo root, always: pyproject sets pythonpath = ["."], so
+      # From the repo root, always: pyproject sets pythonpath = [".", "derate/core"], so
       # anywhere else nothing imports and every test errors identically.
       - name: Tests
         run: python -m pytest -q -m "not slow"
@@ -139,9 +139,9 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache-dependency-path: derate/core/frontend/package-lock.json
 
-      # ui/src/components/PackChart.tsx imports chart types from .omp/charts,
+      # derate/core/frontend/src/components/PackChart.tsx imports chart types from .omp/charts,
       # so `tsc -b` and vite need its d3/zod and their types installed. The
       # pack's lockfile is gitignored on dev, so this is `install`, not `ci`.
       - name: Install chart pack
@@ -149,18 +149,18 @@ jobs:
         run: npm install --ignore-scripts --no-package-lock
 
       - name: Install UI
-        working-directory: ui
+        working-directory: derate/core/frontend
         run: npm ci --ignore-scripts
 
       # `tsc -b`. A bare `npx tsc --noEmit` typechecks NOTHING here -- the root
       # tsconfig is {"files": [], "references": [...]} and exits 0 on any tree,
       # which is a gate that always passes.
       - name: Typecheck
-        working-directory: ui
+        working-directory: derate/core/frontend
         run: npm run typecheck
 
       - name: Build UI
-        working-directory: ui
+        working-directory: derate/core/frontend
         run: npm run build
 
 
@@ -192,9 +192,9 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache-dependency-path: derate/core/frontend/package-lock.json
 
-      # ui/src/components/PackChart.tsx imports chart types from .omp/charts,
+      # derate/core/frontend/src/components/PackChart.tsx imports chart types from .omp/charts,
       # so `tsc -b` and vite need its d3/zod and their types installed. The
       # pack's lockfile is gitignored on dev, so this is `install`, not `ci`.
       - name: Install chart pack
@@ -202,24 +202,24 @@ jobs:
         run: npm install --ignore-scripts --no-package-lock
 
       - name: Install UI
-        working-directory: ui
+        working-directory: derate/core/frontend
         run: npm ci --ignore-scripts
 
       - name: Build UI
-        working-directory: ui
+        working-directory: derate/core/frontend
         run: npm run build
 
       # screens.check.mjs drives "the Chromium already in the Playwright
       # cache" -- true on a machine that has run `npm run screens` before,
       # never true on a fresh runner.
       - name: Install Playwright browser
-        working-directory: ui
+        working-directory: derate/core/frontend
         run: npx playwright install --with-deps chromium
 
       # Isolated on purpose: 18080/18081, never 8080/8088, so this can never
       # collide with a real node. DERATE_ROLE is left unset -- the same
       # ~3s-mDNS-timeout-then-self-promote role resolution a lone real node
-      # already goes through (control_plane/cluster/registry/bootstrap.py) -- and
+      # already goes through (derate/core/backend/cluster/registry/bootstrap.py) -- and
       # DERATE_UI_DIR points at the dist this job just built, so the
       # verifiers below see the UI this push would actually ship.
       - name: Start coordinator
@@ -227,8 +227,9 @@ jobs:
           set -e
           DERATE_ROLE=auto DERATE_PORT=18080 DERATE_AGENT_PORT=18081 \
             DERATE_DATA_DIR="$RUNNER_TEMP/derate-ci-data" \
-            DERATE_UI_DIR="$GITHUB_WORKSPACE/ui/dist" \
-            nohup python3 -m control_plane.node > "$RUNNER_TEMP/coordinator.log" 2>&1 &
+            DERATE_UI_DIR="$GITHUB_WORKSPACE/derate/core/frontend/dist" \
+            PYTHONPATH="$GITHUB_WORKSPACE/derate/core" \
+            nohup python3 -m backend.node > "$RUNNER_TEMP/coordinator.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/coordinator.pid"
           for i in $(seq 1 30); do
             if curl -sf http://localhost:18080/v1/models > /dev/null; then
@@ -251,17 +252,17 @@ jobs:
       # states in its header, and one that was already wrong: registry needs a
       # live coordinator and was not on the list.
       #
-      # Both now live in ui/check.mjs, which reads each file's `// requires:`
+      # Both now live in derate/core/frontend/check.mjs, which reads each file's `// requires:`
       # line, probes once, and reports a skip as a skip. A coordinator is up
       # and a browser is installed above, so --strict turns any remaining
       # skip into a failure instead of a silent pass.
       - name: Verifiers
-        working-directory: ui
+        working-directory: derate/core/frontend
         env:
           DERATE_CHECK_ORIGIN: http://localhost:18080
         run: npm run check -- --strict
 
-      # Every method+path control_plane/contracts/routes.json declares,
+      # Every method+path derate/core/backend/contracts/routes.json declares,
       # fired at the coordinator started above. A liveness check, not a
       # correctness check -- a 404 on a made-up resource id is the right
       # answer; only a 5xx fails. See tests/unit/test_route_smoke.py.

@@ -13,8 +13,8 @@ svgo.config.mjs         preset-default, shapes kept, child attrs stripped
 components/icons.ts     GENERATED, React-free: ICONS, IconName
 ```
 
-The React component is `ui/src/components/Icon.tsx`, in the UI because React
-resolves from `ui/node_modules`; the pack only generates its data.
+The React component is `derate/core/frontend/src/components/Icon.tsx`, in the UI because React
+resolves from `derate/core/frontend/node_modules`; the pack only generates its data.
 
 ## The spec
 

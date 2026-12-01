@@ -1,7 +1,7 @@
 """Package P-GW-B: audit rows H-9, H-1 (owed unit test), M-13, M-14, plus the
 strict-deps and static-UI enablers for C-1.
 
-This file owns tests for control_plane/serving/gateway/{app,deps,proxy,openai_api,
+This file owns tests for derate/core/backend/serving/gateway/{app,deps,proxy,openai_api,
 metrics,stats,settings}.py. tests/unit/test_gateway.py is a sibling package's file
 this wave; nothing here duplicates it, and nothing here imports from it, so
 this file has no dependency on how that one evolves.
@@ -21,7 +21,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.contracts import (
+from backend.contracts import (
     GB10_ADDRESSABLE,
     GB10_MEM_BANDWIDTH,
     GB10_TOTAL_MEMORY,
@@ -36,16 +36,16 @@ from control_plane.contracts import (
     RouteTarget,
     TargetKind,
 )
-from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
-from control_plane.serving.gateway import app as app_module
-from control_plane.serving.gateway import serialize, stubs
-from control_plane.serving.gateway.proxy import (
+from backend.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from backend.serving.gateway import app as app_module
+from backend.serving.gateway import serialize, stubs
+from backend.serving.gateway.proxy import (
     RETRY_SERVER_ERROR,
     RETRY_TRANSPORT,
     UpstreamProxy,
 )
-from control_plane.serving.gateway.stats import StatsRegistry
-from control_plane.serving.providers import (
+from backend.serving.gateway.stats import StatsRegistry
+from backend.serving.providers import (
     AdapterUnsupportedError,
     MissingKeyError,
     ProviderNotAdmittingError,
@@ -54,7 +54,7 @@ from control_plane.serving.providers import (
     UpstreamError,
     UpstreamResponse,
 )
-from control_plane.cluster.telemetry import RequestTrace
+from backend.cluster.telemetry import RequestTrace
 
 # ---------------------------------------------------------------------------
 # shared fakes
@@ -1517,12 +1517,12 @@ def test_provider_misconfiguration_returns_the_half_open_probe(tmp_path):
 
     import httpx
 
-    from control_plane.contracts import RouteTarget, TargetKind
-    from control_plane.serving.gateway.breaker import CircuitBreaker, HALF_OPEN
-    from control_plane.serving.gateway.proxy import UpstreamProxy
-    from control_plane.serving.gateway.settings import GatewaySettings
-    from control_plane.serving.gateway.stats import StatsRegistry
-    from control_plane.serving.providers.errors import AdapterUnsupportedError, MissingKeyError
+    from backend.contracts import RouteTarget, TargetKind
+    from backend.serving.gateway.breaker import CircuitBreaker, HALF_OPEN
+    from backend.serving.gateway.proxy import UpstreamProxy
+    from backend.serving.gateway.settings import GatewaySettings
+    from backend.serving.gateway.stats import StatsRegistry
+    from backend.serving.providers.errors import AdapterUnsupportedError, MissingKeyError
 
     for exc_type in (MissingKeyError, AdapterUnsupportedError):
         now = [1000.0]

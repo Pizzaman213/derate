@@ -2,7 +2,7 @@
 
 The environment is pinned rather than inherited. `DERATE_DATA_DIR` decides
 where the flag file lands, and a test that let it default would write into
-whatever `control_plane/core/paths.py::data_dir()` resolves on the developer's box
+whatever `derate/core/backend/core/paths.py::data_dir()` resolves on the developer's box
 -- passing or failing according to which machine ran it. Same spirit as
 `test_links.py`'s `_clean_env`.
 """
@@ -16,9 +16,9 @@ import stat
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
-from control_plane.serving.gateway import setup_state
-from control_plane.serving.gateway.setup_state import Completion, SetupStore, is_complete
+from backend.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from backend.serving.gateway import setup_state
+from backend.serving.gateway.setup_state import Completion, SetupStore, is_complete
 
 
 # ---------------------------------------------------------------------------
@@ -29,7 +29,7 @@ from control_plane.serving.gateway.setup_state import Completion, SetupStore, is
 
 class _Node:
     def __init__(self, node_id: str, healthy: bool = True) -> None:
-        from control_plane.contracts import DeviceClass, NodeProfile, NodeState
+        from backend.contracts import DeviceClass, NodeProfile, NodeState
 
         self.profile = NodeProfile(
             node_id=node_id,
@@ -85,7 +85,7 @@ class FakeDeployments:
     def __init__(self, count: int = 0) -> None:
         import dataclasses
 
-        from control_plane.serving.gateway.stubs import StubDeployments
+        from backend.serving.gateway.stubs import StubDeployments
 
         base = StubDeployments().list()
         if not base:  # pragma: no cover - the stub ships fixtures
@@ -147,7 +147,7 @@ def data_dir(tmp_path, monkeypatch):
 
 
 def build(*, nodes=(), local=None, deployments=0, providers=0, registry=None):
-    from control_plane.serving.gateway.stubs import (
+    from backend.serving.gateway.stubs import (
         StubFit,
         StubLinks,
         StubPlanner,
@@ -423,7 +423,7 @@ def test_two_racing_first_admins_leave_one(data_dir, monkeypatch):
     inserts; the store's own transaction must still let exactly one win."""
     import threading
 
-    from control_plane.access.auth.service import AuthService
+    from backend.access.auth.service import AuthService
 
     barrier = threading.Barrier(2, timeout=5)
     real = AuthService.admin_exists

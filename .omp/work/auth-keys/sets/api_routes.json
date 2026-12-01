@@ -1,5 +1,5 @@
 {
-  "derived_by": "python3 -c \"import json; r=json.load(open('control_plane/contracts/routes.json'))['gateway']; print(json.dumps([m+' '+x['path'] for x in r if x['path'].startswith('/api') for m in x['methods']]))\"  (after: python3 -m control_plane.contracts.routes --write)",
+  "derived_by": "python3 -c \"import json; r=json.load(open('derate/core/backend/contracts/routes.json'))['gateway']; print(json.dumps([m+' '+x['path'] for x in r if x['path'].startswith('/api') for m in x['methods']]))\"  (after: python3 -m backend.contracts.routes --write)",
   "members": [
     "GET /api/activity",
     "GET /api/admins",

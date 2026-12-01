@@ -8,11 +8,11 @@ README heads with (`derate-banner{,-dark}.svg`), and a 16:9 card
 field rather than a width-driven strip -- a social preview, a slide, a repo
 thumbnail. All three are the same lockup on a field of the app's own panel
 colour; the banner adds the project's one-line claim under it, the card does
-not. Needs fonttools (with brotli, for woff2) and `cd ui && npm install`, which
+not. Needs fonttools (with brotli, for woff2) and `cd derate/core/frontend && npm install`, which
 is where the IBM Plex Sans files come from. Takes no arguments.
 
 Everything here is a COPY of something that lives elsewhere -- the monogram is
-drawn in `ui/src/shell/Header.tsx` and duplicated in `SetupTab.tsx`, the
+drawn in `derate/core/frontend/src/shell/Header.tsx` and duplicated in `SetupTab.tsx`, the
 wordmark is the app's `--font-sans`, and the colours are `--panel`, `--ink`,
 `--ink-muted` and `--flow`, read from `.omp/design/tokens/tokens.flat.json`
 (generated from the design pack's `tokens.json`). A README image cannot import
@@ -56,9 +56,9 @@ def _repo_root(start: Path) -> Path:
 
 
 REPO = _repo_root(HERE)
-FONTS = REPO / "ui/node_modules/@fontsource/ibm-plex-sans/files"
+FONTS = REPO / "derate/core/frontend/node_modules/@fontsource/ibm-plex-sans/files"
 
-TEXT = "derate"      # lowercase, as the header's own wordmark and ui/index.html
+TEXT = "derate"      # lowercase, as the header's own wordmark and derate/core/frontend/index.html
 SIZE = 40.0          # the em the lockup is expressed in
 PAD = 3.0            # margin around the lockup's ink, so centring centres the ink
 
@@ -68,7 +68,7 @@ QUOTE = (
     "on your own machine, without recoding the API.”",
 )
 
-# --- the mark, from ui/src/shell/Header.tsx --------------------------------
+# --- the mark, from derate/core/frontend/src/shell/Header.tsx --------------------------------
 # viewBox 0 0 64 50. The strokes are 6 wide with square caps, so the ink runs
 # x 5..59, y 8..42 -- symmetric in the box, which is why flex centring in the
 # header centres the ink and not merely the element.

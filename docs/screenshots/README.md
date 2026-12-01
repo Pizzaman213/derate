@@ -8,8 +8,8 @@ The **eight PNGs** are photographs: a real Chromium against a real coordinator
 serving a real cluster, so the numbers in them are numbers the software actually
 produced on a box with three nodes and four deployments — a claim in the README
 can be checked against the picture under it. The **four SVGs in `brand/`** are
-derived: every proportion re-computed from what `ui/src/shell/Header.tsx`
-actually renders, every colour a literal copied out of `ui/src/styles/tokens.css`.
+derived: every proportion re-computed from what `derate/core/frontend/src/shell/Header.tsx`
+actually renders, every colour a literal copied out of `derate/core/frontend/src/styles/tokens.css`.
 
 What they have in common is that both go stale silently. A capture ages the
 moment the UI changes; the banner ages the moment the header or a token moves.
@@ -17,14 +17,14 @@ Neither has a test, and no failure is reported in either direction. Both are one
 command away from correct:
 
 ```bash
-cd ui && npm run screens                       # the eight PNGs, into ui/screens/
+cd derate/core/frontend && npm run screens                       # the eight PNGs, into derate/core/frontend/screens/
 python3 docs/screenshots/brand/build.py        # all four SVGs, in place
 ```
 
 ## Layout
 
 The captures are 1440 × 900, PNG, dark theme — the viewport, colour scheme and
-reduced-motion setting are fixed in `ui/src/shell/screens.check.mjs` and are not
+reduced-motion setting are fixed in `derate/core/frontend/src/shell/screens.check.mjs` and are not
 a property of any individual file. `cluster.png` and `model-detail.png` are
 the two exceptions: see their own sections below.
 
@@ -78,8 +78,8 @@ The one file in this folder that `screens.check.mjs` did not take. It is a
 hand capture from a live browser against this same box's coordinator, at
 3240 × 2228 rather than the fixed 1440 × 900 viewport, with the three
 machines dragged into a row — the toolbar says so on screen
-(`ui/src/tabs/cluster/GraphToolbar.tsx`: "Drag a machine anywhere — it stays
-where you put it") and `ui/src/tabs/cluster/order.ts` persists the
+(`derate/core/frontend/src/tabs/cluster/GraphToolbar.tsx`: "Drag a machine anywhere — it stays
+where you put it") and `derate/core/frontend/src/tabs/cluster/order.ts` persists the
 displacement per cluster, so this layout is a choice, not a default. Below
 the floor, the routing graph is fully expanded: three
 `POST` endpoints on the left running into every deployment, `Qwen2.5-0.5B-
@@ -97,7 +97,7 @@ streamed versus not.
 
 Because it was captured and promoted by hand, it will not survive the next
 `cp` in **Promotion is a copy** below — that command still pulls a fresh,
-default-layout `cluster.png` out of `ui/screens/`, which would silently undo
+default-layout `cluster.png` out of `derate/core/frontend/screens/`, which would silently undo
 this. Re-promote it manually, from a browser, if it's still wanted after the
 next round of captures.
 
@@ -208,10 +208,10 @@ always writes all four files.
 ## `brand/build.py`
 
 One module, no `main()` and no argument parsing. It reads two woff2 files out of
-`ui/node_modules/@fontsource/ibm-plex-sans/files`, outlines the wordmark and the
+`derate/core/frontend/node_modules/@fontsource/ibm-plex-sans/files`, outlines the wordmark and the
 quote to glyph paths, derives the lockup's proportions from the header's own CSS
 geometry, and writes four files. It needs fontTools with brotli (woff2 is
-brotli-compressed) and it needs `cd ui && npm install` to have been run, because
+brotli-compressed) and it needs `cd derate/core/frontend && npm install` to have been run, because
 that is where the fonts come from.
 
 The public surface is small and all of it is module level: `Face` (one font
@@ -396,12 +396,12 @@ sentences are hand-written in the README, are not regenerated with the images,
 and have already drifted — see `cluster.png` and `setup.png` above.
 
 The other direction of the brand seam is the one that rots.
-`ui/src/shell/Header.tsx`, `ui/src/tabs/SetupTab.tsx` line 336 (`width="30"
+`derate/core/frontend/src/shell/Header.tsx`, `derate/core/frontend/src/tabs/SetupTab.tsx` line 336 (`width="30"
 height="23" viewBox="0 0 64 50"`, the same mark at setup size) and
-`ui/src/styles/tokens.css` are read by hand, by a person, at the moment somebody
+`derate/core/frontend/src/styles/tokens.css` are read by hand, by a person, at the moment somebody
 runs the script. Nothing tests that they still agree; the only guard is a note
-at each of the three ends — `ui/src/shell/README.md` and
-`ui/src/styles/README.md` both say to rerun the script after touching the
+at each of the three ends — `derate/core/frontend/src/shell/README.md` and
+`derate/core/frontend/src/styles/README.md` both say to rerun the script after touching the
 monogram or a colour.
 
 # Regenerating
@@ -412,23 +412,23 @@ monogram or a colour.
 python3 docs/screenshots/brand/build.py
 ```
 
-**The eight captures** come from `ui/src/shell/screens.check.mjs`, wired as two
-npm scripts in `ui/package.json`:
+**The eight captures** come from `derate/core/frontend/src/shell/screens.check.mjs`, wired as two
+npm scripts in `derate/core/frontend/package.json`:
 
 ```bash
-cd ui && npm run screens     # node src/shell/screens.check.mjs --capture-only
-cd ui && npm run check       # the same file, with its assertions, via check.mjs
+cd derate/core/frontend && npm run screens     # node src/shell/screens.check.mjs --capture-only
+cd derate/core/frontend && npm run check       # the same file, with its assertions, via check.mjs
 ```
 
 `npm run screens` captures and asserts nothing. It needs a coordinator on
 `$DERATE_CHECK_ORIGIN` (default `http://localhost:8088`) and the Chromium
 already in the Playwright cache — nothing is downloaded, and `findBrowser()`
-says plainly when there is none. It writes `ui/screens/<name>.png` and exits.
+says plainly when there is none. It writes `derate/core/frontend/screens/<name>.png` and exits.
 
 Promotion is a copy, and it is the only manual step in either pipeline:
 
 ```bash
-cp ui/screens/{dashboard,cluster,models,model-detail,chat,spend,settings,setup}.png \
+cp derate/core/frontend/screens/{dashboard,cluster,models,model-detail,chat,spend,settings,setup}.png \
    docs/screenshots/
 ```
 
@@ -438,7 +438,7 @@ versions. That is correct the moment the UI actually changes; it is not
 correct if the only thing that happened is a routine re-promotion of the
 other six.
 
-**`ui/screens/` holds more than this folder does.** `ui/.gitignore` ignores
+**`derate/core/frontend/screens/` holds more than this folder does.** `derate/core/frontend/.gitignore` ignores
 `screens/` outright — "both are output, both are regenerated on demand, neither
 is reviewable in a diff" — so a capture run leaves whatever it produced plus
 whatever earlier runs left behind. On this box that is fourteen files: the eight
@@ -453,7 +453,7 @@ on 2026-09-08 and whose PNG is still sitting there. Copy the eight by name.
 
 **The capture filenames are URL segments, and they are read out of the router
 rather than written down.** `SCREENS` is built from `routes.DESTINATIONS` in
-`ui/src/state/routes.ts` through `routes.href()`, with the leading `/` stripped
+`derate/core/frontend/src/state/routes.ts` through `routes.href()`, with the leading `/` stripped
 — so `dashboard.png` is `/dashboard`, and a new destination is captured the
 first time it exists. The verifier used to carry a literal array of seven paths
 under a header claiming it captured "one per destination", and the two
@@ -528,7 +528,7 @@ A PNG and an SVG have none. These are the two generators.
   the script exits 1 with the reason printed. It never downloads a browser.
 - **A screen that never settles.** `waitForLoadState('networkidle', { timeout:
   15000 })` is wrapped in `.catch(() => {})`; the shot is taken anyway.
-- **Off-site requests that fail.** Recorded in `ui/screens/console.txt` and
+- **Off-site requests that fail.** Recorded in `derate/core/frontend/screens/console.txt` and
   deliberately not gated. The publisher avatars come straight from
   huggingface.co and come back 429 in bulk, and failing the gate on somebody
   else's rate limiter would make it useless. Only responses whose URL starts
@@ -543,10 +543,10 @@ A PNG and an SVG have none. These are the two generators.
 
 - **Not inside the checkout.** `_repo_root()` exits with `no pyproject.toml
   above <dir>` rather than resolving `FONTS` against something arbitrary.
-- **No `ui/node_modules`.** `Face.__init__` raises `FileNotFoundError` on
-  `ui/node_modules/@fontsource/ibm-plex-sans/files/...` at import time, before
-  anything is written. `cd ui && npm install` is the fix; the dependency is
-  `@fontsource/ibm-plex-sans` in `ui/package.json`.
+- **No `derate/core/frontend/node_modules`.** `Face.__init__` raises `FileNotFoundError` on
+  `derate/core/frontend/node_modules/@fontsource/ibm-plex-sans/files/...` at import time, before
+  anything is written. `cd derate/core/frontend && npm install` is the fix; the dependency is
+  `@fontsource/ibm-plex-sans` in `derate/core/frontend/package.json`.
 - **fontTools without brotli.** The woff2 files cannot be decompressed and
   `TTFont` raises. Nothing partial is emitted, because both `Face` objects are
   constructed before the first `write_text`.
@@ -583,5 +583,5 @@ change; a script does not.
 **A test for either.** Nothing asserts that the four SVGs match the current
 `Header.tsx` and `tokens.css`, and nothing asserts that the eight PNGs are of
 the current UI. Regenerating and diffing would be the check for the SVGs, and it
-would need `ui/node_modules` present in CI to run at all; the captures would
+would need `derate/core/frontend/node_modules` present in CI to run at all; the captures would
 need a live coordinator, which CI does not have.

@@ -26,7 +26,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.websockets import WebSocketDisconnect
 from starlette.routing import Route
 
-from control_plane.contracts import (
+from backend.contracts import (
     Deployment,
     DeploymentState,
     DeviceClass,
@@ -38,16 +38,16 @@ from control_plane.contracts import (
     RoutingPolicy,
     TargetKind,
 )
-from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
-from control_plane.serving.gateway.stubs import (
+from backend.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from backend.serving.gateway.stubs import (
     StubFit,
     StubLinks,
     StubPlanner,
     StubResolver,
 )
-from control_plane.models.planner import Planner
-from control_plane.serving.providers import UnknownProviderError
-from control_plane.cluster.registry import JoinRejected, NodeNotFound
+from backend.models.planner import Planner
+from backend.serving.providers import UnknownProviderError
+from backend.cluster.registry import JoinRejected, NodeNotFound
 from tests.unit.conftest import credentials, with_credentials
 from tests.fixtures import (
     LINKS,
@@ -107,7 +107,7 @@ class FakeJoinableRegistry(FakeRegistry):
     handle_join and admit.
 
     remove_node is the one place this fake is aspirational rather than
-    mirroring production: today's control_plane.cluster.registry.Registry.remove_node
+    mirroring production: today's backend.cluster.registry.Registry.remove_node
     (line ~396) pops every dict with a default and never raises NodeNotFound
     for an unknown node_id -- it silently no-ops (confirmed against the real
     Registry: DELETE on an unknown node currently returns 200, not 404). This
@@ -345,8 +345,8 @@ class TestADeploymentCanBeTakenOffTheApiWithoutStoppingIt:
     """
 
     def _index(self, *deployments):
-        from control_plane.serving.gateway.stats import StatsRegistry
-        from control_plane.serving.gateway.targets import build_index
+        from backend.serving.gateway.stats import StatsRegistry
+        from backend.serving.gateway.targets import build_index
 
         return build_index(
             list(deployments),
@@ -391,7 +391,7 @@ class TestADeploymentCanBeTakenOffTheApiWithoutStoppingIt:
         """It has to be DURABLE. `admission.py`'s blocks are in-memory and
         `reconcile()` re-derives them twice a second, so a switch held there
         would come back on the next restart."""
-        from control_plane.models.deploy.store import decode, encode
+        from backend.models.deploy.store import decode, encode
 
         dep = make_deployment(
             "d1", "llama", backend_url="http://127.0.0.1:8001/v1", serving=False
@@ -401,7 +401,7 @@ class TestADeploymentCanBeTakenOffTheApiWithoutStoppingIt:
     def test_a_record_written_before_the_field_existed_is_on_the_api(self):
         """Defaulting the absence to False would silently take every
         pre-upgrade deployment off `/v1/models`."""
-        from control_plane.models.deploy.store import decode, encode
+        from backend.models.deploy.store import decode, encode
 
         dep = make_deployment("d1", "llama", backend_url="http://127.0.0.1:8001/v1")
         raw = encode(dep)
@@ -465,7 +465,7 @@ def test_the_deployment_list_is_bounded_and_never_drops_a_live_one():
     The cut only ever falls on FAILED and STOPPED: a cap that could hide a
     running model would be worse than the bug it fixes.
     """
-    from control_plane.serving.gateway.internal_api import DEPLOYMENT_LIST_TERMINAL
+    from backend.serving.gateway.internal_api import DEPLOYMENT_LIST_TERMINAL
 
     dead = [_failed("d-dead%04d" % i) for i in range(DEPLOYMENT_LIST_TERMINAL + 50)]
     live = [
@@ -487,7 +487,7 @@ def test_the_deployment_list_is_bounded_and_never_drops_a_live_one():
 
 
 def test_the_deployment_list_limit_is_a_query_parameter():
-    from control_plane.serving.gateway.internal_api import DEPLOYMENT_LIST_TERMINAL
+    from backend.serving.gateway.internal_api import DEPLOYMENT_LIST_TERMINAL
 
     dead = [_failed("d-dead%04d" % i) for i in range(DEPLOYMENT_LIST_TERMINAL + 20)]
     deps = build_deps(deployments=FakeDeployments(dead))
@@ -499,7 +499,7 @@ def test_the_deployment_list_limit_is_a_query_parameter():
 
 def test_a_traceback_is_bounded_in_the_list_and_whole_on_the_deployment():
     """5.3 MB of the 7.7 was `last_error`, and only the sheet ever shows it."""
-    from control_plane.serving.gateway.serialize import LIST_ERROR_CHARS
+    from backend.serving.gateway.serialize import LIST_ERROR_CHARS
 
     cause = "ValueError: No available memory for the cache blocks."
     dep = _failed("d-1", error=("import frame\n" * 900) + cause)
@@ -968,7 +968,7 @@ def test_the_reply_says_whether_a_gate_actually_ran():
 
 
 def test_pulling_onto_a_kind_that_hosts_nothing_says_so():
-    from control_plane.serving.providers.errors import PullUnsupportedError
+    from backend.serving.providers.errors import PullUnsupportedError
 
     providers = PullableProviders(
         [make_provider()],
@@ -1000,7 +1000,7 @@ def test_a_pull_needs_a_model_name():
 
 def _reset_activity():
     """The registry is process-local, so tests must not leak into each other."""
-    from control_plane.serving.gateway import internal_api
+    from backend.serving.gateway import internal_api
 
     internal_api._DOWNLOADS.clear()
     internal_api._LAUNCH_SEEN.clear()
@@ -1360,7 +1360,7 @@ def test_activity_is_reachable_even_when_the_ui_is_mounted(tmp_path):
 
 def test_the_native_api_is_addressed_by_stripping_the_openai_shim():
     """One address for the box. Two would eventually name two machines."""
-    from control_plane.serving.providers.kinds import join_url, native_base
+    from backend.serving.providers.kinds import join_url, native_base
 
     for given in ("http://pi:11434/v1", "http://pi:11434/v1/", "http://pi:11434"):
         assert join_url(native_base(given), "api/pull") == "http://pi:11434/api/pull"
@@ -1413,7 +1413,7 @@ def test_provider_kinds_carries_no_key_material():
 
 def _logo_app(monkeypatch, tmp_path, body=b"\x89PNG\r\n\x1a\n", content_type="image/png"):
     """A gateway whose logo fetches are answered from memory, not the network."""
-    from control_plane.serving.providers.catalog import logos
+    from backend.serving.providers.catalog import logos
 
     monkeypatch.setenv("DERATE_DATA_DIR", str(tmp_path))
     logos_seen = []
@@ -1423,7 +1423,7 @@ def _logo_app(monkeypatch, tmp_path, body=b"\x89PNG\r\n\x1a\n", content_type="im
         return (body, content_type) if body else None
 
     monkeypatch.setattr(logos, "fetch_logo", fake_fetch)
-    import control_plane.serving.gateway.internal_api as api
+    import backend.serving.gateway.internal_api as api
 
     monkeypatch.setattr(api, "_LOGOS", logos.LogoCache(tmp_path / "logos"))
     return create_app(build_deps(providers=FakeProviders([make_provider()]))), logos_seen
@@ -2107,7 +2107,7 @@ def test_a_second_model_part_is_refused_not_resolved_to_the_first():
 
 
 def test_a_file_named_model_is_not_the_model_field():
-    from control_plane.serving.gateway.openai_api import _multipart_field
+    from backend.serving.gateway.openai_api import _multipart_field
 
     body, content_type = _multipart(
         ('name="file"; filename="model"', b"audio-bytes"),
@@ -2466,7 +2466,7 @@ def test_a_real_tiny_model_launches_and_answers():
 def test_realtime_url_is_derived_from_the_provider_base_url():
     """Providers publish one base URL for everything, so the realtime address
     is derived rather than configured separately."""
-    from control_plane.serving.gateway.realtime import realtime_url
+    from backend.serving.gateway.realtime import realtime_url
 
     assert (
         realtime_url("https://api.openai.com/v1", "gpt-4o-realtime")
@@ -2701,9 +2701,9 @@ def make_router(
     *, deployments=None, providers=None, registry=None, settings=None, breaker=None
 ):
     """A router with no HTTP around it, for policy semantics."""
-    from control_plane.serving.gateway.admission import AdmissionController
-    from control_plane.serving.gateway.router import Router
-    from control_plane.serving.gateway.stats import StatsRegistry
+    from backend.serving.gateway.admission import AdmissionController
+    from backend.serving.gateway.router import Router
+    from backend.serving.gateway.stats import StatsRegistry
 
     settings = settings or GatewaySettings()
     deps = build_deps(
@@ -3344,7 +3344,7 @@ def test_routing_endpoint_exposes_live_weights_and_their_source():
 
 
 def test_requests_get_503_when_no_target_is_admitting():
-    from control_plane.serving.gateway.admission import BLOCK_RATE_LIMITED
+    from backend.serving.gateway.admission import BLOCK_RATE_LIMITED
 
     backend = FakeBackend()
     with RunningBackend(backend) as running:
@@ -3803,9 +3803,9 @@ def _exposition(reading, spec=None):
 
 def _hub_with(deployments, monkeypatch, readings, specs=None):
     """A hub whose engine scrape returns *readings* by backend url."""
-    from control_plane.serving.gateway.metrics import MetricsHub
-    from control_plane.serving.gateway.stats import StatsRegistry
-    from control_plane.models.bench import metrics_scrape
+    from backend.serving.gateway.metrics import MetricsHub
+    from backend.serving.gateway.stats import StatsRegistry
+    from backend.models.bench import metrics_scrape
 
     specs = specs or {}
     monkeypatch.setattr(
@@ -3825,7 +3825,7 @@ def test_the_prefix_cache_rate_is_a_window_not_the_engines_lifetime(monkeypatch)
     """One read is the engine's whole life since it started. The panel asks
     what the cache is doing now, so the first round only sets a baseline and
     the second answers."""
-    from control_plane.models.bench.metrics_scrape import PrefixCache
+    from backend.models.bench.metrics_scrape import PrefixCache
 
     dep = make_deployment("d-a", "llama-3.3-70b", backend_url="http://a/v1")
     readings = {"http://a/v1": PrefixCache(queries=1000.0, hits=900.0)}
@@ -3845,7 +3845,7 @@ def test_the_prefix_cache_rate_is_a_window_not_the_engines_lifetime(monkeypatch)
 def test_an_idle_engine_has_no_hit_rate_rather_than_zero(monkeypatch):
     """Asked nothing is not missed everything. A confident 0% on an idle
     cluster is the fabricated number this frame's own comment forbids."""
-    from control_plane.models.bench.metrics_scrape import PrefixCache
+    from backend.models.bench.metrics_scrape import PrefixCache
 
     dep = make_deployment("d-a", "llama-3.3-70b", backend_url="http://a/v1")
     readings = {"http://a/v1": PrefixCache(queries=1000.0, hits=900.0)}
@@ -3860,7 +3860,7 @@ def test_an_unreachable_backend_drops_its_baseline_rather_than_bridging_it(
 ):
     """A backend that goes away and comes back must not have the whole outage
     differenced into one window."""
-    from control_plane.models.bench.metrics_scrape import PrefixCache
+    from backend.models.bench.metrics_scrape import PrefixCache
 
     dep = make_deployment("d-a", "llama-3.3-70b", backend_url="http://a/v1")
     readings = {"http://a/v1": PrefixCache(queries=1000.0, hits=900.0)}
@@ -3882,7 +3882,7 @@ def test_an_unreachable_backend_drops_its_baseline_rather_than_bridging_it(
 def test_only_a_ready_vllm_is_scraped_for_a_prefix_cache(monkeypatch):
     """sglang and tts export no such series, and a LAUNCHING backend is not
     listening. Both would cost a connection attempt every round for nothing."""
-    from control_plane.models.bench.metrics_scrape import PrefixCache
+    from backend.models.bench.metrics_scrape import PrefixCache
 
     ready = make_deployment("d-a", "llama-3.3-70b", backend_url="http://a/v1")
     starting = make_deployment(
@@ -3895,7 +3895,7 @@ def test_only_a_ready_vllm_is_scraped_for_a_prefix_cache(monkeypatch):
     asked = []
     readings = {"http://a/v1": PrefixCache(queries=10.0, hits=5.0)}
     hub = _hub_with([ready, starting, other], monkeypatch, readings)
-    from control_plane.models.bench import metrics_scrape
+    from backend.models.bench import metrics_scrape
 
     def record(url, **kw):
         asked.append(url)
@@ -3910,7 +3910,7 @@ def test_engines_are_summed_across_the_cluster_not_averaged(monkeypatch):
     """Two deployments of very different sizes: the cluster figure is one
     ratio of totals, so the busy one dominates -- which is right. Averaging
     the two rates would let an idle engine's 100% pull the number up."""
-    from control_plane.models.bench.metrics_scrape import PrefixCache
+    from backend.models.bench.metrics_scrape import PrefixCache
 
     a = make_deployment("d-a", "llama-3.3-70b", backend_url="http://a/v1")
     b = make_deployment("d-b", "llama-3.3-70b", backend_url="http://b/v1")
@@ -3929,7 +3929,7 @@ def test_engines_are_summed_across_the_cluster_not_averaged(monkeypatch):
 
 
 def test_each_deployment_carries_its_own_prefix_cache_hit_rate(monkeypatch):
-    from control_plane.models.bench.metrics_scrape import PrefixCache
+    from backend.models.bench.metrics_scrape import PrefixCache
 
     a = make_deployment("d-a", "llama-3.3-70b", backend_url="http://a/v1")
     b = make_deployment("d-b", "llama-3.3-70b", backend_url="http://b/v1")
@@ -3958,7 +3958,7 @@ def test_each_deployment_carries_its_own_prefix_cache_hit_rate(monkeypatch):
 
 
 def test_a_speculating_deployment_reports_measured_acceptance(monkeypatch):
-    from control_plane.models.bench.metrics_scrape import PrefixCache, SpecDecode
+    from backend.models.bench.metrics_scrape import PrefixCache, SpecDecode
 
     dep = make_deployment("d-a", "llama-3.3-70b", backend_url="http://a/v1")
     readings = {"http://a/v1": PrefixCache(queries=0.0, hits=0.0)}
@@ -4001,9 +4001,9 @@ def test_the_frame_carries_what_a_real_engine_really_counted(monkeypatch):
     difference.
     """
     from pathlib import Path
-    from control_plane.models.bench import metrics_scrape
-    from control_plane.serving.gateway.metrics import MetricsHub
-    from control_plane.serving.gateway.stats import StatsRegistry
+    from backend.models.bench import metrics_scrape
+    from backend.serving.gateway.metrics import MetricsHub
+    from backend.serving.gateway.stats import StatsRegistry
 
     body = (
         Path(__file__).resolve().parents[1] / "fixtures" / "vllm_ngram_spec_real.txt"
@@ -4039,7 +4039,7 @@ def test_a_deployment_that_drafted_nothing_has_no_acceptance_rate(monkeypatch):
     """Most deployments run no draft head, and their series read zero. An
     acceptance rate for a model that never drafted is not 0%, it is not a
     thing -- and the card has to keep saying the rate is unmeasured."""
-    from control_plane.models.bench.metrics_scrape import PrefixCache, SpecDecode
+    from backend.models.bench.metrics_scrape import PrefixCache, SpecDecode
 
     dep = make_deployment("d-a", "llama-3.3-70b", backend_url="http://a/v1")
     readings = {"http://a/v1": PrefixCache(queries=0.0, hits=0.0)}
@@ -4053,7 +4053,7 @@ def test_a_deployment_that_drafted_nothing_has_no_acceptance_rate(monkeypatch):
 def test_acceptance_is_a_window_not_the_engines_whole_life(monkeypatch):
     """Same rule as the prefix cache: these counters are cumulative, so a
     single read is the engine's lifetime and answers the wrong question."""
-    from control_plane.models.bench.metrics_scrape import PrefixCache, SpecDecode
+    from backend.models.bench.metrics_scrape import PrefixCache, SpecDecode
 
     dep = make_deployment("d-a", "llama-3.3-70b", backend_url="http://a/v1")
     readings = {"http://a/v1": PrefixCache(queries=0.0, hits=0.0)}
@@ -4079,7 +4079,7 @@ def test_acceptance_is_a_window_not_the_engines_whole_life(monkeypatch):
 def test_a_per_position_series_that_does_not_add_up_is_not_reported(monkeypatch):
     """Read mid-update, or an image that changed shape. Either way it is not
     a number to put on a screen."""
-    from control_plane.models.bench.metrics_scrape import PrefixCache, SpecDecode
+    from backend.models.bench.metrics_scrape import PrefixCache, SpecDecode
 
     dep = make_deployment("d-a", "llama-3.3-70b", backend_url="http://a/v1")
     readings = {"http://a/v1": PrefixCache(queries=0.0, hits=0.0)}
@@ -4099,8 +4099,8 @@ def test_a_remote_target_carries_the_speculative_key_as_null(monkeypatch):
     """One reader draws a remote band and a local one, so the two payloads
     carry the same names. We cannot scrape somebody else's engine, and "no
     reading" is the honest answer -- not a missing key."""
-    from control_plane.serving.gateway.metrics import MetricsHub
-    from control_plane.serving.gateway.stats import StatsRegistry
+    from backend.serving.gateway.metrics import MetricsHub
+    from backend.serving.gateway.stats import StatsRegistry
 
     stats = StatsRegistry()
     stats.get("openrouter:qwen/qwen3-30b-a3b").complete(tokens=40, duration_s=1.0)
@@ -4118,8 +4118,8 @@ def test_a_provider_model_reports_throughput_on_the_same_frame_as_a_deployment()
     """The cluster screen draws a remote-served name with the same band as a
     local one and reads both figures off this frame. Joining /api/topology's
     copy instead would tick five times slower on the same drawing."""
-    from control_plane.serving.gateway.metrics import MetricsHub
-    from control_plane.serving.gateway.stats import StatsRegistry
+    from backend.serving.gateway.metrics import MetricsHub
+    from backend.serving.gateway.stats import StatsRegistry
 
     stats = StatsRegistry()
     stats.get("d-a").complete(tokens=100, duration_s=1.0)
@@ -4152,8 +4152,8 @@ def test_a_provider_model_reports_throughput_on_the_same_frame_as_a_deployment()
 def test_a_provider_model_nobody_has_routed_to_is_not_on_the_frame():
     """An un-allowlisted key is several hundred models. This payload goes out
     once a second, and a target with no counter has served nothing."""
-    from control_plane.serving.gateway.metrics import MetricsHub
-    from control_plane.serving.gateway.stats import StatsRegistry
+    from backend.serving.gateway.metrics import MetricsHub
+    from backend.serving.gateway.stats import StatsRegistry
 
     hub = MetricsHub(
         registry=FakeRegistry(),
@@ -4168,8 +4168,8 @@ def test_a_provider_model_nobody_has_routed_to_is_not_on_the_frame():
 def test_a_coordinator_with_no_provider_port_reports_no_remotes_rather_than_none():
     """Null is the degraded path -- the source raised -- and must stay
     distinguishable from a hub wired without providers at all."""
-    from control_plane.serving.gateway.metrics import MetricsHub
-    from control_plane.serving.gateway.stats import StatsRegistry
+    from backend.serving.gateway.metrics import MetricsHub
+    from backend.serving.gateway.stats import StatsRegistry
 
     hub = MetricsHub(
         registry=FakeRegistry(),
@@ -4185,8 +4185,8 @@ def test_the_default_metrics_cadence_is_one_hertz():
 
 
 def test_an_unavailable_source_nulls_its_field_rather_than_dropping_the_event():
-    from control_plane.serving.gateway.metrics import MetricsHub
-    from control_plane.serving.gateway.stats import StatsRegistry
+    from backend.serving.gateway.metrics import MetricsHub
+    from backend.serving.gateway.stats import StatsRegistry
 
     class BrokenRegistry:
         def list_nodes(self):
@@ -4562,7 +4562,7 @@ class Clock:
 
 
 def test_consecutive_transport_failures_bench_a_target_and_a_probe_brings_it_back():
-    from control_plane.serving.gateway.breaker import CLOSED, HALF_OPEN, OPEN, CircuitBreaker
+    from backend.serving.gateway.breaker import CLOSED, HALF_OPEN, OPEN, CircuitBreaker
 
     clock = Clock()
     breaker = CircuitBreaker(failure_threshold=3, cooldown_s=30.0, clock=clock)
@@ -4585,7 +4585,7 @@ def test_consecutive_transport_failures_bench_a_target_and_a_probe_brings_it_bac
 
 
 def test_a_failed_probe_buys_another_full_cooldown():
-    from control_plane.serving.gateway.breaker import HALF_OPEN, OPEN, CircuitBreaker
+    from backend.serving.gateway.breaker import HALF_OPEN, OPEN, CircuitBreaker
 
     clock = Clock()
     breaker = CircuitBreaker(failure_threshold=1, cooldown_s=10.0, clock=clock)
@@ -4600,7 +4600,7 @@ def test_a_failed_probe_buys_another_full_cooldown():
 
 
 def test_a_benched_target_is_excluded_from_selection_and_returns_on_recovery():
-    from control_plane.serving.gateway.breaker import CircuitBreaker
+    from backend.serving.gateway.breaker import CircuitBreaker
 
     clock = Clock()
     breaker = CircuitBreaker(failure_threshold=2, cooldown_s=30.0, clock=clock)
@@ -4622,7 +4622,7 @@ def test_polling_the_routing_api_does_not_consume_the_half_open_probe():
     """Router._refresh_live serves GET /api/routing as well as real requests.
     A breaker read there that claimed the probe would let an open UI eat every
     one of them, and no benched target would ever come back."""
-    from control_plane.serving.gateway.breaker import CircuitBreaker
+    from backend.serving.gateway.breaker import CircuitBreaker
 
     clock = Clock()
     breaker = CircuitBreaker(failure_threshold=1, cooldown_s=10.0, clock=clock)
@@ -4654,7 +4654,7 @@ def test_a_5xx_does_not_bench_a_target():
 def test_a_benched_target_that_leaves_the_index_does_not_come_back_benched():
     """Stopping and relaunching a deployment under the same id would otherwise
     return it permanently benched, with nothing left to clear it."""
-    from control_plane.serving.gateway.breaker import CircuitBreaker
+    from backend.serving.gateway.breaker import CircuitBreaker
 
     breaker = CircuitBreaker(failure_threshold=1, cooldown_s=300.0)
     deployments = two_replicas("http://a/v1", "http://b/v1")
@@ -4672,7 +4672,7 @@ def test_a_benched_target_that_leaves_the_index_does_not_come_back_benched():
 
 
 def test_the_routing_api_says_why_a_target_is_benched():
-    from control_plane.serving.gateway.breaker import CircuitBreaker
+    from backend.serving.gateway.breaker import CircuitBreaker
 
     breaker = CircuitBreaker(failure_threshold=1, cooldown_s=300.0)
     deps = build_deps(deployments=two_replicas("http://a/v1", "http://b/v1"))
@@ -4784,7 +4784,7 @@ def test_a_parked_request_gives_up_at_the_deadline_rather_than_hanging():
 
 
 def test_parking_is_bounded_and_a_full_lot_refuses_immediately():
-    from control_plane.serving.gateway.parking import ParkingLot
+    from backend.serving.gateway.parking import ParkingLot
 
     settings = GatewaySettings()
     settings.park_max_waiters = 2
@@ -5034,7 +5034,7 @@ def _real_providers(tmp_path, env=None):
     /api/providers had no HTTP-level coverage at all: neither its 201 body nor
     its error wrapping was reachable through the fake.
     """
-    from control_plane.serving.providers import ProviderService, SecretStore
+    from backend.serving.providers import ProviderService, SecretStore
 
     def handler(request):
         if request.method == "GET" and request.url.path.endswith("/models"):
@@ -5367,7 +5367,7 @@ def test_a_launch_onto_a_node_already_running_the_model_is_a_409():
     and an unchanged retry works once that deployment is stopped -- which is
     the same shape as the live-memory 409 beside it.
     """
-    from control_plane.models.deploy import DuplicateDeployment
+    from backend.models.deploy import DuplicateDeployment
 
     running = make_deployment(
         "d-running", "llama-3.3-70b", backend_url="http://n1:8000/v1"
@@ -5418,8 +5418,8 @@ def test_a_launch_that_really_did_fail_is_still_a_502():
 def test_plan_and_deployment_use_resolve_full_when_the_resolver_exposes_it():
     """M-9/H-10: resolve_full wins, carries its warnings, and its measured
     weight bytes reach the fit request."""
-    from control_plane.models.resolver.support import build_verdict
-    from control_plane.models.resolver.types import ParamSource, QuantSource, Resolution
+    from backend.models.resolver.support import build_verdict
+    from backend.models.resolver.types import ParamSource, QuantSource, Resolution
 
     shape = MODEL_SHAPES["llama-3.3-70b"]
     resolution = Resolution(
@@ -5778,8 +5778,8 @@ def test_every_surface_agrees_that_a_gpu_less_node_has_no_power_reading():
     measured-looking zero the /api/nodes rule exists to suppress. Found live on
     a worker container started without --gpus: 0 W beside a real 50 C.
     """
-    from control_plane.serving.gateway.metrics import MetricsHub
-    from control_plane.serving.gateway.stats import StatsRegistry
+    from backend.serving.gateway.metrics import MetricsHub
+    from backend.serving.gateway.stats import StatsRegistry
     from tests.fixtures import node_state
 
     state = node_state(_no_gpu_profile())
@@ -5885,7 +5885,7 @@ def test_node_payload_reports_temperature_as_unknown_only_when_absent():
 
 
 def test_candidate_payload_reports_eligibility_by_device_class():
-    from control_plane.serving.gateway import serialize
+    from backend.serving.gateway import serialize
 
     eligible = serialize.candidate_payload(
         {"node_id": "spark-05", "device_class": "gb10"}
@@ -5906,8 +5906,8 @@ def test_candidate_payload_reports_eligibility_by_device_class():
 
 
 def test_link_payload_carries_honesty_metadata_when_annotated():
-    from control_plane.serving.gateway import serialize
-    from control_plane.cluster.links.record import LinkAnnotation, annotate
+    from backend.serving.gateway import serialize
+    from backend.cluster.links.record import LinkAnnotation, annotate
 
     bare = LINKS[("spark-01", "spark-02")]
     annotated = annotate(
@@ -5927,7 +5927,7 @@ def test_link_payload_carries_honesty_metadata_when_annotated():
 
 
 def test_link_payload_omits_honesty_fields_for_a_bare_measurement():
-    from control_plane.serving.gateway import serialize
+    from backend.serving.gateway import serialize
 
     payload = serialize.link_payload(LINKS[("spark-01", "spark-02")])
     for key in ("estimated", "raw_gbps", "scale_factor", "notes"):
@@ -5963,7 +5963,7 @@ def test_a_link_carries_its_tuning_and_whether_a_probe_is_running(tmp_path, monk
     running") and which nothing had ever read. Survivable at thirty seconds a
     probe; a calibration is minutes.
     """
-    from control_plane.models.bench import measurements as M
+    from backend.models.bench import measurements as M
 
     records = tmp_path / "nccl"
     monkeypatch.setattr(M, "nccl_records_dir", lambda: records)
@@ -5998,7 +5998,7 @@ def test_a_link_carries_its_tuning_and_whether_a_probe_is_running(tmp_path, monk
 def test_an_uncalibrated_pair_says_so_rather_than_borrowing_a_number(tmp_path, monkeypatch):
     """`calibrated: false` with an empty env -- never another pair's setting,
     and never a row measured under a different image."""
-    from control_plane.models.bench import measurements as M
+    from backend.models.bench import measurements as M
 
     monkeypatch.setattr(M, "nccl_records_dir", lambda: tmp_path / "empty")
     deps = build_deps()
@@ -6419,8 +6419,8 @@ def test_a_gguf_model_is_refused_at_launch_by_the_runtime_support_gate():
     """
     from dataclasses import replace
 
-    from control_plane.models.resolver.support import build_verdict
-    from control_plane.models.resolver.types import ParamSource, QuantSource, Resolution
+    from backend.models.resolver.support import build_verdict
+    from backend.models.resolver.types import ParamSource, QuantSource, Resolution
 
     base = MODEL_SHAPES["llama-3.3-70b"]
     gguf_shape = replace(base, model_id="unsloth/Llama-3.3-70B-GGUF", dtype="q4_k_m")
@@ -6738,7 +6738,7 @@ def _catalogue_providers(tmp_path, *, count=4):
     to be more on offer than you switch on, or "only the chosen ones" is not
     something the test can tell apart from "all of them".
     """
-    from control_plane.serving.providers import ProviderService, SecretStore
+    from backend.serving.providers import ProviderService, SecretStore
 
     ref, key = "DERATE_SECRET_OPENROUTER", "sk-or-v1-catalogueproviderstestkey0123456789"
 
@@ -6887,7 +6887,7 @@ def test_an_upstream_is_closed_even_from_inside_a_cancelled_scope():
     """
     import anyio
 
-    from control_plane.serving.gateway.proxy import close_quietly
+    from backend.serving.gateway.proxy import close_quietly
 
     class Upstream:
         def __init__(self):
@@ -6923,7 +6923,7 @@ def test_close_quietly_never_raises():
     """It runs on paths already carrying an exception worth more than its own."""
     import anyio
 
-    from control_plane.serving.gateway.proxy import close_quietly
+    from backend.serving.gateway.proxy import close_quietly
 
     class Broken:
         async def aclose(self):
@@ -6943,8 +6943,8 @@ def test_the_janitor_closes_an_upstream_whose_body_was_never_read():
     """
     import anyio
 
-    from control_plane.serving.gateway.proxy import UpstreamProxy
-    from control_plane.serving.gateway.settings import GatewaySettings
+    from backend.serving.gateway.proxy import UpstreamProxy
+    from backend.serving.gateway.settings import GatewaySettings
 
     class Upstream:
         def __init__(self):
@@ -7274,14 +7274,14 @@ def test_a_hedge_is_refused_where_it_would_be_a_spill_decision():
     Hedging onto it would turn "the cluster is saturated" into "the cluster was
     slow this once", and on a metered provider that is a doubled bill.
     """
-    from control_plane.contracts import (
+    from backend.contracts import (
         RouteTarget,
         RoutingConfig,
         RoutingPolicy,
         TargetKind,
     )
 
-    from control_plane.serving.gateway import policies
+    from backend.serving.gateway import policies
 
     def target(tid, kind, strength):
         return RouteTarget(
@@ -7309,14 +7309,14 @@ def test_a_hedge_is_refused_where_it_would_be_a_spill_decision():
 
 def test_a_hedge_is_refused_onto_a_target_that_cannot_win():
     """Below the weak-target floor a hedge loses every race for free."""
-    from control_plane.contracts import (
+    from backend.contracts import (
         RouteTarget,
         RoutingConfig,
         RoutingPolicy,
         TargetKind,
     )
 
-    from control_plane.serving.gateway import policies
+    from backend.serving.gateway import policies
 
     def target(tid, strength):
         return RouteTarget(
@@ -7346,8 +7346,8 @@ def test_a_hedge_is_refused_onto_a_target_that_cannot_win():
 
 
 def _mtp_deps(mtp: int):
-    from control_plane.models.resolver.support import build_verdict
-    from control_plane.models.resolver.types import ParamSource, QuantSource, Resolution
+    from backend.models.resolver.support import build_verdict
+    from backend.models.resolver.types import ParamSource, QuantSource, Resolution
 
     shape = MODEL_SHAPES["llama-3.3-70b"]
     resolution = Resolution(

@@ -44,11 +44,11 @@ if [ -n "${DERATE_ENTRYPOINT:-}" ]; then
     exec python3 -m "$DERATE_ENTRYPOINT"
 fi
 
-# Agents A and G provide control_plane.node. Until then, the placeholder keeps
+# Agents A and G provide backend.node. Until then, the placeholder keeps
 # the image a real artifact: it boots, it answers /agent/health, and it says
 # what is missing.
-if python3 -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('control_plane.node') else 1)" 2>/dev/null; then
-    exec python3 -m control_plane.node
+if python3 -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('backend.node') else 1)" 2>/dev/null; then
+    exec python3 -m backend.node
 fi
 
 exec python3 /opt/derate/docker/placeholder_app.py

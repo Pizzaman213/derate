@@ -17,15 +17,15 @@ from __future__ import annotations
 
 import pytest
 
-from control_plane.contracts.quant import BYTES_PER_PARAM, quant_info
-from control_plane.models.deploy.flags import (
+from backend.contracts.quant import BYTES_PER_PARAM, quant_info
+from backend.models.deploy.flags import (
     VLLM_QUANTIZATION_METHODS,
     forceable_quantizations,
     quantization_refusal,
     render_quantization,
     runtime_spec,
 )
-from control_plane.models.deploy.recipes import _serve_command
+from backend.models.deploy.recipes import _serve_command
 from tests.fixtures import single_node_plan
 
 

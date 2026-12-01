@@ -18,13 +18,13 @@ from pathlib import Path
 
 import pytest
 
-from control_plane.contracts import (
+from backend.contracts import (
     FitRequest,
     ModelShape,
     ParallelismKind,
     ParallelismPlan,
 )
-from control_plane.contracts.quant import (
+from backend.contracts.quant import (
     BYTES_PER_PARAM,
     DEFAULT_DTYPE,
     bytes_per_param,
@@ -33,7 +33,7 @@ from control_plane.contracts.quant import (
     normalize_dtype,
     quant_info,
 )
-from control_plane.models.resolver import (
+from backend.models.resolver import (
     MetadataUnavailable,
     ModelNotFound,
     ModelResolver,
@@ -42,12 +42,12 @@ from control_plane.models.resolver import (
     check_nodes,
     quant_requirement,
 )
-from control_plane.models.resolver.config_map import map_config, vision_config
-from control_plane.models.resolver.gguf import read_gguf_file
-from control_plane.models.resolver.params import analytic_breakdown
-from control_plane.models.resolver.quant_detect import UnknownQuantization
-from control_plane.models.resolver.support import build_verdict, modality_for, sharding_notes
-from control_plane.models.resolver.types import ParamSource, QuantSource, SupportLevel
+from backend.models.resolver.config_map import map_config, vision_config
+from backend.models.resolver.gguf import read_gguf_file
+from backend.models.resolver.params import analytic_breakdown
+from backend.models.resolver.quant_detect import UnknownQuantization
+from backend.models.resolver.support import build_verdict, modality_for, sharding_notes
+from backend.models.resolver.types import ParamSource, QuantSource, SupportLevel
 from tests.fixtures import DEEPSEEK_V3, GB10_PROFILES, GPT_OSS_120B, LLAMA_3_3_70B, WS_3090
 
 DATA = Path(__file__).resolve().parents[1] / "resolver_data"
@@ -229,7 +229,7 @@ class TestFieldMapping:
         assert shape.num_kv_heads == 16
 
     def test_missing_required_field_is_an_error(self, resolver):
-        from control_plane.models.resolver import UnsupportedArchitecture
+        from backend.models.resolver import UnsupportedArchitecture
 
         with pytest.raises(UnsupportedArchitecture):
             resolver.resolve_config({"model_type": "mystery"}, "x/y")
@@ -239,7 +239,7 @@ class TestFieldMapping:
         this build cannot read, or a checkpoint with no transformer in it at
         all (a CTranslate2 export, a static embedding model) -- and the
         operator cannot act on either without being told which."""
-        from control_plane.models.resolver import UnsupportedArchitecture
+        from backend.models.resolver import UnsupportedArchitecture
 
         with pytest.raises(UnsupportedArchitecture) as caught:
             resolver.resolve_config({"model_type": "mystery"}, "x/y")
@@ -258,7 +258,7 @@ class TestCompositeConfigs:
     def test_a_named_wrapper_that_wraps_again_is_followed(self):
         """`thinker_config` holds no shape fields itself; its own
         `text_config` does. One level of descent covers that."""
-        from control_plane.models.resolver.config_map import map_config
+        from backend.models.resolver.config_map import map_config
 
         mapped = map_config({
             "model_type": "omni",
@@ -273,7 +273,7 @@ class TestCompositeConfigs:
         """Both are named keys and a Qwen-Omni checkpoint has both. The
         thinker answers /v1/chat/completions; the talker emits speech tokens,
         so the thinker is what a served model is sized by."""
-        from control_plane.models.resolver.config_map import map_config
+        from backend.models.resolver.config_map import map_config
 
         mapped = map_config({
             "talker_config": {"num_hidden_layers": 20, "hidden_size": 1024,
@@ -288,7 +288,7 @@ class TestCompositeConfigs:
     def test_an_unknown_wrapper_is_searched_for_a_stack(self):
         """`Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice` was refused outright for
         keeping its stack under a key this list had never heard of."""
-        from control_plane.models.resolver.config_map import map_config
+        from backend.models.resolver.config_map import map_config
 
         mapped = map_config({
             "model_type": "novel_thing",
@@ -309,7 +309,7 @@ class TestCompositeConfigs:
         the first match, charges a 30B mixture-of-experts as a small vocoder,
         and the fit gate waves through a launch that runs out of memory.
         """
-        from control_plane.models.resolver.config_map import map_config
+        from backend.models.resolver.config_map import map_config
 
         mapped = map_config({
             "model_type": "unnamed_omni",
@@ -332,7 +332,7 @@ class TestCompositeConfigs:
     def test_the_warning_names_the_pick_and_the_rejects(self):
         """The number this changes is the one the project refuses launches
         over, so which stack was chosen cannot be a silent decision."""
-        from control_plane.models.resolver.config_map import map_config
+        from backend.models.resolver.config_map import map_config
 
         mapped = map_config({
             "small_head": {"num_hidden_layers": 4, "hidden_size": 512,
@@ -348,7 +348,7 @@ class TestCompositeConfigs:
     def test_a_config_with_no_stack_anywhere_still_refuses(self):
         """`minishlab/potion-base-8M` is a static embedding model: no
         attention at any depth, and no amount of searching produces one."""
-        from control_plane.models.resolver.config_map import map_config
+        from backend.models.resolver.config_map import map_config
 
         with pytest.raises(KeyError):
             map_config({"model_type": "static", "vocab": {"size": 30000}})
@@ -357,7 +357,7 @@ class TestCompositeConfigs:
         """The safety property. The search runs only in the branch that used
         to raise, so it cannot restate a shape this module already agreed on
         -- and a plain decoder-only config must carry no selection warning."""
-        from control_plane.models.resolver.config_map import map_config
+        from backend.models.resolver.config_map import map_config
 
         mapped = map_config({
             "num_hidden_layers": 32, "hidden_size": 4096,
@@ -1023,7 +1023,7 @@ class TestWeightIndexArbitration:
             return None
 
     def _info(self, model_id: str, tally: int | None, files: dict[str, int]):
-        from control_plane.models.resolver.hf import ModelInfo
+        from backend.models.resolver.hf import ModelInfo
 
         return ModelInfo(
             model_id=model_id,
@@ -1169,7 +1169,7 @@ class TestLocalDirectory:
 
     def test_packed_four_bit_weights_are_unpacked(self, tmp_path, resolver):
         """An int32 holds eight 4-bit weights; counting elements loses 8x."""
-        from control_plane.models.resolver.hf import count_safetensors_params
+        from backend.models.resolver.hf import count_safetensors_params
 
         params, nbytes = count_safetensors_params(
             {
@@ -1188,7 +1188,7 @@ class TestLocalDirectory:
         assert nbytes == 136192
 
     def test_mxfp4_blocks_count_two_weights_per_byte(self):
-        from control_plane.models.resolver.hf import count_safetensors_params
+        from backend.models.resolver.hf import count_safetensors_params
 
         params, _ = count_safetensors_params(
             {
@@ -1299,7 +1299,7 @@ class TestSpeechModels:
         assertion that says why it matters: a runtime that serves only
         /v1/audio/speech must not hold an architecture the router would send
         to /v1/chat/completions."""
-        from control_plane.models.resolver.support import TTS_ARCHITECTURES
+        from backend.models.resolver.support import TTS_ARCHITECTURES
 
         for name in TTS_ARCHITECTURES:
             assert modality_for((name,)) == "speech", name
@@ -1347,7 +1347,7 @@ class TestRuntimeSupport:
         fix caught -- `Gemma4ForConditionalGeneration` was missing here while
         a real sglang image registered it, which is exactly the staleness this
         table's own docstring warns about and a direct check catches fastest."""
-        from control_plane.models.resolver.support import SGLANG_ARCHITECTURES
+        from backend.models.resolver.support import SGLANG_ARCHITECTURES
 
         assert "LlamaForCausalLM" in SGLANG_ARCHITECTURES
         assert "WhisperForConditionalGeneration" not in SGLANG_ARCHITECTURES
@@ -1358,7 +1358,7 @@ class TestRuntimeSupport:
         assert "Gemma4ForConditionalGeneration" not in SGLANG_ARCHITECTURES
 
     def test_sglang_quants_directly(self):
-        from control_plane.models.resolver.support import _SGLANG_QUANTS
+        from backend.models.resolver.support import _SGLANG_QUANTS
 
         assert _SGLANG_QUANTS["bf16"] is SupportLevel.SUPPORTED
         assert _SGLANG_QUANTS["nvfp4"] is SupportLevel.SUPPORTED
@@ -1508,7 +1508,7 @@ class TestStub:
         assert shape.dtype in BYTES_PER_PARAM
 
     def test_satisfies_the_port(self):
-        from control_plane.contracts import ResolverPort
+        from backend.contracts import ResolverPort
 
         def use(port: ResolverPort) -> ModelShape:
             return port.resolve("gpt-oss-120b")
@@ -1517,7 +1517,7 @@ class TestStub:
 
 
 def test_real_resolver_satisfies_the_port(resolver):
-    from control_plane.contracts import ResolverPort
+    from backend.contracts import ResolverPort
 
     port: ResolverPort = resolver
     assert callable(port.resolve)
@@ -1615,7 +1615,7 @@ class TestLive:
         assert shape.num_layers == 24
 
     def test_gated_model_says_what_to_do(self, resolver):
-        from control_plane.models.resolver import MetadataUnavailable
+        from backend.models.resolver import MetadataUnavailable
 
         if os.environ.get("HF_TOKEN"):
             pytest.skip("a token is configured, so the gated repo may resolve")
@@ -1636,8 +1636,8 @@ class TestLive:
         assert res.weight_bytes and res.weight_bytes > 0
 
 
-from control_plane.contracts.quant import QUANT_INFO  # noqa: E402
-from control_plane.models.resolver.quant_detect import from_name as _from_name  # noqa: E402
+from backend.contracts.quant import QUANT_INFO  # noqa: E402
+from backend.models.resolver.quant_detect import from_name as _from_name  # noqa: E402
 
 
 class TestQuantLadderCoverage:
@@ -1766,14 +1766,14 @@ class TestQuantLadderCoverage:
             assert BYTES_PER_PARAM[key] * 8 >= floor, key
 
     def test_every_ftype_maps_to_a_priced_scheme(self):
-        from control_plane.models.resolver.gguf import GGUF_FILE_TYPES
+        from backend.models.resolver.gguf import GGUF_FILE_TYPES
 
         unknown = {v for v in GGUF_FILE_TYPES.values() if v not in BYTES_PER_PARAM}
         assert not unknown, f"ftype map names unpriced schemes: {unknown}"
 
     def test_the_importance_matrix_ftypes_are_present(self):
         """22-31 were absent, so those files fell through to the bf16 default."""
-        from control_plane.models.resolver.gguf import GGUF_FILE_TYPES
+        from backend.models.resolver.gguf import GGUF_FILE_TYPES
 
         for ftype in range(19, 32):
             assert ftype in GGUF_FILE_TYPES, f"LLAMA_FTYPE {ftype} is unmapped"
@@ -1781,7 +1781,7 @@ class TestQuantLadderCoverage:
     def test_gguf_schemes_have_a_verdict_on_both_runtimes(self):
         """An absent key defaults to UNSUPPORTED, which would silently make the
         IQ family stricter on vLLM than the K-quants beside it."""
-        from control_plane.models.resolver.support import _SGLANG_QUANTS, _VLLM_QUANTS
+        from backend.models.resolver.support import _SGLANG_QUANTS, _VLLM_QUANTS
 
         gguf = {k for k in BYTES_PER_PARAM if quant_info(k).family == "gguf"}
         assert not gguf - set(_VLLM_QUANTS)
@@ -1858,7 +1858,7 @@ class TestArmRepackAndLSuffixes:
         """33/34/35 are MOSTLY_Q4_0_4_4/_4_8/_8_8. Absent, a header read
         answered None for exactly the files whose names could not be parsed
         either, so the read was pure cost."""
-        from control_plane.models.resolver.gguf import GGUF_FILE_TYPES
+        from backend.models.resolver.gguf import GGUF_FILE_TYPES
 
         for ftype in (33, 34, 35):
             assert GGUF_FILE_TYPES.get(ftype) == "q4_0"
@@ -1867,20 +1867,20 @@ class TestArmRepackAndLSuffixes:
         """36/37 are TQ1_0/TQ2_0. BYTES_PER_PARAM has no ternary key, and
         adding one is a change to the frozen contract. Absent means they fall
         through to the bf16 default, which over-charges -- the safe direction."""
-        from control_plane.models.resolver.gguf import GGUF_FILE_TYPES
+        from backend.models.resolver.gguf import GGUF_FILE_TYPES
 
         assert 36 not in GGUF_FILE_TYPES
         assert 37 not in GGUF_FILE_TYPES
 
     def test_every_mapped_ftype_names_a_real_scheme(self):
-        from control_plane.models.resolver.gguf import GGUF_FILE_TYPES
+        from backend.models.resolver.gguf import GGUF_FILE_TYPES
 
         unknown = {k: v for k, v in GGUF_FILE_TYPES.items() if v not in BYTES_PER_PARAM}
         assert not unknown, f"unmapped schemes: {unknown}"
 
 
-from control_plane.models.resolver.support import build_verdict  # noqa: E402
-from control_plane.models.resolver.types import (  # noqa: E402
+from backend.models.resolver.support import build_verdict  # noqa: E402
+from backend.models.resolver.types import (  # noqa: E402
     ParamSource,
     QuantSource,
     Resolution,
@@ -1924,7 +1924,7 @@ class TestQuantVariants:
             return blob[start : start + length]
 
         def model_info(self, model_id, revision="main"):
-            from control_plane.models.resolver.hf import ModelInfo
+            from backend.models.resolver.hf import ModelInfo
 
             if model_id == "acme/Widget-7B-GGUF-v2":
                 files = {"Widget-7B-Q5_K_M.gguf": 5_100_000_000}
@@ -2106,7 +2106,7 @@ class TestQuantVariants:
         """Gated repositories, 429s and hub outages are ordinary here. They
         must degrade to "not sized" and never fail the enumeration -- the
         gateway is what turns the remaining absence into a refusal."""
-        from control_plane.models.resolver.types import MetadataUnavailable
+        from backend.models.resolver.types import MetadataUnavailable
 
         resolver = self._resolver(monkeypatch)
         real = resolver.client.model_info
@@ -2226,7 +2226,7 @@ class TestHeaderProbeBudget:
             return blob[start : start + length]
 
         def model_info(self, model_id, revision="main"):
-            from control_plane.models.resolver.hf import ModelInfo
+            from backend.models.resolver.hf import ModelInfo
 
             files = {
                 f"Widget-7B-mystery{i}.gguf": 1_000_000_000 + i
@@ -2313,7 +2313,7 @@ class TestHeaderProbeBudget:
 
 def test_a_non_hub_id_is_not_tested_against_the_working_directory(resolver):
     """R3r: an existing CWD path and a nonsense id get the same answer."""
-    from control_plane.models.resolver.types import ModelNotFound
+    from backend.models.resolver.types import ModelNotFound
 
     messages = []
     for model_id in ("tests/unit/conftest.py", "tests/unit/conftest.py/x", "org/x:tag"):

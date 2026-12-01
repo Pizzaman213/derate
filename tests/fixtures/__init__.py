@@ -15,7 +15,7 @@ Minimum set required by README.md:
 
 from __future__ import annotations
 
-from control_plane.contracts import (
+from backend.contracts import (
     GB10_ADDRESSABLE,
     GB10_MEM_BANDWIDTH,
     GB10_TOTAL_MEMORY,

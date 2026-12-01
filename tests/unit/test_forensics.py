@@ -1,4 +1,4 @@
-"""``python3 -m control_plane.access.forensics`` against a fixture data dir."""
+"""``python3 -m backend.access.forensics`` against a fixture data dir."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ import sqlite3
 import pytest
 from argon2 import PasswordHasher
 
-from control_plane.access import forensics
-from control_plane.access.auditlog import AuditMirror
-from control_plane.access.auth import AuthService
-from control_plane.contracts.auth import AuditAction
+from backend.access import forensics
+from backend.access.auditlog import AuditMirror
+from backend.access.auth import AuthService
+from backend.contracts.auth import AuditAction
 
 PW = "correct-horse-battery"
 T0 = 1_800_000_000.0

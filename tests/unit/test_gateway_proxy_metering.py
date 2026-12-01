@@ -19,9 +19,9 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from control_plane.contracts.auth import LimitScope
-from control_plane.serving.gateway import create_app
-from control_plane.access.limits.service import estimate_prompt_tokens
+from backend.contracts.auth import LimitScope
+from backend.serving.gateway import create_app
+from backend.access.limits.service import estimate_prompt_tokens
 from tests.unit.conftest import BOOT_PASSWORD, credentials
 from tests.unit.test_gateway import (
     SECRET_KEY,
@@ -249,7 +249,7 @@ def test_a_large_transcription_keeps_its_duration_for_per_minute_pricing():
     # Driven on the accounting directly: the FakeBackend's transcription route
     # answers one fixed small body and no fixture carries a per-minute price,
     # so the read H1 broke is pinned where it happens.
-    from control_plane.serving.gateway.proxy import _NoAccounting
+    from backend.serving.gateway.proxy import _NoAccounting
 
     segments = json.dumps([{"id": i, "start": i, "end": i + 1, "text": "word " * 20}
                            for i in range(3000)])
@@ -285,7 +285,7 @@ def test_a_local_stream_asks_for_usage_on_every_chunk_whatever_the_client_sent(m
 
 
 def test_a_cut_stream_with_cumulative_usage_is_charged_what_it_received():
-    from control_plane.serving.gateway.proxy import _StreamAccounting
+    from backend.serving.gateway.proxy import _StreamAccounting
 
     accounting = _StreamAccounting(0.0)
     for i in range(1, 6):  # five frames of ten merged tokens each, then the cut
@@ -441,7 +441,7 @@ def test_a_hang_up_on_an_endless_unstreamed_body_is_delivered(monkeypatch):
     good: anyio retries a cancellation once, and the next shielded scope hid
     it. An upstream that never finishes held its connection, the key's slot
     and the KV commitment for as long as it liked."""
-    from control_plane.serving.gateway import proxy as proxy_mod
+    from backend.serving.gateway import proxy as proxy_mod
 
     monkeypatch.setattr(proxy_mod, "USAGE_DRAIN_S", 0.3)
 

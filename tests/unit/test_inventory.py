@@ -14,8 +14,8 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from control_plane.cluster.inventory import ModelInventory
-from control_plane.cluster.inventory.db import SCHEMA_VERSION
+from backend.cluster.inventory import ModelInventory
+from backend.cluster.inventory.db import SCHEMA_VERSION
 
 
 # -- fixtures ---------------------------------------------------------------

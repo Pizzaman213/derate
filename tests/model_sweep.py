@@ -123,8 +123,8 @@ def resolve_corpus(name: str, probe=None) -> Outcome:
     come out identical either way -- the mapper never consults a runtime -- and
     `compare_probed` is where that is asserted rather than assumed.
     """
-    from control_plane.models.resolver import support
-    from control_plane.models.resolver.config_map import map_config
+    from backend.models.resolver import support
+    from backend.models.resolver.config_map import map_config
 
     support.clear_probes()
     if probe is not None:
@@ -156,7 +156,7 @@ def resolve_corpus(name: str, probe=None) -> Outcome:
     )
 
 
-#: Everything `control_plane/models/fit` reads off a shape, plus what decides
+#: Everything `derate/core/backend/models/fit` reads off a shape, plus what decides
 #: parameter count. A number here being wrong is a launch refused that would
 #: have fit, or admitted that will not -- which is the whole product.
 _FIT_FIELDS = (
@@ -327,7 +327,7 @@ def compare_probed(*, cache_dir: Path | None = None) -> tuple[list[str], list[st
     it is the same gap that had `Gemma4ForConditionalGeneration` returning a
     400 for weeks.
     """
-    from control_plane.models.resolver import imageprobe
+    from backend.models.resolver import imageprobe
 
     probe = imageprobe.probe("vllm", vllm_image(), cache_dir=cache_dir)
     if probe is None:
@@ -416,8 +416,8 @@ class Divergence:
 
 def vllm_image() -> str:
     """The image the `vllm` runtime actually launches, env override included."""
-    from control_plane.models.deploy.flags import RUNTIMES as RUNTIME_SPECS
-    from control_plane.models.deploy.recipes import container_image
+    from backend.models.deploy.flags import RUNTIMES as RUNTIME_SPECS
+    from backend.models.deploy.recipes import container_image
 
     return container_image(RUNTIME_SPECS["vllm"])
 
@@ -430,7 +430,7 @@ def architecture_divergence(*, cache_dir: Path | None = None) -> Divergence | No
     the caller reports it as unchecked rather than as agreement. Silence and a
     clean bill of health must not look the same.
     """
-    from control_plane.models.resolver import imageprobe, support
+    from backend.models.resolver import imageprobe, support
 
     image = vllm_image()
     found = imageprobe.probe("vllm", image, cache_dir=cache_dir)
@@ -627,7 +627,7 @@ def _default_probe_cache() -> Path:
     what it loads, and the answer is keyed by image id, so it is as valid here
     as it is there.
     """
-    from control_plane.core.paths import data_dir
+    from backend.core.paths import data_dir
 
     return Path(data_dir()) / "cache" / "runtimes"
 
@@ -648,9 +648,9 @@ def sweep_curated(*, timeout: float = 120.0) -> int:
     depend on whose token is in the environment, which is exactly the kind of
     result that gets ignored.
     """
-    from control_plane.models.fit.catalog import CURATED_MODELS
-    from control_plane.models.resolver.resolver import ModelResolver
-    from control_plane.models.resolver.types import MetadataUnavailable, ModelNotFound
+    from backend.models.fit.catalog import CURATED_MODELS
+    from backend.models.resolver.resolver import ModelResolver
+    from backend.models.resolver.types import MetadataUnavailable, ModelNotFound
 
     resolver = ModelResolver()
     ok: list[str] = []

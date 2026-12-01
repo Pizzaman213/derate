@@ -12,8 +12,8 @@ import math
 
 import pytest
 
-from control_plane.models.fit.constants import DECODE_EFFICIENCY, DECODE_EFFICIENCY_BEST
-from control_plane.contracts import (
+from backend.models.fit.constants import DECODE_EFFICIENCY, DECODE_EFFICIENCY_BEST
+from backend.contracts import (
     COMM_BUFFER_BYTES,
     DEGRADED_TPS_THRESHOLD,
     EP_EXTRA_BUFFER_BYTES,
@@ -24,7 +24,7 @@ from control_plane.contracts import (
     ParallelismPlan,
     Verdict,
 )
-from control_plane.models.fit import (
+from backend.models.fit import (
     FitCalculator,
     StubFit,
     activation_bytes,
@@ -1235,7 +1235,7 @@ class TestRefusalOnAMachineDeliberatelyServingFromItsCPU:
     """
 
     def _profile(self):
-        from control_plane.contracts import DeviceClass, NodeProfile
+        from backend.contracts import DeviceClass, NodeProfile
 
         return NodeProfile(
             node_id="connor-pi",
@@ -1337,7 +1337,7 @@ def test_a_near_miss_never_says_it_is_over_budget_by_zero():
     Planner and fit strings are the product (CLAUDE.md). A refusal that looks
     like arithmetic nobody checked costs more than the memory it is about.
     """
-    from control_plane.models.fit.calculator import GIB, MIB, _gib, _gib_vs
+    from backend.models.fit.calculator import GIB, MIB, _gib, _gib_vs
 
     # Nothing non-zero renders as zero, at any scale.
     assert _gib(0) == "0.0 GiB", "a real zero should still look like one"
@@ -1382,7 +1382,7 @@ class TestLadderContextSkipsRungsThatHoldNothing:
     NATIVE = 262144
 
     def _ctx(self, rungs, allocatable=None):
-        from control_plane.models.fit.capacity import ladder_context
+        from backend.models.fit.capacity import ladder_context
 
         return ladder_context(
             rungs,
@@ -1414,7 +1414,7 @@ class TestLadderContextSkipsRungsThatHoldNothing:
 
     def test_the_context_is_one_the_chosen_rung_actually_holds(self):
         """Feed it back in. A context nobody verified is not a measurement."""
-        from control_plane.models.fit.capacity import FitCalculator
+        from backend.models.fit.capacity import FitCalculator
 
         tight = {SPARK_01.node_id: 20 * GIB}
         context, rung = self._ctx(

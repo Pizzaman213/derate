@@ -13,17 +13,17 @@ import dataclasses
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.contracts import (
+from backend.contracts import (
     FitRequest,
     ParallelismKind,
     ParallelismPlan,
     Verdict,
 )
-from control_plane.models.fit import FitCalculator
-from control_plane.models.planner import Planner
-from control_plane.models.fit.capacity import largest_runnable
-from control_plane.serving.gateway import livefit
-from control_plane.serving.gateway.app import create_app
+from backend.models.fit import FitCalculator
+from backend.models.planner import Planner
+from backend.models.fit.capacity import largest_runnable
+from backend.serving.gateway import livefit
+from backend.serving.gateway.app import create_app
 from tests.fixtures import GPT_OSS_120B, QWEN3_30B_A3B, SPARK_01
 from tests.unit.test_gateway import FakeRegistry, build_deps, node_state
 
@@ -340,7 +340,7 @@ def test_capacity_never_offers_a_larger_dtype_than_the_model_ships_in():
     )
     row = rows[0]
     if row.dtype is not None and row.requantized:
-        from control_plane.models.fit.constants import QUANT_SUGGESTION_ORDER
+        from backend.models.fit.constants import QUANT_SUGGESTION_ORDER
 
         order = list(QUANT_SUGGESTION_ORDER)
         assert order.index(row.dtype) > order.index(row.native_dtype)
@@ -350,7 +350,7 @@ def test_capacity_never_offers_a_larger_dtype_than_the_model_ships_in():
 
 
 def test_a_plan_failure_carries_its_reason_not_just_a_class_name():
-    from control_plane.serving.gateway import errors
+    from backend.serving.gateway import errors
 
     try:
         try:
@@ -365,7 +365,7 @@ def test_a_plan_failure_carries_its_reason_not_just_a_class_name():
 
 
 def test_error_detail_is_redacted_before_it_leaves():
-    from control_plane.serving.gateway import errors
+    from backend.serving.gateway import errors
 
     class R:
         def scrub(self, text):
@@ -377,7 +377,7 @@ def test_error_detail_is_redacted_before_it_leaves():
 
 @pytest.mark.parametrize("empty", [RuntimeError(), ValueError("")])
 def test_detail_falls_back_to_the_class_name(empty):
-    from control_plane.serving.gateway import errors
+    from backend.serving.gateway import errors
 
     assert errors.detail(empty) == type(empty).__name__
 
@@ -610,7 +610,7 @@ class TestDerivedContext:
         that does not fit, never higher. The alternative is the ceiling of the
         search, which is 2,097,152 tokens and is not a window anybody asked
         for."""
-        from control_plane.models.fit.capacity import FALLBACK_CONTEXT
+        from backend.models.fit.capacity import FALLBACK_CONTEXT
 
         row = self._walk(None, native=None)
         assert row.context == FALLBACK_CONTEXT
@@ -704,7 +704,7 @@ class TestAnUnmeasuredNodeIsNotALiveReading:
     def _registry(self, tmp_path, sampled: bool):
         import time
 
-        from control_plane.cluster.registry.telemetry import TelemetrySample
+        from backend.cluster.registry.telemetry import TelemetrySample
         from tests.unit.test_registry import (
             REAL_SPARK_AVAILABLE,
             REAL_SPARK_GPU_MIB,

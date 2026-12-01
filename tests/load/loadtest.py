@@ -53,7 +53,7 @@ whether a target is remote, because a box on the LAN running Ollama is remote
 and free.
 
 Standard library plus httpx, which is already a runtime dependency. Nothing
-here imports control_plane: it is a client of the published API, so it also
+here imports backend: it is a client of the published API, so it also
 works pointed at a coordinator on another box.
 """
 
@@ -86,7 +86,7 @@ clock = time.perf_counter
 MAX_RAW_ERROR_CHARS = 500
 
 #: The endpoint each modality is served on. The same table as
-#: control_plane/contracts/modality.py, restated rather than imported so this
+#: derate/core/backend/contracts/modality.py, restated rather than imported so this
 #: file stays a standalone client of the public API.
 ENDPOINT_FOR_MODALITY = {
     "text": "/v1/chat/completions",
@@ -168,7 +168,7 @@ AUDIO_RATE = 16000
 
 #: gateway/settings.py::GatewaySettings.max_audio_upload_bytes. Restated for
 #: the reason ENDPOINT_FOR_MODALITY above is restated -- this file imports
-#: nothing from control_plane -- and used to refuse an oversized --audio here,
+#: nothing from backend -- and used to refuse an oversized --audio here,
 #: where the message can name the file, rather than after a run has started
 #: and every request comes back 413.
 MAX_AUDIO_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -440,7 +440,7 @@ def synth_wav(seconds: float, rate: int, nonce: str) -> bytes:
     """A real mono 16-bit WAV of `seconds`, built from the standard library.
 
     Written by hand rather than encoded, for the reason everything else in
-    this file is: it imports nothing from control_plane and nothing from PyPI
+    this file is: it imports nothing from backend and nothing from PyPI
     but httpx, and a load harness that needs libsndfile installed before it
     can measure a transcription server is one nobody runs. The header layout
     is the same one tests/unit/test_tts_runtime.py::wav writes; restated, not

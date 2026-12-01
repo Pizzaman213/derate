@@ -178,7 +178,7 @@ class Proc:
         self._log = None
 
     def start(self) -> None:
-        env = dict(os.environ, PYTHONPATH=REPO)
+        env = dict(os.environ, PYTHONPATH=os.path.join(REPO, "derate", "core"))
         self._log = open(self.log_path, "ab", buffering=0)
         self.popen = subprocess.Popen(
             self.argv,

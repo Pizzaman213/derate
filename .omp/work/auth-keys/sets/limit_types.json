@@ -1,5 +1,5 @@
 {
- "derived_by": "python3 -c \"from control_plane.contracts.auth import LIMIT_TYPES; import json; print(json.dumps(sorted(LIMIT_TYPES)))\"",
+ "derived_by": "python3 -c \"from backend.contracts.auth import LIMIT_TYPES; import json; print(json.dumps(sorted(LIMIT_TYPES)))\"",
  "members": [
   "budget_usd_cycle",
   "cloud_tokens_cycle",

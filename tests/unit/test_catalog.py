@@ -12,8 +12,8 @@ id still exists on the hub needs the network and lives in
 
 from __future__ import annotations
 
-from control_plane.models.fit.catalog import CURATED_MODELS, catalog_payload
-from control_plane.serving.gateway.capacity_api import MAX_CATALOG_MODELS
+from backend.models.fit.catalog import CURATED_MODELS, catalog_payload
+from backend.serving.gateway.capacity_api import MAX_CATALOG_MODELS
 
 
 def test_the_list_fits_inside_its_own_cap():

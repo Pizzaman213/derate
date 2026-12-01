@@ -1,6 +1,6 @@
 """The text-to-speech runtime: everything about it that does not need a GPU.
 
-`control_plane/models/runtimes/tts.py` runs inside the model container, where torch,
+`derate/core/backend/models/runtimes/tts.py` runs inside the model container, where torch,
 transformers, soundfile and scipy live. None of those are in requirements.txt,
 so the module keeps them behind function-local imports and everything below
 holds on a machine that has none of them -- which is the point: the refusals
@@ -22,7 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from control_plane.models.runtimes import tts  # noqa: E402
+from backend.models.runtimes import tts  # noqa: E402
 
 
 def wav_bytes(seconds: float = 1.0, rate: int = 44100) -> bytes:
@@ -385,7 +385,7 @@ def test_the_recipes_own_command_line_parses():
     """The exact argv `deploy/flags.py` renders. If this file and that template
     ever disagree the launch dies at argument parsing, minutes after the
     machines were committed."""
-    from control_plane.models.deploy.flags import runtime_spec
+    from backend.models.deploy.flags import runtime_spec
 
     spec = runtime_spec("tts")
     argv: list[str] = []

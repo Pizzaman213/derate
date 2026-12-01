@@ -19,7 +19,7 @@ plain HTTPS `curl` of the same file ran at 96 MB/s, and
 fetched both files in 80 s; the sha256 matched the blob name. The
 coordinator's own Python has hub 1.32 / hf_xet 1.6.0.
 
-**Why derate cannot just set the variable.** `control_plane/models/deploy/sparkrun.py`
+**Why derate cannot just set the variable.** `derate/core/backend/models/deploy/sparkrun.py`
 `sparkrun_env` (the `SPARKRUN_ENV_NAMES` allowlist) passes sparkrun
 only an allowlist (`HF_HOME`, `HF_TOKEN`, `SPARKRUN_*`, `DERATE_*_IMAGE`, a
 few system variables). `HF_HUB_DISABLE_XET` set on the coordinator never
@@ -29,7 +29,7 @@ reaches sparkrun.
 - Pre-download with `HF_HUB_DISABLE_XET=1 hf download ...` into the same hub
   cache. sparkrun's `snapshot_download` skips complete blobs, so the launch's
   own download becomes a no-op.
-- The Models tab's Download (`control_plane/models/deploy/prefetch.py`) is NOT a way
+- The Models tab's Download (`derate/core/backend/models/deploy/prefetch.py`) is NOT a way
   around it: its worker is started with the same `sparkrun_env()` allowlist
   (`prefetch.py:191`), so the variable is stripped there too.
 
@@ -48,7 +48,7 @@ is untested and reverts on the next sparkrun upgrade.
 "KV cache estimate unavailable".
 
 **Impact.** None. derate's fit gate sizes the launch and passes `--gpu-mem`
-itself (e.g. 0.14 = 15.6 GiB; `control_plane/models/deploy/utilization.py`).
+itself (e.g. 0.14 = 15.6 GiB; `derate/core/backend/models/deploy/utilization.py`).
 
 ## 3. "Failed to pull updated image" for derate's images is expected
 
@@ -71,8 +71,8 @@ story (CLAUDE.md, "This box"). Publishing the images is the real fix.
 loopback `127.0.0.1:18301`) is never adopted or routed; it shows only as
 resident GPU memory in the node inspector.
 
-**Evidence.** `control_plane/models/deploy/adopt.py:39` matches
-`^(sparkrun_[0-9a-f]{6,})_[a-z0-9]+$`, and `control_plane/models/deploy/autoadopt.py`
+**Evidence.** `derate/core/backend/models/deploy/adopt.py:39` matches
+`^(sparkrun_[0-9a-f]{6,})_[a-z0-9]+$`, and `derate/core/backend/models/deploy/autoadopt.py`
 probes the node address at the in-container port, which a loopback-only
 publish never answers.
 
@@ -85,7 +85,7 @@ panel) so sparkrun names the container.
 matching GPU processes to deployments by command line misses it.
 
 It holds nearly all of a deployment's memory, and its command line carries
-neither the sparkrun cluster id nor the port, so `control_plane/serving/gateway/gpu_procs.py`
+neither the sparkrun cluster id nor the port, so `derate/core/backend/serving/gateway/gpu_procs.py`
 reports derate's own engine as unattributed and killable from the node sheet.
 
 **Possible fix (not done).** Match through container lineage from

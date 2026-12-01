@@ -26,12 +26,12 @@ only useful while you are editing.
 
 ```bash
 python3 -m pytest -q -m "not slow"     # from the repo root. ~2 min, ~1300 tests.
-cd ui && npm run typecheck             # tsc -b
-cd ui && npm run build                 # tsc -b && vite build -> ui/dist
-cd ui && npm run check                 # the whole UI suite. See below.
-cd ui && npm run check -- --strict     # ...and a skip counts as a failure
-cd ui && npm run screens               # capture ui/screens/<dest>.png, no assertions
-# Every coordinator verifier logs in (ui/src/check/auth.mjs): export
+cd derate/core/frontend && npm run typecheck             # tsc -b
+cd derate/core/frontend && npm run build                 # tsc -b && vite build -> derate/core/frontend/dist
+cd derate/core/frontend && npm run check                 # the whole UI suite. See below.
+cd derate/core/frontend && npm run check -- --strict     # ...and a skip counts as a failure
+cd derate/core/frontend && npm run screens               # capture derate/core/frontend/screens/<dest>.png, no assertions
+# Every coordinator verifier logs in (derate/core/frontend/src/check/auth.mjs): export
 # DERATE_CHECK_ADMIN_USER / DERATE_CHECK_ADMIN_PASSWORD (and DERATE_CHECK_API_KEY
 # for /v1) or the coordinator probe answers 401 and they are skipped.
 python3 -m tests.model_sweep           # resolve every config in tests/resolver_data/
@@ -74,21 +74,29 @@ skipped: the run says it did not check them.
 When a contract, a route or an environment variable moves, regenerate:
 
 ```bash
-python3 -m control_plane.contracts.manifest --write   # types, enums, constants, derived facts, env
-python3 -m control_plane.contracts.routes --write     # every route both apps answer
-python3 -m control_plane.contracts.document --write   # docs/CONTRACTS.md, from the two above
+PYTHONPATH=derate/core python3 -m backend.contracts.manifest --write   # types, enums, constants, derived facts, env
+PYTHONPATH=derate/core python3 -m backend.contracts.routes --write     # every route both apps answer
+PYTHONPATH=derate/core python3 -m backend.contracts.document --write   # docs/CONTRACTS.md, from the two above
 ```
 
 `tests/unit/test_contracts_manifest.py` fails when any of the three is stale, and
 `tests/unit/test_single_source.py` fails when a copy of a fact stops matching the one
-`control_plane/contracts/derived.py` names as canonical. Add a row there rather
+`derate/core/backend/contracts/derived.py` names as canonical. Add a row there rather
 than adding an assertion by hand.
 
-`pyproject.toml` sets `pythonpath = ["."]`, so pytest must run from the root or
-nothing imports.
+`derate/core/` is the Python **source root**, not a package: the package is `backend`
+(`from backend.serving.gateway import ...`), so anything that imports it needs
+`derate/core/` on the path. pytest gets it from `pyproject.toml`'s `pythonpath = [".",
+"derate/core"]`, which is why it must run from the root; `python3 -m tests.*` gets it
+from `tests/__init__.py`, which also exports it as `PYTHONPATH` to every
+subprocess the suite spawns; everything else -- `python3 -m backend.node`, the
+contract generators, a one-off `python3 -c` -- takes `PYTHONPATH=derate/core` from
+the root. The image sets `PYTHONPATH=/opt/derate/derate/core` and keeps the repo's
+depth (`/opt/derate/derate/core/backend/...`) so `__file__`-relative lookups resolve
+the same in both.
 
 **Bare `npx tsc --noEmit` typechecks nothing here** and exits 0 on any tree:
-`ui/tsconfig.json` is `{"files": [], "references": [...]}`, so it resolves no
+`derate/core/frontend/tsconfig.json` is `{"files": [], "references": [...]}`, so it resolves no
 sources. The real gates are `npm run typecheck` (`tsc -b`) and `npx tsc -b
 --force`; `npx vite build` bundles *without* typechecking, which is how you tell
 your own breakage from a peer's in a shared checkout.
@@ -97,7 +105,7 @@ There is no UI test runner: typecheck plus the `*.check.mjs` verifiers are the
 whole gate, and each one exists because a specific class of bug is invisible to
 types. Add to them rather than trusting a green `tsc`.
 
-`ui/check.mjs` (`npm run check`) is how they are run. It **discovers** them --
+`derate/core/frontend/check.mjs` (`npm run check`) is how they are run. It **discovers** them --
 never a list, because a list stops covering a verifier the moment somebody adds
 or renames one -- and it reads what each needs off a `// requires:` line at the
 top of the file: `coordinator` (a gateway on `$DERATE_CHECK_ORIGIN`, default
@@ -119,7 +127,7 @@ can run on its own, and that is still the inner loop.
 
 **`npm run screens` is how you look at the result.** `src/shell/screens.check.mjs`
 drives the Chromium already in the Playwright cache -- nothing is downloaded --
-over every destination in `state/routes.ts` and writes `ui/screens/<dest>.png`.
+over every destination in `state/routes.ts` and writes `derate/core/frontend/screens/<dest>.png`.
 Under `npm run check` it also asserts: no console error, no uncaught rejection,
 nothing non-2xx from the coordinator, a `#root` with height, that everything
 laid out in a row sits on one line (`src/check/alignment.mjs`: controls in a
@@ -148,14 +156,20 @@ verifier rather than a screen.
 ## Layout
 
 ```
-control_plane/ is five domain folders, a frozen contracts/ and node.py. A
+derate/                    everything derate runs, under one folder
+  core/                    the platform. apps/ will sit BESIDE it, in derate/
+                           (software that runs against /v1), never inside it.
+    backend/               the Python package `backend` (was control_plane/)
+    frontend/              the UI, built by Vite into frontend/dist (was ui/)
+
+Below, paths are under derate/core/. backend/ is five domain folders, a frozen contracts/ and node.py. A
 package's folder says what it is for; a filename that is unique today stays unique.
 
-control_plane/node.py      the real entry point: one process, role at runtime
-control_plane/contracts/   frozen. Change these in one place, announced, never
+backend/node.py            the real entry point: one process, role at runtime
+backend/contracts/         frozen. Change these in one place, announced, never
                            to unblock yourself -- the README calls this out as
                            the project's one failure mode.
-control_plane/core/        stdlib-only leaf helpers every package imports:
+backend/core/              stdlib-only leaf helpers every package imports:
                            paths (data_dir, logs_dir), fsutil, envspec, version,
                            update, humanize, netliteral, procmatch, and
   redaction.py             the key scrubber, standard library only. It lives
@@ -163,13 +177,13 @@ control_plane/core/        stdlib-only leaf helpers every package imports:
                            and the worker path may not import that package.
                            providers/state/secrets.py re-exports all of it.
   logfiles.py              node.log and proxy.log, in one folder
-control_plane/cluster/     the machines and the wire
+backend/cluster/           the machines and the wire
   registry/                node agent, discovery, join, health, per-node sampling
   inventory/               what models this cluster knows about, merged once
   links/                   measured interconnect bandwidth
   telemetry/               the journal, the archive, retention
   alerts.py                what is wrong right now, folded from events
-control_plane/models/      what to run and how
+backend/models/            what to run and how
   resolver/                HuggingFace id -> ModelShape, quantization table
   fit/                     the blocking out-of-memory gate
   planner/                 TP/PP/EP from measured facts
@@ -179,23 +193,23 @@ control_plane/models/      what to run and how
                            INSIDE a model container (docker/tts.Dockerfile),
                            never in the node image: torch and transformers are
                            its dependencies and neither is in requirements.txt.
-                           Nothing else in control_plane/ imports it.
+                           Nothing else in derate/core/backend/ imports it.
   bench/                   measured records and what produces them:
                            measurements, metrics_scrape, head_scan,
                            computeprobe, and the prompt sets in bench_data/
-control_plane/access/      who may call
+backend/access/            who may call
   auth/                    admins (argon2id), sessions, login lockout, audit log
   keys/                    orgs and derate- API keys; keys/format.py is the key shape
   limits/                  30-day cycle counters, rpm/tpm/concurrency windows,
                            per-request caps, local model pricing (limits.db)
   auditlog.py, forensics.py  the audit mirror/sink, and the one-timeline reader
-                           (`python3 -m control_plane.access.forensics`)
-control_plane/serving/     the HTTP surface
+                           (`python3 -m backend.access.forensics`)
+backend/serving/           the HTTP surface
   gateway/                 the one HTTP surface: /v1, /api, and the built UI.
                            authz.py is the credential gate: a session on /api,
                            a derate- key on /v1, everything else open by name.
   providers/               remote upstreams as route targets
-ui/                        the screen. See ui/README.md, which is thorough.
+frontend/                  the screen. See derate/core/frontend/README.md, which is thorough.
 tests/                     the suite is tests/unit/; everything beside it is not
                            collected -- the sweeps, fixtures/, resolver_data/, and
                            load/, which is a harness rather than a suite.
@@ -205,7 +219,7 @@ tests/                     the suite is tests/unit/; everything beside it is not
                            the tests that assert a 401.
 docs/screenshots/          every image the README shows, and one README over
                            both halves of it. The eight PNGs are promoted by hand
-                           out of ui/screens/ after `npm run screens`.
+                           out of derate/core/frontend/screens/ after `npm run screens`.
                            brand/ under it is the banner and bare lockup: the
                            mark is a COPY of the one Header.tsx draws and the
                            colours are copies of tokens.css, so change either and
@@ -232,7 +246,7 @@ renders as a blank page with nothing in the network log to explain it.
 exactly as received: never truncated, re-cased or summarised. A refusal names
 what to change, and rewriting it destroys the thing that made it useful.
 
-**No API key is ever rendered -- with one exception.** `ui/src/api/redact.ts`
+**No API key is ever rendered -- with one exception.** `derate/core/frontend/src/api/redact.ts`
 scrubs responses on the way in, by field name for provider keys and by value
 (`derate-<id>_<secret>`) for derate's own. Do not add an inverse. The exception,
 added 2026-11-17: a `derate-` secret is shown exactly once, in
@@ -415,7 +429,7 @@ one value or they will drift.
 on every keystroke in the Serve panel and a scan costs a handful of hub searches
 plus a resolve per candidate. `GET /api/models/speculative-heads?model_id=` is
 on demand and cached for 30 minutes in memory over the durable record above.
-The field's pure decisions live in `ui/src/tabs/models/speculative.ts` --
+The field's pure decisions live in `derate/core/frontend/src/tabs/models/speculative.ts` --
 split out because `check.mjs` bundles with esbuild's `platform: 'neutral'`, so a
 verifier cannot import a module that pulls in React. That is enforcement, not
 convention, and `speculative.check.mjs` is what it buys. Two traps the browser hit,
@@ -447,8 +461,8 @@ verdict.
 
 **Acceptance is measured, not assumed, and the range stays.**
 `python3 -m tests.spec_sweep` launches, drives three prompt sets from
-`control_plane/models/bench/bench_data/`, and reads vLLM's own `vllm:spec_decode_*` counters through
-`control_plane/models/bench/metrics_scrape.py`. The image exports
+`derate/core/backend/models/bench/bench_data/`, and reads vLLM's own `vllm:spec_decode_*` counters through
+`derate/core/backend/models/bench/metrics_scrape.py`. The image exports
 `num_accepted_tokens_per_pos`, which is CUMULATIVE acceptance per draft
 position (vLLM's own dashboard divides it by `num_drafts`) -- so one launch at
 k=10 answers for every k below it and `speculative_best_k` solves the curve
@@ -735,7 +749,7 @@ refusal therefore describes THIS BUILD and names what would have to change.
 It is also wider than it strictly needs to be: on a discrete-GPU box VRAM and
 host RAM are separate pools and a host-pool runtime there is perfectly
 budgetable. Narrowing that is a change to `allocatable_bytes`, not to the
-placement predicate. `ui/src/state/runtime.ts::
+placement predicate. `derate/core/frontend/src/state/runtime.ts::
 canCarryRank` is the client's mirror and `board.ts` must keep agreeing with it,
 or the node board offers a tick the launch answers with 400.
 
@@ -753,7 +767,7 @@ plugin does exactly this for exactly this reason.
 **sparkrun ships a real `llama-cpp` plugin, so this one is not a borrow.**
 Unlike `tts`, which sets `sparkrun_runtime="vllm"` because sparkrun has never
 heard of it, sparkrun's own `runtimes/llama_cpp.py` (that path is in ITS
-package, not derate's -- `control_plane/models/runtimes/` holds only `tts.py`)
+package, not derate's -- `derate/core/backend/models/runtimes/` holds only `tts.py`)
 exists with `runtime_name = "llama-cpp"`, renders the recipe's `command:`
 verbatim, and resolves the GGUF into the
 container cache -- rewriting `-hf <repo>` to `-m <path>` on the way, which is
@@ -902,14 +916,14 @@ deliberate and commented: `fsutil` tests `hasattr(os, "fchmod")`, and `procs.py`
 refuses the kill verb off POSIX because `os.kill` there terminates what it is
 asked to probe.
 
-**`/data` is not a default any more.** `control_plane/core/paths.py::data_dir()` is
+**`/data` is not a default any more.** `derate/core/backend/core/paths.py::data_dir()` is
 the single resolver: `DERATE_DATA_DIR`, else `/data` when writable, else the
 platform's application-state directory. Eleven modules used to re-type the
 fallback, and off Linux every one of them failed into a `log.warning` — which
 added up to a coordinator that regenerated its cluster token on every restart.
 
 **The logs are one folder, and `proxy.log` is not a grep of `node.log`.**
-`control_plane/core/logfiles.py` writes both into `paths.py::logs_dir()` --
+`derate/core/backend/core/logfiles.py` writes both into `paths.py::logs_dir()` --
 `DERATE_LOG_DIR`, else `<project root>/logs`, next to the code rather than
 under `data_dir()` like everything else in `paths.py`. In the image that root
 is `/opt/derate`, which is a layer and *not* the `derate:/data` volume, so a
@@ -926,7 +940,7 @@ handler, not on a logger, because the loggers it covers are `gateway.*` and a
 vendor.
 
 **`tts` is a runtime like the other two, and its architecture list is a claim
-about `control_plane/models/runtimes/tts.py`.** A name belongs in
+about `derate/core/backend/models/runtimes/tts.py`.** A name belongs in
 `TTS_ARCHITECTURES` once somebody has run that checkpoint through that server,
 never because the model card says TTS -- the server calls exactly
 `processor(...)`, `generate() -> codes`, `decode_audio(codes)`, and a
@@ -943,11 +957,11 @@ a real destination and off the nav) and that screen's own subject
 (`/models/<model id>`, `/usage/requests/<id>`, `/usage/keys/<id>`); the query names what is selected (`?node=`, `?link=`,
 `?dep=`, `?open=node:spark-01`, `?ctx=`/`?seq=`, and `/usage`'s own `?win=`). `/usage`'s pane
 (Overview, Requests, Rate limits, Keys) is a path segment, `Route.sub`; the old `/spend`, `/keys` and
-`/requests` paths are parse-only aliases since 2026-11-18, rewritten to `/usage...`. `ui/src/state/
+`/requests` paths are parse-only aliases since 2026-11-18, rewritten to `/usage...`. `derate/core/frontend/src/state/
 routes.ts` is the scheme -- pure, verified by `router.check.mjs` --
 `router.tsx` is the provider, and `selection.tsx` reads and writes it so no
 call site knows a URL is involved. Selecting replaces, opening pushes. Details
-and the reasoning are in `ui/README.md` under **URLs**.
+and the reasoning are in `derate/core/frontend/README.md` under **URLs**.
 `/usage?dep=<served model or deployment id>` opens Rate limits and canonicalizes
 to `/usage/rate-limits?dep=…`. That pane separates live cooldowns from the
 durable 429 request log. `?provider=` and `?target=` narrow attribution;
@@ -974,15 +988,19 @@ already do.
 ## This box
 
 - The live coordinator is **one** process on **:8088** (agent :18081,
-  `DERATE_UI_DIR=/home/connor/derate/ui/dist`, data in `/home/connor/derate-data`,
-  logs in `/home/connor/derate-data/logs`). Never start a second process on the
+  `DERATE_UI_DIR=/home/connor/derate/derate/core/frontend/dist`, data in `/home/connor/derate-data`,
+  logs in `/home/connor/derate-data/logs`), started from the repo root as
+  `PYTHONPATH=derate/core python3 -m backend.node`. A process started before the
+  2026-11-30 move to `derate/core/` runs `python3 -m control_plane.node` against
+  `ui/dist`; its next restart needs both new values or it will not import, and
+  `vite build` output stops reaching it until then. Never start a second process on the
   same data dir: each keeps its own audit row count, so `logs/audit/HEAD` names
   whichever wrote last and the chain stops verifying. `/tmp/derate-live` is the
   retired copy and `/home/connor/derate-evidence-20261118T222901Z` the
   pre-move evidence snapshot (checksummed in `SHA256SUMS`); start nothing on
   either. `:8080` is somebody else's. Boot test instances on **18xxx**.
 - `npx vite build` is live on :8088 with no restart, *if* `DERATE_UI_DIR` still
-  points at `ui/dist` -- read it off `/proc/<pid>/environ` and confirm with
+  points at `derate/core/frontend/dist` -- read it off `/proc/<pid>/environ` and confirm with
   `curl -s localhost:8088/ | grep -o 'assets/index-[^"]*\.js'`. Equal hashes is
   the only proof.
 - Server-side changes do need a restart. A process built from PR #29 on exits
@@ -999,7 +1017,7 @@ already do.
   operator's browser for 40 minutes after a "restart", running the old code,
   while the new one served nothing. For one of those, `kill -9` after the port
   frees, always. Either way `[ -d /proc/PID ]` is the check, not `ss -ltn`.
-  Never `pkill -f control_plane.node`: the pattern matches the agent's own
+  Never `pkill -f backend.node`: the pattern matches the agent's own
   shell.
 - **The tts image is not published, and is faked by a local tag.**
   `deploy/flags.py` defaults the `tts` runtime to
@@ -1028,7 +1046,7 @@ Dont commit to git or ask unless I ask`s
 
 ## Pull requests
 
-**A PR that changes the UI carries pictures of it.** Anything under `ui/`
+**A PR that changes the UI carries pictures of it.** Anything under `derate/core/frontend/`
 that renders differently -- a new control, a changed screen, a new state --
 gets one image per changed screen or state in the PR description before it is
 merged, taken from a running build of THIS branch (a throwaway coordinator on

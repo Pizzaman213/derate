@@ -4,8 +4,8 @@
 **/*.pyc
 **/.pytest_cache
 **/.mypy_cache
-ui/node_modules
-ui/dist
+derate/core/frontend/node_modules
+derate/core/frontend/dist
 .omp/charts/node_modules
 research
 agents

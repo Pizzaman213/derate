@@ -12,9 +12,9 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.serving.gateway.app import create_app
-from control_plane.serving.gateway.headers import CSP_HTML
-from control_plane.serving.gateway.settings import GatewaySettings
+from backend.serving.gateway.app import create_app
+from backend.serving.gateway.headers import CSP_HTML
+from backend.serving.gateway.settings import GatewaySettings
 from tests.unit.test_gateway import build_deps
 
 pytestmark = pytest.mark.raw_http
@@ -83,7 +83,7 @@ def test_a_cross_site_write_refusal_carries_them_too(client):
     assert res.json()["error"]["code"] == "cross_origin_write_refused"
     _assert_static(res)
     # EV-5 (A7): the refusal's audit row names the request the client saw.
-    from control_plane.contracts.auth import AuditAction
+    from backend.contracts.auth import AuditAction
 
     ctx = client.app.state.ctx
     ctx.secevents.flush()

@@ -5,8 +5,8 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.core import update
-from control_plane.serving.gateway.app import create_app
+from backend.core import update
+from backend.serving.gateway.app import create_app
 
 
 @pytest.mark.parametrize("image,want", [
@@ -48,6 +48,23 @@ def test_recreate_does_not_pin_the_old_build_or_digest():
     inspect = {"Config": {"Env": ["DERATE_BUILD=old", "DERATE_IMAGE_DIGEST=sha256:old", "DERATE_IMAGE=x@sha256:old", None]}}
     argv = update.recreate_argv(inspect, "img:latest")
     assert not any(a.startswith(("DERATE_BUILD=", "DERATE_IMAGE_DIGEST=", "DERATE_IMAGE=x")) for a in argv)
+
+
+def test_recreate_does_not_pin_the_old_images_ui_dir():
+    """The old image bakes DERATE_UI_DIR into its own env, and inspect reports it
+    alongside install.sh's. The new image names its own UI folder."""
+    inspect = {"Config": {"Env": ["DERATE_UI_DIR=/opt/derate/ui/dist", "DERATE_PORT=8088"]}}
+    argv = update.recreate_argv(inspect, "img:latest")
+    assert not any(a.startswith("DERATE_UI_DIR=") for a in argv)
+    assert "DERATE_PORT=8088" in argv
+
+
+def test_the_image_still_answers_the_ui_path_old_updaters_forward():
+    """A node already deployed runs ITS OWN update.py, which forwards the old
+    DERATE_UI_DIR. That code cannot be patched, so the new image must answer it."""
+    from pathlib import Path
+    dockerfile = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text()
+    assert "ln -s /opt/derate/derate/core/frontend/dist /opt/derate/ui/dist" in dockerfile
 
 
 def test_socket_source_follows_the_nodes_own_mount():

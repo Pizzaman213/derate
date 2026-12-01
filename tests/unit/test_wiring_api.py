@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from control_plane.contracts import RoutingPolicy
-from control_plane.serving.gateway import create_app
+from backend.contracts import RoutingPolicy
+from backend.serving.gateway import create_app
 from tests.unit.test_gateway import build_deps, two_unequal_replicas
 from tests.unit.test_providers import add_openrouter, make_service
 

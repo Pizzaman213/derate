@@ -1,8 +1,8 @@
 """Smoke-tests every route the gateway contract declares against a live
 coordinator.
 
-``control_plane/contracts/routes.json`` (built by
-``control_plane/contracts/routes.py`` by walking the real Starlette app) is
+``derate/core/backend/contracts/routes.json`` (built by
+``derate/core/backend/contracts/routes.py`` by walking the real Starlette app) is
 the one enumeration of "every endpoint the gateway answers" that cannot
 drift from the code -- see that module's docstring. Everything else that
 touches routes exercises them in-process against ``TestClient``; nothing
@@ -35,7 +35,9 @@ E2E_ORIGIN = os.environ.get("DERATE_E2E_ORIGIN", "http://localhost:8088")
 
 _ROUTES_PATH = (
     Path(__file__).resolve().parents[2]
-    / "control_plane"
+    / "derate"
+    / "core"
+    / "backend"
     / "contracts"
     / "routes.json"
 )

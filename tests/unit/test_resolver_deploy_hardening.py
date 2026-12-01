@@ -13,14 +13,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.models.deploy.recipes import check_extra_args_safe, synthesize
-from control_plane.models.deploy.store import safe_deployment_id
-from control_plane.serving.gateway import create_app
-from control_plane.cluster.registry import shell_config
-from control_plane.models.resolver import ModelResolver
-from control_plane.models.resolver.cache import ShapeCache
-from control_plane.models.resolver.hf import is_hub_id
-from control_plane.models.resolver.types import ModelNotFound
+from backend.models.deploy.recipes import check_extra_args_safe, synthesize
+from backend.models.deploy.store import safe_deployment_id
+from backend.serving.gateway import create_app
+from backend.cluster.registry import shell_config
+from backend.models.resolver import ModelResolver
+from backend.models.resolver.cache import ShapeCache
+from backend.models.resolver.hf import is_hub_id
+from backend.models.resolver.types import ModelNotFound
 from tests import fixtures as fx
 from tests.unit.test_deploy import FakeAdapter, make_manager, wait_for
 from tests.unit.test_gateway import FakeDeployments, build_deps
@@ -101,7 +101,7 @@ def test_resolver_flags_py_files_in_a_local_dir(tmp_path, monkeypatch):
 
 
 def test_remote_code_survives_the_cache_round_trip(tmp_path):
-    from control_plane.models.resolver.cache import from_dict, to_dict
+    from backend.models.resolver.cache import from_dict, to_dict
 
     resolver = ModelResolver(cache=ShapeCache(directory=tmp_path / "c"))
     config = dict(_config("llama-3.3-70b"), auto_map={"AutoModel": "x.Model"})
@@ -240,7 +240,7 @@ class _RecordingAdapter(FakeAdapter):
 
 
 def test_manager_records_flag_image_and_id(tmp_path, monkeypatch):
-    from control_plane.models.deploy import manager as manager_mod
+    from backend.models.deploy import manager as manager_mod
 
     monkeypatch.setattr(manager_mod.imageprobe, "image_id", lambda image, **kw: "sha256:abc")
     manager = make_manager(tmp_path)
@@ -312,7 +312,7 @@ def test_cache_delete_refuses_anything_but_one_models_folder(folder):
 
 
 def test_avatar_batch_is_capped_per_session(monkeypatch):
-    from control_plane.models.resolver import avatars
+    from backend.models.resolver import avatars
 
     async def resolve_many(owners):
         return {o: False for o in owners}
@@ -330,7 +330,7 @@ def test_avatar_batch_is_capped_per_session(monkeypatch):
 
 def test_avatar_answers_from_the_cache_are_not_charged(monkeypatch):
     """Every screen asks for the same grid; only hub-bound lookups count."""
-    from control_plane.models.resolver import avatars
+    from backend.models.resolver import avatars
 
     async def resolve_many(owners):
         return {o: True for o in owners}
@@ -347,7 +347,7 @@ def test_avatar_answers_from_the_cache_are_not_charged(monkeypatch):
 
 
 def test_logo_file_names_are_hashed_and_distinct():
-    from control_plane.serving.providers.catalog.logos import _safe
+    from backend.serving.providers.catalog.logos import _safe
 
     a, b = _safe("a" * 64 + "x"), _safe("a" * 64 + "y")
     assert a != b and len(a) == 16 and all(c in "0123456789abcdef" for c in a)
@@ -357,7 +357,7 @@ def test_logo_file_names_are_hashed_and_distinct():
 def test_logo_cache_prune_evicts_expired(tmp_path):
     import asyncio
 
-    from control_plane.serving.providers.catalog.logos import LogoCache
+    from backend.serving.providers.catalog.logos import LogoCache
 
     cache = LogoCache(tmp_path)
     cache.remember_miss("gone", permanent=True, now=0.0)

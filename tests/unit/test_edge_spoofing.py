@@ -27,7 +27,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from control_plane.serving.gateway import create_app
+from backend.serving.gateway import create_app
 
 pytestmark = pytest.mark.raw_http
 
@@ -225,7 +225,7 @@ def test_the_main_port_never_reads_the_client_header(world):
 
 
 def _spend_budget(edge, address: str, bad: str) -> None:
-    from control_plane.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN
+    from backend.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN
 
     for _ in range(KEY_REFUSALS_PER_ADDRESS_PER_MIN):
         r = edge.get("/v1/models", headers={"CF-Connecting-IP": address, **_bearer(bad)})
@@ -243,7 +243,7 @@ def test_two_spellings_of_one_address_share_one_budget(world):
 
 
 def test_rotating_inside_an_ipv6_64_does_not_buy_a_new_budget(world):
-    from control_plane.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN
+    from backend.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN
 
     edge = world["edge"]
     bad = _bearer("derate-aaaaaaaaaa_" + "x" * 43)
@@ -391,8 +391,8 @@ def test_a_flood_stops_being_written_down_but_is_still_counted(world, caplog):
     past the budget included, which used to leave no trace at all."""
     import logging
 
-    from control_plane.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN, AuditAction
-    from control_plane.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
+    from backend.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN, AuditAction
+    from backend.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
 
     caller = {"CF-Connecting-IP": "203.0.113.120"}
     bad = _bearer("derate-bbbbbbbbbb_" + "x" * 43)
@@ -417,9 +417,9 @@ def test_cross_origin_refusals_fold_per_64_and_go_quiet(world, caplog):
     permanent audit row per request, Origin header uncut."""
     import logging
 
-    from control_plane.contracts.auth import AuditAction
-    from control_plane.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
-    from control_plane.serving.gateway.secevents import _DETAIL_MAX
+    from backend.contracts.auth import AuditAction
+    from backend.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
+    from backend.serving.gateway.secevents import _DETAIL_MAX
 
     origin = "https://evil.example/" + "a" * 10_000
     with caplog.at_level(logging.INFO):
@@ -446,7 +446,7 @@ def test_a_socket_to_an_unrouted_path_is_closed_not_a_traceback(tmp_path, monkey
     """Mount("/") matches websocket scopes too, and StaticFiles asserts http:
     every socket to an unrouted path was an uncaught AssertionError and a
     traceback in node.log, from the edge with no key at all."""
-    from control_plane.serving.gateway import GatewayDeps, GatewaySettings
+    from backend.serving.gateway import GatewayDeps, GatewaySettings
 
     ui = tmp_path / "ui"
     ui.mkdir()
@@ -469,9 +469,9 @@ def test_sockets_to_an_unrouted_path_go_quiet_past_the_budget_and_are_counted(tm
     LAN the mount counts it against the same noise budget."""
     import logging
 
-    from control_plane.contracts.auth import AuditAction
-    from control_plane.serving.gateway import GatewayDeps, GatewaySettings
-    from control_plane.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
+    from backend.contracts.auth import AuditAction
+    from backend.serving.gateway import GatewayDeps, GatewaySettings
+    from backend.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
 
     ui = tmp_path / "ui"
     ui.mkdir()
@@ -516,8 +516,8 @@ def test_socket_floods_go_quiet_past_their_budgets(world, caplog):
     flood fix had no websocket half."""
     import logging
 
-    from control_plane.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN
-    from control_plane.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
+    from backend.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN
+    from backend.serving.gateway.authz import NOISE_PER_ADDRESS_PER_MIN
 
     def attempts(path: str, ip: str, n: int, headers: dict | None = None) -> set[int]:
         codes = set()
@@ -547,7 +547,7 @@ def test_rotating_inside_a_64_opens_one_security_row(world):
     """The security-event fold was per full address while the throttle was
     per /64, so rotating the low bits wrote a permanent audit row (two
     fsyncs) per request."""
-    from control_plane.contracts.auth import AuditAction
+    from backend.contracts.auth import AuditAction
 
     bad = _bearer("derate-cccccccccc_" + "x" * 43)
     for i in range(50):

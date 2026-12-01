@@ -1,6 +1,6 @@
 # derate — design
 
-The system behind the UI in `ui/src`: what it is for, the rules it keeps, and
+The system behind the UI in `derate/core/frontend/src`: what it is for, the rules it keeps, and
 the one place each rule is enforced. Tokens are in `tokens/tokens.json`, icons
 in `icons/`, the living style guide is `index.html` (open it from disk), and
 the gates are `cd .omp && npm run check`. When this document and the code
@@ -55,7 +55,7 @@ A semantic token whose value differs per theme has
 plus every invariant token in `:root`, then only the values that differ in
 `@media (prefers-color-scheme: dark) :root:not([data-theme='light']):not([data-theme='high-contrast'])`,
 `:root[data-theme='dark']`, `:root[data-theme='high-contrast']` and
-`@media (prefers-contrast: more) :root:not([data-theme])`. `ui/src/theme.ts`
+`@media (prefers-contrast: more) :root:not([data-theme])`. `derate/core/frontend/src/theme.ts`
 sets `data-theme` (`system` removes it); the stored value is validated against
 the list. Dark inverts the surface ramp as a whole so "raised" still means
 lighter-than-page. High contrast is 7:1 for text, 3:1 for UI, a 3px focus ring
@@ -165,7 +165,7 @@ their static third frame rather than nothing.
 
 ## Components
 
-Every shared component (`ui/src/components/`, plus `shell/Sheet.tsx` and the
+Every shared component (`derate/core/frontend/src/components/`, plus `shell/Sheet.tsx` and the
 CSS-only patterns) has a row in `components/registry.json` and a subsection here.
 
 States below are: default, hover, active, focus-visible, disabled, loading,
@@ -298,7 +298,7 @@ share outside a SegmentBar: download progress and the Models tab's live bars.
 ### Models tab tiles and rows
 
 Not shared components: classes in `derate.css` under `/* Models tab */`,
-drawn only by `ui/src/tabs/models/`. Quant cards, hub cards and worth-trying
+drawn only by `derate/core/frontend/src/tabs/models/`. Quant cards, hub cards and worth-trying
 tiles are `--tile-bg/border/border-hover`; list rows and suggestions hover in
 `--row-hover` and select in `--row-selected` with an inset `--ink` rule.
 Engine marks sit on `--logo-tile`: each engine's own logo from
@@ -519,7 +519,7 @@ static bar.
 
 ### PasswordField
 
-`ui/src/components/PasswordField.tsx`: `id`, `name`, `value`, `onChange(value)`,
+`derate/core/frontend/src/components/PasswordField.tsx`: `id`, `name`, `value`, `onChange(value)`,
 `autoComplete` (`current-password` | `new-password`), `autoFocus`, `disabled`,
 `inputClassName` (class for the `<input>`; setup and sign-in pass
 `setup-field`), `className`, `aria-invalid`, `aria-describedby`. Every
@@ -578,7 +578,7 @@ Warning. **Tokens:** `--fault`, `--warn`, `--space-6/8`.
 ### HostTable
 
 OpenRouter's backend hosts for one model, as a pickable table
-(`ui/src/components/HostTable.tsx`, export `HostTable`). Used by the Models
+(`derate/core/frontend/src/components/HostTable.tsx`, export `HostTable`). Used by the Models
 tab's `BackendPicker`; the cluster editor's provider rows reuse it. Pure: the
 caller fetches `GET /api/providers/{id}/backends` and writes the pin.
 **Anatomy:** a `<table>` — radio column first, host (`provider_name` then the
@@ -600,7 +600,7 @@ move the pick; Tab reaches the checkbox. **ARIA:** each radio
 ### BalancerDialog
 
 One served name's load balancer on `/cluster`
-(`ui/src/tabs/cluster/BalancerDialog.tsx`, a screen, not a shared
+(`derate/core/frontend/src/tabs/cluster/BalancerDialog.tsx`, a screen, not a shared
 component), opened by double-clicking its split or merge. A Sheet-pattern
 modal: `.sheet on` scrim, `.card wide`, focus moved in and trapped
 (`containTab`), Escape closes, `role="dialog" aria-modal` labelled by its
@@ -630,7 +630,7 @@ scaffolds it with the checks pre-wired.
 
 ### Banner
 
-`ui/src/components/Banner.tsx`. A full-width strip directly under the header
+`derate/core/frontend/src/components/Banner.tsx`. A full-width strip directly under the header
 for a state the whole app is in -- today a node unreachable or a served name
 losing targets (`shell/HealthBanner.tsx`). **Anatomy:** a left rule
 (`--space-3` wide) in the tone colour, the text in the tone colour on
@@ -679,7 +679,7 @@ An absent value is an em dash, never 0 and never "N/A".
 
 ### A component
 
-1. Add `ui/src/components/<Name>.tsx` and a row in `components/registry.json`.
+1. Add `derate/core/frontend/src/components/<Name>.tsx` and a row in `components/registry.json`.
 2. Fill the spec below: anatomy, variants, every state or its n/a reason, keyboard,
    ARIA, tokens.
 3. Only `var(--token)` and `<Icon>`; no literal px, colour, duration or SVG.

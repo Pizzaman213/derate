@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import httpx
 import pytest
 
-from control_plane.serving.providers import (
+from backend.serving.providers import (
     AdapterUnsupportedError,
     ProviderNotAdmittingError,
     ProviderService,
@@ -27,7 +27,7 @@ from control_plane.serving.providers import (
     UnknownProviderError,
     UpstreamError,
 )
-from control_plane.serving.providers.config import (
+from backend.serving.providers.config import (
     CLAUDE_AUTHORIZE_URL,
     CLAUDE_CLIENT_ID,
     CLAUDE_CODE_VERSION,
@@ -1062,7 +1062,7 @@ def test_failed_exchange_scrubs_returned_credentials_and_submitted_code_from_sta
     ("abcd\ud800xx", "43e", "d144b"),
 ])
 def test_billing_prefix_matches_independent_javascript_utf16_vectors(text, suffix, cch):
-    from control_plane.serving.providers.signin.claude import billing_prefix
+    from backend.serving.providers.signin.claude import billing_prefix
 
     assert billing_prefix(text) == (
         f"x-anthropic-billing-header: cc_version={CLAUDE_CODE_VERSION}.{suffix}; "

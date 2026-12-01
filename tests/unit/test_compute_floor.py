@@ -8,9 +8,9 @@ import time
 
 import pytest
 
-from control_plane.models.bench import computeprobe, measurements
-from control_plane.contracts.model import ModelShape
-from control_plane.models.fit.calculator import prefill_floor_seconds
+from backend.models.bench import computeprobe, measurements
+from backend.contracts.model import ModelShape
+from backend.models.fit.calculator import prefill_floor_seconds
 from tests.unit.test_speculative import _client, _plan_body
 
 import tests.fixtures as fx
@@ -121,7 +121,7 @@ def test_measure_failure_is_503_and_saves_nothing(tmp_path, monkeypatch):
 
 
 def test_a_second_measurement_while_one_runs_is_409(tmp_path, monkeypatch):
-    from control_plane.serving.gateway import internal_api
+    from backend.serving.gateway import internal_api
 
     monkeypatch.setenv("DERATE_DATA_DIR", str(tmp_path))
     assert internal_api._COMPUTE_LOCK.acquire(blocking=False)
@@ -136,10 +136,10 @@ def test_a_second_measurement_while_one_runs_is_409(tmp_path, monkeypatch):
 
 def _two_node_client():
     from fastapi.testclient import TestClient
-    from control_plane.models.fit import FitCalculator
-    from control_plane.serving.gateway.app import create_app
-    from control_plane.models.planner import Planner
-    from control_plane.models.resolver.stub import StubResolver as FullResolver
+    from backend.models.fit import FitCalculator
+    from backend.serving.gateway.app import create_app
+    from backend.models.planner import Planner
+    from backend.models.resolver.stub import StubResolver as FullResolver
     from tests.unit.test_gateway import FakeRegistry, build_deps, make_node_profile
 
     registry = FakeRegistry()

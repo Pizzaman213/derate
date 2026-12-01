@@ -14,7 +14,7 @@ from __future__ import annotations
 import dataclasses
 import pytest
 
-from control_plane.contracts import (
+from backend.contracts import (
     COMM_BUFFER_BYTES,
     DEFAULT_GUARDRAIL,
     DEGRADED_TPS_THRESHOLD,
@@ -36,7 +36,7 @@ from control_plane.contracts import (
     TargetKind,
     Verdict,
 )
-from control_plane.contracts.quant import bytes_per_param, is_known_dtype, normalize_dtype
+from backend.contracts.quant import bytes_per_param, is_known_dtype, normalize_dtype
 from tests.fixtures import (
     DEEPSEEK_V3,
     GPT_OSS_120B,

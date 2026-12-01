@@ -11,7 +11,7 @@
 
 # ---------------------------------------------------------------------------
 # Stage 1: the UI bundle. Built here so the API and the UI ship from the same
-# origin -- no CORS, no second service. Skipped entirely when ui/ is absent,
+# origin -- no CORS, no second service. Skipped entirely when derate/core/frontend/ is absent,
 # which is how this builds before Agent H lands.
 # ---------------------------------------------------------------------------
 # --platform=$BUILDPLATFORM: the bundle is static files, identical for every
@@ -27,16 +27,16 @@ FROM --platform=$BUILDPLATFORM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8b
 # because a UI that does not compile should fail the image, loudly.
 ARG SKIP_UI=0
 WORKDIR /src
-# Only what the UI build reads: ui/ and the design/chart pack it imports from.
-COPY ui/ /src/ui/
+# Only what the UI build reads: derate/core/frontend/ and the design/chart pack it imports from.
+COPY derate/core/frontend/ /src/derate/core/frontend/
 COPY .omp/ /src/.omp/
 RUN mkdir -p /ui-dist \
- && if [ "$SKIP_UI" = "1" ] || [ ! -f ui/package.json ]; then \
+ && if [ "$SKIP_UI" = "1" ] || [ ! -f derate/core/frontend/package.json ]; then \
         echo '<!doctype html><meta charset=utf-8><title>derate</title>' > /ui-dist/index.html ; \
         echo '<p>UI not built into this image.' >> /ui-dist/index.html ; \
     else \
         (cd .omp/charts && npm ci --no-audit --no-fund) \
-     && cd ui \
+     && cd derate/core/frontend \
      && npm ci --no-audit --no-fund \
      && npm run build \
      && cp -r dist/. /ui-dist/ ; \
@@ -161,15 +161,24 @@ ENV PATH="/opt/venv/bin:$PATH" \
     HOME=/root
 
 WORKDIR /opt/derate
-COPY control_plane/ /opt/derate/control_plane/
+# derate/core/ is the source root: the package is `backend`, so PYTHONPATH names it,
+# and the tree keeps the repo's depth -- enroll_api finds /opt/derate/install.sh
+# and contracts/document.py finds docs/ by counting parents from __file__.
+COPY derate/core/backend/ /opt/derate/derate/core/backend/
 COPY docker/ /opt/derate/docker/
 # The coordinator serves these exact bytes at GET /install.sh, so every node
 # after the first installs from the cluster it is joining rather than from the
 # internet. Same file the repo's raw URL hands the first node.
 COPY install.sh /opt/derate/install.sh
-COPY --from=ui /ui-dist /opt/derate/ui/dist
-ENV PYTHONPATH=/opt/derate \
-    DERATE_UI_DIR=/opt/derate/ui/dist
+COPY --from=ui /ui-dist /opt/derate/derate/core/frontend/dist
+ENV PYTHONPATH=/opt/derate/derate/core \
+    DERATE_UI_DIR=/opt/derate/derate/core/frontend/dist
+# The UI lived at /opt/derate/ui/dist until 2026-11-30, and every node already
+# deployed updates itself with ITS OWN update.py, which forwards the old image's
+# baked DERATE_UI_DIR into the new container (core/update.py's _IMAGE_OWNED_ENV
+# drops it from here on, but an old updater cannot be patched). Without this
+# link that update comes up serving 404 on every screen.
+RUN mkdir -p /opt/derate/ui && ln -s /opt/derate/derate/core/frontend/dist /opt/derate/ui/dist
 
 # What the NVIDIA container runtime reads when it is the default runtime, so
 # that a host configured that way needs no --gpus on the command line. It is
@@ -213,7 +222,7 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
 # 40 MB re-fetched through QEMU for arm64 to record a twelve-character string.
 # At the end it invalidates nothing but itself.
 #
-# Empty on a plain `docker build`, which is honest: control_plane/core/version.py
+# Empty on a plain `docker build`, which is honest: derate/core/backend/core/version.py
 # renders that as "an unidentified build" rather than inventing one.
 # docker/build.sh passes it, and so does .github/workflows/publish-image.yml --
 # .dockerignore drops .git, so an unstamped image has no second source to fall
@@ -225,7 +234,7 @@ LABEL org.opencontainers.image.title="derate/node" \
       org.opencontainers.image.source="https://github.com/Pizzaman213/derate" \
       org.opencontainers.image.revision="${DERATE_BUILD}"
 
-# Read by control_plane.core.version.build_id() and reported on /agent/profile and
+# Read by backend.core.version.build_id() and reported on /agent/profile and
 # /agent/health, so a node running an old image can be told apart from a node
 # whose hardware genuinely cannot be identified. Those two used to render
 # identically, which is how a working Raspberry Pi came to read as a fault.

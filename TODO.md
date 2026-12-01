@@ -1,7 +1,7 @@
 # TODO
 
 Future features to implement, consolidated from `ROADMAP.md`,
-`00-architecture.md`'s dated appendices, and `ui/mockups-next/derate.html`'s
+`00-architecture.md`'s dated appendices, and `derate/core/frontend/mockups-next/derate.html`'s
 "not built yet" card. See `ROADMAP.md` for the full reasoning behind each
 onboarding/model-surface/cluster item; this file is the flat checklist.
 
@@ -170,7 +170,7 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
       has meant anything outside the planner's own boolean.
       Verified end to end: a launch with no `concurrency` in the body comes up
       at `max_num_seqs: 16` in the rendered recipe, against 1 before.
-      `ui/src/state/README.md` has always claimed absence means the
+      `derate/core/frontend/src/state/README.md` has always claimed absence means the
       coordinator picks from the fit arithmetic. It does now.
 
 - [ ] **The NCCL sweep corpus is keyed under an address no plan names, and
@@ -615,7 +615,7 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
       is the KV offload tier, a different store.
 - [ ] Scheduled model swaps (time-based placement)
 - [ ] Auto-eviction policy (currently always manual)
-- [x] Alerting — node down, cap reached, OOM. `control_plane/cluster/alerts.py` folds
+- [x] Alerting — node down, cap reached, OOM. `derate/core/backend/cluster/alerts.py` folds
       the three into standing conditions and `GET /api/alerts` answers what is
       wrong RIGHT NOW; the rail draws them above the roster, because "something
       is wrong" outranks "here are the machines".
@@ -709,7 +709,7 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       `--headless` on workers. `links/collective.py` is already a working
       two-rank version of exactly that mechanism, proven on this fabric.
 - [x] **The engine package exists, and the launcher's table is pinned to it.**
-      `control_plane/models/engines/` -- `spec.py` (`EngineSpec`, was `RuntimeSpec`),
+      `derate/core/backend/models/engines/` -- `spec.py` (`EngineSpec`, was `RuntimeSpec`),
       one module per engine, and a registry whose whole point is that adding an
       engine should be one file plus one line. It is NOT that yet: adding one
       today still means six files before a launch works at all (`flags.py`,
@@ -811,14 +811,14 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       accident of an architecture table. A `modalities` field replaces that and
       `autoadopt.py:327`'s `if spec.runtime == "tts"`.
 - [ ] **Publish the engine list to the UI.** There is no API that does.
-      `ui/src/state/runtime.ts` hardcodes the union AND the picker options AND
+      `derate/core/frontend/src/state/runtime.ts` hardcodes the union AND the picker options AND
       re-derives `memoryPool()` and `shardsAcrossNodes()` from names, mirroring
       `RuntimeSpec.memory_pool` and `.shards` server-side; `runtime.check.mjs`
       holds a third copy. None of the three is checked against the server, and
       the union is deliberately a SUPERSET (it carries `ollama`, which is a
       `ProviderKind`, not a launchable engine), so it can never be compared
       member-for-member until the list is served.
-- [ ] Stage 1: `control_plane/launch/`, vLLM solo on the local node. Done when
+- [ ] Stage 1: `derate/core/backend/launch/`, vLLM solo on the local node. Done when
       the parity fixtures above match and one real launch answers `/v1/models`.
 - [ ] Stage 2: container verbs on the node agent (create/start/stop/inspect/
       logs/events), then remote solo. Done when a launch on `spark-26af` runs

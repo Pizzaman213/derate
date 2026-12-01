@@ -1,5 +1,5 @@
 // GENERATED from svg/*.svg + icons.json by .omp/design/icons/build.mjs — edit the SVGs or icons.json, then: cd .omp && npm run icons:build
-// React-free data. ui/src/components/Icon.tsx renders it.
+// React-free data. derate/core/frontend/src/components/Icon.tsx renders it.
 export const ICON_VIEWBOX = '0 0 24 24'
 export const ICON_STROKE = 1.5
 export type IconElement = { tag: 'path' | 'circle' | 'rect' | 'line' | 'polyline' | 'polygon'; attrs: Record<string, string> }

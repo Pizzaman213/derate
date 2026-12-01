@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 
-from control_plane.contracts import document, manifest, routes
+from backend.contracts import document, manifest, routes
 
 
 def _fix(command: str) -> str:
@@ -29,19 +29,19 @@ def _fix(command: str) -> str:
 def test_the_contract_manifest_matches_the_contracts():
     checked_in = json.loads(manifest.MANIFEST_PATH.read_text(encoding="utf-8"))
     live = manifest.build()
-    assert checked_in == live, _fix("python3 -m control_plane.contracts.manifest --write")
+    assert checked_in == live, _fix("PYTHONPATH=derate/core python3 -m backend.contracts.manifest --write")
 
 
 def test_the_route_manifest_matches_the_apps():
     checked_in = json.loads(routes.ROUTES_PATH.read_text(encoding="utf-8"))
     live = routes.build()
-    assert checked_in == live, _fix("python3 -m control_plane.contracts.routes --write")
+    assert checked_in == live, _fix("PYTHONPATH=derate/core python3 -m backend.contracts.routes --write")
 
 
 def test_the_generated_contract_document_matches_the_manifests():
     checked_in = document.DOCUMENT_PATH.read_text(encoding="utf-8")
     assert checked_in == document.render(), _fix(
-        "python3 -m control_plane.contracts.document --write"
+        "PYTHONPATH=derate/core python3 -m backend.contracts.document --write"
     )
 
 

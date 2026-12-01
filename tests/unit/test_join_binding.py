@@ -16,11 +16,11 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.contracts.auth import AuditAction
-from control_plane.serving.gateway.app import create_app
-from control_plane.cluster.registry import JoinRejected, ProbeFailed, joinproof
-from control_plane.cluster.registry.identity import agent_token
-from control_plane.cluster.registry.serde import profile_from_dict, profile_to_dict
+from backend.contracts.auth import AuditAction
+from backend.serving.gateway.app import create_app
+from backend.cluster.registry import JoinRejected, ProbeFailed, joinproof
+from backend.cluster.registry.identity import agent_token
+from backend.cluster.registry.serde import profile_from_dict, profile_to_dict
 from tests.unit.test_gateway import build_deps
 from tests.unit.test_registry import FakeClient, make_profile, make_registry, run
 
@@ -79,7 +79,7 @@ _NUMERIC_METADATA = ("2852039166", "0xa9fea9fe", "0251.0376.0251.0376")
 @pytest.mark.parametrize("host", _NUMERIC_METADATA)
 def test_a_numeric_literal_host_is_not_a_peer_address(host):
     """``inet_aton`` reads each of these as 169.254.169.254 (K3r)."""
-    from control_plane.cluster.registry.net import is_peer_address
+    from backend.cluster.registry.net import is_peer_address
 
     assert is_peer_address(host) is False
 
@@ -184,7 +184,7 @@ def test_a_member_move_is_logged(tmp_path, caplog):
     # A move is the member's own act: on its own agent token.
     own = registry.agent_token("spark-02")
     proof = joinproof.make(own, "spark-02", "http://10.0.0.13:8081", time.time())
-    with caplog.at_level(logging.WARNING, logger="control_plane.cluster.registry.registry"):
+    with caplog.at_level(logging.WARNING, logger="backend.cluster.registry.registry"):
         run(registry.handle_join(proof, moved, "http://10.0.0.13:8081", peer="10.0.0.13"))
     assert any("member spark-02 moved" in r.getMessage() for r in caplog.records)
     assert registry.agent_url("spark-02") == "http://10.0.0.13:8081"
@@ -302,7 +302,7 @@ def test_the_join_route_refuses_a_bad_node_id_before_dialling(tmp_path):
 
 def _unmigrated_member(tmp_path, profile=NODE, agent_url=URL) -> None:
     """A roster written before per-member tokens existed: no ``agent_token``."""
-    from control_plane.cluster.registry.roster import save_roster
+    from backend.cluster.registry.roster import save_roster
 
     save_roster(
         tmp_path,

@@ -17,12 +17,12 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
-from control_plane.contracts import DeploymentState
-from control_plane.models.deploy.events import EventBus
-from control_plane.serving.gateway import restart as restart_module
-from control_plane.serving.gateway.deps import GatewayContext
-from control_plane.serving.gateway.restart import RestartCoordinator
-from control_plane.cluster.telemetry.events import GatewayEvents, RESTART_ATTEMPTED, RESTART_EXHAUSTED
+from backend.contracts import DeploymentState
+from backend.models.deploy.events import EventBus
+from backend.serving.gateway import restart as restart_module
+from backend.serving.gateway.deps import GatewayContext
+from backend.serving.gateway.restart import RestartCoordinator
+from backend.cluster.telemetry.events import GatewayEvents, RESTART_ATTEMPTED, RESTART_EXHAUSTED
 
 from tests.fixtures import MODEL_SHAPES, wont_fit
 from tests.unit.test_gateway import FakeDeployments, StubFit, build_deps, make_deployment
@@ -480,7 +480,7 @@ def test_two_overlapping_crash_events_do_not_double_schedule(monkeypatch):
 def test_an_auto_relaunch_leaves_an_audit_row(monkeypatch, tmp_path):
     """CAP-6: a relaunch nobody clicked is still in the audit chain, naming the
     deployment it replaced -- the telemetry event alone is retention-trimmed."""
-    from control_plane.serving.gateway.authz import AuthStores
+    from backend.serving.gateway.authz import AuthStores
 
     monkeypatch.setattr(restart_module, "RESTART_BACKOFF_S", FAST_BACKOFF)
     ctx, deployments = build_ctx()

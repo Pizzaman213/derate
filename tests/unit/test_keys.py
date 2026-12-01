@@ -1,4 +1,4 @@
-"""control_plane/access/keys: the key format, and KeyService against a real keys.db."""
+"""derate/core/backend/access/keys: the key format, and KeyService against a real keys.db."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import string
 
 import pytest
 
-from control_plane.contracts.auth import (
+from backend.contracts.auth import (
     KEY_EXPIRY_DAYS,
     KEY_ID_LEN,
     AllowlistExceedsOrg,
@@ -20,9 +20,9 @@ from control_plane.contracts.auth import (
     KeyStatus,
     LimitExceedsOrg,
 )
-from control_plane.contracts.routing import RoutingPolicy
-from control_plane.access.keys import KeyService
-from control_plane.access.keys import format as kf
+from backend.contracts.routing import RoutingPolicy
+from backend.access.keys import KeyService
+from backend.access.keys import format as kf
 
 DAY = 86400.0
 T0 = 1_800_000_000.0

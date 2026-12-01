@@ -25,7 +25,7 @@
 
 set -eu
 
-# The dev package. install.sh defaults to node:latest and control_plane/
+# The dev package. install.sh defaults to node:latest and derate/core/backend/
 # envspec.py declares that as DERATE_IMAGE's default, which stays true: this is
 # a different default for this entry point, not a change to that one.
 IMAGE_DEFAULT="ghcr.io/pizzaman213/derate/node-dev:latest"

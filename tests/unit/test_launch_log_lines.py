@@ -16,8 +16,8 @@ from unittest import mock
 
 import pytest
 
-from control_plane.contracts import DeploymentState as S
-from control_plane.models.deploy.sparkrun import SparkrunAdapter
+from backend.contracts import DeploymentState as S
+from backend.models.deploy.sparkrun import SparkrunAdapter
 from tests import fixtures as fx
 from tests.unit.test_deploy import FakeProbe, FakeRegistry, make_manager, wait_for
 
@@ -110,7 +110,7 @@ def test_a_failed_launchs_kept_output_is_its_lines_not_its_frames():
     """`last_error` keeps the launcher's whole output. With the byte bar on, a
     download is ~10 frames a second; the evidence is the lines, the newest
     frame of each bar, and the error -- nothing in between, no escapes."""
-    from control_plane.models.deploy.progress import collapse_frames
+    from backend.models.deploy.progress import collapse_frames
 
     error = "Error: No space left on device"
     kept = collapse_frames("\r\n".join(["[2/6] Building image", *HF_FRAMES * 50, error]))
@@ -152,7 +152,7 @@ def test_a_line_printed_onto_a_bars_last_frame_stays_its_own_line(tmp_path):
 def test_a_second_download_does_not_overwrite_the_first_ones_totals():
     """A target and its speculative head download back to back under the same
     bar names, with nothing printed between at sparkrun's default verbosity."""
-    from control_plane.models.deploy.progress import collapse_frames
+    from backend.models.deploy.progress import collapse_frames
 
     # Captured: the byte bar always ENDS past its total with the percent
     # dropped (gzip-served files add bytes and no total) -- never on `100%|`.
@@ -180,7 +180,7 @@ def test_a_second_download_does_not_overwrite_the_first_ones_totals():
 def test_a_bar_rounding_to_100_percent_is_still_one_line():
     """tqdm prints `100%|` from 99.5%, and the byte bar's total grows as files
     start, so `100%` mid-download is common; only a RESTARTED clock is a new bar."""
-    from control_plane.models.deploy.progress import collapse_frames
+    from backend.models.deploy.progress import collapse_frames
 
     kept = collapse_frames(
         "\n".join(

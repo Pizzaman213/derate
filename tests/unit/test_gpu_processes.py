@@ -23,14 +23,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.contracts import DeploymentState, DeviceClass, GpuProcess, NodeProfile
-from control_plane.serving.gateway import gpu_procs
-from control_plane.core.procmatch import matches_deployment, port_in
-from control_plane.cluster.registry import procs
-from control_plane.cluster.registry.agent import NodeAgent, create_agent_app
-from control_plane.cluster.registry.serde import processes_to_dict
-from control_plane.cluster.registry.identity import agent_token
-from control_plane.cluster.registry.telemetry import read_gpu_processes
+from backend.contracts import DeploymentState, DeviceClass, GpuProcess, NodeProfile
+from backend.serving.gateway import gpu_procs
+from backend.core.procmatch import matches_deployment, port_in
+from backend.cluster.registry import procs
+from backend.cluster.registry.agent import NodeAgent, create_agent_app
+from backend.cluster.registry.serde import processes_to_dict
+from backend.cluster.registry.identity import agent_token
+from backend.cluster.registry.telemetry import read_gpu_processes
 
 GIB = 1024**3
 # The coordinator never shows an agent the cluster token: each node gets its
@@ -84,7 +84,7 @@ def test_unreadable_nvidia_smi_is_none_not_empty(monkeypatch):
     async def broken(*a, **k):
         return None
 
-    monkeypatch.setattr("control_plane.cluster.registry.telemetry.run_nvidia_smi_async", broken)
+    monkeypatch.setattr("backend.cluster.registry.telemetry.run_nvidia_smi_async", broken)
     assert asyncio.run(read_gpu_processes()) is None
 
 
@@ -118,7 +118,7 @@ def test_ppid_survives_a_process_name_containing_spaces_and_parens(tmp_path):
     most worth looking at."""
     fake = tmp_path / "stat"
     fake.write_text("77 (weird ) name) S 42 77 77 0 -1 4194304 1 0\n")
-    import control_plane.cluster.registry.procs as m
+    import backend.cluster.registry.procs as m
 
     original = m.Path
     try:
@@ -276,7 +276,7 @@ def test_processes_route_serves_the_annotated_shape(monkeypatch):
     async def one(*a, **k):
         return [GpuProcess(7, "llama-server", "llama-server -m x", "connor", 72 * GIB)]
 
-    monkeypatch.setattr("control_plane.cluster.registry.agent.read_gpu_processes", one)
+    monkeypatch.setattr("backend.cluster.registry.agent.read_gpu_processes", one)
     client = TestClient(create_agent_app(NodeAgent(profile(), token="t")))
     body = client.get("/agent/processes", headers={"X-Derate-Token": "t"}).json()
     assert body["available"] is True
@@ -291,7 +291,7 @@ def test_the_read_routes_that_leak_or_ack_need_the_agent_token(monkeypatch, path
     async def none(*a, **k):
         return []
 
-    monkeypatch.setattr("control_plane.cluster.registry.agent.read_gpu_processes", none)
+    monkeypatch.setattr("backend.cluster.registry.agent.read_gpu_processes", none)
     client = TestClient(create_agent_app(NodeAgent(profile(), token="right")))
     assert client.get(path).status_code == 403
     assert client.get(path, headers={"X-Derate-Token": "wrong"}).status_code == 403
@@ -310,7 +310,7 @@ def test_an_uncredentialed_read_cannot_ack_the_journal_away(tmp_path):
     """Reading after `since` is the ack that lets the node trim below it. A
     bare caller asking past the head must not advance that mark, or the next
     trim erases every row the coordinator has not collected yet."""
-    from control_plane.cluster.telemetry.journal import Journal
+    from backend.cluster.telemetry.journal import Journal
 
     journal = Journal(tmp_path / "j.db", node_id="spark-01")
     journal.start()
@@ -480,7 +480,7 @@ class FakeAgent:
 def _gateway(agent_url, deployments, handles=None):
     """A gateway whose registry points at a real HTTP agent."""
     from tests.unit.test_gateway import FakeDeployments, FakeRegistry, build_deps
-    from control_plane.serving.gateway.app import create_app
+    from backend.serving.gateway.app import create_app
 
     class Reg(FakeRegistry):
         def agent_url(self, node_id):
@@ -600,7 +600,7 @@ def _agent_backed_manager(tmp_path, agent):
         def check_job(self, cluster_id, *, hosts=None, timeout=60.0):
             return {"running": bool(agent.processes), "cluster_id": cluster_id}
 
-    from control_plane.models.deploy.manager import DeploymentManager
+    from backend.models.deploy.manager import DeploymentManager
 
     adapter = StubbornAdapter(registry, recipe_dir=tmp_path / "recipes")
     return DeploymentManager(
@@ -618,7 +618,7 @@ def _agent_backed_manager(tmp_path, agent):
 def test_a_stop_sparkrun_will_not_confirm_is_killed_on_its_nodes(tmp_path):
     """Today's behaviour was to give up and record the orphan. The workload
     then holds the pool forever and the fit gate plans around it."""
-    from control_plane.models.deploy import events as ev
+    from backend.models.deploy import events as ev
     from tests.unit import test_deploy as td
 
     with FakeAgent([]) as agent:

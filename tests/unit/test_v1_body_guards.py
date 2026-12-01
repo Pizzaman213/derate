@@ -16,7 +16,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.serving.gateway import create_app, openai_api
+from backend.serving.gateway import create_app, openai_api
 from tests.unit.conftest import BOOT_PASSWORD, credentials
 from tests.unit.test_gateway import (
     FakeBackend,

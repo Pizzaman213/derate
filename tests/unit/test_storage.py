@@ -16,11 +16,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.contracts import DeviceClass, NodeProfile
-from control_plane.core.paths import default_data_dir
-from control_plane.cluster.registry import storage
-from control_plane.cluster.registry.agent import NodeAgent, create_agent_app
-from control_plane.cluster.registry.serde import storage_to_dict
+from backend.contracts import DeviceClass, NodeProfile
+from backend.core.paths import default_data_dir
+from backend.cluster.registry import storage
+from backend.cluster.registry.agent import NodeAgent, create_agent_app
+from backend.cluster.registry.serde import storage_to_dict
 
 def profile(node_id="spark-01"):
     return NodeProfile(
@@ -244,7 +244,7 @@ def test_a_probe_that_raises_degrades_rather_than_500ing(tmp_path, monkeypatch):
 def test_the_agent_defaults_its_root_from_the_environment(monkeypatch, tmp_path):
     """The same env var every other component reads, with the same fallback.
 
-    The fallback is now shared rather than re-typed: control_plane.core.paths picks
+    The fallback is now shared rather than re-typed: backend.core.paths picks
     /data when it is real and writable -- the container -- and this platform's
     application-state directory otherwise. Asserting the literal "/data" here
     would pass only on a machine that has one, which is the assumption the
@@ -262,14 +262,14 @@ def test_the_agent_defaults_its_root_from_the_environment(monkeypatch, tmp_path)
 
 
 def _gateway_client():
-    from control_plane.serving.gateway.app import create_app
-    from control_plane.serving.gateway.deps import GatewayDeps
+    from backend.serving.gateway.app import create_app
+    from backend.serving.gateway.deps import GatewayDeps
 
     return TestClient(create_app(GatewayDeps()))
 
 
 def test_storage_answers_with_retention_from_the_module_that_enforces_it():
-    from control_plane.cluster.telemetry import config as tconfig
+    from backend.cluster.telemetry import config as tconfig
 
     res = _gateway_client().get("/api/storage")
 
@@ -305,9 +305,9 @@ def test_clearing_a_cache_that_does_not_exist_is_a_sentence_not_a_traceback():
 
 
 def test_clearing_a_real_cache_reports_what_it_freed(tmp_path):
-    from control_plane.serving.gateway.app import create_app
-    from control_plane.serving.gateway.deps import GatewayDeps
-    from control_plane.models.resolver.cache import ShapeCache
+    from backend.serving.gateway.app import create_app
+    from backend.serving.gateway.deps import GatewayDeps
+    from backend.models.resolver.cache import ShapeCache
 
     cache = ShapeCache(directory=tmp_path)
     (tmp_path / "a.json").write_bytes(b"x" * 4096)
@@ -336,8 +336,8 @@ def test_a_node_on_an_older_build_says_so_rather_than_echoing_a_404():
     """
     import httpx
 
-    from control_plane.serving.gateway.app import create_app
-    from control_plane.serving.gateway.deps import GatewayDeps
+    from backend.serving.gateway.app import create_app
+    from backend.serving.gateway.deps import GatewayDeps
 
     class _Registry:
         def list_nodes(self):

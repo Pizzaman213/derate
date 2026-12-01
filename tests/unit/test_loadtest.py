@@ -1,7 +1,7 @@
 """The load tester's own gates.
 
 `loadtest.py` is a client of the published API and imports nothing from
-control_plane, so nothing in the suite would otherwise touch it. What is
+backend, so nothing in the suite would otherwise touch it. What is
 pinned here is the handful of things that are wrong silently: a paced run that
 sends one request and stops, a prompt a prefix cache can answer, a rung that
 blames the target for the harness's own stall, and the classification that
@@ -544,7 +544,7 @@ def test_hammer_pins_the_router_off_its_rotation_by_default():
 
 def gateway_transport():
     """A real gateway app, reachable over ASGI rather than a socket."""
-    from control_plane.serving.gateway.app import create_app
+    from backend.serving.gateway.app import create_app
 
     from tests.unit.test_gateway import build_deps, two_unequal_replicas
 

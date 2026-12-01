@@ -1,7 +1,7 @@
 """Every route the gateway answers is gated, read from the sets, never narrowed.
 
 The route lists are ``.omp/work/auth-keys/sets/{v1,api}_routes.json``,
-derived from ``control_plane/contracts/routes.json`` (the generator walks the
+derived from ``derate/core/backend/contracts/routes.json`` (the generator walks the
 real app), and ``setup_routes.json`` names the open ones and why. A route added
 to the gateway lands in those files on the next regenerate and is covered here
 without anyone editing this file -- which is the point: a hand-kept list stops
@@ -20,8 +20,8 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from control_plane.contracts.routes import _collect as collect_routes
-from control_plane.serving.gateway import create_app
+from backend.contracts.routes import _collect as collect_routes
+from backend.serving.gateway import create_app
 
 pytestmark = pytest.mark.raw_http
 

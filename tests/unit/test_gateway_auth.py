@@ -15,9 +15,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.contracts import RoutingPolicy
-from control_plane.contracts.auth import SESSION_MAX_S
-from control_plane.serving.gateway import create_app
+from backend.contracts import RoutingPolicy
+from backend.contracts.auth import SESSION_MAX_S
+from backend.serving.gateway import create_app
 from tests.unit.test_gateway import (
     SECRET_KEY,
     FakeDeployments,
@@ -478,7 +478,7 @@ def test_a_stale_key_does_not_lock_the_other_keys_on_its_address_out(gw):
     one worker still holding a disabled or rotated key locked every other
     service behind the same NAT or /64 out with 429s. It is the stale key that
     is throttled now, not its neighbours."""
-    from control_plane.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN
+    from backend.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN
 
     a, b = gw.mint(name="stale"), gw.mint(name="neighbour")
     r = gw.client.post(f"/api/keys/{a['key']['key_id']}/disable", json={"reason": "rotated"}, headers=gw.cookie)
@@ -561,8 +561,8 @@ def test_usage_and_requests_answer_csv(gw):
 
 
 def test_requests_provider_filter_applies_to_json_and_csv(gw, tmp_path):
-    from control_plane.cluster.telemetry.archive import Archive
-    from control_plane.cluster.telemetry.records import REQUEST_RECORD_FIELDS
+    from backend.cluster.telemetry.archive import Archive
+    from backend.cluster.telemetry.records import REQUEST_RECORD_FIELDS
     from tests.unit.test_telemetry_keys import T0, _provider_history_fixture
 
     arc = Archive(tmp_path / "provider-history.db")
@@ -599,7 +599,7 @@ def test_requests_provider_filter_applies_to_json_and_csv(gw, tmp_path):
 
 
 def test_spec_decode_counters_are_attributed_after_settle(gw):
-    from control_plane.cluster.telemetry.engine_metrics import SpecSample
+    from backend.cluster.telemetry.engine_metrics import SpecSample
 
     class Poller:
         async def attribute_when_ready(self, deployment_id, start, end, alone):
@@ -674,7 +674,7 @@ def test_an_oversized_username_is_a_401_with_no_row(gw):
 
 
 def test_failures_from_one_address_slow_its_logins_down(gw, monkeypatch):
-    from control_plane.serving.gateway import auth_api
+    from backend.serving.gateway import auth_api
 
     slept: list[float] = []
 
@@ -699,8 +699,8 @@ def test_the_audit_chain_is_reported_intact(gw):
 
 
 def test_setup_still_answers_the_secret_when_its_own_sign_in_is_locked(monkeypatch):
-    from control_plane.access.auth import AuthService
-    from control_plane.contracts.auth import LoginLocked
+    from backend.access.auth import AuthService
+    from backend.contracts.auth import LoginLocked
 
     def locked(self, *args, **kwargs):
         raise LoginLocked(30)

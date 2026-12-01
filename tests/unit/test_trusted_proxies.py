@@ -8,8 +8,8 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.serving.gateway import create_app
-from control_plane.serving.gateway.settings import trusted_proxies, uvicorn_proxy_kwargs
+from backend.serving.gateway import create_app
+from backend.serving.gateway.settings import trusted_proxies, uvicorn_proxy_kwargs
 
 pytestmark = pytest.mark.raw_http
 
@@ -51,16 +51,16 @@ def test_valid_entries_pass():
     ],
 )
 def test_forwarded_client_walks_right_to_left(peer, xff, expected):
-    from control_plane.serving.gateway.authz import forwarded_client
-    from control_plane.serving.gateway.settings import GatewaySettings
+    from backend.serving.gateway.authz import forwarded_client
+    from backend.serving.gateway.settings import GatewaySettings
 
     nets = GatewaySettings(trusted_proxies=("10.0.0.0/8", "127.0.0.0/8")).trusted_networks
     assert forwarded_client(peer, xff, nets) == expected
 
 
 def test_a_loopback_hop_from_a_lan_peer_is_not_believed():
-    from control_plane.serving.gateway.authz import forwarded_client
-    from control_plane.serving.gateway.settings import GatewaySettings
+    from backend.serving.gateway.authz import forwarded_client
+    from backend.serving.gateway.settings import GatewaySettings
 
     nets = GatewaySettings(trusted_proxies=("10.0.0.0/8",)).trusted_networks
     assert forwarded_client("10.0.0.5", "127.0.0.1, 10.0.0.7", nets) == "10.0.0.5"
