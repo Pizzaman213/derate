@@ -282,10 +282,7 @@ class Mapped:
     qk_rope_head_dim: int | None = None
     v_head_dim: int | None = None
 
-    # Linear-attention (Gated DeltaNet) layers, the hybrid layout Qwen3-Next,
-    # Qwen3.5 and Qwen3.8 share: `layer_types` names them, and their
-    # projections are sized by their own head counts rather than the
-    # attention ones. 0 everywhere else.
+    # Gated DeltaNet layers (Qwen3-Next, 3.5, 3.8), sized by their own heads.
     linear_attention_layers: int = 0
     linear_num_key_heads: int = 0
     linear_key_head_dim: int = 0
@@ -293,22 +290,15 @@ class Mapped:
     linear_value_head_dim: int = 0
     linear_conv_kernel_dim: int = 0
 
-    #: A hashed n-gram embedding table (Qwen3.8's per-layer embedding,
-    #: `ngram_vocab_size_base` rows of `ple_embed_dim`). It is memory like any
-    #: weight and a LOOKUP like `embed_tokens`: a token reads a handful of
-    #: rows, never the matrix. On `Qwen/Qwen3.8-Flash-Next` it is 51.2B of the
-    #: checkpoint's 180B parameters, so leaving it out halves the memory and
-    #: counting it as read per token quadruples the decode cost.
+    #: Qwen3.8's hashed n-gram table: memory like any weight, a LOOKUP like
+    #: `embed_tokens`. 51.2B of Qwen3.8-Flash-Next's 180B parameters.
     ngram_embedding_params: int = 0
 
     # Extras
     num_nextn_predict_layers: int = 0
-    #: Whether the MTP module carries its own embedding and output head. True
-    #: is DeepSeek's layout and the default; Qwen3.8 says
-    #: `mtp_use_dedicated_embeddings: false` and shares the model's.
+    #: Whether MTP carries its own embedding and head (DeepSeek; Qwen3.8 does not).
     mtp_dedicated_embeddings: bool = True
-    #: The config key that declared the MTP module, so the option on screen
-    #: names the key the checkpoint actually has.
+    #: The config key that declared the MTP module, for the option on screen.
     mtp_declared_by: str = ""
     # DeepSeek-V4's own speculator, which is not the MTP module above and does
     # not replace it -- deepseek-v4-flash declares both. Read here rather than
@@ -511,10 +501,8 @@ def map_config(config: dict[str, Any]) -> Mapped:
     if any(tag in act for tag in _GATED_ACTS):
         gated = True
 
-    # DeepSeek's spelling, then the Qwen hybrid one. `Qwen/Qwen3.8-Flash-Next`
-    # declares `mtp_num_hidden_layers: 1` and ships the module in the same
-    # shards (2.6B parameters under `mtp.*`), and the pinned image registers
-    # `Qwen4ExpMTP` to load it.
+    # DeepSeek's spelling, then Qwen's: Qwen3.8-Flash-Next declares
+    # `mtp_num_hidden_layers: 1` and the pinned image loads it as Qwen4ExpMTP.
     mtp_key = next(
         (k for k in ("num_nextn_predict_layers", "mtp_num_hidden_layers") if _int(cfg.get(k))),
         "",
