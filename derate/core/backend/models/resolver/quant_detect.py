@@ -239,13 +239,16 @@ def _modelopt_mixed(qc: dict[str, Any], warnings: list[str]) -> str | None:
     if len(counts) > 1:
         mix = ", ".join(f"{n} {k}" for k, n in sorted(counts.items(), key=lambda kv: -kv[1]))
         warnings.append(
-            f"ModelOpt mixed precision ({mix} layers); charged as {key}, with the "
-            "measured shard bytes covering the wider layers"
+            f"ModelOpt mixed precision ({mix} layers); charged as {key}, the "
+            "scheme most layers use, with the measured shard bytes carrying the "
+            "others at their real width"
         )
     return key
 
 
-def _from_hf_quant_config(data: dict[str, Any]) -> str | None:
+def _from_hf_quant_config(
+    data: dict[str, Any], warnings: list[str] | None = None
+) -> str | None:
     """Read the ModelOpt sidecar ``hf_quant_config.json``."""
     quant = data.get("quantization")
     if not isinstance(quant, dict):
@@ -253,6 +256,10 @@ def _from_hf_quant_config(data: dict[str, Any]) -> str | None:
     algo = str(quant.get("quant_algo") or "").lower()
     if not algo:
         return None
+    if algo == "mixed_precision":
+        # The sidecar spells it the same way config.json does, with the same
+        # `quantized_layers` map; nvidia's Qwen3.8 build ships both.
+        return _modelopt_mixed(quant, warnings if warnings is not None else [])
     if "nvfp4" in algo:
         return "nvfp4"
     if "mxfp4" in algo:
@@ -288,7 +295,7 @@ def detect(
             return key, QuantSource.QUANT_CONFIG, warnings
 
     if hf_quant_config:
-        key = _from_hf_quant_config(hf_quant_config)
+        key = _from_hf_quant_config(hf_quant_config, warnings)
         if key:
             return key, QuantSource.HF_QUANT_CONFIG, warnings
 

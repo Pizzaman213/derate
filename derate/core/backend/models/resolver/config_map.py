@@ -307,6 +307,9 @@ class Mapped:
     #: is DeepSeek's layout and the default; Qwen3.8 says
     #: `mtp_use_dedicated_embeddings: false` and shares the model's.
     mtp_dedicated_embeddings: bool = True
+    #: The config key that declared the MTP module, so the option on screen
+    #: names the key the checkpoint actually has.
+    mtp_declared_by: str = ""
     # DeepSeek-V4's own speculator, which is not the MTP module above and does
     # not replace it -- deepseek-v4-flash declares both. Read here rather than
     # inferred from the architecture name for the same reason every other field
@@ -508,6 +511,15 @@ def map_config(config: dict[str, Any]) -> Mapped:
     if any(tag in act for tag in _GATED_ACTS):
         gated = True
 
+    # DeepSeek's spelling, then the Qwen hybrid one. `Qwen/Qwen3.8-Flash-Next`
+    # declares `mtp_num_hidden_layers: 1` and ships the module in the same
+    # shards (2.6B parameters under `mtp.*`), and the pinned image registers
+    # `Qwen4ExpMTP` to load it.
+    mtp_key = next(
+        (k for k in ("num_nextn_predict_layers", "mtp_num_hidden_layers") if _int(cfg.get(k))),
+        "",
+    )
+
     mapped = Mapped(
         num_layers=num_layers,
         hidden_size=hidden_size,
@@ -541,15 +553,8 @@ def map_config(config: dict[str, Any]) -> Mapped:
         model_type=model_type,
         target_model_type=target_model_type,
         architectures=arch_names,
-        # DeepSeek's spelling, then the Qwen hybrid one. `Qwen/Qwen3.8-Flash-Next`
-        # declares `mtp_num_hidden_layers: 1` and ships the module in the same
-        # shards (2.6B parameters under `mtp.*`), and the pinned image
-        # registers `Qwen4ExpMTP` to load it.
-        num_nextn_predict_layers=(
-            _int(cfg.get("num_nextn_predict_layers"))
-            or _int(cfg.get("mtp_num_hidden_layers"))
-            or 0
-        ),
+        num_nextn_predict_layers=(_int(cfg.get(mtp_key)) or 0) if mtp_key else 0,
+        mtp_declared_by=mtp_key,
         mtp_dedicated_embeddings=cfg.get("mtp_use_dedicated_embeddings") is not False,
         draft_vocab_size=_int(cfg.get("draft_vocab_size")) or 0,
         dspark_block_size=_int(cfg.get("dspark_block_size")) or 0,
@@ -579,17 +584,21 @@ def _map_linear_attention(cfg: dict[str, Any], m: Mapped) -> None:
     layer_types = cfg.get("layer_types")
     if not isinstance(layer_types, list):
         return
-    linear = sum(1 for t in layer_types if "linear" in str(t).lower())
+    _, linear = _layer_kinds(layer_types)
     key_heads = _int(cfg.get("linear_num_key_heads"))
     value_heads = _int(cfg.get("linear_num_value_heads"))
-    if not linear or not key_heads or not value_heads:
+    if not linear or not key_heads or not value_heads or min(key_heads, value_heads) < 0:
         return
     m.linear_attention_layers = linear
     m.linear_num_key_heads = key_heads
     m.linear_num_value_heads = value_heads
-    m.linear_key_head_dim = _int(cfg.get("linear_key_head_dim")) or 128
-    m.linear_value_head_dim = _int(cfg.get("linear_value_head_dim")) or 128
-    m.linear_conv_kernel_dim = _int(cfg.get("linear_conv_kernel_dim")) or 4
+    def positive(key: str, default: int) -> int:
+        value = _int(cfg.get(key))
+        return value if value and value > 0 else default
+
+    m.linear_key_head_dim = positive("linear_key_head_dim", 128)
+    m.linear_value_head_dim = positive("linear_value_head_dim", 128)
+    m.linear_conv_kernel_dim = positive("linear_conv_kernel_dim", 4)
 
 
 def _map_ngram_embedding(cfg: dict[str, Any], m: Mapped) -> None:
@@ -603,7 +612,7 @@ def _map_ngram_embedding(cfg: dict[str, Any], m: Mapped) -> None:
     """
     rows = _int(cfg.get("ngram_vocab_size_base"))
     width = _int(cfg.get("ple_embed_dim"))
-    if not rows or not width:
+    if not rows or not width or rows < 0 or width < 0:
         return
     multiple = _int(cfg.get("make_ngram_vocab_size_divisible_by")) or 1
     rows = -(-rows // multiple) * multiple
@@ -676,6 +685,20 @@ def _map_moe(cfg: dict[str, Any], m: Mapped) -> None:
     m.moe_layer_indices = tuple(indices)
 
 
+def _layer_kinds(layer_types: list[Any]) -> tuple[int, int]:
+    """``(full attention, linear attention)`` counts from a ``layer_types`` list.
+
+    The one reading of the list: the KV side (`_map_sliding_window`) and the
+    parameter side (`_map_linear_attention`) must agree on what a linear
+    layer is, or the cache and the weights describe two different models.
+    """
+    kinds = [str(t).lower() for t in layer_types]
+    return (
+        sum(1 for t in kinds if "full" in t),
+        sum(1 for t in kinds if "linear" in t),
+    )
+
+
 def _map_sliding_window(cfg: dict[str, Any], m: Mapped) -> None:
     """Sliding window size and how many layers still cache the full context.
 
@@ -687,21 +710,25 @@ def _map_sliding_window(cfg: dict[str, Any], m: Mapped) -> None:
 
     # An explicit per-layer list is the only unambiguous source; use it first.
     if isinstance(layer_types, list) and layer_types:
-        full = sum(1 for t in layer_types if "full" in str(t).lower())
+        full, linear = _layer_kinds(layer_types)
         if full != len(layer_types):
             m.sliding_window = window
             m.layers_with_full_attention = full
             if window is None:
                 m.sliding_window = 4096
-                others = [t for t in layer_types if "full" not in str(t).lower()]
-                if all("linear" in str(t).lower() for t in others):
+                if linear == len(layer_types) - full:
                     # Gated DeltaNet keeps a fixed-size recurrent state, not a
-                    # cache that grows with the context; charging it as a
-                    # window bounds it from above and says so.
+                    # cache that grows with the context. A 4096-token window is
+                    # a stand-in, and only an upper bound from a few thousand
+                    # tokens of context up: Qwen3.8's fp32 state is 115.5 MB a
+                    # sequence against 151 MB charged at 4096 tokens of fp8,
+                    # but 75.5 MB at a 2048-token context.
                     m.warnings.append(
-                        f"{len(others)} of {len(layer_types)} layers are linear "
+                        f"{linear} of {len(layer_types)} layers are linear "
                         "attention, which keeps a fixed-size state rather than a "
-                        "cache; charged as a 4096-token window, which over-states it"
+                        "cache; charged as a 4096-token window, which covers that "
+                        "state at contexts of a few thousand tokens and up but "
+                        "not below"
                     )
                 else:
                     m.warnings.append(

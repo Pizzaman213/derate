@@ -49,29 +49,19 @@ from backend.models.resolver.quant_detect import UnknownQuantization
 from backend.models.resolver.support import build_verdict, modality_for, sharding_notes
 from backend.models.resolver.types import ParamSource, QuantSource, SupportLevel
 from tests.fixtures import DEEPSEEK_V3, GB10_PROFILES, GPT_OSS_120B, LLAMA_3_3_70B, WS_3090
-
-DATA = Path(__file__).resolve().parents[1] / "resolver_data"
-
-
-def load_config(name: str) -> dict:
-    return json.loads((DATA / f"{name}.config.json").read_text())
-
+from tests.unit.resolver_fixtures import (  # noqa: F401 -- `resolver` is a fixture
+    DATA,
+    WeightIndexHarness,
+    load_config,
+    offline,
+    resolver,
+)
 
 @pytest.fixture(autouse=True)
 def _model_dirs(tmp_path_factory, monkeypatch):
     """Local models are confined to allowed roots (R3); pytest's temp tree is
     one here, so the local-directory and local-GGUF tests read their fixtures."""
     monkeypatch.setenv("DERATE_MODEL_DIRS", str(tmp_path_factory.getbasetemp()))
-
-
-@pytest.fixture
-def resolver(tmp_path) -> ModelResolver:
-    """A resolver with a cache of its own, so tests never share state."""
-    return ModelResolver(cache=ShapeCache(directory=tmp_path / "cache"))
-
-
-def offline(resolver: ModelResolver, name: str, model_id: str, **kwargs):
-    return resolver.resolve_config(load_config(name), model_id, **kwargs)
 
 
 # --------------------------------------------------------------------------
@@ -1005,44 +995,8 @@ class TestGGUFResolveFullRouting:
         assert client.calls == calls_after_warm
 
 
-class TestWeightIndexArbitration:
+class TestWeightIndexArbitration(WeightIndexHarness):
     """When the hub's tally and the config disagree, the bytes decide."""
-
-    class FakeClient:
-        def __init__(self, config: dict, info):
-            self._config = config
-            self._info = info
-
-        def model_info(self, model_id, revision="main"):
-            return self._info
-
-        def config(self, model_id, revision="main"):
-            return self._config
-
-        def file_json(self, model_id, filename, revision="main"):
-            return None
-
-    def _info(self, model_id: str, tally: int | None, files: dict[str, int]):
-        from backend.models.resolver.hf import ModelInfo
-
-        return ModelInfo(
-            model_id=model_id,
-            sha="a" * 40,
-            siblings=tuple(files),
-            safetensors={"total": tally} if tally else None,
-            gguf=None,
-            tags=(),
-            file_sizes=files,
-        )
-
-    def _resolve(self, tmp_path, name, model_id, tally, files, dtype=None):
-        config = load_config(name)
-        info = self._info(model_id, tally, files)
-        resolver = ModelResolver(
-            client=self.FakeClient(config, info),
-            cache=ShapeCache(directory=tmp_path / "cache"),
-        )
-        return resolver.resolve_full(model_id, dtype)
 
     def test_duplicate_full_copies_are_not_double_counted(self, tmp_path):
         """Mistral ships consolidated.safetensors beside the sharded copy."""

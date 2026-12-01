@@ -188,7 +188,7 @@ def detect(
                 draft_params=breakdown.mtp,
                 draft_bytes=draft_bytes,
                 source="checkpoint",
-                declared_by="num_nextn_predict_layers",
+                declared_by=mapped.mtp_declared_by or "num_nextn_predict_layers",
                 note=(
                     f"the checkpoint carries a {breakdown.mtp / 1e9:.1f}B-parameter "
                     f"multi-token-prediction module that no runtime loads unless "

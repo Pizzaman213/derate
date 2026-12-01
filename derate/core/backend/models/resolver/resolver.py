@@ -353,6 +353,22 @@ class ModelResolver:
             ) from exc
         warnings.extend(mapped.warnings)
 
+        weight_map = self._weight_map(info, revision)
+        if (
+            mapped.mtp_declared_by == "mtp_num_hidden_layers"
+            and weight_map is not None
+            and not any(name.startswith("mtp.") or ".mtp." in name for name in weight_map)
+        ):
+            # Fine-tunes saved through transformers drop the module and keep
+            # the key: microsoft/Fara1.5-9B declares one MTP layer over an
+            # index with no `mtp.*` tensor. Charging it would shave real
+            # weights off the bill and offer a draft that does not exist.
+            mapped.num_nextn_predict_layers = 0
+            warnings.append(
+                "config declares mtp_num_hidden_layers but the weight index holds "
+                "no mtp.* tensors, so this checkpoint carries no MTP module"
+            )
+
         remote_code = _remote_code_sources(config, info, files)
         if remote_code:
             warnings.append(
@@ -381,7 +397,7 @@ class ModelResolver:
         warnings.extend(accounting.warnings)
 
         if weight_bytes is None and info is not None:
-            weight_bytes = _shard_bytes(info)
+            weight_bytes = _indexed_bytes(info, weight_map) or _shard_bytes(info)
         if weight_bytes and breakdown.mtp and accounting.total_params:
             # The shards on disk include the MTP module we just excluded from
             # the parameter count. Charge bytes for what a runtime loads.
@@ -429,6 +445,25 @@ class ModelResolver:
             resolved_at=time.time(),
             remote_code=bool(remote_code),
         )
+
+    def _weight_map(self, info: ModelInfo | None, revision: str) -> dict[str, str] | None:
+        """``model.safetensors.index.json``'s tensor -> file map, or ``None``.
+
+        The index is the runtime's own list of what to open, so it answers
+        both "which root files are the checkpoint" and "is this tensor
+        there" without guessing from file names.
+        """
+        index = "model.safetensors.index.json"
+        if info is None or not info.has_file(index):
+            return None
+        try:
+            data = self.client.file_json(info.model_id, index, revision=revision)
+        except ResolverError:
+            return None
+        weight_map = data.get("weight_map") if isinstance(data, dict) else None
+        if not isinstance(weight_map, dict) or not weight_map:
+            return None
+        return {str(k): str(v) for k, v in weight_map.items()}
 
     def _detect_quant(
         self,
@@ -1241,6 +1276,16 @@ class ModelResolver:
 # ---- helpers -------------------------------------------------------------
 
 
+def _indexed_bytes(info: ModelInfo, weight_map: dict[str, str] | None) -> int | None:
+    """Bytes of exactly the files the weight index names, when every one is sized."""
+    if not weight_map:
+        return None
+    files = set(weight_map.values())
+    if not files <= set(info.file_sizes):
+        return None
+    return sum(info.file_sizes[name] for name in files) or None
+
+
 def _shard_bytes(info: ModelInfo) -> int | None:
     return info.shard_bytes()
 
@@ -1254,10 +1299,7 @@ def _count_local_shards(path: Path) -> tuple[int | None, int | None]:
     """
     # The same files a hub repo is measured by, so a local copy of one cannot
     # count Mistral's consolidated duplicate the hub path leaves out.
-    shards = [
-        path / name
-        for name in loaded_shards({p.name: 0 for p in path.glob("*.safetensors")})
-    ]
+    shards = [path / name for name in loaded_shards(p.name for p in path.glob("*.safetensors"))]
     if not shards:
         return None, None
     params = 0

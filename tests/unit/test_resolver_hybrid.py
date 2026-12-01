@@ -1,8 +1,8 @@
 """Qwen3.8-Flash-Next's hybrid checkpoint, and the shard layout it ships in.
 
-Split from test_resolver.py, which is at its line budget. The fixtures are
-the same ones: `offline` resolves a corpus config with no hub behind it, and
-`_resolve` puts a fake weight index in front of one.
+Split from test_resolver.py, which is at its line budget. The fixtures come
+from resolver_fixtures: `offline` resolves a corpus config with no hub behind
+it, and `WeightIndexHarness._resolve` puts a fake weight index in front of one.
 """
 
 from __future__ import annotations
@@ -10,20 +10,16 @@ from __future__ import annotations
 import pytest
 
 from backend.models.resolver.types import QuantSource
-from tests.unit.test_resolver import (  # noqa: F401 -- `resolver` is a fixture
-    TestWeightIndexArbitration as _Arbitration,
+from tests.unit.resolver_fixtures import (  # noqa: F401 -- `resolver` is a fixture
+    WeightIndexHarness,
     load_config,
     offline,
     resolver,
 )
 
 
-class TestShardLayout:
+class TestShardLayout(WeightIndexHarness):
     """Which root files a runtime loads: all of them, less Mistral's duplicate."""
-
-    FakeClient = _Arbitration.FakeClient
-    _info = _Arbitration._info
-    _resolve = _Arbitration._resolve
 
     def test_experts_in_their_own_files_are_counted(self, tmp_path):
         """RadixArk names its expert shards `layer-*`, not `model-*`.
@@ -54,6 +50,35 @@ class TestShardLayout:
         )
         assert res.weight_bytes == 14_496_078_512
 
+
+    def test_the_weight_index_names_the_files(self, tmp_path):
+        """gemma-2-2b-it keeps a whole duplicate beside its model-* set."""
+        files = {
+            "gemma-2-2b-it.safetensors": 5_228_717_488,
+            "model-00001-of-00002.safetensors": 4_988_025_760,
+            "model-00002-of-00002.safetensors": 240_691_728,
+        }
+        weight_map = {
+            "model.embed_tokens.weight": "model-00001-of-00002.safetensors",
+            "model.norm.weight": "model-00002-of-00002.safetensors",
+        }
+        res = self._resolve(
+            tmp_path, "llama-3.3-70b", "someone/gemma-like", None, files,
+            weight_map=weight_map,
+        )
+        assert res.weight_bytes == 4_988_025_760 + 240_691_728
+
+    def test_without_an_index_a_lone_duplicate_or_adapter_is_not_a_shard(self, tmp_path):
+        res = self._resolve(
+            tmp_path, "llama-3.3-70b", "someone/no-index", None,
+            {
+                "model-00001-of-00002.safetensors": 4_000,
+                "model-00002-of-00002.safetensors": 3_000,
+                "gemma-2-2b-it.safetensors": 7_000,
+                "adapter_model.safetensors": 900,
+            },
+        )
+        assert res.weight_bytes == 7_000
 
 
 class TestHybridQwen:
@@ -89,7 +114,8 @@ class TestHybridQwen:
         res = offline(resolver, "qwen3.8-flash-next-nvfp4", "Qwen/Qwen3.8-Flash-Next")
         # 2.61B in the headers; a dedicated embedding and head would add 1.27B.
         assert res.param_breakdown["mtp"] == pytest.approx(2.6e9, rel=0.05)
-        assert any(o.method.value == "mtp" for o in res.speculators)
+        mtp = [o for o in res.speculators if o.method.value == "mtp"]
+        assert mtp and mtp[0].declared_by == "mtp_num_hidden_layers"
 
     def test_modelopt_mixed_precision_is_read_per_layer(self, resolver):
         """nvidia's build declares MIXED_PRECISION; it used to fall to bf16."""
@@ -112,3 +138,42 @@ class TestHybridQwen:
         assert res.shape.dtype == "nvfp4"
         assert res.quant_source is QuantSource.QUANT_CONFIG
         assert any("mixed precision" in w for w in res.warnings)
+
+    def test_the_sidecar_declares_mixed_precision_the_same_way(self):
+        """A build that states MIXED_PRECISION only in hf_quant_config.json."""
+        from backend.models.resolver import quant_detect
+
+        config = load_config("qwen3.8-flash-next-nvfp4")
+        config.pop("quantization_config", None)
+        config.get("text_config", config).pop("quantization_config", None)
+        sidecar = {
+            "quantization": {
+                "quant_algo": "MIXED_PRECISION",
+                "quantized_layers": {
+                    "model.language_model.layers.0.mlp.experts": {"quant_algo": "NVFP4"},
+                    "model.language_model.layers.1.mlp.experts": {"quant_algo": "NVFP4"},
+                    "mtp.layers.0.mlp.experts": {"quant_algo": "FP8"},
+                },
+            }
+        }
+        key, source, warnings = quant_detect.detect(
+            config, "someone/qwen38-sidecar-only", hf_quant_config=sidecar
+        )
+        assert key == "nvfp4"
+        assert source is QuantSource.HF_QUANT_CONFIG
+        assert any("mixed precision" in w for w in warnings)
+
+    def test_a_declared_mtp_key_without_mtp_tensors_is_no_mtp(self, tmp_path):
+        """Fine-tunes keep `mtp_num_hidden_layers` and drop the module (Fara1.5-9B)."""
+        harness = TestShardLayout()
+        files = {"model-00001-of-00001.safetensors": 135_000_000_000}
+        weight_map = {"model.language_model.embed_tokens.weight": "model-00001-of-00001.safetensors"}
+        res = harness._resolve(
+            tmp_path, "qwen3.8-flash-next-nvfp4", "someone/qwen38-finetune", None,
+            files, weight_map=weight_map,
+        )
+        assert res.param_breakdown["mtp"] == 0
+        assert not any(o.method.value == "mtp" for o in res.speculators)
+        # Nothing was shaved off the measured bytes for a module that is not there.
+        assert res.weight_bytes == 135_000_000_000
+        assert any("no mtp.* tensors" in w for w in res.warnings)

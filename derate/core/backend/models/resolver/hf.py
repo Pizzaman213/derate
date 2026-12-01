@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field as dataclass_field
 from typing import Any
 from urllib.parse import quote
@@ -99,27 +100,38 @@ class ModelInfo:
         return None
 
 
-def loaded_shards(file_sizes: dict[str, int]) -> list[str]:
-    """The ``.safetensors`` files a runtime loads, sorted.
+def loaded_shards(names: Iterable[str]) -> list[str]:
+    """The ``.safetensors`` files a runtime loads, sorted, judged by name alone.
 
-    Root level only: a subdirectory is a second copy (GPT-OSS's ``original/``).
-    And ``consolidated*`` only when it is ALL there is, because beside a
-    sharded set it is Mistral's duplicate of the same weights.
-
-    This used to keep only names starting with ``model`` and fall back to the
-    whole root when none did. That rule read the exception as the convention:
-    ``RadixArk/Qwen3.8-Flash-Next-NVFP4`` ships its embeddings and attention
-    as ``model-*.safetensors`` and every routed expert as
-    ``layer-NNNNN-experts-*.safetensors`` -- 202 files, 68 GB -- so the
-    measured weight was 67.2 GB of a 135.2 GB checkpoint and the fit gate
-    charged half the memory the launch needs. The duplicate is the thing with
-    a name; everything else in the root is loaded.
+    The fallback for when the repo's ``model.safetensors.index.json`` cannot be
+    read; the resolver prefers that index, which names every file a runtime
+    opens. Root level only: a subdirectory is a second copy (GPT-OSS's
+    ``original/``). Beside a ``model*`` set, another root file counts only when
+    it is itself a numbered shard series: RadixArk's
+    ``layer-00000-experts-0000-0127.safetensors`` is (202 files, 68 GB of
+    routed experts the old ``model*``-only rule dropped), while
+    ``gemma-2-2b-it.safetensors`` (a whole duplicate) and
+    ``adapter_model.safetensors`` are not. ``consolidated*`` is Mistral's
+    duplicate and counts only when it is all there is.
     """
     root = sorted(
-        name for name in file_sizes if name.endswith(".safetensors") and "/" not in name
+        name for name in names if name.endswith(".safetensors") and "/" not in name
     )
+    canonical = [n for n in root if n.startswith("model")]
+    if canonical:
+        series = [
+            n for n in root
+            if not n.startswith(("model", "consolidated")) and _SHARD_SERIES.search(n)
+        ]
+        return sorted(canonical + series)
     sharded = [n for n in root if not n.startswith("consolidated")]
     return sharded or root
+
+
+#: A run of four or more digits: the numbering of a shard series
+#: (``-00001-of-00004``, ``layer-00012-experts-0128-0255``), which a model's
+#: own name (``gemma-2-2b-it``, ``Llama-3.1-8B``) never has.
+_SHARD_SERIES = re.compile(r"\d{4,}")
 
 
 def hub_stats_from(data: dict[str, Any]) -> dict[str, Any]:
