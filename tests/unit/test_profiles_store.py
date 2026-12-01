@@ -8,8 +8,8 @@ import stat
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
-from control_plane.serving.gateway.profiles_store import (
+from backend.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from backend.serving.gateway.profiles_store import (
     MAX_PINS,
     MAX_RUNS_PER_MODEL,
     ProfileError,

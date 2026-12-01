@@ -19,8 +19,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.core import logfiles
-from control_plane.serving.gateway import create_app
+from backend.core import logfiles
+from backend.serving.gateway import create_app
 from tests.unit.test_gateway import (
     FakeDeployments,
     FakeProviders,

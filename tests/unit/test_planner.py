@@ -15,7 +15,7 @@ import re
 
 import pytest
 
-from control_plane.contracts import (
+from backend.contracts import (
     EP_VIABLE_THRESHOLD,
     TP_VIABLE_THRESHOLD,
     LinkMeasurement,
@@ -25,15 +25,15 @@ from control_plane.contracts import (
     ParallelismPlan,
     PlannerPort,
 )
-from control_plane.models.planner import (
+from backend.models.planner import (
     MIN_NODES_FOR_CROSS_NODE_EP,
     PIPELINE_INFLIGHT_PER_STAGE,
     Planner,
     StubPlanner,
     comm,
 )
-from control_plane.models.planner.legality import IllegalDegrees, valid_tp_degrees
-from control_plane.models.planner.topology import (
+from backend.models.planner.legality import IllegalDegrees, valid_tp_degrees
+from backend.models.planner.topology import (
     exclusion_note,
     homogeneous_groups,
     pooled_group,
@@ -463,7 +463,7 @@ def test_replicating_attention_is_cheap_for_mla_and_dear_for_a_dense_model():
     where the cache is small. DeepSeek's MLA caches ~4.7x less per token than a
     dense GQA 70B -- i.e. it is cheapest on the models that need the most nodes
     and therefore suffer most from the fixed floor above."""
-    from control_plane.models.fit import kv as fit_kv
+    from backend.models.fit import kv as fit_kv
 
     assert comm.attention_replicated_is_cheap(DEEPSEEK_V3)
     assert not comm.attention_replicated_is_cheap(LLAMA_3_3_70B)
@@ -786,7 +786,7 @@ def test_no_bandwidth_is_hardcoded_in_the_planner():
     never fall in that range. Contract imports (``TP_VIABLE_THRESHOLD``, a
     name, not a number) and docstrings/comments are unaffected either way.
     """
-    package = pathlib.Path(__file__).resolve().parents[2] / "control_plane" / "models" / "planner"
+    package = pathlib.Path(__file__).resolve().parents[2] / "derate" / "core" / "backend" / "models" / "planner"
     banned = re.compile(r"(?<![\w.])([1-9]\d\.\d{1,2}|9\.0)(?![\w])")
 
     for path in sorted(package.glob("*.py")):
@@ -801,7 +801,7 @@ def test_thresholds_come_from_contracts():
     """The planner must not keep its own copy of a shared constant."""
     source = (
         pathlib.Path(__file__).resolve().parents[2]
-        / "control_plane" / "models" / "planner" / "constants.py"
+        / "derate" / "core" / "backend" / "models" / "planner" / "constants.py"
     ).read_text()
 
     assert "TP_VIABLE_THRESHOLD" not in source

@@ -12,9 +12,9 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.serving.gateway import GatewaySettings, create_app, internal_api
-from control_plane.serving.gateway.enroll_api import build_command, install_script_bytes
-from control_plane.serving.providers.catalog.logos import LogoCache
+from backend.serving.gateway import GatewaySettings, create_app, internal_api
+from backend.serving.gateway.enroll_api import build_command, install_script_bytes
+from backend.serving.providers.catalog.logos import LogoCache
 from tests.fixtures import SPARK_01, SPARK_02
 from tests.unit.test_enrollment import FakeClient
 from tests.unit.test_gateway import (
@@ -23,8 +23,8 @@ from tests.unit.test_gateway import (
     _real_providers,
     build_deps,
 )
-from control_plane.serving.gateway import GatewayDeps
-from control_plane.cluster.registry import Registry, RegistryConfig
+from backend.serving.gateway import GatewayDeps
+from backend.cluster.registry import Registry, RegistryConfig
 
 
 def TC(app) -> TestClient:

@@ -8,8 +8,8 @@ import struct
 
 import pytest
 
-from control_plane.models.resolver import gguf
-from control_plane.models.resolver.gguf import (
+from backend.models.resolver import gguf
+from backend.models.resolver.gguf import (
     GGML_MAX_DIMS,
     MAX_ARRAY_ITEMS,
     MAX_KV_COUNT,
@@ -17,8 +17,8 @@ from control_plane.models.resolver.gguf import (
     RangeReader,
     read_header,
 )
-from control_plane.models.resolver.hf import HubClient
-from control_plane.models.resolver.types import MetadataUnavailable
+from backend.models.resolver.hf import HubClient
+from backend.models.resolver.types import MetadataUnavailable
 
 _STRING, _ARRAY, _UINT32 = 8, 9, 4
 

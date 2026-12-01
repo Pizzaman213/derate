@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from control_plane.access.auditlog import SYSLOG_PRI, AuditSink
+from backend.access.auditlog import SYSLOG_PRI, AuditSink
 
 
 def _udp_listener():

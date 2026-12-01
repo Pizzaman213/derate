@@ -19,13 +19,13 @@ import time
 
 import pytest
 
-from control_plane.contracts import DeviceClass, NodeProfile, NodeState
-from control_plane.contracts import (
+from backend.contracts import DeviceClass, NodeProfile, NodeState
+from backend.contracts import (
     GB10_ADDRESSABLE,
     GB10_MEM_BANDWIDTH,
     GB10_TOTAL_MEMORY,
 )
-from control_plane.cluster.registry import (
+from backend.cluster.registry import (
     Advertiser,
     BridgeNetworkError,
     JoinRejected,
@@ -40,16 +40,16 @@ from control_plane.cluster.registry import (
     probe_local,
     require_host_networking,
 )
-from control_plane.cluster.registry import joinproof, nodeident
-from control_plane.cluster.registry import probe as probe_mod
-from control_plane.cluster.registry.bootstrap import (
+from backend.cluster.registry import joinproof, nodeident
+from backend.cluster.registry import probe as probe_mod
+from backend.cluster.registry.bootstrap import (
     RoleDecision,
     join_with_held_credentials,
     post_join,
     reannounce,
     resolve_role,
 )
-from control_plane.cluster.registry.config import (
+from backend.cluster.registry.config import (
     HEARTBEAT_INTERVAL_S,
     HOST_MEMORY_RESERVE,
     HEARTBEAT_MISSES_UNHEALTHY,
@@ -61,21 +61,21 @@ from control_plane.cluster.registry.config import (
     TELEMETRY_RING_SAMPLES,
     cpu_host_reserve,
 )
-from control_plane.cluster.registry.discovery import Advertiser, DiscoveredPeer
-from control_plane.cluster.registry.identity import (
+from backend.cluster.registry.discovery import Advertiser, DiscoveredPeer
+from backend.cluster.registry.identity import (
     ClusterIdentity,
     agent_token,
     load_or_create_identity,
     read_identity,
 )
-from control_plane.cluster.registry.net import normalize_agent_url
-from control_plane.cluster.registry.probe import bandwidth_for
-from control_plane.cluster.registry import startup as startup_mod
-from control_plane.cluster.registry.bootstrap import Announcement
-from control_plane.cluster.registry.startup import recover_credentials
-from control_plane.cluster.registry.profiles import profile_supersedes
-from control_plane.cluster.registry.serde import profile_from_dict, profile_to_dict
-from control_plane.cluster.registry.telemetry import (
+from backend.cluster.registry.net import normalize_agent_url
+from backend.cluster.registry.probe import bandwidth_for
+from backend.cluster.registry import startup as startup_mod
+from backend.cluster.registry.bootstrap import Announcement
+from backend.cluster.registry.startup import recover_credentials
+from backend.cluster.registry.profiles import profile_supersedes
+from backend.cluster.registry.serde import profile_from_dict, profile_to_dict
+from backend.cluster.registry.telemetry import (
     HostMemory,
     RingBuffer,
     TelemetrySample,
@@ -111,10 +111,10 @@ REAL_SPARK_GPU_MIB = 70331  # what --query-compute-apps reports
 
 
 def fake_host_memory(monkeypatch, total, available, swap_used=0):
-    from control_plane.cluster.registry.telemetry import HostMemory
+    from backend.cluster.registry.telemetry import HostMemory
 
     monkeypatch.setattr(
-        "control_plane.cluster.registry.telemetry.read_host_memory",
+        "backend.cluster.registry.telemetry.read_host_memory",
         lambda: HostMemory(total=total, available=available, swap_used=swap_used),
     )
 
@@ -706,7 +706,7 @@ def test_the_open_join_route_refuses_an_address_before_dialling_it(agent_url):
     is handed. A shape that is not a peer is a 400 and nothing is dialled."""
     from fastapi.testclient import TestClient
 
-    from control_plane.serving.gateway.app import create_app
+    from backend.serving.gateway.app import create_app
     from tests.unit.test_gateway import FakeRegistry, build_deps
 
     dialled: list[str] = []
@@ -731,7 +731,7 @@ def test_tokenless_join_candidates_are_capped_before_the_probe_back(tmp_path):
     probe-back alone. Past the cap every tokenless probe is refused without
     being dialled -- a re-poll from a joiner already waiting included, since
     it is the same caller-chosen probe-back -- and the waiting record stays."""
-    from control_plane.cluster.registry.registry import MAX_JOIN_CANDIDATES
+    from backend.cluster.registry.registry import MAX_JOIN_CANDIDATES
 
     class Counting(FakeClient):
         def __init__(self) -> None:
@@ -1091,10 +1091,10 @@ def test_a_machine_with_no_gpu_reports_host_facts_instead_of_nothing(monkeypatch
     assert profile.gpu_count == 0  # the precondition the fallback is gated on
     fake_host_memory(monkeypatch, total=8 * GIB, available=6 * GIB)
     monkeypatch.setattr(
-        "control_plane.cluster.registry.telemetry.read_host_temperature", lambda: 47.5
+        "backend.cluster.registry.telemetry.read_host_temperature", lambda: 47.5
     )
     monkeypatch.setattr(
-        "control_plane.cluster.registry.telemetry.read_cpu_utilization",
+        "backend.cluster.registry.telemetry.read_cpu_utilization",
         _async_value(12.5),
     )
 
@@ -1123,7 +1123,7 @@ def test_a_gpu_node_with_a_wedged_nvidia_smi_reports_nothing(monkeypatch):
 
 
 def test_host_temperature_takes_the_hottest_zone_and_drops_sentinels(monkeypatch, tmp_path):
-    from control_plane.cluster.registry import telemetry as tel
+    from backend.cluster.registry import telemetry as tel
 
     for name, milli in (("thermal_zone0", "41200"), ("thermal_zone1", "58700"),
                         ("thermal_zone2", "-274000")):
@@ -1138,14 +1138,14 @@ def test_host_temperature_takes_the_hottest_zone_and_drops_sentinels(monkeypatch
 
 
 def test_host_temperature_is_unknown_when_the_board_exposes_no_zones(monkeypatch, tmp_path):
-    from control_plane.cluster.registry import telemetry as tel
+    from backend.cluster.registry import telemetry as tel
 
     monkeypatch.setattr(tel, "THERMAL_ZONES", tmp_path / "absent")
     assert tel.read_host_temperature() is None
 
 
 def test_cpu_times_splits_proc_stat_into_busy_and_idle(monkeypatch, tmp_path):
-    from control_plane.cluster.registry import telemetry as tel
+    from backend.cluster.registry import telemetry as tel
 
     stat = tmp_path / "stat"
     # user nice system idle iowait irq softirq steal
@@ -1159,7 +1159,7 @@ def test_cpu_times_splits_proc_stat_into_busy_and_idle(monkeypatch, tmp_path):
 
 def test_cpu_utilisation_is_a_delta_between_polls(monkeypatch):
     """/proc/stat is cumulative, so one reading carries no rate at all."""
-    from control_plane.cluster.registry import telemetry as tel
+    from backend.cluster.registry import telemetry as tel
 
     readings = iter([
         tel._CpuTimes(busy=100, total=1000),  # first call: nothing to compare to
@@ -1179,7 +1179,7 @@ def test_cpu_utilisation_is_unknown_when_the_counters_have_not_moved(monkeypatch
     Returning 0% there would be indistinguishable from a genuinely idle
     machine, so it reports unknown and the next poll answers properly.
     """
-    from control_plane.cluster.registry import telemetry as tel
+    from backend.cluster.registry import telemetry as tel
 
     frozen = tel._CpuTimes(busy=100, total=1000)
     monkeypatch.setattr(tel, "read_cpu_times", lambda: frozen)
@@ -1264,7 +1264,7 @@ def test_node_agent_telemetry_after_a_sample(monkeypatch):
     async def fake_read(profile, now=None, **kw):
         return TelemetrySample(now or 0.0, 5, 10, 1.0, 2.0, 3.0)
 
-    monkeypatch.setattr("control_plane.cluster.registry.agent.read_telemetry", fake_read)
+    monkeypatch.setattr("backend.cluster.registry.agent.read_telemetry", fake_read)
     run(agent.sample_once())
     payload = agent.telemetry_payload()
     assert payload["available"] is True
@@ -1279,7 +1279,7 @@ def test_node_agent_start_stop_is_clean(monkeypatch):
         calls.append(1)
         return TelemetrySample(0.0, 1, 2, 0.0, 0.0, 0.0)
 
-    monkeypatch.setattr("control_plane.cluster.registry.agent.read_telemetry", fake_read)
+    monkeypatch.setattr("backend.cluster.registry.agent.read_telemetry", fake_read)
 
     async def cycle():
         agent = NodeAgent(SPARK_01)
@@ -1296,7 +1296,7 @@ def test_node_agent_start_stop_is_clean(monkeypatch):
 def test_agent_app_serves_the_three_endpoints():
     fastapi = pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
-    from control_plane.cluster.registry import create_agent_app
+    from backend.cluster.registry import create_agent_app
 
     agent = NodeAgent(SPARK_01, role="coordinator", cluster_id="c-1", token="t")
     with TestClient(create_agent_app(agent)) as http:
@@ -1310,7 +1310,7 @@ def test_agent_app_serves_the_three_endpoints():
 def test_advertiser_is_inert_without_zeroconf():
     """The package must import and test on a machine with no zeroconf."""
     advertiser = Advertiser("spark-01", "coordinator", "c-1", "10.0.0.11", 8081)
-    from control_plane.cluster.registry.discovery import HAVE_ZEROCONF
+    from backend.cluster.registry.discovery import HAVE_ZEROCONF
 
     if not HAVE_ZEROCONF:
         assert advertiser.start() is False
@@ -1427,7 +1427,7 @@ def test_discovered_coordinator_candidate_status_never_self_coordinates():
 def test_rejoin_until_admitted_retries_candidate_then_succeeds_on_admission():
     """The worker-in-waiting loop: candidate, then candidate again, then a
     human admits it and the next poll returns member."""
-    from control_plane.cluster.registry.bootstrap import rejoin_until_admitted, RoleDecision
+    from backend.cluster.registry.bootstrap import rejoin_until_admitted, RoleDecision
 
     attempts = []
     sleeps = []
@@ -1459,7 +1459,7 @@ def test_rejoin_until_admitted_retries_candidate_then_succeeds_on_admission():
 
 
 def test_rejoin_until_admitted_backs_off_slower_on_wrong_token_but_never_gives_up():
-    from control_plane.cluster.registry.bootstrap import rejoin_until_admitted, RoleDecision
+    from backend.cluster.registry.bootstrap import rejoin_until_admitted, RoleDecision
 
     calls = {"n": 0}
     sleeps = []
@@ -1489,7 +1489,7 @@ def test_rejoin_until_admitted_backs_off_slower_on_wrong_token_but_never_gives_u
 
 
 def test_rejoin_until_admitted_stops_when_told_to():
-    from control_plane.cluster.registry.bootstrap import rejoin_until_admitted, RoleDecision
+    from backend.cluster.registry.bootstrap import rejoin_until_admitted, RoleDecision
 
     async def fake_sleep(seconds):
         pass
@@ -1745,7 +1745,7 @@ def test_join_admit_health_and_telemetry_over_real_http(tmp_path, monkeypatch):
     """
     pytest.importorskip("fastapi")
     httpx = pytest.importorskip("httpx")
-    from control_plane.cluster.registry import HttpAgentClient, create_agent_app
+    from backend.cluster.registry import HttpAgentClient, create_agent_app
 
     async def fake_read(profile, now=None, **kw):
         return TelemetrySample(
@@ -1754,7 +1754,7 @@ def test_join_admit_health_and_telemetry_over_real_http(tmp_path, monkeypatch):
             temperature_c=62.0, utilization_pct=94.0,
         )
 
-    monkeypatch.setattr("control_plane.cluster.registry.agent.read_telemetry", fake_read)
+    monkeypatch.setattr("backend.cluster.registry.agent.read_telemetry", fake_read)
 
     async def scenario():
         agent_a = NodeAgent(SPARK_01, role="coordinator", cluster_id="c-http", port=8081)
@@ -1868,7 +1868,7 @@ def test_compute_apps_uses_the_right_nvidia_smi_flag(monkeypatch):
         seen["allow_empty"] = allow_empty
         return [["1", "1024"]]
 
-    monkeypatch.setattr("control_plane.cluster.registry.telemetry.run_nvidia_smi_async", spy)
+    monkeypatch.setattr("backend.cluster.registry.telemetry.run_nvidia_smi_async", spy)
     run(read_compute_apps())
 
     assert seen["flag"] == "--query-compute-apps"
@@ -1886,7 +1886,7 @@ def test_host_memory_reads_the_pool_and_swap(monkeypatch, tmp_path):
         "SwapTotal:       16777212 kB\n"
         "SwapFree:        10853772 kB\n"
     )
-    monkeypatch.setattr("control_plane.cluster.registry.telemetry.MEMINFO", meminfo)
+    monkeypatch.setattr("backend.cluster.registry.telemetry.MEMINFO", meminfo)
     host = read_host_memory()
     assert host.total == 127600524 * 1024
     assert host.available == 28904408 * 1024
@@ -1903,16 +1903,16 @@ def test_host_memory_survives_a_missing_meminfo(monkeypatch, tmp_path):
     up -- and still gives up when the fallthrough has nothing either, which is
     the case a machine with no psutil is in.
     """
-    monkeypatch.setattr("control_plane.cluster.registry.telemetry.MEMINFO", tmp_path / "gone")
+    monkeypatch.setattr("backend.cluster.registry.telemetry.MEMINFO", tmp_path / "gone")
 
     monkeypatch.setattr(
-        "control_plane.cluster.registry.hostfacts.host_memory", lambda: (64, 32, 0)
+        "backend.cluster.registry.hostfacts.host_memory", lambda: (64, 32, 0)
     )
-    from control_plane.cluster.registry.telemetry import HostMemory
+    from backend.cluster.registry.telemetry import HostMemory
 
     assert read_host_memory() == HostMemory(total=64, available=32, swap_used=0)
 
-    monkeypatch.setattr("control_plane.cluster.registry.hostfacts.host_memory", lambda: None)
+    monkeypatch.setattr("backend.cluster.registry.hostfacts.host_memory", lambda: None)
     assert read_host_memory() is None
 
 
@@ -2290,7 +2290,7 @@ def test_memory_used_pct_clamps_at_100_when_pool_exceeds_addressable(tmp_path):
 
 
 def test_memory_used_pct_below_the_ceiling_is_unaffected():
-    from control_plane.cluster.registry.serde import memory_used_pct
+    from backend.cluster.registry.serde import memory_used_pct
 
     state = NodeState(
         profile=SPARK_01, healthy=True, last_seen=0.0,
@@ -2852,7 +2852,7 @@ def test_constructing_a_registry_writes_nothing(tmp_path):
 def test_enroll_local_probes_when_it_is_given_no_profile(tmp_path, monkeypatch):
     """The gateway's fallback calls it with nothing to hand."""
     monkeypatch.setattr(
-        "control_plane.cluster.registry.probe.probe_local",
+        "backend.cluster.registry.probe.probe_local",
         lambda *a, **k: SPARK_01,
     )
     registry = make_registry(tmp_path)
@@ -3395,8 +3395,8 @@ class FakeClock:
 
 
 def make_runtime(role=ROLE_WORKER, clock=None, profile=None):
-    from control_plane.cluster.registry.agent import NodeAgent
-    from control_plane.cluster.registry.startup import NodeRuntime
+    from backend.cluster.registry.agent import NodeAgent
+    from backend.cluster.registry.startup import NodeRuntime
 
     clock = clock or FakeClock()
     profile = profile or make_profile("spark-02", address="10.0.0.12")
@@ -3675,7 +3675,7 @@ def test_no_fallback_means_no_retry():
 
 
 def test_recovering_credentials_reads_the_held_agent_token(tmp_path):
-    from control_plane.cluster.registry.identity import save_agent_credential
+    from backend.cluster.registry.identity import save_agent_credential
 
     save_agent_credential(tmp_path, "c-abcd", "own-agent-tok")
 
@@ -3811,7 +3811,7 @@ def test_reannounce_skips_a_coordinator_advertising_another_cluster():
 def test_a_join_with_an_option_shaped_address_is_refused_before_dialling():
     from fastapi.testclient import TestClient
 
-    from control_plane.serving.gateway.app import create_app
+    from backend.serving.gateway.app import create_app
     from tests.unit.test_gateway import FakeRegistry, build_deps
 
     dialled: list[str] = []

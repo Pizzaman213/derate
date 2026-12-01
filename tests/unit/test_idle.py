@@ -8,11 +8,11 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.contracts import DeploymentState, Lifecycle
-from control_plane.serving.gateway import create_app
-from control_plane.serving.gateway.idle import IdleMonitor, boot_relaunch
-from control_plane.serving.gateway.internal_api import _parse_lifecycle
-from control_plane.serving.gateway.stats import StatsRegistry
+from backend.contracts import DeploymentState, Lifecycle
+from backend.serving.gateway import create_app
+from backend.serving.gateway.idle import IdleMonitor, boot_relaunch
+from backend.serving.gateway.internal_api import _parse_lifecycle
+from backend.serving.gateway.stats import StatsRegistry
 from tests.unit.test_gateway import FakeDeployments, build_deps, make_deployment
 
 S = DeploymentState

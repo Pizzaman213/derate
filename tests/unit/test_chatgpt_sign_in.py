@@ -20,15 +20,15 @@ import jwt.algorithms
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from control_plane.serving.providers import (
+from backend.serving.providers import (
     AdapterUnsupportedError,
     ProviderService,
     SecretStore,
     SignInError,
     UpstreamError,
 )
-from control_plane.serving.providers.config import CHATGPT_REDIRECT_URI
-from control_plane.serving.providers.adapters.responses import ResponsesToChat, chat_to_responses
+from backend.serving.providers.config import CHATGPT_REDIRECT_URI
+from backend.serving.providers.adapters.responses import ResponsesToChat, chat_to_responses
 
 ISSUER = "https://auth.openai.com"
 JWKS_URI = f"{ISSUER}/.well-known/jwks.json"
@@ -726,7 +726,7 @@ def test_a_refusal_after_the_state_check_is_reported_to_the_poll(tmp_path):
     ],
 )
 def test_a_malformed_tool_shape_is_a_value_error_not_a_500(body):
-    from control_plane.serving.providers.adapters.responses import chat_to_responses
+    from backend.serving.providers.adapters.responses import chat_to_responses
 
     with pytest.raises(ValueError):
         chat_to_responses(body, "m")

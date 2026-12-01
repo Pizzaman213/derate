@@ -34,7 +34,7 @@ Usage::
     python3 -m tests.decode_sweep --model Qwen/Qwen3-4B --context 8192
 
 Nothing here changes production code. It writes ``DecodeRecord``s through
-``control_plane/models/bench/measurements.py`` and prints; the recalibration those records
+``derate/core/backend/models/bench/measurements.py`` and prints; the recalibration those records
 justify is a separate, deliberate edit.
 """
 
@@ -46,7 +46,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from control_plane.models.bench import measurements, metrics_scrape
+from backend.models.bench import measurements, metrics_scrape
 
 from .spec_sweep import (
     DEFAULT_BASE,
@@ -385,7 +385,7 @@ def main(argv: list[str] | None = None) -> int:
              "choose the fullest machine, and a sweep wants the emptiest.",
     )
     ap.add_argument("--context", type=int, default=8192, help="context to launch at")
-    ap.add_argument("--workload", default="prose", help="prompt set from control_plane/models/bench/bench_data/")
+    ap.add_argument("--workload", default="prose", help="prompt set from derate/core/backend/models/bench/bench_data/")
     ap.add_argument("--tokens", type=int, default=200, help="max_tokens per request")
     ap.add_argument(
         "--prompt-tokens", type=int, default=0,

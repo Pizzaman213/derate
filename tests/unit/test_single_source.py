@@ -8,7 +8,7 @@ The pattern is not new here. ``test_modelcache.py`` already asserts that
 ``gateway.internal_api._TERMINAL_STATES`` equals ``deploy.fsm.TERMINAL``,
 because that copy was made deliberately (a lazy import, for a reason its
 comment gives) and somebody knew a deliberate copy still drifts. That single
-assertion is generalised here: ``control_plane/contracts/derived.py`` names
+assertion is generalised here: ``derate/core/backend/contracts/derived.py`` names
 every such fact and every site that restates it, and this file does the
 comparing.
 
@@ -28,9 +28,9 @@ import re
 
 import pytest
 
-from control_plane.core import envspec
-from control_plane.contracts import derived
-from control_plane.contracts.manifest import resolve
+from backend.core import envspec
+from backend.contracts import derived
+from backend.contracts.manifest import resolve
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -116,8 +116,8 @@ def test_the_terminal_state_assertion_that_started_this_still_holds():
     """The seed. ``test_modelcache.py`` has asserted this since the copy was
     made; it is repeated here so that deleting that test does not silently
     remove the only check on the oldest known duplicate."""
-    from control_plane.models.deploy import fsm
-    from control_plane.serving.gateway.internal_api import _TERMINAL_STATES
+    from backend.models.deploy import fsm
+    from backend.serving.gateway.internal_api import _TERMINAL_STATES
 
     assert _TERMINAL_STATES == fsm.TERMINAL
 
@@ -138,7 +138,7 @@ def test_every_environment_variable_in_the_tree_is_declared():
     assert not undeclared, (
         "\n\nEnvironment variables nobody declared:\n"
         + "\n".join(f"  {n}  ({', '.join(sorted(f))})" for n, f in sorted(undeclared.items()))
-        + "\n\nAdd them to control_plane/core/envspec.py -- name, default and the file "
+        + "\n\nAdd them to derate/core/backend/core/envspec.py -- name, default and the file "
         "that owns the read. If the name is a family rather than a variable "
         "(a per-provider key reference, a per-node address), add a DYNAMIC "
         "pattern instead.\n"
@@ -218,7 +218,7 @@ def test_declared_defaults_match_what_the_code_actually_falls_back_to():
                 wrong.append((name, var.default, default, where))
 
     assert not wrong, (
-        "\n\ncontrol_plane/core/envspec.py disagrees with the code:\n"
+        "\n\nderate/core/backend/core/envspec.py disagrees with the code:\n"
         + "\n".join(
             f"  {name}: declared {declared!r}, but {where} falls back to {actual!r}"
             for name, declared, actual, where in wrong
@@ -246,7 +246,7 @@ def test_login_lock_max_is_the_window_it_can_actually_reach():
     """A pair hold is measured from the last failure, and failures older than
     the window are pruned, so no hold outlasts LOGIN_LOCK_WINDOW_S; a larger
     LOGIN_LOCK_MAX_S (it was 3600) documents a hold that never happens."""
-    from control_plane.contracts.auth import LOGIN_LOCK_MAX_S, LOGIN_LOCK_WINDOW_S
+    from backend.contracts.auth import LOGIN_LOCK_MAX_S, LOGIN_LOCK_WINDOW_S
 
     assert LOGIN_LOCK_MAX_S == LOGIN_LOCK_WINDOW_S
 

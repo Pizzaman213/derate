@@ -1,5 +1,5 @@
 {
-  "_about": "Shared by tests/unit/test_wiring_rules.py (posts each case's ops as a dry run, asserts results) and ui/src/tabs/cluster/doc.check.mjs (builds setups[case.setup] as a ServerSnapshot (cluster.nodes left empty: the editor reads machines off topology), applies edit, asserts diff() === ops byte for byte). setups.default is what tests/unit/test_wiring_api.py::_app serves. edit null = a server-only case. A case's optional `routing` overlays fields onto that served name's routing row before the editor reads it (an override the server would report); the server's answer to the case's ops does not depend on it.",
+  "_about": "Shared by tests/unit/test_wiring_rules.py (posts each case's ops as a dry run, asserts results) and derate/core/frontend/src/tabs/cluster/doc.check.mjs (builds setups[case.setup] as a ServerSnapshot (cluster.nodes left empty: the editor reads machines off topology), applies edit, asserts diff() === ops byte for byte). setups.default is what tests/unit/test_wiring_api.py::_app serves. edit null = a server-only case. A case's optional `routing` overlays fields onto that served name's routing row before the editor reads it (an override the server would report); the server's answer to the case's ops does not depend on it.",
   "setups": {
     "default": {
       "topology": {

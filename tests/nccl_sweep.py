@@ -326,8 +326,8 @@ def benefit_report(baseline: Run, best_small: Run | None, decode_bytes: int = 57
     if not baseline.rows:
         return
     try:
-        from control_plane.contracts import UNMEASURED_COLLECTIVE_LATENCY_US
-        from control_plane.models.planner import comm
+        from backend.contracts import UNMEASURED_COLLECTIVE_LATENCY_US
+        from backend.models.planner import comm
         from tests.fixtures import MODEL_SHAPES, SPARK_01
     except Exception:
         return
@@ -493,7 +493,7 @@ def main(argv=None) -> int:
         print("loop would rank noise.")
     elif a.sweep:
         print("\nOne knob at a time, against the default:")
-        from control_plane.models.deploy.flags import NCCL_TUNABLES
+        from backend.models.deploy.flags import NCCL_TUNABLES
 
         for name, values in SWEEP:
             if name not in NCCL_TUNABLES:
@@ -522,11 +522,11 @@ def main(argv=None) -> int:
                 print("  MB prefill one. Do not ship one value for both.")
 
     # Durable, per pair, keyed so a different pair or image MISSES rather than
-    # approximating -- `control_plane/models/bench/measurements.py` already holds the
+    # approximating -- `derate/core/backend/models/bench/measurements.py` already holds the
     # speculative and decode records on exactly these terms.
     if a.peer and not a.no_record:
         import socket
-        from control_plane.models.bench import measurements as M
+        from backend.models.bench import measurements as M
 
         # Node IDS, not addresses. The record is looked up by a plan, and a
         # plan speaks node ids -- storing `192.168.0.172` makes a record the

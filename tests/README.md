@@ -13,8 +13,8 @@ Run it from the repo root. Nowhere else works:
 python3 -m pytest -q -m "not slow"      # ~2 minutes
 ```
 
-`pyproject.toml` sets `pythonpath = ["."]` and `testpaths = ["tests"]`, so
-`control_plane` and `tests.fixtures` import only when the root is the working
+`pyproject.toml` sets `pythonpath = [".", "core"]` and `testpaths = ["tests"]`, so
+`backend` and `tests.fixtures` import only when the root is the working
 directory. There is no `conftest.py` anywhere in the checkout: shared fixtures
 live in `tests/fixtures/__init__.py` and shared fakes are imported from
 `unit/test_gateway.py` and `unit/test_registry.py` by name, so every dependency
@@ -103,14 +103,14 @@ the voice-cloned path occasionally collapses -- ending after a couple of frames
 instead of speaking the sentence. Phase 0 needs only the tokenizer and runs in
 under a second; phases 1-5 load the full checkpoint through the same
 `AutoProcessor`/`AutoModel.from_pretrained(..., trust_remote_code=True)` call
-`control_plane.models.runtimes.tts.SpeechEngine.load()` makes, and never touch this
+`backend.models.runtimes.tts.SpeechEngine.load()` makes, and never touch this
 project's HTTP surface. Phase 6 (`--phase 6 --trials 30`, opt-in and slow) calls
 the real `SpeechEngine.synthesize()`.
 
 It ruled out a codec bug, a reference-length-accounting bug and a
 prompt-position bug; found and fixed a separate real defect -- an unregistered
 `<|speaker:0|>` tag fragmenting into garbage tokens on every conditioned prompt,
-now `_patch_reference_text_tag` in `control_plane/models/runtimes/tts.py`; and via a
+now `_patch_reference_text_tag` in `derate/core/backend/models/runtimes/tts.py`; and via a
 39-trial sweep established that the collapse is rare and sentence-dependent
 rather than a broken prompt. The default `--max-new-tokens 32` is a sanity
 budget, not a reproduction: pass 512 for numbers comparable to a deployment.
@@ -217,5 +217,5 @@ runtime would bury the one signal that means derate has a bug under a list of
 checkpoints that were never servable.
 
 **A second assertion for a derived fact.** `test_single_source.py` says it:
-extend it by adding a row to `control_plane/contracts/derived.py`, not by adding
+extend it by adding a row to `derate/core/backend/contracts/derived.py`, not by adding
 an assertion here.

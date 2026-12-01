@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from control_plane.serving.gateway import create_app
+from backend.serving.gateway import create_app
 
 pytestmark = pytest.mark.raw_http
 

@@ -95,7 +95,7 @@ nobody asked for. `IMAGE_REPOS` searches `derate/node` as well as the current
 GHCR name, so an upgrade still finds a container installed before that move.
 
 The coordinator serves these exact bytes at `GET /install.sh`
-(`control_plane/serving/gateway/enroll_api.py`), reading `/opt/derate/install.sh` in
+(`derate/core/backend/serving/gateway/enroll_api.py`), reading `/opt/derate/install.sh` in
 the image and falling back to the repo copy beside the code. **The script never
 contains a token** -- it serves the same bytes to everyone, and the token
 arrives on the command line the UI composes:
@@ -111,14 +111,14 @@ npm. `ARG SKIP_UI=1` writes a one-line placeholder `index.html` instead of
 building; a release build never sets it, because a UI that does not compile
 should fail the image loudly. Stage `deps` builds a venv from
 `requirements.lock` alone (`--require-hashes`, compiled from `requirements.txt`,
-which pins `sparkrun==0.2.40`, the version `control_plane/models/deploy/flags.py` was
+which pins `sparkrun==0.2.40`, the version `derate/core/backend/models/deploy/flags.py` was
 verified against). The runtime
-stage copies that venv, `control_plane/`, `docker/`, `install.sh` and the built
+stage copies that venv, `derate/core/backend/`, `docker/`, `install.sh` and the built
 UI, and sets `NVIDIA_DRIVER_CAPABILITIES=utility` -- nvidia-smi and NVML and
 nothing more, since this image probes and samples and never runs a model. The
 `HEALTHCHECK` hits `/agent/health`, which exists in both roles; checking
 `/api/cluster` would mark every worker unhealthy. `ARG DERATE_BUILD` is empty
-on a plain `docker build`, and `control_plane/core/version.py` renders that as an
+on a plain `docker build`, and `derate/core/backend/core/version.py` renders that as an
 unidentified build rather than inventing one.
 
 ## `compose.yaml`
@@ -144,10 +144,10 @@ Its `dependencies` list duplicates `requirements.txt` on purpose, and the
 comment says why: the image pins from `requirements.txt` without building this
 package, and a native `pip install .` on a laptop has no Dockerfile to read --
 so both lists exist and must be changed together. `[project.scripts]` defines
-`derate = "control_plane.node:main"`, the native install path, existing so a
+`derate = "backend.node:main"`, the native install path, existing so a
 machine with no Docker has something to type; the container entrypoint still
-execs `python -m control_plane.node`. `[tool.pytest.ini_options]` sets
-`pythonpath = ["."]` -- without it neither `control_plane` nor `tests.fixtures`
+execs `python -m backend.node`. `[tool.pytest.ini_options]` sets
+`pythonpath = [".", "core"]` -- without it neither `backend` nor `tests.fixtures`
 imports, and every run fails for reasons unrelated to anyone's code --
 `testpaths = ["tests"]`, and the `slow` marker ("minutes, not seconds"). ruff is
 line-length 100, target `py312`.
@@ -170,9 +170,9 @@ installs it separately, pinned by build arg.
 ## `.dockerignore` and `.gitignore`
 
 `.dockerignore` (12 lines) keeps the build context small and honest: VCS
-metadata, bytecode, test and type caches, `ui/node_modules`, `ui/dist`, and
+metadata, bytecode, test and type caches, `derate/core/frontend/node_modules`, `derate/core/frontend/dist`, and
 `*.md` with `!README.md` restoring the one file worth shipping. Excluding
-`ui/dist` matters -- the UI stage runs its own `npm ci && npm run build`, so a
+`derate/core/frontend/dist` matters -- the UI stage runs its own `npm ci && npm run build`, so a
 stale local bundle can never be what ends up in the image.
 
 `.gitignore` (41 lines) covers the usual Python and Node artifacts and then two
@@ -205,8 +205,8 @@ generates it on a schedule, which is why losing it costs nothing.
 
 | Directory | Thesis | Its own README |
 |---|---|---|
-| `control_plane/` | One package, one process, one entry point (`python3 -m control_plane.node`). Twelve subpackages composed at runtime; the ten modules beside them are the only things all twelve may import. | [`../control_plane/README.md`](../control_plane/README.md) |
-| `ui/` | The screen the gateway serves itself, at the same origin as the API -- no CORS, no second service. Typecheck plus `*.check.mjs` verifiers are the whole gate. | [`../ui/README.md`](../ui/README.md) |
+| `derate/core/backend/` | One package, one process, one entry point (`python3 -m backend.node`). Twelve subpackages composed at runtime; the ten modules beside them are the only things all twelve may import. | [`../derate/core/backend/README.md`](../derate/core/backend/README.md) |
+| `derate/core/frontend/` | The screen the gateway serves itself, at the same origin as the API -- no CORS, no second service. Typecheck plus `*.check.mjs` verifiers are the whole gate. | [`../derate/core/frontend/README.md`](../derate/core/frontend/README.md) |
 | `tests/` | The suite is `tests/unit/`, roughly 2000 tests at `-m "not slow"`. Beside it sit the things that are not collected: the model sweep, the doc sweep, the frozen fixtures, and `load/`, which is a harness rather than a suite. | [`../tests/README.md`](../tests/README.md) |
 | `docker/` | One image on every machine, role resolved at runtime: the entrypoint, the preflight, the build script, and the two model-container Dockerfiles. | [`../docker/README.md`](../docker/README.md) |
 | `docs/` | Everything the README points at: `screenshots/`, holding the eight captures and `brand/` (generated by `build.py`, never hand-edited). This map lives here too. | [`./index.md`](./index.md) |
@@ -222,7 +222,7 @@ what the build is for in another.
 1. **`README.md`.** Ten minutes, and it tells you what the system claims and
    what it explicitly does not do. Everything else is easier to read once you
    know that derate never runs inference itself.
-2. **`control_plane/README.md`, then `control_plane/node.py`** (253 lines).
+2. **`derate/core/backend/README.md`, then `derate/core/backend/node.py`** (253 lines).
    That file is the composition root and the real entry point -- one process,
    role decided at runtime. Reading it tells you which subpackages exist,
    in what order they come up, and what a coordinator does that a worker does

@@ -12,9 +12,9 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.access.auth import AuthService
-from control_plane.contracts.auth import SESSION_COOKIE, AuditAction, KeyStatus
-from control_plane.serving.gateway import create_app, realtime, shell_api
+from backend.access.auth import AuthService
+from backend.contracts.auth import SESSION_COOKIE, AuditAction, KeyStatus
+from backend.serving.gateway import create_app, realtime, shell_api
 from tests.unit.conftest import BOOT_USER, credentials
 from tests.unit.test_gateway import (
     FakeProviders,

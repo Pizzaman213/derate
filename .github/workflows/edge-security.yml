@@ -49,7 +49,7 @@ jobs:
           pip install --require-hashes -r requirements.lock
           pip install "pytest>=9"
 
-      # From the repo root: pyproject sets pythonpath = ["."].
+      # From the repo root: pyproject sets pythonpath = [".", "derate/core"].
       - name: Gate and spoofing tests
         run: |
           python -m pytest -q -rs \
@@ -70,7 +70,8 @@ jobs:
           DERATE_ROLE=coordinator DERATE_PORT=18080 DERATE_AGENT_PORT=18081 \
             DERATE_EDGE_PORT=18082 DERATE_DATA_DIR="$RUNNER_TEMP/edge-data" \
             DERATE_LOG_DIR="$RUNNER_TEMP/edge-logs" \
-            nohup python3 -m control_plane.node > "$RUNNER_TEMP/coordinator.log" 2>&1 &
+            PYTHONPATH="$GITHUB_WORKSPACE/derate/core" \
+            nohup python3 -m backend.node > "$RUNNER_TEMP/coordinator.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/coordinator.pid"
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1:18080/healthz > /dev/null; then

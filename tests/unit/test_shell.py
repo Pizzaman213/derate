@@ -19,9 +19,9 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.contracts import DeviceClass, NodeProfile
-from control_plane.cluster.registry import shell, shell_config
-from control_plane.cluster.registry.agent import NodeAgent, create_agent_app
+from backend.contracts import DeviceClass, NodeProfile
+from backend.cluster.registry import shell, shell_config
+from backend.cluster.registry.agent import NodeAgent, create_agent_app
 
 
 def profile(node_id: str = "spark-01") -> NodeProfile:

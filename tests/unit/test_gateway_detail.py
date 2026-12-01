@@ -14,16 +14,16 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from control_plane.serving.gateway import create_app, serialize
-from control_plane.serving.gateway.admission import BLOCK_RATE_LIMITED
-from control_plane.serving.gateway.ui_detail import (
+from backend.serving.gateway import create_app, serialize
+from backend.serving.gateway.admission import BLOCK_RATE_LIMITED
+from backend.serving.gateway.ui_detail import (
     admission_blocks,
     provider_spend,
     spend_fields,
     strength_raw,
     target_counters,
 )
-from control_plane.cluster.links.record import LinkAnnotation, annotate
+from backend.cluster.links.record import LinkAnnotation, annotate
 from tests.fixtures import LINKS
 from tests.unit.test_gateway import (
     FakeDeployments,
@@ -550,7 +550,7 @@ def test_admission_blocks_appear_on_the_wire_for_a_blocked_target_only():
 def test_model_rate_limit_reaches_settings_without_blocking_siblings(tmp_path):
     import httpx
     import pytest
-    from control_plane.serving.providers import UpstreamError
+    from backend.serving.providers import UpstreamError
     from tests.unit.test_providers import Clock, Upstream, make_service, add_openrouter, run, collect
 
     clock = Clock()

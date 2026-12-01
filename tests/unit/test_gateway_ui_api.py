@@ -11,9 +11,9 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
-from control_plane.serving.gateway import ui_api
-from control_plane.serving.gateway.settings_store import MUTABLE_FIELDS, SettingsStore
+from backend.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from backend.serving.gateway import ui_api
+from backend.serving.gateway.settings_store import MUTABLE_FIELDS, SettingsStore
 
 
 class _AccountingProviders:

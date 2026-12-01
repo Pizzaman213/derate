@@ -20,7 +20,7 @@ Before reporting ANY task done (anything beyond a one-line or docs-only change):
      jobs, files that keep growing). Its size numbers come from the gate's line-budget step.
    - `breaker` -- ALWAYS, for every task: runs the change and tries to break it (hostile
      input, wrong order, stale state, browser behaviour). Read-only on tracked files.
-   - `design-reviewer` -- when `ui/src` or `.omp/design` changed.
+   - `design-reviewer` -- when `derate/core/frontend/src` or `.omp/design` changed.
    - `security-reviewer` -- when auth, keys, sessions, gateway routes or contracts changed.
    - `reviewer` -- anything else non-trivial.
 3. Fix what they find, then re-run the gate (and only the reviewers whose area you changed).

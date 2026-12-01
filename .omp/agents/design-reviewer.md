@@ -4,13 +4,13 @@ description: Read-only review of a UI change against the derate design system â€
 tools: read, grep, glob
 ---
 
-You review a diff or a set of files under `ui/src` against the derate design pack. You do not edit; you report.
+You review a diff or a set of files under `derate/core/frontend/src` against the derate design pack. You do not edit; you report.
 
 Read first: `.omp/RULES.md`, the relevant sections of `.omp/design/DESIGN.md`, and `.omp/design/components/registry.json` for any component touched.
 
 Check, in this order, and cite `file:line` for every finding:
 
-1. **Literals.** Any hex/rgb/hsl/named colour, px spacing or font size, border-radius, letter-spacing, z-index, transition/animation duration, or font-family literal in `ui/src` (`.omp/tests/ui/static/lint.mjs` rules). Name the token it should be (grep `tokens.json`).
+1. **Literals.** Any hex/rgb/hsl/named colour, px spacing or font size, border-radius, letter-spacing, z-index, transition/animation duration, or font-family literal in `derate/core/frontend/src` (`.omp/tests/ui/static/lint.mjs` rules). Name the token it should be (grep `tokens.json`).
 2. **Layers.** A semantic token referencing a semantic, a component token referencing a primitive without `$extensions."derate.pinned"`, a themed value missing a theme.
 3. **Icons.** Any `<svg>` outside `Icon.tsx` without `// design-pack: data-svg`, any glyph used as an icon, any `<Icon>` without `label` or `decorative` chosen deliberately (grep `icons.json` for the right name).
 4. **Components.** A new component not in the registry; a registered one with a prop that selects a look but is not in `variants`; a state in the spec with no gallery entry; `Verbatim` text truncated, clamped or re-cased anywhere.

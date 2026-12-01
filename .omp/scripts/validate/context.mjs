@@ -25,6 +25,11 @@ export const read = (p) => lines(readFileSync(p, 'utf8'))
 export const lineCount = (text) => lines(text).length
 
 export const untracked = git('ls-files', '-o', '--exclude-standard').split('\n').filter(Boolean)
-const tracked = git('diff', '--name-only', '--diff-filter=ACMR', base).split('\n').filter(Boolean)
+// A file that was only moved (R100) has no changed line, so it is not "changed": every
+// per-change check would otherwise re-litigate the whole moved tree. `-l` lifts git's rename
+// limit, past which a large move silently reports every file as added instead.
+const tracked = git('diff', '--name-status', '-M', '-l100000', '--diff-filter=ACMR', base)
+  .split('\n').filter(Boolean).map((l) => l.split('\t'))
+  .filter(([status]) => status !== 'R100').map((cols) => cols[cols.length - 1])
 export const changed = [...new Set([...tracked, ...untracked])].filter((p) => existsSync(p) && !allowedPath(p))
 export const allFiles = () => [...new Set([...git('ls-files').split('\n'), ...untracked])].filter((p) => p && existsSync(p))

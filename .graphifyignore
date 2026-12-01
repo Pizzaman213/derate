@@ -2,10 +2,10 @@
 # additive to its own noise list). Generated output, vendored trees, screenshots
 # and the design pack's own graph never belong in the code graph.
 node_modules/
-ui/dist/
-ui/screens/
-ui/mockups/
-ui/mockups-next/
+derate/core/frontend/dist/
+derate/core/frontend/screens/
+derate/core/frontend/mockups/
+derate/core/frontend/mockups-next/
 package-lock.json
 .omp/node_modules/
 .omp/design/icons/components/

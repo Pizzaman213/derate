@@ -22,8 +22,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.contracts.providers import Provider, ProviderKind, ProviderModel
-from control_plane.serving.gateway import create_app
+from backend.contracts.providers import Provider, ProviderKind, ProviderModel
+from backend.serving.gateway import create_app
 from tests.fixtures import node_state
 from tests.unit.test_gateway import (
     FakeProviders,

@@ -10,7 +10,7 @@ import dataclasses
 
 import pytest
 
-from control_plane.models.fit.calculator import bandwidth_ceiling_tps, predict_decode_tps
+from backend.models.fit.calculator import bandwidth_ceiling_tps, predict_decode_tps
 from tests.unit.test_deploy import make_manager
 from tests.unit.test_speculative import _client, _plan_body
 

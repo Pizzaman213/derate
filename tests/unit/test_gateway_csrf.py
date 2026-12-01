@@ -1,4 +1,4 @@
-"""control_plane/serving/gateway/csrf.py -- the Origin/Host cross-site write guard.
+"""derate/core/backend/serving/gateway/csrf.py -- the Origin/Host cross-site write guard.
 
 Closes the gap the gateway's own docs and 00-architecture.md already name:
 `/api` has no per-request credential, so nothing but this stood between "a
@@ -12,8 +12,8 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
-from control_plane.serving.gateway.csrf import is_cross_site_write
+from backend.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from backend.serving.gateway.csrf import is_cross_site_write
 
 # ---------------------------------------------------------------------------
 # pure logic

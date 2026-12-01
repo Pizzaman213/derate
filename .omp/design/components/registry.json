@@ -1,10 +1,10 @@
 {
-  "$description": "Every component the design pack knows. kind: shared (ui/src/components + shell/Sheet), css (a class pattern in base.css/derate.css with no component of its own), screen (maintained by pack-sync: name/path/tokens/icons only). states lists the gallery states each must render; tests is the check that renders them; spec is the DESIGN.md anchor.",
+  "$description": "Every component the design pack knows. kind: shared (derate/core/frontend/src/components + shell/Sheet), css (a class pattern in base.css/derate.css with no component of its own), screen (maintained by pack-sync: name/path/tokens/icons only). states lists the gallery states each must render; tests is the check that renders them; spec is the DESIGN.md anchor.",
   "components": [
     {
       "name": "Readout",
       "kind": "shared",
-      "path": "ui/src/components/Readout.tsx",
+      "path": "derate/core/frontend/src/components/Readout.tsx",
       "props": [
         "value",
         "decimals",
@@ -51,7 +51,7 @@
     {
       "name": "Lamp",
       "kind": "shared",
-      "path": "ui/src/components/Lamp.tsx",
+      "path": "derate/core/frontend/src/components/Lamp.tsx",
       "props": [
         "signal",
         "hollow",
@@ -85,7 +85,7 @@
     {
       "name": "SegmentBar",
       "kind": "shared",
-      "path": "ui/src/components/Bars.tsx",
+      "path": "derate/core/frontend/src/components/Bars.tsx",
       "props": [
         "segments",
         "usable",
@@ -115,7 +115,7 @@
     {
       "name": "ProportionBar",
       "kind": "shared",
-      "path": "ui/src/components/Bars.tsx",
+      "path": "derate/core/frontend/src/components/Bars.tsx",
       "props": [
         "value",
         "width",
@@ -155,7 +155,7 @@
     {
       "name": "Verbatim",
       "kind": "shared",
-      "path": "ui/src/components/Verbatim.tsx",
+      "path": "derate/core/frontend/src/components/Verbatim.tsx",
       "props": [
         "text",
         "size"
@@ -182,7 +182,7 @@
     {
       "name": "VerbatimList",
       "kind": "shared",
-      "path": "ui/src/components/Verbatim.tsx",
+      "path": "derate/core/frontend/src/components/Verbatim.tsx",
       "props": [
         "items"
       ],
@@ -202,7 +202,7 @@
     {
       "name": "Copyable",
       "kind": "shared",
-      "path": "ui/src/components/Copyable.tsx",
+      "path": "derate/core/frontend/src/components/Copyable.tsx",
       "props": [
         "text",
         "label"
@@ -228,7 +228,7 @@
     {
       "name": "RevealModal",
       "kind": "shared",
-      "path": "ui/src/components/RevealModal.tsx",
+      "path": "derate/core/frontend/src/components/RevealModal.tsx",
       "props": [
         "secret",
         "keyId",
@@ -256,7 +256,7 @@
     {
       "name": "ProviderAddForm",
       "kind": "shared",
-      "path": "ui/src/components/ProviderAddForm.tsx",
+      "path": "derate/core/frontend/src/components/ProviderAddForm.tsx",
       "props": [
         "providers",
         "kinds",
@@ -291,7 +291,7 @@
     {
       "name": "ProviderAddDialog",
       "kind": "shared",
-      "path": "ui/src/components/ProviderAddDialog.tsx",
+      "path": "derate/core/frontend/src/components/ProviderAddDialog.tsx",
       "props": [
         "providers",
         "kinds",
@@ -319,7 +319,7 @@
     {
       "name": "ProviderSignIn",
       "kind": "shared",
-      "path": "ui/src/tabs/settings/ProviderSignIn.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/ProviderSignIn.tsx",
       "props": [
         "flow",
         "providerId",
@@ -354,7 +354,7 @@
     {
       "name": "OverrideGate",
       "kind": "shared",
-      "path": "ui/src/components/OverrideGate.tsx",
+      "path": "derate/core/frontend/src/components/OverrideGate.tsx",
       "props": [
         "reason",
         "sentence",
@@ -385,7 +385,7 @@
     {
       "name": "CacheTable",
       "kind": "shared",
-      "path": "ui/src/components/CacheTable.tsx",
+      "path": "derate/core/frontend/src/components/CacheTable.tsx",
       "props": [
         "node",
         "servedFolders",
@@ -414,7 +414,7 @@
     {
       "name": "Section",
       "kind": "shared",
-      "path": "ui/src/components/Panel.tsx",
+      "path": "derate/core/frontend/src/components/Panel.tsx",
       "props": [
         "title",
         "aside",
@@ -437,7 +437,7 @@
     {
       "name": "Disclosure",
       "kind": "shared",
-      "path": "ui/src/components/Panel.tsx",
+      "path": "derate/core/frontend/src/components/Panel.tsx",
       "props": [
         "summary",
         "open",
@@ -463,7 +463,7 @@
     {
       "name": "Popover",
       "kind": "shared",
-      "path": "ui/src/components/Popover.tsx",
+      "path": "derate/core/frontend/src/components/Popover.tsx",
       "props": [
         "label",
         "trigger",
@@ -488,7 +488,7 @@
     {
       "name": "Sheet",
       "kind": "shared",
-      "path": "ui/src/shell/Sheet.tsx",
+      "path": "derate/core/frontend/src/shell/Sheet.tsx",
       "props": [],
       "variants": {
         "kind": [
@@ -517,7 +517,7 @@
     {
       "name": "Icon",
       "kind": "shared",
-      "path": "ui/src/components/Icon.tsx",
+      "path": "derate/core/frontend/src/components/Icon.tsx",
       "props": [
         "name",
         "size",
@@ -548,7 +548,7 @@
     {
       "name": "Button",
       "kind": "css",
-      "path": "ui/src/styles/base.css",
+      "path": "derate/core/frontend/src/styles/base.css",
       "props": [],
       "variants": {
         "class": [
@@ -585,7 +585,7 @@
     {
       "name": "Input",
       "kind": "css",
-      "path": "ui/src/styles/base.css",
+      "path": "derate/core/frontend/src/styles/base.css",
       "props": [],
       "variants": {
         "element": [
@@ -616,7 +616,7 @@
     {
       "name": "Card",
       "kind": "css",
-      "path": "ui/src/styles/derate.css",
+      "path": "derate/core/frontend/src/styles/derate.css",
       "props": [],
       "variants": {
         "class": [
@@ -643,7 +643,7 @@
     {
       "name": "Chip",
       "kind": "css",
-      "path": "ui/src/styles/derate.css",
+      "path": "derate/core/frontend/src/styles/derate.css",
       "props": [],
       "variants": {
         "class": [
@@ -671,7 +671,7 @@
     {
       "name": "Nav",
       "kind": "css",
-      "path": "ui/src/styles/derate.css",
+      "path": "derate/core/frontend/src/styles/derate.css",
       "props": [],
       "variants": {},
       "states": [
@@ -691,7 +691,7 @@
     {
       "name": "Table",
       "kind": "css",
-      "path": "ui/src/styles/derate.css",
+      "path": "derate/core/frontend/src/styles/derate.css",
       "props": [],
       "variants": {},
       "states": [
@@ -711,7 +711,7 @@
     {
       "name": "Banner",
       "kind": "shared",
-      "path": "ui/src/components/Banner.tsx",
+      "path": "derate/core/frontend/src/components/Banner.tsx",
       "props": [
         "tone",
         "children",
@@ -743,7 +743,7 @@
     {
       "name": "PackChart",
       "kind": "shared",
-      "path": "ui/src/components/PackChart.tsx",
+      "path": "derate/core/frontend/src/components/PackChart.tsx",
       "props": [
         "type",
         "title",
@@ -774,7 +774,7 @@
     {
       "name": "PasswordField",
       "kind": "shared",
-      "path": "ui/src/components/PasswordField.tsx",
+      "path": "derate/core/frontend/src/components/PasswordField.tsx",
       "props": [
         "id",
         "name",
@@ -818,7 +818,7 @@
     {
       "name": "BlockFrame",
       "kind": "shared",
-      "path": "ui/src/components/BlockFrame.tsx",
+      "path": "derate/core/frontend/src/components/BlockFrame.tsx",
       "props": [
         "title",
         "sub",
@@ -866,7 +866,7 @@
     {
       "name": "IssueList",
       "kind": "shared",
-      "path": "ui/src/components/IssueList.tsx",
+      "path": "derate/core/frontend/src/components/IssueList.tsx",
       "props": [
         "label",
         "issues",
@@ -900,7 +900,7 @@
     {
       "name": "HostTable",
       "kind": "shared",
-      "path": "ui/src/components/HostTable.tsx",
+      "path": "derate/core/frontend/src/components/HostTable.tsx",
       "props": [
         "rows",
         "pinned",
@@ -931,7 +931,7 @@
     {
       "name": "Select",
       "kind": "shared",
-      "path": "ui/src/components/Select.tsx",
+      "path": "derate/core/frontend/src/components/Select.tsx",
       "props": [
         "id",
         "value",
@@ -965,7 +965,7 @@
     {
       "name": "DeploymentInspector",
       "kind": "screen",
-      "path": "ui/src/inspectors/DeploymentInspector.tsx",
+      "path": "derate/core/frontend/src/inspectors/DeploymentInspector.tsx",
       "tokens": [
         "fault",
         "fill",
@@ -985,7 +985,7 @@
     {
       "name": "DeploymentLog",
       "kind": "screen",
-      "path": "ui/src/inspectors/DeploymentLog.tsx",
+      "path": "derate/core/frontend/src/inspectors/DeploymentLog.tsx",
       "tokens": [
         "fault"
       ],
@@ -994,7 +994,7 @@
     {
       "name": "EventsAndLogs",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/EventsAndLogs.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/EventsAndLogs.tsx",
       "tokens": [
         "fault",
         "size-mono-label",
@@ -1005,7 +1005,7 @@
     {
       "name": "HardwareRows",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/HardwareRows.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/HardwareRows.tsx",
       "tokens": [
         "warn"
       ],
@@ -1014,7 +1014,7 @@
     {
       "name": "Interconnect",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/Interconnect.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/Interconnect.tsx",
       "tokens": [
         "fault",
         "space-8"
@@ -1024,7 +1024,7 @@
     {
       "name": "NodeCharts",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/NodeCharts.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/NodeCharts.tsx",
       "tokens": [
         "space-8"
       ],
@@ -1033,7 +1033,7 @@
     {
       "name": "NodeInspector",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/NodeInspector.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/NodeInspector.tsx",
       "tokens": [
         "size-title",
         "space-10",
@@ -1048,21 +1048,21 @@
     {
       "name": "NodeRuntimeCard",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/NodeRuntimeCard.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/NodeRuntimeCard.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "Provenance",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/Provenance.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/Provenance.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "RenameNode",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/RenameNode.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/RenameNode.tsx",
       "tokens": [
         "fault",
         "space-4",
@@ -1073,7 +1073,7 @@
     {
       "name": "RequestsTable",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/RequestsTable.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/RequestsTable.tsx",
       "tokens": [
         "fault",
         "space-6"
@@ -1083,7 +1083,7 @@
     {
       "name": "ResidentProcesses",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/ResidentProcesses.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/ResidentProcesses.tsx",
       "tokens": [
         "fault",
         "space-8"
@@ -1095,7 +1095,7 @@
     {
       "name": "ServingBlock",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/ServingBlock.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/ServingBlock.tsx",
       "tokens": [
         "space-10",
         "space-16",
@@ -1107,7 +1107,7 @@
     {
       "name": "NodeTerminal",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/Terminal.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/Terminal.tsx",
       "tokens": [
         "space-10",
         "space-6",
@@ -1118,14 +1118,14 @@
     {
       "name": "WindowChips",
       "kind": "screen",
-      "path": "ui/src/inspectors/node/WindowChips.tsx",
+      "path": "derate/core/frontend/src/inspectors/node/WindowChips.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "AppShell",
       "kind": "screen",
-      "path": "ui/src/shell/AppShell.tsx",
+      "path": "derate/core/frontend/src/shell/AppShell.tsx",
       "tokens": [],
       "icons": [
         "chevron-right"
@@ -1134,7 +1134,7 @@
     {
       "name": "Header",
       "kind": "screen",
-      "path": "ui/src/shell/Header.tsx",
+      "path": "derate/core/frontend/src/shell/Header.tsx",
       "tokens": [
         "size-wordmark",
         "tracking-tight"
@@ -1147,14 +1147,14 @@
     {
       "name": "HealthBanner",
       "kind": "screen",
-      "path": "ui/src/shell/HealthBanner.tsx",
+      "path": "derate/core/frontend/src/shell/HealthBanner.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "ActivitySection",
       "kind": "screen",
-      "path": "ui/src/sidebar/ActivitySection.tsx",
+      "path": "derate/core/frontend/src/sidebar/ActivitySection.tsx",
       "tokens": [
         "space-12",
         "space-2",
@@ -1167,7 +1167,7 @@
     {
       "name": "CostSection",
       "kind": "screen",
-      "path": "ui/src/sidebar/CostSection.tsx",
+      "path": "derate/core/frontend/src/sidebar/CostSection.tsx",
       "tokens": [
         "fault",
         "space-2",
@@ -1179,7 +1179,7 @@
     {
       "name": "PlanSection",
       "kind": "screen",
-      "path": "ui/src/sidebar/PlanSection.tsx",
+      "path": "derate/core/frontend/src/sidebar/PlanSection.tsx",
       "tokens": [
         "space-8"
       ],
@@ -1188,7 +1188,7 @@
     {
       "name": "RosterSection",
       "kind": "screen",
-      "path": "ui/src/sidebar/RosterSection.tsx",
+      "path": "derate/core/frontend/src/sidebar/RosterSection.tsx",
       "tokens": [
         "ink",
         "ink-muted",
@@ -1210,7 +1210,7 @@
     {
       "name": "RoutingSection",
       "kind": "screen",
-      "path": "ui/src/sidebar/RoutingSection.tsx",
+      "path": "derate/core/frontend/src/sidebar/RoutingSection.tsx",
       "tokens": [
         "edge",
         "fault",
@@ -1231,56 +1231,56 @@
     {
       "name": "Sidebar",
       "kind": "screen",
-      "path": "ui/src/sidebar/Sidebar.tsx",
+      "path": "derate/core/frontend/src/sidebar/Sidebar.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "AuthProvider",
       "kind": "screen",
-      "path": "ui/src/state/auth.tsx",
+      "path": "derate/core/frontend/src/state/auth.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "BackendProvider",
       "kind": "screen",
-      "path": "ui/src/state/backend.tsx",
+      "path": "derate/core/frontend/src/state/backend.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "MetricsProvider",
       "kind": "screen",
-      "path": "ui/src/state/metrics.tsx",
+      "path": "derate/core/frontend/src/state/metrics.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "RouterProvider",
       "kind": "screen",
-      "path": "ui/src/state/router.tsx",
+      "path": "derate/core/frontend/src/state/router.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "SelectionProvider",
       "kind": "screen",
-      "path": "ui/src/state/selection.tsx",
+      "path": "derate/core/frontend/src/state/selection.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "TelemetryProvider",
       "kind": "screen",
-      "path": "ui/src/state/telemetry.tsx",
+      "path": "derate/core/frontend/src/state/telemetry.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "ActorPanel",
       "kind": "screen",
-      "path": "ui/src/tabs/audit/ActorPanel.tsx",
+      "path": "derate/core/frontend/src/tabs/audit/ActorPanel.tsx",
       "tokens": [
         "ink-muted",
         "space-12",
@@ -1296,7 +1296,7 @@
     {
       "name": "AuditTab",
       "kind": "screen",
-      "path": "ui/src/tabs/audit/AuditTab.tsx",
+      "path": "derate/core/frontend/src/tabs/audit/AuditTab.tsx",
       "tokens": [
         "space-12",
         "space-8"
@@ -1308,7 +1308,7 @@
     {
       "name": "AuditTable",
       "kind": "screen",
-      "path": "ui/src/tabs/audit/AuditTable.tsx",
+      "path": "derate/core/frontend/src/tabs/audit/AuditTable.tsx",
       "tokens": [
         "panel",
         "select-on-panel",
@@ -1322,14 +1322,14 @@
     {
       "name": "Clip",
       "kind": "screen",
-      "path": "ui/src/tabs/chat/Clip.tsx",
+      "path": "derate/core/frontend/src/tabs/chat/Clip.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "Composer",
       "kind": "screen",
-      "path": "ui/src/tabs/chat/Composer.tsx",
+      "path": "derate/core/frontend/src/tabs/chat/Composer.tsx",
       "tokens": [
         "space-8"
       ],
@@ -1338,14 +1338,14 @@
     {
       "name": "Markdown",
       "kind": "screen",
-      "path": "ui/src/tabs/chat/Markdown.tsx",
+      "path": "derate/core/frontend/src/tabs/chat/Markdown.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "ModelList",
       "kind": "screen",
-      "path": "ui/src/tabs/chat/ModelList.tsx",
+      "path": "derate/core/frontend/src/tabs/chat/ModelList.tsx",
       "tokens": [
         "fault",
         "space-6",
@@ -1356,7 +1356,7 @@
     {
       "name": "SessionStats",
       "kind": "screen",
-      "path": "ui/src/tabs/chat/SessionStats.tsx",
+      "path": "derate/core/frontend/src/tabs/chat/SessionStats.tsx",
       "tokens": [
         "space-4"
       ],
@@ -1365,7 +1365,7 @@
     {
       "name": "Transcript",
       "kind": "screen",
-      "path": "ui/src/tabs/chat/Transcript.tsx",
+      "path": "derate/core/frontend/src/tabs/chat/Transcript.tsx",
       "tokens": [
         "fault",
         "space-4",
@@ -1376,21 +1376,21 @@
     {
       "name": "DEFAULT",
       "kind": "screen",
-      "path": "ui/src/tabs/chat/UploadFields.tsx",
+      "path": "derate/core/frontend/src/tabs/chat/UploadFields.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "OWN",
       "kind": "screen",
-      "path": "ui/src/tabs/chat/VoiceFields.tsx",
+      "path": "derate/core/frontend/src/tabs/chat/VoiceFields.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "ChatTab",
       "kind": "screen",
-      "path": "ui/src/tabs/ChatTab.tsx",
+      "path": "derate/core/frontend/src/tabs/ChatTab.tsx",
       "tokens": [
         "warn"
       ],
@@ -1399,14 +1399,14 @@
     {
       "name": "BalancerDialog",
       "kind": "screen",
-      "path": "ui/src/tabs/cluster/BalancerDialog.tsx",
+      "path": "derate/core/frontend/src/tabs/cluster/BalancerDialog.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "SplitBlock",
       "kind": "screen",
-      "path": "ui/src/tabs/cluster/blocks/Balancer.tsx",
+      "path": "derate/core/frontend/src/tabs/cluster/blocks/Balancer.tsx",
       "tokens": [
         "graph-block-bg",
         "graph-block-border",
@@ -1424,7 +1424,7 @@
     {
       "name": "MachineBlock",
       "kind": "screen",
-      "path": "ui/src/tabs/cluster/blocks/Containers.tsx",
+      "path": "derate/core/frontend/src/tabs/cluster/blocks/Containers.tsx",
       "tokens": [
         "ink-muted"
       ],
@@ -1437,28 +1437,28 @@
     {
       "name": "EditorContext",
       "kind": "screen",
-      "path": "ui/src/tabs/cluster/blocks/editor.tsx",
+      "path": "derate/core/frontend/src/tabs/cluster/blocks/editor.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "ModelBlock",
       "kind": "screen",
-      "path": "ui/src/tabs/cluster/blocks/ModelBlock.tsx",
+      "path": "derate/core/frontend/src/tabs/cluster/blocks/ModelBlock.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "InputBlock",
       "kind": "screen",
-      "path": "ui/src/tabs/cluster/blocks/Terminals.tsx",
+      "path": "derate/core/frontend/src/tabs/cluster/blocks/Terminals.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "PathRegistry",
       "kind": "screen",
-      "path": "ui/src/tabs/cluster/edges.tsx",
+      "path": "derate/core/frontend/src/tabs/cluster/edges.tsx",
       "tokens": [
         "fault",
         "warn"
@@ -1470,7 +1470,7 @@
     {
       "name": "GraphToolbar",
       "kind": "screen",
-      "path": "ui/src/tabs/cluster/GraphToolbar.tsx",
+      "path": "derate/core/frontend/src/tabs/cluster/GraphToolbar.tsx",
       "tokens": [],
       "icons": [
         "fit-view",
@@ -1483,14 +1483,14 @@
     {
       "name": "ParticleLayer",
       "kind": "screen",
-      "path": "ui/src/tabs/cluster/ParticleLayer.tsx",
+      "path": "derate/core/frontend/src/tabs/cluster/ParticleLayer.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "SelectionRail",
       "kind": "screen",
-      "path": "ui/src/tabs/cluster/SelectionRail.tsx",
+      "path": "derate/core/frontend/src/tabs/cluster/SelectionRail.tsx",
       "tokens": [
         "fault",
         "space-10",
@@ -1503,21 +1503,21 @@
     {
       "name": "WiringCanvas",
       "kind": "screen",
-      "path": "ui/src/tabs/cluster/WiringCanvas.tsx",
+      "path": "derate/core/frontend/src/tabs/cluster/WiringCanvas.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "ClusterTab",
       "kind": "screen",
-      "path": "ui/src/tabs/ClusterTab.tsx",
+      "path": "derate/core/frontend/src/tabs/ClusterTab.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "AggregateRow",
       "kind": "screen",
-      "path": "ui/src/tabs/dashboard/AggregateRow.tsx",
+      "path": "derate/core/frontend/src/tabs/dashboard/AggregateRow.tsx",
       "tokens": [
         "space-16",
         "space-4",
@@ -1528,7 +1528,7 @@
     {
       "name": "ChartGrid",
       "kind": "screen",
-      "path": "ui/src/tabs/dashboard/Chart.tsx",
+      "path": "derate/core/frontend/src/tabs/dashboard/Chart.tsx",
       "tokens": [
         "ink"
       ],
@@ -1537,7 +1537,7 @@
     {
       "name": "DeploymentsStrip",
       "kind": "screen",
-      "path": "ui/src/tabs/dashboard/DeploymentsStrip.tsx",
+      "path": "derate/core/frontend/src/tabs/dashboard/DeploymentsStrip.tsx",
       "tokens": [
         "size-label",
         "space-1",
@@ -1551,7 +1551,7 @@
     {
       "name": "HeadroomSub",
       "kind": "screen",
-      "path": "ui/src/tabs/dashboard/HeadroomSub.tsx",
+      "path": "derate/core/frontend/src/tabs/dashboard/HeadroomSub.tsx",
       "tokens": [
         "fault",
         "ink",
@@ -1568,7 +1568,7 @@
     {
       "name": "LoadSub",
       "kind": "screen",
-      "path": "ui/src/tabs/dashboard/LoadSub.tsx",
+      "path": "derate/core/frontend/src/tabs/dashboard/LoadSub.tsx",
       "tokens": [
         "space-8"
       ],
@@ -1577,7 +1577,7 @@
     {
       "name": "TelemetrySub",
       "kind": "screen",
-      "path": "ui/src/tabs/dashboard/TelemetrySub.tsx",
+      "path": "derate/core/frontend/src/tabs/dashboard/TelemetrySub.tsx",
       "tokens": [
         "space-10",
         "space-16",
@@ -1588,7 +1588,7 @@
     {
       "name": "UsageCard",
       "kind": "screen",
-      "path": "ui/src/tabs/dashboard/UsageCard.tsx",
+      "path": "derate/core/frontend/src/tabs/dashboard/UsageCard.tsx",
       "tokens": [
         "space-16",
         "space-24"
@@ -1598,7 +1598,7 @@
     {
       "name": "DashboardTab",
       "kind": "screen",
-      "path": "ui/src/tabs/DashboardTab.tsx",
+      "path": "derate/core/frontend/src/tabs/DashboardTab.tsx",
       "tokens": [
         "space-12",
         "space-16"
@@ -1608,7 +1608,7 @@
     {
       "name": "KeyActions",
       "kind": "screen",
-      "path": "ui/src/tabs/keys/KeyActions.tsx",
+      "path": "derate/core/frontend/src/tabs/keys/KeyActions.tsx",
       "tokens": [
         "fault",
         "space-10",
@@ -1619,7 +1619,7 @@
     {
       "name": "KeyCreate",
       "kind": "screen",
-      "path": "ui/src/tabs/keys/KeyCreate.tsx",
+      "path": "derate/core/frontend/src/tabs/keys/KeyCreate.tsx",
       "tokens": [
         "fault",
         "space-10",
@@ -1634,7 +1634,7 @@
     {
       "name": "KeyDetail",
       "kind": "screen",
-      "path": "ui/src/tabs/keys/KeyDetail.tsx",
+      "path": "derate/core/frontend/src/tabs/keys/KeyDetail.tsx",
       "tokens": [
         "space-12",
         "space-6",
@@ -1648,7 +1648,7 @@
     {
       "name": "KeysSub",
       "kind": "screen",
-      "path": "ui/src/tabs/keys/KeysSub.tsx",
+      "path": "derate/core/frontend/src/tabs/keys/KeysSub.tsx",
       "tokens": [
         "space-10",
         "space-6",
@@ -1659,7 +1659,7 @@
     {
       "name": "KeyStats",
       "kind": "screen",
-      "path": "ui/src/tabs/keys/KeyStats.tsx",
+      "path": "derate/core/frontend/src/tabs/keys/KeyStats.tsx",
       "tokens": [
         "space-10",
         "space-12",
@@ -1671,7 +1671,7 @@
     {
       "name": "LimitsEditor",
       "kind": "screen",
-      "path": "ui/src/tabs/keys/LimitsEditor.tsx",
+      "path": "derate/core/frontend/src/tabs/keys/LimitsEditor.tsx",
       "tokens": [
         "fault",
         "space-8"
@@ -1684,7 +1684,7 @@
     {
       "name": "OrgsCard",
       "kind": "screen",
-      "path": "ui/src/tabs/keys/OrgsCard.tsx",
+      "path": "derate/core/frontend/src/tabs/keys/OrgsCard.tsx",
       "tokens": [
         "space-6",
         "space-8"
@@ -1694,7 +1694,7 @@
     {
       "name": "LoginTab",
       "kind": "screen",
-      "path": "ui/src/tabs/login/LoginTab.tsx",
+      "path": "derate/core/frontend/src/tabs/login/LoginTab.tsx",
       "tokens": [],
       "icons": [
         "derate-mark",
@@ -1704,7 +1704,7 @@
     {
       "name": "BackendPicker",
       "kind": "screen",
-      "path": "ui/src/tabs/models/BackendPicker.tsx",
+      "path": "derate/core/frontend/src/tabs/models/BackendPicker.tsx",
       "tokens": [
         "space-4"
       ],
@@ -1713,7 +1713,7 @@
     {
       "name": "BandHeading",
       "kind": "screen",
-      "path": "ui/src/tabs/models/BandSection.tsx",
+      "path": "derate/core/frontend/src/tabs/models/BandSection.tsx",
       "tokens": [
         "space-8"
       ],
@@ -1724,7 +1724,7 @@
     {
       "name": "CapabilityChips",
       "kind": "screen",
-      "path": "ui/src/tabs/models/CapabilityChips.tsx",
+      "path": "derate/core/frontend/src/tabs/models/CapabilityChips.tsx",
       "tokens": [
         "space-4"
       ],
@@ -1733,7 +1733,7 @@
     {
       "name": "CardGrid",
       "kind": "screen",
-      "path": "ui/src/tabs/models/CardGrid.tsx",
+      "path": "derate/core/frontend/src/tabs/models/CardGrid.tsx",
       "tokens": [
         "fault"
       ],
@@ -1742,7 +1742,7 @@
     {
       "name": "CatalogList",
       "kind": "screen",
-      "path": "ui/src/tabs/models/CatalogList.tsx",
+      "path": "derate/core/frontend/src/tabs/models/CatalogList.tsx",
       "tokens": [
         "fault",
         "space-12",
@@ -1757,7 +1757,7 @@
     {
       "name": "CustomServesCard",
       "kind": "screen",
-      "path": "ui/src/tabs/models/CustomServes.tsx",
+      "path": "derate/core/frontend/src/tabs/models/CustomServes.tsx",
       "tokens": [
         "space-10",
         "space-4",
@@ -1770,14 +1770,14 @@
     {
       "name": "DegreeFields",
       "kind": "screen",
-      "path": "ui/src/tabs/models/DegreeFields.tsx",
+      "path": "derate/core/frontend/src/tabs/models/DegreeFields.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "InstalledModelsCard",
       "kind": "screen",
-      "path": "ui/src/tabs/models/InstalledModelsCard.tsx",
+      "path": "derate/core/frontend/src/tabs/models/InstalledModelsCard.tsx",
       "tokens": [
         "fault",
         "space-10",
@@ -1788,7 +1788,7 @@
     {
       "name": "ModelCard",
       "kind": "screen",
-      "path": "ui/src/tabs/models/ModelCard.tsx",
+      "path": "derate/core/frontend/src/tabs/models/ModelCard.tsx",
       "tokens": [],
       "icons": [
         "check"
@@ -1797,7 +1797,7 @@
     {
       "name": "ModelInspector",
       "kind": "screen",
-      "path": "ui/src/tabs/models/ModelInspector.tsx",
+      "path": "derate/core/frontend/src/tabs/models/ModelInspector.tsx",
       "tokens": [
         "fault",
         "space-10",
@@ -1814,7 +1814,7 @@
     {
       "name": "NodeBoard",
       "kind": "screen",
-      "path": "ui/src/tabs/models/NodeBoard.tsx",
+      "path": "derate/core/frontend/src/tabs/models/NodeBoard.tsx",
       "tokens": [
         "space-2",
         "space-3",
@@ -1827,7 +1827,7 @@
     {
       "name": "ParamBreakdownTable",
       "kind": "screen",
-      "path": "ui/src/tabs/models/ParamBreakdownTable.tsx",
+      "path": "derate/core/frontend/src/tabs/models/ParamBreakdownTable.tsx",
       "tokens": [
         "space-6"
       ],
@@ -1836,7 +1836,7 @@
     {
       "name": "ProviderPicker",
       "kind": "screen",
-      "path": "ui/src/tabs/models/ProviderPicker.tsx",
+      "path": "derate/core/frontend/src/tabs/models/ProviderPicker.tsx",
       "tokens": [
         "space-2",
         "space-4"
@@ -1846,7 +1846,7 @@
     {
       "name": "PullCard",
       "kind": "screen",
-      "path": "ui/src/tabs/models/PullCard.tsx",
+      "path": "derate/core/frontend/src/tabs/models/PullCard.tsx",
       "tokens": [
         "fault",
         "space-10",
@@ -1858,7 +1858,7 @@
     {
       "name": "QuantLadder",
       "kind": "screen",
-      "path": "ui/src/tabs/models/QuantLadder.tsx",
+      "path": "derate/core/frontend/src/tabs/models/QuantLadder.tsx",
       "tokens": [
         "fault",
         "opacity-38",
@@ -1879,7 +1879,7 @@
     {
       "name": "QuantTableCard",
       "kind": "screen",
-      "path": "ui/src/tabs/models/QuantTableCard.tsx",
+      "path": "derate/core/frontend/src/tabs/models/QuantTableCard.tsx",
       "tokens": [
         "fault",
         "space-10",
@@ -1892,7 +1892,7 @@
     {
       "name": "RouteCard",
       "kind": "screen",
-      "path": "ui/src/tabs/models/RouteCard.tsx",
+      "path": "derate/core/frontend/src/tabs/models/RouteCard.tsx",
       "tokens": [
         "space-8",
         "warn"
@@ -1902,7 +1902,7 @@
     {
       "name": "ServePanel",
       "kind": "screen",
-      "path": "ui/src/tabs/models/ServePanel.tsx",
+      "path": "derate/core/frontend/src/tabs/models/ServePanel.tsx",
       "tokens": [
         "fault",
         "space-12",
@@ -1913,7 +1913,7 @@
     {
       "name": "UnchosenBanner",
       "kind": "screen",
-      "path": "ui/src/tabs/models/UnchosenBanner.tsx",
+      "path": "derate/core/frontend/src/tabs/models/UnchosenBanner.tsx",
       "tokens": [
         "space-6",
         "space-8",
@@ -1924,7 +1924,7 @@
     {
       "name": "Verdict",
       "kind": "screen",
-      "path": "ui/src/tabs/models/Verdict.tsx",
+      "path": "derate/core/frontend/src/tabs/models/Verdict.tsx",
       "tokens": [
         "fault",
         "ink",
@@ -1948,7 +1948,7 @@
     {
       "name": "ModelsTab",
       "kind": "screen",
-      "path": "ui/src/tabs/ModelsTab.tsx",
+      "path": "derate/core/frontend/src/tabs/ModelsTab.tsx",
       "tokens": [
         "space-16",
         "space-6",
@@ -1962,7 +1962,7 @@
     {
       "name": "RateLimitsSub",
       "kind": "screen",
-      "path": "ui/src/tabs/requests/RateLimitsSub.tsx",
+      "path": "derate/core/frontend/src/tabs/requests/RateLimitsSub.tsx",
       "tokens": [
         "ink-muted",
         "space-12",
@@ -1974,7 +1974,7 @@
     {
       "name": "RequestDetail",
       "kind": "screen",
-      "path": "ui/src/tabs/requests/RequestDetail.tsx",
+      "path": "derate/core/frontend/src/tabs/requests/RequestDetail.tsx",
       "tokens": [
         "space-12",
         "space-8",
@@ -1987,7 +1987,7 @@
     {
       "name": "RequestRows",
       "kind": "screen",
-      "path": "ui/src/tabs/requests/RequestRows.tsx",
+      "path": "derate/core/frontend/src/tabs/requests/RequestRows.tsx",
       "tokens": [
         "warn"
       ],
@@ -1996,7 +1996,7 @@
     {
       "name": "RequestsSub",
       "kind": "screen",
-      "path": "ui/src/tabs/requests/RequestsSub.tsx",
+      "path": "derate/core/frontend/src/tabs/requests/RequestsSub.tsx",
       "tokens": [
         "space-12",
         "space-4",
@@ -2007,7 +2007,7 @@
     {
       "name": "AddNodeCard",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/AddNodeCard.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/AddNodeCard.tsx",
       "tokens": [
         "fault",
         "live",
@@ -2026,7 +2026,7 @@
     {
       "name": "AdminsCard",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/AdminsCard.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/AdminsCard.tsx",
       "tokens": [
         "fault",
         "space-10",
@@ -2042,21 +2042,21 @@
     {
       "name": "AppearanceCard",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/AppearanceCard.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/AppearanceCard.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "ClusterCard",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/ClusterCard.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/ClusterCard.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "UpdateCard",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/UpdateCard.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/UpdateCard.tsx",
       "tokens": [
         "fault",
         "space-8"
@@ -2066,7 +2066,7 @@
     {
       "name": "ContainmentCard",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/ContainmentCard.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/ContainmentCard.tsx",
       "tokens": [
         "fault",
         "space-10",
@@ -2079,7 +2079,7 @@
     {
       "name": "CoordinatorCard",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/CoordinatorCard.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/CoordinatorCard.tsx",
       "tokens": [
         "fault",
         "live",
@@ -2096,7 +2096,7 @@
     {
       "name": "KeyField",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/KeyField.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/KeyField.tsx",
       "tokens": [
         "space-12",
         "space-2",
@@ -2108,7 +2108,7 @@
     {
       "name": "NodesCard",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/NodesCard.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/NodesCard.tsx",
       "tokens": [
         "fault",
         "rule",
@@ -2125,7 +2125,7 @@
     {
       "name": "PricingCard",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/PricingCard.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/PricingCard.tsx",
       "tokens": [
         "fault",
         "space-10"
@@ -2135,7 +2135,7 @@
     {
       "name": "ProviderBackupPanel",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/ProviderBackupPanel.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/ProviderBackupPanel.tsx",
       "tokens": [
         "fault",
         "space-10",
@@ -2149,7 +2149,7 @@
     {
       "name": "ProvidersCard",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/ProvidersCard.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/ProvidersCard.tsx",
       "tokens": [
         "fault",
         "ink-muted",
@@ -2174,7 +2174,7 @@
     {
       "name": "ReliabilityCard",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/ReliabilityCard.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/ReliabilityCard.tsx",
       "tokens": [
         "fault",
         "space-24",
@@ -2186,7 +2186,7 @@
     {
       "name": "ScopeCards",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/ScopeCards.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/ScopeCards.tsx",
       "tokens": [
         "space-6"
       ],
@@ -2195,7 +2195,7 @@
     {
       "name": "SessionsCard",
       "kind": "screen",
-      "path": "ui/src/tabs/settings/SessionsCard.tsx",
+      "path": "derate/core/frontend/src/tabs/settings/SessionsCard.tsx",
       "tokens": [
         "space-6"
       ],
@@ -2207,21 +2207,21 @@
     {
       "name": "SettingsTab",
       "kind": "screen",
-      "path": "ui/src/tabs/SettingsTab.tsx",
+      "path": "derate/core/frontend/src/tabs/SettingsTab.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "AdminStep",
       "kind": "screen",
-      "path": "ui/src/tabs/setup/AdminStep.tsx",
+      "path": "derate/core/frontend/src/tabs/setup/AdminStep.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "Qr",
       "kind": "screen",
-      "path": "ui/src/tabs/setup/Qr.tsx",
+      "path": "derate/core/frontend/src/tabs/setup/Qr.tsx",
       "tokens": [
         "qr-ink"
       ],
@@ -2230,7 +2230,7 @@
     {
       "name": "SetupTab",
       "kind": "screen",
-      "path": "ui/src/tabs/SetupTab.tsx",
+      "path": "derate/core/frontend/src/tabs/SetupTab.tsx",
       "tokens": [
         "space-12",
         "space-16",
@@ -2246,7 +2246,7 @@
     {
       "name": "OverviewSub",
       "kind": "screen",
-      "path": "ui/src/tabs/spend/OverviewSub.tsx",
+      "path": "derate/core/frontend/src/tabs/spend/OverviewSub.tsx",
       "tokens": [
         "fill",
         "on-fill",
@@ -2264,7 +2264,7 @@
     {
       "name": "CollectionCard",
       "kind": "screen",
-      "path": "ui/src/tabs/storage/CollectionCard.tsx",
+      "path": "derate/core/frontend/src/tabs/storage/CollectionCard.tsx",
       "tokens": [
         "fault",
         "space-10",
@@ -2275,7 +2275,7 @@
     {
       "name": "EstateCard",
       "kind": "screen",
-      "path": "ui/src/tabs/storage/EstateCard.tsx",
+      "path": "derate/core/frontend/src/tabs/storage/EstateCard.tsx",
       "tokens": [
         "fault",
         "opacity-45",
@@ -2290,7 +2290,7 @@
     {
       "name": "FilesystemsCard",
       "kind": "screen",
-      "path": "ui/src/tabs/storage/FilesystemsCard.tsx",
+      "path": "derate/core/frontend/src/tabs/storage/FilesystemsCard.tsx",
       "tokens": [
         "fault",
         "ink-muted",
@@ -2305,7 +2305,7 @@
     {
       "name": "ModelCacheCard",
       "kind": "screen",
-      "path": "ui/src/tabs/storage/ModelCacheCard.tsx",
+      "path": "derate/core/frontend/src/tabs/storage/ModelCacheCard.tsx",
       "tokens": [
         "fault",
         "space-10",
@@ -2316,14 +2316,14 @@
     {
       "name": "UsageTab",
       "kind": "screen",
-      "path": "ui/src/tabs/UsageTab.tsx",
+      "path": "derate/core/frontend/src/tabs/UsageTab.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "LinkDetailSection",
       "kind": "screen",
-      "path": "ui/src/sidebar/LinkDetailSection.tsx",
+      "path": "derate/core/frontend/src/sidebar/LinkDetailSection.tsx",
       "tokens": [
         "fault",
         "space-6",
@@ -2334,7 +2334,7 @@
     {
       "name": "PlanDiagram",
       "kind": "screen",
-      "path": "ui/src/sidebar/PlanDiagram.tsx",
+      "path": "derate/core/frontend/src/sidebar/PlanDiagram.tsx",
       "tokens": [
         "ink",
         "radius-sm",
@@ -2347,7 +2347,7 @@
     {
       "name": "Spark",
       "kind": "screen",
-      "path": "ui/src/sidebar/Spark.tsx",
+      "path": "derate/core/frontend/src/sidebar/Spark.tsx",
       "tokens": [
         "ink-muted"
       ],
@@ -2356,14 +2356,14 @@
     {
       "name": "SidebarWindowProvider",
       "kind": "screen",
-      "path": "ui/src/sidebar/window.tsx",
+      "path": "derate/core/frontend/src/sidebar/window.tsx",
       "tokens": [],
       "icons": []
     },
     {
       "name": "HoverProvider",
       "kind": "screen",
-      "path": "ui/src/state/hover.tsx",
+      "path": "derate/core/frontend/src/state/hover.tsx",
       "tokens": [],
       "icons": []
     }

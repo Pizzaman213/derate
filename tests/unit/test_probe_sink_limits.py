@@ -12,15 +12,15 @@ import json
 import socket
 import time
 
-from control_plane.cluster.links import probe_server
-from control_plane.cluster.links.probe_server import (
+from backend.cluster.links import probe_server
+from backend.cluster.links.probe_server import (
     MAGIC,
     SINK_MAX_CONCURRENT,
     _peer_allowed,
     start_probe_server,
     tcp_throughput_gbps,
 )
-from control_plane.cluster.registry.agent import NodeAgent
+from backend.cluster.registry.agent import NodeAgent
 from tests.unit.test_agent_tokens import profile
 
 

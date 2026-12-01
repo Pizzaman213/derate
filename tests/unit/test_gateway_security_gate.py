@@ -17,8 +17,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.websockets import WebSocketDisconnect
 
-from control_plane.contracts.auth import AuditAction
-from control_plane.serving.gateway import authz, create_app
+from backend.contracts.auth import AuditAction
+from backend.serving.gateway import authz, create_app
 
 pytestmark = pytest.mark.raw_http
 
@@ -85,7 +85,7 @@ def test_a_fresh_fake_key_id_per_request_is_still_one_row_per_address(gate):
 
 
 def _count_lookups(monkeypatch) -> list[str]:
-    from control_plane.access.keys.service import KeyService
+    from backend.access.keys.service import KeyService
 
     lookups: list[str] = []
     real = KeyService.authenticate
@@ -119,7 +119,7 @@ def test_a_refused_key_id_is_throttled_without_a_lookup_and_no_other_key_is(gate
     The budget is the (address, key id) pair's: a valid key from the same
     address, another bad id, and the same id from another address are still
     looked up, and the budget comes back once the window drains."""
-    from control_plane.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN
+    from backend.contracts.auth import KEY_REFUSALS_PER_ADDRESS_PER_MIN
 
     app, client, cookie = gate
     now = [1000.0]
@@ -161,7 +161,7 @@ def test_a_flood_of_key_ids_closes_the_address_but_not_a_key_it_already_knows(ga
     from one address, every key id from there is answered 429 without a
     lookup -- except one that authenticated from that address inside the
     window, which is still verified."""
-    from control_plane.contracts.auth import KEY_REFUSALS_PER_ADDRESS_ANY_KEY_PER_MIN
+    from backend.contracts.auth import KEY_REFUSALS_PER_ADDRESS_ANY_KEY_PER_MIN
 
     app, client, cookie = gate
     lookups = _count_lookups(monkeypatch)
@@ -187,7 +187,7 @@ def test_a_flood_of_key_ids_closes_the_address_but_not_a_key_it_already_knows(ga
 def test_a_refusal_returns_before_its_row_is_written():
     import threading
 
-    from control_plane.serving.gateway.secevents import SecurityEvents
+    from backend.serving.gateway.secevents import SecurityEvents
 
     release = threading.Event()
     written: list[dict] = []
@@ -329,7 +329,7 @@ def test_logout_without_a_session_is_200(gate):
 def test_a_typed_newline_cannot_forge_a_security_line(caplog):
     """GA-3: actor and detail are what the caller typed; the WARNING line
     escapes them, the row keeps them raw."""
-    from control_plane.serving.gateway.secevents import SecurityEvents
+    from backend.serving.gateway.secevents import SecurityEvents
 
     rows: list[tuple] = []
     events = SecurityEvents(lambda *a, **k: rows.append((a, k)))
@@ -347,7 +347,7 @@ def test_a_typed_newline_cannot_forge_a_security_line(caplog):
 def test_stale_folded_counts_are_flushed_as_rows_then_pruned(monkeypatch):
     """EV-3: a triple idle for ten windows that still holds folded events
     used to stay in ``_seen`` forever and its count was never written."""
-    from control_plane.serving.gateway import secevents
+    from backend.serving.gateway import secevents
 
     monkeypatch.setattr(secevents, "_PRUNE_AT", 8)
     now = [0.0]
@@ -378,8 +378,8 @@ def test_password_checks_in_flight_are_capped_per_address_and_in_total(tmp_path,
 
     import httpx
 
-    from control_plane.access.auth.service import AuthService
-    from control_plane.contracts.auth import LOGIN_INFLIGHT_PER_IP, VERIFY_INFLIGHT_MAX
+    from backend.access.auth.service import AuthService
+    from backend.contracts.auth import LOGIN_INFLIGHT_PER_IP, VERIFY_INFLIGHT_MAX
 
     monkeypatch.setenv("DERATE_DATA_DIR", str(tmp_path))
     app = create_app()
@@ -389,7 +389,7 @@ def test_password_checks_in_flight_are_capped_per_address_and_in_total(tmp_path,
     def slow_login(self, username, password, **context):
         calls.append(username)
         release.wait(10)
-        from control_plane.contracts.auth import InvalidCredentials
+        from backend.contracts.auth import InvalidCredentials
 
         raise InvalidCredentials()
 
@@ -445,7 +445,7 @@ def test_the_refusal_window_is_bounded_and_drains_without_scanning(monkeypatch):
     and scan every tracked address each time, so a spread-out flood made every
     caller's request slower. Now a read creates nothing, the map has a hard
     bound, and expired buckets leave from the front."""
-    from control_plane.serving.gateway.authz import RefusalWindow
+    from backend.serving.gateway.authz import RefusalWindow
 
     now = [0.0]
     window = RefusalWindow(20, clock=lambda: now[0])
@@ -466,7 +466,7 @@ def test_security_events_fold_per_64_and_cut_caller_strings(action):
     cut: a cross-origin refusal folded per full address and kept its Origin
     uncut, so rotating the low bits wrote a permanent row per request as
     large as the header."""
-    from control_plane.serving.gateway.secevents import _DETAIL_MAX, SecurityEvents
+    from backend.serving.gateway.secevents import _DETAIL_MAX, SecurityEvents
 
     rows: list[tuple] = []
     events = SecurityEvents(lambda *a, **k: rows.append((a, k)), clock=lambda: 0.0)
@@ -485,7 +485,7 @@ def test_an_attributed_event_folds_per_address_not_per_64():
     every machine is in one /64, and folding per /64 put a stolen cookie
     replayed from machine B into the row for the admin's own move on A, its
     user agent and session lost."""
-    from control_plane.serving.gateway.secevents import SecurityEvents
+    from backend.serving.gateway.secevents import SecurityEvents
 
     rows: list[tuple] = []
     events = SecurityEvents(lambda *a, **k: rows.append((a, k)), clock=lambda: 0.0)
@@ -522,7 +522,7 @@ def test_a_folded_count_row_names_a_real_address():
     ip, which no search by address ever matches."""
     import ipaddress
 
-    from control_plane.serving.gateway import secevents
+    from backend.serving.gateway import secevents
 
     now = [0.0]
     rows: list[tuple] = []
@@ -543,7 +543,7 @@ def test_closing_writes_the_counts_no_row_has_reported():
     """Folded repeats were reported only by a prune or an eviction, and the
     writer is a daemon thread: a flood that stopped before a restart lost its
     last minute's count."""
-    from control_plane.serving.gateway.secevents import SecurityEvents
+    from backend.serving.gateway.secevents import SecurityEvents
 
     rows: list[tuple] = []
     events = SecurityEvents(lambda *a, **k: rows.append((a, k)), clock=lambda: 0.0)
@@ -554,7 +554,7 @@ def test_closing_writes_the_counts_no_row_has_reported():
 
 
 def test_tracked_triples_are_capped_and_a_pending_count_survives_eviction(monkeypatch):
-    from control_plane.serving.gateway import secevents
+    from backend.serving.gateway import secevents
 
     monkeypatch.setattr(secevents, "_SEEN_MAX", 10)
     rows: list[tuple] = []

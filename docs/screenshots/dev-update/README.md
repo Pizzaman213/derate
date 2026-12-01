@@ -1,6 +1,6 @@
 # Development PR screenshots
 
-UI captures published for the development update on 2026-11-19. These are not fresh captures of the live cluster. The dashboard is a fresh browser capture of the current source using preview data; the other images are saved captures copied from `ui/screens/`.
+UI captures published for the development update on 2026-11-19. These are not fresh captures of the live cluster. The dashboard is a fresh browser capture of the current source using preview data; the other images are saved captures copied from `derate/core/frontend/screens/`.
 
 | File | Surface | Context |
 | --- | --- | --- |
@@ -12,4 +12,4 @@ UI captures published for the development update on 2026-11-19. These are not fr
 
 These are screenshots of the rendered derate UI, not redrawn illustrations. The cluster wires are not retouched: straight, non-curved connections are tracked in [issue #5](https://github.com/Pizzaman213/derate/issues/5).
 
-The PR embeds these files using immutable GitHub raw URLs. The source capture folder is ignored by Git, so links to `ui/screens/` would not work on GitHub.
+The PR embeds these files using immutable GitHub raw URLs. The source capture folder is ignored by Git, so links to `derate/core/frontend/screens/` would not work on GitHub.

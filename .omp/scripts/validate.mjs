@@ -26,8 +26,8 @@ const run = (cmd, args) => {
 const suites = process.argv.includes('--fast') ? [] : [
   { name: 'contracts, single-source and route-coverage tests', run: () =>
     run('python3', ['-m', 'pytest', '-q', '-x', 'tests/unit/test_contracts_manifest.py', 'tests/unit/test_single_source.py', 'tests/unit/test_gateway_auth_coverage.py']) },
-  { name: 'UI typecheck', run: () => run('npm', ['--prefix', 'ui', 'run', 'typecheck']) },
-  { name: 'UI verifiers', run: () => run('npm', ['--prefix', 'ui', 'run', 'check', ...(process.env.VALIDATE_LENIENT ? [] : ['--', '--strict'])]) },
+  { name: 'UI typecheck', run: () => run('npm', ['--prefix', 'derate/core/frontend', 'run', 'typecheck']) },
+  { name: 'UI verifiers', run: () => run('npm', ['--prefix', 'derate/core/frontend', 'run', 'check', ...(process.env.VALIDATE_LENIENT ? [] : ['--', '--strict'])]) },
   { name: 'design pack (tokens, icons)', run: () => run('npm', ['--prefix', '.omp', 'run', 'check']) },
 ]
 

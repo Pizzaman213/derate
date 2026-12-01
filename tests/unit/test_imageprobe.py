@@ -15,8 +15,8 @@ import stat
 
 import pytest
 
-from control_plane.models.resolver import imageprobe, support
-from control_plane.models.resolver.imageprobe import ImageProbe
+from backend.models.resolver import imageprobe, support
+from backend.models.resolver.imageprobe import ImageProbe
 
 IMAGE = "ghcr.io/example/vllm:latest"
 
@@ -333,14 +333,14 @@ class TestResolverStart:
         -- five seconds, against a container start of fifteen to thirty. A
         blocking probe would be recorded as a degraded startup and its answer
         thrown away."""
-        from control_plane.models.resolver.resolver import ModelResolver
+        from backend.models.resolver.resolver import ModelResolver
 
         resolver = ModelResolver(runtime_images={"vllm": "no-such-image:ever"})
         assert resolver.start() is None
         assert support.probed("vllm") is None
 
     def test_no_images_means_no_thread_at_all(self):
-        from control_plane.models.resolver.resolver import ModelResolver
+        from backend.models.resolver.resolver import ModelResolver
 
         assert ModelResolver().start() is None
 

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from control_plane.contracts.auth import (
+from backend.contracts.auth import (
     LIMIT_TYPES,
     ApiKey,
     AuthUnavailable,
@@ -32,8 +32,8 @@ from control_plane.contracts.auth import (
     Reservation,
     UsageActuals,
 )
-from control_plane.contracts.telemetry import CostBasis
-from control_plane.access.limits import (
+from backend.contracts.telemetry import CostBasis
+from backend.access.limits import (
     LimitKind,
     LimitService,
     PricingStore,
@@ -42,7 +42,7 @@ from control_plane.access.limits import (
     kind_of,
     parse_limit_type,
 )
-from control_plane.access.limits.cycle import CYCLE_S
+from backend.access.limits.cycle import CYCLE_S
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMIT_SET = json.loads((ROOT / ".omp/work/auth-keys/sets/limit_types.json").read_text())["members"]
@@ -443,7 +443,7 @@ def test_rpm_window_slides(h):
 
 
 def test_a_key_that_names_no_rpm_is_held_to_the_default(h):
-    from control_plane.contracts.auth import DEFAULT_KEY_RPM
+    from backend.contracts.auth import DEFAULT_KEY_RPM
 
     h.key(limits={"requests_cycle": 1000})
     h.key("k2", limits={"rpm": 5})
@@ -464,7 +464,7 @@ def test_a_key_that_names_no_rpm_is_held_to_the_default(h):
 
 
 def test_a_key_that_names_no_max_concurrent_is_held_to_the_default(h):
-    from control_plane.contracts.auth import DEFAULT_KEY_MAX_CONCURRENT
+    from backend.contracts.auth import DEFAULT_KEY_MAX_CONCURRENT
 
     h.key(limits={"rpm": 1000})
     for i in range(DEFAULT_KEY_MAX_CONCURRENT):
@@ -702,7 +702,7 @@ def test_settle_never_raises_when_the_store_fails_and_still_frees_the_slot(h, ca
     conn.execute("DROP TABLE cycle_counters")
     conn.commit()
     conn.close()
-    with caplog.at_level("ERROR", logger="control_plane.access.limits"):
+    with caplog.at_level("ERROR", logger="backend.access.limits"):
         h.settle(res, prompt=1, completion=1)
     assert "was not counted" in caplog.text
     assert h.check()[0].allowed

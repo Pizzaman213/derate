@@ -2,11 +2,11 @@
 """Placeholder node app.
 
 Agent A owns role resolution and the node agent; Agent G owns the gateway and
-serves the UI. Until `control_plane.node` exists, this stands in so the image
+serves the UI. Until `backend.node` exists, this stands in so the image
 is a real, testable artifact: it boots, it passes its healthcheck, and it says
 plainly what is missing. It serves nothing else and launches nothing.
 
-The entrypoint prefers `control_plane.node` whenever that module is importable,
+The entrypoint prefers `backend.node` whenever that module is importable,
 so this file stops being used the moment A and G land, with no image change.
 """
 
@@ -37,7 +37,7 @@ h1{font-size:1.3rem;font-weight:600}</style>
 <p>The container is up, host networking is confirmed, and the agent health
 endpoint is answering.</p>
 <p>The coordinator UI is served by the gateway (Agent G) once
-<code>control_plane.node</code> is present in the image. This page is the
+<code>backend.node</code> is present in the image. This page is the
 placeholder that proves the container and its networking are correct.</p>
 <p>Health: <code>/agent/health</code></p>
 """
@@ -58,7 +58,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "hostname": socket.gethostname(),
                         "coordinator": False,
                         "placeholder": True,
-                        "detail": "control_plane.node not present in this image",
+                        "detail": "backend.node not present in this image",
                     }
                 ).encode(),
             )
@@ -105,7 +105,7 @@ def serve(port: int, label: str) -> http.server.ThreadingHTTPServer:
 def main() -> int:
     print(
         "[derate] placeholder node app: agent on :%d, UI on :%d (role=%s). "
-        "control_plane.node is not in this image yet."
+        "backend.node is not in this image yet."
         % (AGENT_PORT, PORT, ROLE),
         file=sys.stderr,
     )

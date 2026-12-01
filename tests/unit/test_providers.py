@@ -23,15 +23,15 @@ from collections.abc import AsyncIterator, Callable
 import httpx
 import pytest
 
-from control_plane.contracts.modality import Modality
-from control_plane.contracts.providers import Provider, ProviderKind, ProviderModel
-from control_plane.contracts.routing import (
+from backend.contracts.modality import Modality
+from backend.contracts.providers import Provider, ProviderKind, ProviderModel
+from backend.contracts.routing import (
     RouteTarget,
     RoutingConfig,
     RoutingPolicy,
     TargetKind,
 )
-from control_plane.serving.providers import (
+from backend.serving.providers import (
     AdapterUnsupportedError,
     MissingKeyError,
     ProviderNotAdmittingError,
@@ -42,16 +42,16 @@ from control_plane.serving.providers import (
     build_stub_service,
     looks_like_secret,
 )
-from control_plane.serving.providers.config import (
+from backend.serving.providers.config import (
     BACKOFF_MAX_S,
     COST_BLEND_INPUT_WEIGHT,
     COST_BLEND_OUTPUT_WEIGHT,
     RETRY_AFTER_MAX_S,
 )
-from control_plane.serving.providers.catalog.discovery import parse_models
-from control_plane.serving.providers.kinds import spec_for
-from control_plane.serving.providers.service import minted_ref
-from control_plane.serving.providers.stub import sse_chunks
+from backend.serving.providers.catalog.discovery import parse_models
+from backend.serving.providers.kinds import spec_for
+from backend.serving.providers.service import minted_ref
+from backend.serving.providers.stub import sse_chunks
 
 # A key value distinctive enough that finding it in any output is unambiguous.
 REAL_KEY = "sk-or-v1-supersecretkeymaterial0123456789abcdef"
@@ -265,7 +265,7 @@ def test_unpublished_pricing_stays_none_rather_than_guessed(tmp_path):
 
 
 def test_nvidia_nim_is_a_fixed_home_bearer_kind_with_no_prices(tmp_path):
-    from control_plane.serving.providers.kinds import AuthStyle, PricingUnit, spec_for
+    from backend.serving.providers.kinds import AuthStyle, PricingUnit, spec_for
 
     spec = spec_for(ProviderKind.NVIDIA_NIM)
     assert spec.base_url == "https://integrate.api.nvidia.com/v1"
@@ -437,7 +437,7 @@ def test_no_key_material_in_any_output(tmp_path, caplog):
         "health": list(service.health("openrouter")),
         "spend_today": service.spend_today("openrouter"),
         "kinds": __import__(
-            "control_plane.serving.providers.state.serialization", fromlist=["kinds_public"]
+            "backend.serving.providers.state.serialization", fromlist=["kinds_public"]
         ).kinds_public(),
         "upstream_error_str": str(error),
         "upstream_error_message": error.message,
@@ -834,10 +834,10 @@ def test_redaction_filter_reaches_child_loggers_not_just_the_package_logger(tmp_
     logged directly through *that* logger object — never for a child in the
     hierarchy. Every module in this package logs via
     ``logging.getLogger(__name__)``, which is a child of the package logger
-    (``control_plane.serving.providers``), not the package logger itself. A filter
+    (``backend.serving.providers``), not the package logger itself. A filter
     installed only on ``logging.getLogger(__package__)`` would therefore
     never see a single real log record from this package: this test logs
-    through ``control_plane.serving.providers.runtime`` directly, bypassing
+    through ``backend.serving.providers.runtime`` directly, bypassing
     ``ProviderService`` entirely, and would fail if the filter were attached
     only to the parent.
     """
@@ -848,7 +848,7 @@ def test_redaction_filter_reaches_child_loggers_not_just_the_package_logger(tmp_
     # filter is live on this exact child logger.
     service.redactor.remember(secret)
 
-    child_log = logging.getLogger("control_plane.serving.providers.runtime")
+    child_log = logging.getLogger("backend.serving.providers.runtime")
     with caplog.at_level(logging.DEBUG):
         child_log.debug("upstream said: %s", secret)
 
@@ -2022,7 +2022,7 @@ def test_day_zero_stub_is_a_healthy_provider_with_three_priced_models(tmp_path):
 
     # Even the stub's key is a reference to a 0600 secret, not a literal.
     assert "***" == service.public_dict("openrouter-stub")["api_key"]
-    from control_plane.serving.providers.stub import STUB_KEY_VALUE
+    from backend.serving.providers.stub import STUB_KEY_VALUE
 
     assert STUB_KEY_VALUE not in json.dumps(service.public_list())
     run(service.aclose())
@@ -2472,7 +2472,7 @@ def test_a_pinned_price_survives_a_restart_and_a_refresh_and_still_clears(tmp_pa
 
 
 def _transcribe_once(service, upstream_id: str) -> None:
-    from control_plane.serving.providers.adapters.usage import UsageSniffer
+    from backend.serving.providers.adapters.usage import UsageSniffer
 
     sniffer = UsageSniffer(stream=False)
     sniffer.feed(b'{"text": "hello", "duration": 120}')
@@ -2524,7 +2524,7 @@ def test_an_audio_rate_only_for_a_published_model(tmp_path):
 def test_audio_prices_over_http_read_back_and_refuse_bad_values(tmp_path):
     from fastapi.testclient import TestClient
 
-    from control_plane.serving.gateway import create_app
+    from backend.serving.gateway import create_app
     from tests.unit.test_gateway import build_deps
 
     service = make_service(tmp_path)
@@ -2763,7 +2763,7 @@ def test_a_kinds_mark_is_never_looked_for_on_its_api_host():
     """No API host serves one. Probed 2026-09-07: api.openai.com/favicon.ico,
     api.anthropic.com and api.groq.com all 404. The table exists because the
     obvious construction from KindSpec.base_url finds nothing."""
-    from control_plane.serving.providers.catalog.logos import candidate_urls
+    from backend.serving.providers.catalog.logos import candidate_urls
 
     for kind, base in (
         (ProviderKind.OPENAI, "https://api.openai.com/v1"),
@@ -2776,8 +2776,8 @@ def test_a_kinds_mark_is_never_looked_for_on_its_api_host():
 
 def test_every_kind_offers_a_mark_or_derives_one():
     """Adding a kind and silently losing its logo becomes a failing test."""
-    from control_plane.serving.providers.catalog.logos import candidate_urls
-    from control_plane.serving.providers.kinds import spec_for
+    from backend.serving.providers.catalog.logos import candidate_urls
+    from backend.serving.providers.kinds import spec_for
 
     for kind in ProviderKind:
         urls = candidate_urls(_provider(kind, spec_for(kind).base_url))
@@ -2791,7 +2791,7 @@ def test_every_kind_offers_a_mark_or_derives_one():
 
 def test_a_custom_provider_falls_back_to_its_configured_base_url():
     """CUSTOM has no brand of ours to guess at."""
-    from control_plane.serving.providers.catalog.logos import brand_origin, candidate_urls
+    from backend.serving.providers.catalog.logos import brand_origin, candidate_urls
 
     p = _provider(ProviderKind.CUSTOM, "https://box.example/v1")
     assert brand_origin(p) == "https://box.example"
@@ -2802,7 +2802,7 @@ def test_a_custom_provider_falls_back_to_its_configured_base_url():
 
 def test_a_base_url_that_is_not_a_url_has_nowhere_to_look():
     """An unset CUSTOM base_url must not become a request to nothing."""
-    from control_plane.serving.providers.catalog.logos import brand_origin, candidate_urls
+    from backend.serving.providers.catalog.logos import brand_origin, candidate_urls
 
     p = _provider(ProviderKind.CUSTOM, "")
     assert brand_origin(p) is None
@@ -2812,7 +2812,7 @@ def test_a_base_url_that_is_not_a_url_has_nowhere_to_look():
 def test_an_ollama_pointed_at_a_lan_box_uses_that_box_not_ollama_com():
     """That machine is the operator's, and ollama.com's logo would be a claim
     about it that nobody made. The default install still gets the brand."""
-    from control_plane.serving.providers.catalog.logos import brand_origin
+    from backend.serving.providers.catalog.logos import brand_origin
 
     lan = _provider(ProviderKind.OLLAMA, "http://192.168.1.9:11434/v1")
     assert brand_origin(lan) == "http://192.168.1.9:11434"
@@ -2822,7 +2822,7 @@ def test_an_ollama_pointed_at_a_lan_box_uses_that_box_not_ollama_com():
 
 def test_a_logo_larger_than_the_cap_is_refused_mid_stream():
     """Refused while reading, so a broken server cannot make us hold it all."""
-    from control_plane.serving.providers.catalog import logos
+    from backend.serving.providers.catalog import logos
 
     oversized = b"x" * (logos.MAX_LOGO_BYTES + 1)
 
@@ -2839,7 +2839,7 @@ def test_a_logo_larger_than_the_cap_is_refused_mid_stream():
 def test_a_non_image_content_type_is_refused():
     """An HTML error page served as a logo renders as a broken image with
     nothing in the log to explain it."""
-    from control_plane.serving.providers.catalog import logos
+    from backend.serving.providers.catalog import logos
 
     def handler(request):
         return httpx.Response(200, content=b"<html>404</html>", headers={"content-type": "text/html"})
@@ -2855,7 +2855,7 @@ def test_html_wearing_an_image_content_type_is_still_refused():
     """The header is not enough on its own: together.ai answers a 404 with
     222 KB of SPA HTML, and a server that mislabels one is the case this
     guards. The type served is the type recognised, not the type claimed."""
-    from control_plane.serving.providers.catalog import logos
+    from backend.serving.providers.catalog import logos
 
     def handler(request):
         return httpx.Response(
@@ -2873,7 +2873,7 @@ def test_html_wearing_an_image_content_type_is_still_refused():
 
 def test_sniff_accepts_the_allowlist_and_nothing_else():
     """What the bytes are, never what the server said they are."""
-    from control_plane.serving.providers.catalog.logos import sniff
+    from backend.serving.providers.catalog.logos import sniff
 
     assert sniff(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8) == "image/png"
     assert sniff(b"\xff\xd8\xff\xe0" + b"\x00" * 8) == "image/jpeg"
@@ -2893,7 +2893,7 @@ def test_sniff_accepts_the_allowlist_and_nothing_else():
 def test_the_first_candidate_that_answers_wins(tmp_path):
     """SVG first: it is the only one that stays sharp at the size the bus
     draws it. A 404 on it falls through rather than giving up."""
-    from control_plane.serving.providers.catalog import logos
+    from backend.serving.providers.catalog import logos
 
     seen = []
 
@@ -2923,7 +2923,7 @@ def test_the_first_candidate_that_answers_wins(tmp_path):
 def test_a_missing_logo_is_not_refetched_on_every_request(tmp_path):
     """Without negative caching a vendor with no favicon is a network request
     every time the Cluster tab repaints."""
-    from control_plane.serving.providers.catalog.logos import LogoCache
+    from backend.serving.providers.catalog.logos import LogoCache
 
     cache = LogoCache(tmp_path)
     assert cache.is_fresh_miss("p") is False
@@ -2935,7 +2935,7 @@ def test_a_missing_logo_is_not_refetched_on_every_request(tmp_path):
 def test_a_transient_failure_backs_off_rather_than_hammering(tmp_path):
     """A timeout is not an answer, so the wait doubles and a rate limit
     recovers on its own."""
-    from control_plane.serving.providers.catalog.logos import LogoCache
+    from backend.serving.providers.catalog.logos import LogoCache
 
     cache = LogoCache(tmp_path)
     cache.remember_miss("p", permanent=False, now=1000.0)
@@ -2948,7 +2948,7 @@ def test_a_transient_failure_backs_off_rather_than_hammering(tmp_path):
 def test_a_cached_logo_survives_a_coordinator_restart(tmp_path):
     """Two tiers, like resolver/cache.py: a cold process reads it off disk
     rather than re-fetching seven vendors on every boot."""
-    from control_plane.serving.providers.catalog.logos import LogoCache
+    from backend.serving.providers.catalog.logos import LogoCache
 
     LogoCache(tmp_path).put("openrouter", b"\x89PNG", "image/png")
     assert LogoCache(tmp_path).get("openrouter") == (b"\x89PNG", "image/png")
@@ -2958,7 +2958,7 @@ def test_a_provider_id_never_becomes_a_path_segment_raw(tmp_path):
     """An operator names their own providers, so the id is untrusted here.
     The file name is a digest of the id: no part of it survives, and two ids
     that differ only in punctuation no longer share a file."""
-    from control_plane.serving.providers.catalog.logos import LogoCache
+    from backend.serving.providers.catalog.logos import LogoCache
 
     cache = LogoCache(tmp_path)
     cache.put("../../etc/passwd", b"\x89PNG", "image/png")
@@ -2971,7 +2971,7 @@ def test_a_provider_id_never_becomes_a_path_segment_raw(tmp_path):
 def test_no_api_key_is_sent_when_fetching_a_logo():
     """A public favicon does not need a credential, and spending one here
     would put key material on a request that had no business carrying it."""
-    from control_plane.serving.providers.catalog import logos
+    from backend.serving.providers.catalog import logos
 
     headers = {}
 
@@ -3004,7 +3004,7 @@ def test_a_transport_failure_expires_instead_of_latching(tmp_path):
     hours away. On 2026-09-08 one ReadTimeout took an Ollama box off the air for
     a working day while it answered pings in 11 ms.
     """
-    from control_plane.serving.providers.runtime import ProviderRuntime
+    from backend.serving.providers.runtime import ProviderRuntime
 
     runtime = ProviderRuntime(provider_id="pi")
 
@@ -3032,7 +3032,7 @@ def test_a_transport_failure_expires_instead_of_latching(tmp_path):
 
 def test_repeated_failures_back_off_further_each_time(tmp_path):
     """A provider that stays down must not be probed at a fixed rate."""
-    from control_plane.serving.providers.runtime import ProviderRuntime
+    from backend.serving.providers.runtime import ProviderRuntime
 
     runtime = ProviderRuntime(provider_id="pi")
     waits = []
@@ -3052,7 +3052,7 @@ def test_a_rejected_key_never_expires(tmp_path):
     Retrying a key the upstream refused burns quota and can get an account
     locked, and no amount of waiting turns a wrong key into a right one.
     """
-    from control_plane.serving.providers.runtime import ProviderRuntime
+    from backend.serving.providers.runtime import ProviderRuntime
 
     runtime = ProviderRuntime(provider_id="openrouter")
     runtime.note_auth_failure(0.0, 401, "OPENROUTER_API_KEY", "invalid key", credential=None)
@@ -3072,7 +3072,7 @@ def test_an_unreachable_provider_is_not_reported_as_rate_limited(tmp_path):
     that field would have an unreachable box telling the operator it was being
     throttled by an upstream it never reached.
     """
-    from control_plane.serving.providers.runtime import ProviderRuntime
+    from backend.serving.providers.runtime import ProviderRuntime
 
     runtime = ProviderRuntime(provider_id="pi")
     runtime.note_transport_error(0.0, "ReadTimeout")
@@ -3310,7 +3310,7 @@ def test_a_numeric_literal_base_url_is_refused_over_http(tmp_path, host):
     hostnames and resolve through ``inet_aton`` (K3r)."""
     from fastapi.testclient import TestClient
 
-    from control_plane.serving.gateway import create_app
+    from backend.serving.gateway import create_app
     from tests.unit.test_gateway import _real_providers, build_deps
 
     providers = _real_providers(tmp_path)

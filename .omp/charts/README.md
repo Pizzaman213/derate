@@ -13,7 +13,7 @@ pack's tokens (light, dark, high contrast). No network at runtime: fonts are bun
 Each file holds the chart's input schema (zod), its options, and its drawing. Code shared
 between charts is in `types/_shared/`; the engine (`defineChart`, scales, theme, export,
 validation) is in `core/`, with `adapters/` for reshaping rows and `time/` for date axes.
-The app mounts a type by id through `ui/src/components/PackChart.tsx`.
+The app mounts a type by id through `derate/core/frontend/src/components/PackChart.tsx`.
 
 ```ts
 import { chart, validate, listCharts } from '.omp/charts'

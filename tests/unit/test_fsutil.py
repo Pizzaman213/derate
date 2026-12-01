@@ -14,13 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from control_plane.core import fsutil
-from control_plane.access.auth import store as auth_store
-from control_plane.cluster.inventory import db as inventory_db
-from control_plane.access.keys import store as keys_store
-from control_plane.access.limits import _db as limits_db
-from control_plane.cluster.telemetry import archive as telemetry_archive
-from control_plane.cluster.telemetry.journal import Journal
+from backend.core import fsutil
+from backend.access.auth import store as auth_store
+from backend.cluster.inventory import db as inventory_db
+from backend.access.keys import store as keys_store
+from backend.access.limits import _db as limits_db
+from backend.cluster.telemetry import archive as telemetry_archive
+from backend.cluster.telemetry.journal import Journal
 
 pytestmark = pytest.mark.skipif(
     not fsutil.MODES_ARE_ENFORCED, reason="this platform has no file modes"

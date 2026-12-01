@@ -41,7 +41,7 @@ def _static_tables():
     corpus has to describe this checkout, not whichever vLLM image happens to
     be pulled on the box running the suite.
     """
-    from control_plane.models.resolver import support
+    from backend.models.resolver import support
 
     support.clear_probes()
     yield
@@ -98,7 +98,7 @@ class TestTheCasesWorthNamingOutLoud:
     def test_qwen3_tts_resolves_and_is_still_refused(self):
         """Both halves matter. It resolves, so it renders and gets a fit
         verdict; and no runtime here claims it, which is the honest answer
-        until somebody has run it through `control_plane/models/runtimes/tts.py`."""
+        until somebody has run it through `derate/core/backend/models/runtimes/tts.py`."""
         found = model_sweep.resolve_corpus("qwen3-tts-custom-voice")
         assert found.resolved and found.shape == (28, 2048, 16, 8)
         assert not found.servable
@@ -174,7 +174,7 @@ class TestDiffusionModels:
                "num_global_key_value_heads=2 x global_head_dim=512, not "
                "8 x 256, so they are charged at twice their real rate -- and "
                "they are the layers charged at full context. Fixing it means "
-               "adding fields to control_plane/contracts, which the README "
+               "adding fields to derate/core/backend/contracts, which the README "
                "says is changed in one place and announced, never to unblock "
                "a test.",
         strict=True,
@@ -186,8 +186,8 @@ class TestDiffusionModels:
         refuses launches that would have fit, which is the failure this whole
         corpus exists to catch.
         """
-        from control_plane.contracts.model import ModelShape
-        from control_plane.models.fit import kv
+        from backend.contracts.model import ModelShape
+        from backend.models.fit import kv
 
         cfg = self._text_config()
         shape = ModelShape(
@@ -224,7 +224,7 @@ class TestDiffusionModels:
 
 
 def _warnings_for(name: str) -> list[str]:
-    from control_plane.models.resolver.config_map import map_config
+    from backend.models.resolver.config_map import map_config
 
     config = json.loads((model_sweep.DATA / f"{name}.config.json").read_text())
     return map_config(config).warnings
@@ -288,7 +288,7 @@ class TestAgainstTheImage:
 
     When the image is genuinely absent they report that they could not look --
     never that they looked and agreed, which is the failure mode
-    `ui/check.mjs` exists to prevent one directory over.
+    `derate/core/frontend/check.mjs` exists to prevent one directory over.
     """
 
     @pytest.fixture

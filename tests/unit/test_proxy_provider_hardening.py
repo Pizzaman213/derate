@@ -18,18 +18,18 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.contracts import Modality, TargetKind
-from control_plane.contracts.providers import ProviderKind
-from control_plane.serving.gateway import create_app
-from control_plane.serving.gateway.proxy import UpstreamProxy
-from control_plane.serving.gateway.settings import GatewaySettings
-from control_plane.serving.gateway.stats import StatsRegistry
-from control_plane.access.keys.service import _limits, validate_limit_name
-from control_plane.access.limits.service import requested_output
-from control_plane.serving.providers.errors import ProviderNotAdmittingError, UpstreamError
-from control_plane.serving.providers.service import UpstreamResponse, validate_base_url
-from control_plane.core.redaction import REDACTED, Redactor
-from control_plane.cluster.telemetry.records import RequestTrace
+from backend.contracts import Modality, TargetKind
+from backend.contracts.providers import ProviderKind
+from backend.serving.gateway import create_app
+from backend.serving.gateway.proxy import UpstreamProxy
+from backend.serving.gateway.settings import GatewaySettings
+from backend.serving.gateway.stats import StatsRegistry
+from backend.access.keys.service import _limits, validate_limit_name
+from backend.access.limits.service import requested_output
+from backend.serving.providers.errors import ProviderNotAdmittingError, UpstreamError
+from backend.serving.providers.service import UpstreamResponse, validate_base_url
+from backend.core.redaction import REDACTED, Redactor
+from backend.cluster.telemetry.records import RequestTrace
 from tests.unit.test_gateway import (
     SECRET_KEY,
     FakeBackend,
@@ -187,7 +187,7 @@ def test_a_second_model_part_in_any_spelling_is_refused(second):
 
 
 def test_an_unquoted_model_part_alone_is_read():
-    from control_plane.serving.gateway.openai_api import _multipart_field
+    from backend.serving.gateway.openai_api import _multipart_field
 
     body, content_type = _multipart(("name=model", b"whisper"))
     assert _multipart_field(body, content_type, "model") == "whisper"
@@ -405,7 +405,7 @@ def test_http_rate_limit_history_keeps_sanitized_reason_after_sibling_success(tm
     sink = _RecordingSink()
     app.state.ctx.sink = sink
     app.state.ctx.proxy._sink = sink
-    caplog.set_level("INFO", logger="control_plane.serving.providers.runtime")
+    caplog.set_level("INFO", logger="backend.serving.providers.runtime")
     with TestClient(app) as client:
         limited = client.post("/v1/chat/completions", json={
             "model": "openai/gpt-4o-mini", "messages": [],
@@ -475,7 +475,7 @@ def test_translated_rate_limit_history_records_logical_status(tmp_path, caplog, 
     sink = _RecordingSink()
     app.state.ctx.sink = sink
     app.state.ctx.proxy._sink = sink
-    caplog.set_level("INFO", logger="control_plane.serving.providers.runtime")
+    caplog.set_level("INFO", logger="backend.serving.providers.runtime")
     with TestClient(app) as client:
         reply = client.post("/v1/chat/completions", json={
             "model": service.get(provider.provider_id).models[0].served_name,
@@ -503,7 +503,7 @@ def test_translated_rate_limit_history_records_logical_status(tmp_path, caplog, 
 @pytest.mark.parametrize("wire", ["messages", "responses"])
 def test_closing_translated_error_frame_records_rate_limit_and_partial_usage(tmp_path, caplog, wire):
     service, provider, model, secret, source = _translated_rate_limit(tmp_path, wire)
-    caplog.set_level("INFO", logger="control_plane.serving.providers.runtime")
+    caplog.set_level("INFO", logger="backend.serving.providers.runtime")
 
     async def scenario():
         sink = _RecordingSink()
@@ -886,7 +886,7 @@ def test_remote_audio_without_a_rate_stays_unpriced():
 
 
 def test_the_provider_day_reads_the_transcription_duration():
-    from control_plane.serving.providers.adapters.usage import UsageSniffer
+    from backend.serving.providers.adapters.usage import UsageSniffer
 
     sniffer = UsageSniffer(stream=False)
     sniffer.feed(b'{"text": "x", "duration": 120}')
@@ -900,7 +900,7 @@ def test_the_tail_parser_is_linear_and_never_raises():
     """A hostile upstream's body: one ``"usage",`` per eight bytes was a copy
     per candidate (quadratic), and a deep array escaped as RecursionError past
     every ``except ValueError`` and leaked the upstream connection."""
-    from control_plane.serving.providers.adapters.usage import audio_duration_of, object_after_key
+    from backend.serving.providers.adapters.usage import audio_duration_of, object_after_key
 
     started = time.monotonic()
     assert object_after_key(b'"usage",' * 1_048_576, "usage") is None
@@ -1016,7 +1016,7 @@ def test_a_non_finite_usage_count_does_not_stop_the_settle():
     """``Infinity`` in a large body's usage tail raised OverflowError out of
     the accounting, so the attempt never settled: KV commitment held, the
     upstream connection never closed."""
-    from control_plane.serving.gateway.proxy import _BodyAccounting
+    from backend.serving.gateway.proxy import _BodyAccounting
 
     accounting = _BodyAccounting(0.0)
     accounting.note_chunk(b'{"choices":[{"message":{"content":"' + b"x" * (_BodyAccounting.LIMIT + 10), 1.0)

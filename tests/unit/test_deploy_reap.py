@@ -18,8 +18,8 @@ from __future__ import annotations
 
 import pytest
 
-from control_plane.models.deploy import reap
-from control_plane.models.deploy.reap import ContainerFacts, classify
+from backend.models.deploy import reap
+from backend.models.deploy.reap import ContainerFacts, classify
 
 # The four real launches, and the ports they answer on.
 QWEN_05B = (
@@ -135,7 +135,7 @@ def test_a_port_serving_a_different_model_is_reported_and_not_reaped():
     typed out here: an invented one passes `wrong_model` nowhere, and writing
     this test with a plausible-looking string is how the clause would have
     been proved by a test that never exercised it. It caught exactly that."""
-    from control_plane.models.deploy import health
+    from backend.models.deploy import health
 
     result = verdict(
         facts("sparkrun_648b629fb11e_solo"),

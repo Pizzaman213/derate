@@ -24,10 +24,10 @@ import time
 from collections import deque
 from urllib.parse import urlsplit
 
-# Hist lives in control_plane.cluster.telemetry.hist: the archive rolls minutes into
+# Hist lives in backend.cluster.telemetry.hist: the archive rolls minutes into
 # hours with the same bucket-wise merge this harness uses to combine driver
 # processes, and two copies of that arithmetic would eventually disagree.
-from control_plane.cluster.telemetry.hist import Hist
+from backend.cluster.telemetry.hist import Hist
 
 
 # --- minimal HTTP/1.1 -----------------------------------------------------

@@ -122,7 +122,7 @@ verification tool can lie.
 
 **A client, not a test, and a different thing entirely from the harness above.**
 It points at the public gateway API, asks `/v1/models` what is being served,
-and hammers one model or all of them; it imports nothing from `control_plane`,
+and hammers one model or all of them; it imports nothing from `backend`,
 which is why it also works pointed at a coordinator on another box. It routes
 by the modality the gateway reports -- text to `/v1/chat/completions`,
 embeddings to `/v1/embeddings`, speech to `/v1/audio/speech`, transcription to

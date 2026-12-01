@@ -18,8 +18,8 @@ htmlcov/
 
 # Node / UI
 node_modules/
-ui/dist/
-ui/.vite/
+derate/core/frontend/dist/
+derate/core/frontend/.vite/
 *.local
 
 # Design pack (.omp/) -- generated or machine-local

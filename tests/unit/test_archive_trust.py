@@ -13,12 +13,12 @@ import asyncio
 import io
 import json
 
-from control_plane.access import forensics
-from control_plane.cluster.telemetry import config
-from control_plane.cluster.telemetry.archive import Archive
-from control_plane.cluster.telemetry.collector import Collector
-from control_plane.cluster.telemetry.journal import Journal
-from control_plane.cluster.telemetry.records import (
+from backend.access import forensics
+from backend.cluster.telemetry import config
+from backend.cluster.telemetry.archive import Archive
+from backend.cluster.telemetry.collector import Collector
+from backend.cluster.telemetry.journal import Journal
+from backend.cluster.telemetry.records import (
     KIND_ACCESS,
     KIND_LOG,
     KIND_REQUEST,

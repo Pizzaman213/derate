@@ -10,10 +10,10 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from control_plane.models.bench import measurements
-from control_plane.contracts.deployment import DeploymentState
-from control_plane.serving.gateway import bench
-from control_plane.serving.gateway.bench import BenchBusy, BenchRunner, _stream_one, summarize
+from backend.models.bench import measurements
+from backend.contracts.deployment import DeploymentState
+from backend.serving.gateway import bench
+from backend.serving.gateway.bench import BenchBusy, BenchRunner, _stream_one, summarize
 
 
 def _sse(words: list[str]) -> bytes:

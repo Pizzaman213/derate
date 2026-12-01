@@ -7,8 +7,8 @@ import json
 
 from fastapi.testclient import TestClient
 
-from control_plane.serving.gateway import create_app
-from control_plane.contracts.providers import ProviderKind
+from backend.serving.gateway import create_app
+from backend.contracts.providers import ProviderKind
 from tests.unit.test_gateway import FakeProviders, build_deps, make_provider
 
 

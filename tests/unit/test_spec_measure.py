@@ -20,9 +20,9 @@ from pathlib import Path
 
 import pytest
 
-from control_plane.models.bench import head_scan, measurements, metrics_scrape
-from control_plane.contracts import ModelShape, SpeculativeMethod, SpeculativeSpec
-from control_plane.models.fit.calculator import (
+from backend.models.bench import head_scan, measurements, metrics_scrape
+from backend.contracts import ModelShape, SpeculativeMethod, SpeculativeSpec
+from backend.models.fit.calculator import (
     draft_ratio,
     speculative_best_k,
     speculative_decode_tps_range,
@@ -203,7 +203,7 @@ def test_one_model_one_method_one_gpu_two_workloads_two_answers():
     Both are Qwen/Qwen3-0.6B with ngram at k=10, on the same GB10, on the same
     image, taken minutes apart:
 
-        code_edit (control_plane/models/bench/bench_data, via `spec_sweep --smoke`)   0.203
+        code_edit (derate/core/backend/models/bench/bench_data, via `spec_sweep --smoke`)   0.203
         a repetitive code-echo prompt                           0.733
 
     Same model, same method, same hardware, same runtime -- and three and a
@@ -437,7 +437,7 @@ def test_every_workload_file_parses_and_is_not_prefix_hostile():
     prefix caching. Reusing that here would drive acceptance to near zero and
     produce a number that means nothing, so this pins the opposite property.
     """
-    data = Path(__file__).resolve().parents[2] / "control_plane" / "models" / "bench" / "bench_data"
+    data = Path(__file__).resolve().parents[2] / "derate" / "core" / "backend" / "models" / "bench" / "bench_data"
     for name in ("code_edit", "extraction", "prose"):
         rows = [json.loads(line) for line in
                 (data / f"{name}.jsonl").read_text().splitlines() if line.strip()]
@@ -472,13 +472,13 @@ def test_dflash_is_recognised(arch):
     recognise as a draft head" -- while the image had been able to load it all
     along, which is the failure `imageprobe.py` exists to end.
     """
-    from control_plane.models.resolver.speculators import method_for_head
+    from backend.models.resolver.speculators import method_for_head
 
     assert method_for_head((arch,)).value == "dflash"
 
 
 def test_dflash_does_not_shadow_the_other_families():
-    from control_plane.models.resolver.speculators import method_for_head
+    from backend.models.resolver.speculators import method_for_head
 
     assert method_for_head(("DSparkDraftModel",)).value == "dspark"
     assert method_for_head(("Eagle3LlamaForCausalLM",)).value == "eagle3"
@@ -496,8 +496,8 @@ def test_a_head_is_charged_its_own_kv_cache_not_only_the_drafted_positions():
     because only the drafted positions were charged -- and the head was a
     5-layer transformer with a cache of its own against Qwen3-4B's 36 layers.
     """
-    from control_plane.contracts import ParallelismKind, ParallelismPlan
-    from control_plane.models.fit.calculator import speculative_kv_bytes_per_rank
+    from backend.contracts import ParallelismKind, ParallelismPlan
+    from backend.models.fit.calculator import speculative_kv_bytes_per_rank
 
     plan = ParallelismPlan(
         ParallelismKind.SINGLE_NODE, 1, 1, 1, 1, ["n"], "t", 0.0, []
@@ -519,8 +519,8 @@ def test_the_drafts_own_cache_scales_with_context_not_with_k():
     `tests/spec_sweep.py` stops descending on a KV shortfall for exactly this
     reason -- it burned five launches learning it once.
     """
-    from control_plane.contracts import ParallelismKind, ParallelismPlan
-    from control_plane.models.fit.calculator import speculative_kv_bytes_per_rank
+    from backend.contracts import ParallelismKind, ParallelismPlan
+    from backend.models.fit.calculator import speculative_kv_bytes_per_rank
 
     plan = ParallelismPlan(
         ParallelismKind.SINGLE_NODE, 1, 1, 1, 1, ["n"], "t", 0.0, []
@@ -538,8 +538,8 @@ def test_the_drafts_own_cache_scales_with_context_not_with_k():
 def test_a_method_with_no_separate_model_is_charged_no_extra_cache():
     """ngram loads nothing, and an in-checkpoint MTP module caches inside the
     target's own budget. Both carry a zero ratio, and a zero must stay free."""
-    from control_plane.contracts import ParallelismKind, ParallelismPlan
-    from control_plane.models.fit.calculator import speculative_kv_bytes_per_rank
+    from backend.contracts import ParallelismKind, ParallelismPlan
+    from backend.models.fit.calculator import speculative_kv_bytes_per_rank
 
     plan = ParallelismPlan(
         ParallelismKind.SINGLE_NODE, 1, 1, 1, 1, ["n"], "t", 0.0, []
@@ -555,7 +555,7 @@ def test_a_method_with_no_separate_model_is_charged_no_extra_cache():
 
 def test_the_ratio_is_the_two_shapes_attention_geometry():
     """Element size cancels, so this is answerable without a KV dtype."""
-    from control_plane.models.resolver.speculators import _kv_ratio
+    from backend.models.resolver.speculators import _kv_ratio
 
     class S:
         def __init__(self, layers, kv_heads, dim):
@@ -615,7 +615,7 @@ def test_the_query_stem_drops_a_quantization_suffix_and_nothing_else():
     a second list, because that table already knows AWQ/FP8/GPTQ/nvfp4/4bit and
     already leaves 4B, 2507, Instruct and Thinking alone.
     """
-    from control_plane.models.bench.head_scan import query_stems
+    from backend.models.bench.head_scan import query_stems
 
     assert query_stems("Qwen/Qwen3-4B-AWQ") == ["Qwen3-4B-AWQ", "Qwen3-4B"]
     assert query_stems("Qwen/Qwen3-4B-FP8") == ["Qwen3-4B-FP8", "Qwen3-4B"]
@@ -631,7 +631,7 @@ def test_the_name_filter_reads_the_repository_not_the_organisation():
     Matching `-mnn` against the whole id dropped two good EAGLE3 heads for the
     name of the account that published them.
     """
-    from control_plane.models.bench.head_scan import NOT_A_HEAD, short_name
+    from backend.models.bench.head_scan import NOT_A_HEAD, short_name
 
     def dropped(model_id: str) -> bool:
         return any(m in short_name(model_id).lower() for m in NOT_A_HEAD)
@@ -645,7 +645,7 @@ def test_the_name_filter_reads_the_repository_not_the_organisation():
 def test_the_shortlist_is_one_per_family_by_downloads():
     """Within a family the ceiling barely discriminates, so measuring three
     variants of one mechanism spends three launches to answer one question."""
-    from control_plane.models.bench.head_scan import shortlist
+    from backend.models.bench.head_scan import shortlist
 
     class Opt:
         def __init__(self, method):
@@ -673,7 +673,7 @@ def test_the_shortlist_is_one_per_family_by_downloads():
 
 
 def _spec_option(method, draft_params, *, max_tokens=8, source="head"):
-    from control_plane.models.resolver.speculators import SpeculativeOption
+    from backend.models.resolver.speculators import SpeculativeOption
 
     return SpeculativeOption(
         method=SpeculativeMethod(method),
@@ -900,7 +900,7 @@ def test_the_sweep_drives_the_backend_not_the_gateway():
 
 def _fit_request(seqs: int, spec):
     """The same shape `tests/unit/test_live_memory.py::_req` builds, plus a spec."""
-    from control_plane.contracts import (
+    from backend.contracts import (
         FitRequest, ParallelismKind, ParallelismPlan,
     )
 
@@ -932,7 +932,7 @@ def test_a_batched_plan_says_the_range_is_for_one_sequence(seqs):
     # the card promises a 6x speedup at a batch where speculation's win has
     # largely gone: the weights are already amortised across the batch, so
     # drafting k extra positions buys no bandwidth back.
-    from control_plane.models.fit.calculator import FitCalculator
+    from backend.models.fit.calculator import FitCalculator
 
     spec = SpeculativeSpec(
         method=SpeculativeMethod.EAGLE3, num_speculative_tokens=8,
@@ -948,7 +948,7 @@ def test_a_batched_plan_says_the_range_is_for_one_sequence(seqs):
 
 def test_a_single_stream_plan_does_not_carry_the_batch_clause():
     # It would be noise on the plan the figures are exactly right for.
-    from control_plane.models.fit.calculator import FitCalculator
+    from backend.models.fit.calculator import FitCalculator
 
     spec = SpeculativeSpec(
         method=SpeculativeMethod.NGRAM, num_speculative_tokens=5,
@@ -962,7 +962,7 @@ def test_a_single_stream_plan_does_not_carry_the_batch_clause():
 
 
 def test_asking_for_no_speculation_still_adds_nothing():
-    from control_plane.models.fit.calculator import FitCalculator
+    from backend.models.fit.calculator import FitCalculator
 
     assert FitCalculator()._speculative_range(
         _fit_request(16, None), _spec_shape(), 273.0, 1e9, 25.0
@@ -1089,7 +1089,7 @@ def test_a_decode_record_carries_the_prediction_it_disagrees_with():
     ratio against a deployment that has since been relaunched at a different
     context would compare two different questions and call it drift.
     """
-    from control_plane.models.bench.measurements import DecodeRecord
+    from backend.models.bench.measurements import DecodeRecord
 
     record = DecodeRecord(
         model_id="Qwen/Qwen3-0.6B", gpu_name="NVIDIA GB10",
@@ -1104,7 +1104,7 @@ def test_a_decode_record_carries_the_prediction_it_disagrees_with():
 def test_a_measurement_with_no_prediction_has_no_ratio():
     """None, not 1.0. A deployment adopted rather than launched through the fit
     gate has no prediction, and inventing agreement would hide that."""
-    from control_plane.models.bench.measurements import DecodeRecord
+    from backend.models.bench.measurements import DecodeRecord
 
     record = DecodeRecord(
         model_id="m", gpu_name="g", memory_bandwidth_gbps=1.0, runtime_version="v",
@@ -1121,7 +1121,7 @@ def test_the_context_band_is_what_separates_two_honest_measurements():
     IS faster at 256 tokens of context than at 8192. Filing both under one key
     would make a correctly-working engine look like it was drifting.
     """
-    from control_plane.models.bench.measurements import DecodeRecord, band
+    from backend.models.bench.measurements import DecodeRecord, band
 
     def rec(ctx, tps):
         return DecodeRecord(
@@ -1139,7 +1139,7 @@ def test_bands_round_down_to_a_power_of_two():
     """Banded because a record per distinct context length is a directory
     nobody can match against, and because the rate is smooth in it -- 3000
     tokens and 3100 are the same measurement."""
-    from control_plane.models.bench.measurements import band
+    from backend.models.bench.measurements import band
 
     assert [band(x) for x in (0, 1, 3, 300, 512, 3000, 8192)] == [
         1, 1, 2, 256, 512, 2048, 8192,
@@ -1149,7 +1149,7 @@ def test_bands_round_down_to_a_power_of_two():
 def test_a_decode_record_round_trips_and_a_miss_is_empty(tmp_path):
     """A mismatch on any key component MISSES rather than approximating --
     the rule SpecRecord already follows, for the identical reason."""
-    from control_plane.models.bench.measurements import (
+    from backend.models.bench.measurements import (
         DecodeRecord, matching_decode, save_decode,
     )
 
@@ -1173,7 +1173,7 @@ def test_a_decode_record_round_trips_and_a_miss_is_empty(tmp_path):
 
 def test_a_corrupt_decode_record_is_skipped_rather_than_raised(tmp_path):
     """One bad file must not take out every other measurement on the box."""
-    from control_plane.models.bench.measurements import load_decode_all
+    from backend.models.bench.measurements import load_decode_all
 
     (tmp_path / "broken.json").write_text("{not json")
     assert load_decode_all(directory=tmp_path) == []

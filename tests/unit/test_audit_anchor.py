@@ -6,10 +6,10 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from control_plane.access.auditlog import AuditMirror
-from control_plane.access.auth import AuthService
-from control_plane.access.auth import verify as auth_verify
-from control_plane.contracts.auth import AuditAction
+from backend.access.auditlog import AuditMirror
+from backend.access.auth import AuthService
+from backend.access.auth import verify as auth_verify
+from backend.contracts.auth import AuditAction
 
 
 def _service(tmp_path):
@@ -78,7 +78,7 @@ def test_verify_cli_exits_1_naming_the_deleted_row(tmp_path, capsys):
 def test_watch_writes_one_broken_row_per_distinct_first_bad_id(tmp_path, caplog):
     from types import SimpleNamespace
 
-    from control_plane.serving.gateway.chainwatch import ChainWatch
+    from backend.serving.gateway.chainwatch import ChainWatch
 
     service, _ = _service(tmp_path)
     try:
@@ -108,7 +108,7 @@ def test_watch_writes_one_broken_row_per_distinct_first_bad_id(tmp_path, caplog)
 
 
 def test_unset_sink_is_warned(caplog):
-    from control_plane.serving.gateway.chainwatch import warn_if_unanchored
+    from backend.serving.gateway.chainwatch import warn_if_unanchored
 
     with caplog.at_level("WARNING", logger="gateway.security"):
         assert warn_if_unanchored({}) is False
@@ -124,8 +124,8 @@ def test_boot_verifies_the_chain_once_and_starts_the_sink(tmp_path, monkeypatch)
     the chain once before serving."""
     from fastapi.testclient import TestClient
 
-    from control_plane.access import auditlog
-    from control_plane.serving.gateway import create_app
+    from backend.access import auditlog
+    from backend.serving.gateway import create_app
 
     monkeypatch.setenv("DERATE_DATA_DIR", str(tmp_path))
     verified: list[int] = []

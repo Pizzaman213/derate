@@ -4,7 +4,7 @@ Every port a coordinator built here is real: the same Registry, LinkService,
 ModelResolver, FitCalculator, Planner, DeploymentManager and ProviderService
 node.py wires in production. mDNS is never exercised: DERATE_ROLE is
 always set explicitly, and ``resolve_role`` returns immediately for
-``coordinator`` without a browse (control_plane/cluster/registry/bootstrap.py), so
+``coordinator`` without a browse (derate/core/backend/cluster/registry/bootstrap.py), so
 these tests build a real Registry directly rather than going through the
 full ``start_node`` -> mDNS-advertiser -> telemetry-service pipeline, which
 buys speed without giving up a single real component the gateway actually
@@ -30,15 +30,15 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
-import control_plane.node as node
-from control_plane.serving.gateway import GatewayDeps, create_app
-from control_plane.serving.gateway import stubs as gw_stubs
-from control_plane.cluster.registry.config import ROLE_COORDINATOR, ROLE_WORKER, RegistryConfig
-from control_plane.cluster.registry.identity import ClusterIdentity
-from control_plane.cluster.registry.probe import probe_local
-from control_plane.cluster.registry.registry import Registry
-from control_plane.cluster.registry.serde import profile_to_dict
-from control_plane.cluster.telemetry.service import Telemetry
+import backend.node as node
+from backend.serving.gateway import GatewayDeps, create_app
+from backend.serving.gateway import stubs as gw_stubs
+from backend.cluster.registry.config import ROLE_COORDINATOR, ROLE_WORKER, RegistryConfig
+from backend.cluster.registry.identity import ClusterIdentity
+from backend.cluster.registry.probe import probe_local
+from backend.cluster.registry.registry import Registry
+from backend.cluster.registry.serde import profile_to_dict
+from backend.cluster.telemetry.service import Telemetry
 
 RESOLVER_DATA = Path(__file__).resolve().parents[1] / "resolver_data"
 
@@ -103,7 +103,7 @@ def _seed_local_model(tmp_path: Path, config_name: str) -> Path:
     """A local model directory the real ModelResolver resolves with no network.
 
     ``ModelResolver.resolve_full`` treats any directory containing a
-    ``config.json`` as a fully local resolution (control_plane/models/resolver/
+    ``config.json`` as a fully local resolution (derate/core/backend/models/resolver/
     resolver.py): no cache, no offline gate, no HTTP. Real resolver, real
     analytic parameter breakdown, real bytes-per-param table -- just no
     HuggingFace hub in the loop.
@@ -300,7 +300,7 @@ class TestRoleResolution:
         monkeypatch.setattr(node, "build_gateway_deps", fake_build_gateway_deps)
         monkeypatch.setattr(node, "_make_server", fake_make_server)
 
-        gateway_mods_before = {m for m in sys.modules if m.startswith("control_plane.serving.gateway")}
+        gateway_mods_before = {m for m in sys.modules if m.startswith("backend.serving.gateway")}
 
         asyncio.run(node.run(config))
 
@@ -308,7 +308,7 @@ class TestRoleResolution:
         assert len(made_servers) == 1
         worker_runtime.stop.assert_awaited_once()
         # No new gateway module was pulled in by serving the worker path.
-        gateway_mods_after = {m for m in sys.modules if m.startswith("control_plane.serving.gateway")}
+        gateway_mods_after = {m for m in sys.modules if m.startswith("backend.serving.gateway")}
         assert gateway_mods_after == gateway_mods_before
 
     def test_coordinator_path_does_build_gateway_deps(self, tmp_path, monkeypatch):
@@ -376,7 +376,7 @@ class TestSharedTelemetry:
         def fake_make_server(app, *, host, port):
             return SimpleNamespace(should_exit=True, serve=AsyncMock(return_value=None))
 
-        monkeypatch.setattr("control_plane.serving.gateway.app.create_app", fake_create_app)
+        monkeypatch.setattr("backend.serving.gateway.app.create_app", fake_create_app)
         monkeypatch.setattr(node, "_make_server", fake_make_server)
 
         asyncio.run(node._serve_coordinator(runtime, config))
@@ -434,7 +434,7 @@ class TestSignalShutdown:
 
         script = (
             "import asyncio, os, signal\n"
-            "from control_plane import node\n"
+            "from backend import node\n"
             "done = []\n"
             "def app_named(name):\n"
             "    async def app(scope, receive, send):\n"
@@ -460,7 +460,7 @@ class TestSignalShutdown:
         )
         root = Path(__file__).resolve().parents[2]
         out = subprocess.run([sys.executable, "-c", script], cwd=root, capture_output=True,
-                             text=True, timeout=60, env={**os.environ, "PYTHONPATH": str(root)})
+                             text=True, timeout=60, env={**os.environ, "PYTHONPATH": str(root / "derate" / "core")})
         assert out.returncode == 0, out.stderr[-2000:]
         assert out.stdout.strip().splitlines()[-1] == "[False, False] ['agent', 'gateway']"
 
@@ -474,7 +474,7 @@ class TestSignalShutdown:
 
         script = (
             "import asyncio, os, signal, time\n"
-            "from control_plane import node\n"
+            "from backend import node\n"
             "async def app(scope, receive, send):\n"
             "    if scope['type'] == 'lifespan':\n"
             "        while True:\n"
@@ -513,7 +513,7 @@ class TestSignalShutdown:
         )
         root = Path(__file__).resolve().parents[2]
         out = subprocess.run([sys.executable, "-c", script], cwd=root, capture_output=True,
-                             text=True, timeout=60, env={**os.environ, "PYTHONPATH": str(root)})
+                             text=True, timeout=60, env={**os.environ, "PYTHONPATH": str(root / "derate" / "core")})
         assert out.returncode == 0, out.stderr[-2000:]
         assert "Exception in callback" not in out.stderr, out.stderr[-2000:]
         assert float(out.stdout.strip().splitlines()[-1]) < 5.0
@@ -524,7 +524,7 @@ class TestSignalShutdown:
         rejection and close through the same logger -- with no budget, so an
         internet caller could fill node.log. gateway.access already has the row.
         TestClient never runs uvicorn's protocol, so this is a real server."""
-        from control_plane.serving.gateway.settings import GatewaySettings
+        from backend.serving.gateway.settings import GatewaySettings
 
         monkeypatch.setenv("DERATE_DATA_DIR", str(tmp_path))
         # A handler on the logger itself, not caplog's on the root: another

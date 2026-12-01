@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from backend.serving.gateway import GatewayDeps, GatewaySettings, create_app
 from tests.unit.test_gateway import build_deps
 
 
@@ -151,7 +151,7 @@ def test_every_row_has_at_least_one_facet(client):
 def test_the_curated_catalogue_reaches_it(client):
     """The four curated shapes are a source of this endpoint. If they stop
     arriving, the Models tab looks full and the shortlist is silently gone."""
-    from control_plane.models.fit.catalog import CURATED_MODELS
+    from backend.models.fit.catalog import CURATED_MODELS
 
     rows = {r["model_id"] for r in client.get("/api/models").json()["models"]}
     assert {m.model_id for m in CURATED_MODELS} <= rows
@@ -160,7 +160,7 @@ def test_the_curated_catalogue_reaches_it(client):
 def test_a_model_id_filter_narrows_without_a_path_parameter(client):
     """`/api/models?model_id=` rather than `/api/models/{id}`, which would
     shadow capacity_api's four."""
-    from control_plane.models.fit.catalog import CURATED_MODELS
+    from backend.models.fit.catalog import CURATED_MODELS
 
     wanted = CURATED_MODELS[0].model_id
     body = client.get("/api/models", params={"model_id": wanted}).json()

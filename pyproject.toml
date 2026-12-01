@@ -30,7 +30,7 @@ dependencies = [
     # two platforms with no /proc. The Linux readers stay as they are; see
     # registry/hostfacts.py for why this is not used to replace them.
     "psutil==7.2.2",
-    # Admin passwords are argon2id. No fallback hasher: see control_plane/access/auth.
+    # Admin passwords are argon2id. No fallback hasher: see derate/core/backend/access/auth.
     "argon2-cffi==25.1.0",
     # The ChatGPT sign-in's ID-token check, and its RS256/ES256 backend.
     "PyJWT[crypto]==2.15.1",
@@ -45,19 +45,22 @@ dependencies = [
 dev = ["pytest>=9", "ruff"]
 
 [project.scripts]
-# The native install path. `python -m control_plane.node` still works and is
+# The native install path. `python -m backend.node` still works and is
 # what the container entrypoint execs; this exists so that a machine with no
 # Docker has something to type.
-derate = "control_plane.node:main"
+derate = "backend.node:main"
 
 [tool.setuptools.packages.find]
-include = ["control_plane*"]
+# derate/core/ is the source root: the package is `backend`, the folder beside it
+# is frontend/ (the UI, built separately), and apps/ will sit beside core/ in derate/.
+where = ["derate/core"]
+include = ["backend*"]
 
 [tool.pytest.ini_options]
-# Every agent runs pytest from the repo root. Without this, `control_plane`
-# and `tests.fixtures` do not import and the T+8h checkpoint fails for
+# Every agent runs pytest from the repo root. Without this, `backend` (under
+# core/) and `tests.fixtures` (under .) do not import and the T+8h checkpoint fails for
 # reasons that have nothing to do with anyone's code.
-pythonpath = ["."]
+pythonpath = [".", "derate/core"]
 testpaths = ["tests"]
 markers = [
     "slow: minutes, not seconds. Deselect with -m 'not slow'.",
@@ -67,3 +70,4 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+src = ["derate/core", "."]

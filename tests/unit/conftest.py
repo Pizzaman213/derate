@@ -1,7 +1,7 @@
 """Every gateway in this suite is secured; this is how its tests get in.
 
 The gateway refuses ``/api`` without an admin session and ``/v1`` without a
-``derate-`` key (``control_plane/serving/gateway/authz.py``), and there is no switch that
+``derate-`` key (``derate/core/backend/serving/gateway/authz.py``), and there is no switch that
 turns that off -- the stub app ``create_app()`` builds is secured exactly like
 the real one. So the ~150 ``TestClient(create_app(...))`` call sites in this
 directory sign in the way a person does.
@@ -36,8 +36,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from control_plane.contracts.auth import SESSION_COOKIE, SESSION_COOKIE_SECURE
-from control_plane.serving.gateway.authz import OPEN_ROUTES, SETUP_ROUTE
+from backend.contracts.auth import SESSION_COOKIE, SESSION_COOKIE_SECURE
+from backend.serving.gateway.authz import OPEN_ROUTES, SETUP_ROUTE
 
 BOOT_USER = "test-admin"
 BOOT_EMAIL = "test-admin@derate.test"

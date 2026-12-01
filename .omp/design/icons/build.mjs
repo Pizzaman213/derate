@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // svg/*.svg + icons.json -> icons.svg (sprite) + components/icons.ts (data for
-// ui/src/components/Icon.tsx). Runs SVGO over the sources in place first.
+// derate/core/frontend/src/components/Icon.tsx). Runs SVGO over the sources in place first.
 //
 //   cd .omp && npm run icons:build
 //
@@ -88,7 +88,7 @@ export function build({ optimizeSources = false } = {}) {
   const elementLit = (el) => `{ tag: '${el.tag}', attrs: { ${Object.entries(el.attrs).map(([k, v]) => `${JSON.stringify(camel(k))}: ${JSON.stringify(v)}`).join(', ')} } }`
   const ts = [
     `// GENERATED from svg/*.svg + icons.json by .omp/design/icons/build.mjs — edit the SVGs or icons.json, then: cd .omp && npm run icons:build`,
-    `// React-free data. ui/src/components/Icon.tsx renders it.`,
+    `// React-free data. derate/core/frontend/src/components/Icon.tsx renders it.`,
     `export const ICON_VIEWBOX = '${VIEWBOX}'`,
     `export const ICON_STROKE = ${meta.stroke}`,
     `export type IconElement = { tag: 'path' | 'circle' | 'rect' | 'line' | 'polyline' | 'polygon'; attrs: Record<string, string> }`,
