@@ -27,17 +27,26 @@ export function Dialog({
 }) {
   const cardRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  // Read through refs so a re-render -- a poll landing, a parent passing a new
+  // `onClose` closure -- never re-runs the effect below. It used to, and every
+  // re-run moved focus back to the card: the viewer's buttons and the edit
+  // form's inputs lost focus every few seconds.
+  const close = useRef(onClose)
+  const escapes = useRef(escape)
+  close.current = onClose
+  escapes.current = escape
 
   useEffect(() => {
     const card = cardRef.current
+    // Once, on open: focus is the user's from here on.
     card?.focus()
     const onKeyDown = (e: KeyboardEvent) => {
-      if (escape && e.key === 'Escape') onClose()
+      if (escapes.current && e.key === 'Escape') close.current()
       else containTab(e, card)
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose, escape])
+  }, [])
 
   return createPortal(
     <div className="sheet on" role="presentation">

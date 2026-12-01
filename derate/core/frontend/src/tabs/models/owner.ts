@@ -11,11 +11,10 @@
  *  identifies a publisher, a lamp or a status dot reports state, and they never
  *  share a hue by accident because the palette below excludes the signal hues. */
 
-/** Ten hues, hashed by owner, so the same publisher is the same colour on every
- *  card and across reloads. Deliberately not `--live`/`--warn`/`--fault`: an
- *  accent that landed on signal green would read as a verdict. The values are
- *  `color.avatar.*` in the design pack, theme-invariant. */
-const PALETTE = Array.from({ length: 10 }, (_, i) => `var(--avatar-${i + 1})`)
+import { monogramAccent, monogramInitials } from '../../components/monogram'
+
+// The tile's colour and letters are shared with `AppIcon`, so they live in
+// components/monogram.ts; these names are the ones the Models screen reads.
 
 /** The publisher half of a model id, or `''` for a bare repository.
  *
@@ -35,24 +34,13 @@ export function repoOf(modelId: string): string {
   return slash > 0 ? modelId.slice(slash + 1) : modelId
 }
 
-export function hashString(value: string): number {
-  let h = 0
-  for (let i = 0; i < value.length; i++) h = (h * 31 + value.charCodeAt(i)) | 0
-  return Math.abs(h)
-}
-
 export function ownerAccent(owner: string): string {
-  const name = owner.trim() || '?'
-  return PALETTE[hashString(name) % PALETTE.length]!
+  return monogramAccent(owner)
 }
 
 /** Two letters, for the tile shown until (or instead of) an avatar. */
 export function ownerInitials(owner: string): string {
-  const cleaned = owner.replace(/[^A-Za-z0-9]+/g, ' ').trim()
-  if (!cleaned) return '?'
-  const words = cleaned.split(/\s+/)
-  if (words.length > 1) return (words[0]![0]! + words[1]![0]!).toUpperCase()
-  return cleaned.slice(0, 2).toUpperCase()
+  return monogramInitials(owner)
 }
 
 /** Publishers whose own repositories are the canonical upload, marked with a

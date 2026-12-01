@@ -27,7 +27,10 @@ from starlette.responses import JSONResponse, Response
 
 from backend.serving.apps import AppError, AppManager
 
+from backend.serving.apps.media import ICON_MAX_BYTES, SCREENSHOT_MAX_BYTES
+
 from .auth_api import json_object, json_object_or_empty
+from .body import payload_too_large, read_bounded_body
 from .deps import GatewayContext
 from .errors import error_response
 
@@ -155,5 +158,89 @@ def create_router(ctx: GatewayContext) -> APIRouter:
     @router.delete("/api/apps/{app_id}/definition")
     async def delete_definition(app_id: str) -> Response:
         return await call(lambda: apps().delete_definition(app_id))
+
+    # -- pictures and pages ---------------------------------------------------
+    # Same-origin, because the page's img-src is 'self'. The URL carries the
+    # file's content hash (?v=), so a year-long immutable cache is safe: a new
+    # picture is a new URL. An SVG answer gets headers.CSP_SVG on the way out.
+
+    async def picture(app_id: str, which: str, file: str = "", v: str | None = None) -> Response:
+        try:
+            data, mime, sha = await asyncio.to_thread(apps().pictures.image, app_id, which, file)
+        except AppError as exc:
+            return _error(exc)
+        # Immutable only for the URL that names these exact bytes. A missing
+        # or stale ?v= still gets the picture, but is never pinned for a year.
+        cache = "private, max-age=31536000, immutable" if v == sha else "private, no-cache"
+        return Response(data, media_type=mime, headers={"cache-control": cache})
+
+    @router.get("/api/apps/{app_id}/icon")
+    async def get_icon(app_id: str, v: str | None = None) -> Response:
+        return await picture(app_id, "icon", v=v)
+
+    @router.get("/api/apps/{app_id}/screenshots/{file}")
+    async def get_screenshot(app_id: str, file: str, v: str | None = None) -> Response:
+        return await picture(app_id, "screenshot", file, v)
+
+    @router.get("/api/apps/{app_id}/about")
+    async def get_about(app_id: str) -> Response:
+        return await call(lambda: apps().pictures.about(app_id))
+
+    async def upload(request: Request, limit: int) -> bytes | Response:
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > limit:
+            return payload_too_large(limit)
+        data = await read_bounded_body(request, limit)
+        if data is None:
+            return payload_too_large(limit)
+        if not data:
+            return _error(AppError("media_refused", "Send the picture's bytes as the request body."))
+        return data
+
+    def _name(request: Request, fallback: str) -> str:
+        # Only an extension hint for the name-versus-bytes check; never a path.
+        name = request.headers.get("x-file-name", "")
+        return name if name and "/" not in name and "\\" not in name and len(name) <= 120 else fallback
+
+    @router.put("/api/apps/{app_id}/icon")
+    async def put_icon(app_id: str, request: Request) -> Response:
+        data = await upload(request, ICON_MAX_BYTES)
+        if isinstance(data, Response):
+            return data
+        name = _name(request, "icon")
+        return await call(lambda: apps().pictures.put_icon(app_id, data, name=name))
+
+    # Screenshots are addressed by file name (see serving/apps/pictures.py for
+    # why never by position): add appends under a fresh name, the rest name
+    # the file they change.
+    @router.post("/api/apps/{app_id}/screenshots")
+    async def add_screenshot(app_id: str, request: Request, caption: str | None = None) -> Response:
+        data = await upload(request, SCREENSHOT_MAX_BYTES)
+        if isinstance(data, Response):
+            return data
+        name = _name(request, "screenshot")
+        return await call(lambda: apps().pictures.add_screenshot(app_id, data, name=name, caption=caption))
+
+    @router.patch("/api/apps/{app_id}/screenshots/{file}")
+    async def caption_screenshot(app_id: str, file: str, request: Request) -> Response:
+        body = await json_object(request)
+        if isinstance(body, Response):
+            return body
+        return await call(lambda: apps().pictures.caption_screenshot(app_id, file, body.get("caption")))
+
+    @router.put("/api/apps/{app_id}/screenshots")
+    async def order_screenshots(app_id: str, request: Request) -> Response:
+        body = await json_object(request)
+        if isinstance(body, Response):
+            return body
+        return await call(lambda: apps().pictures.order_screenshots(app_id, body.get("order")))
+
+    @router.delete("/api/apps/{app_id}/icon")
+    async def delete_icon(app_id: str) -> Response:
+        return await call(lambda: apps().pictures.delete_icon(app_id))
+
+    @router.delete("/api/apps/{app_id}/screenshots/{file}")
+    async def delete_screenshot(app_id: str, file: str) -> Response:
+        return await call(lambda: apps().pictures.delete_screenshot(app_id, file))
 
     return router

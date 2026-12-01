@@ -1,6 +1,8 @@
 import type { EnvKind } from '../../api/appsTypes'
 import { Icon } from '../../components/Icon'
 import { Select } from '../../components/Select'
+import { AppMedia, type MediaState } from './AppMedia'
+import type { AppEntry, MediaLimits } from '../../api/appsTypes'
 import { ENV_KINDS, EXPIRY_DAYS, type FormState } from './definition'
 
 type Set = <K extends keyof FormState>(key: K, value: FormState[K]) => void
@@ -13,12 +15,25 @@ export function AppForm({
   set,
   editing,
   onIdTyped,
+  categories,
+  app,
+  media,
+  onMedia,
+  limits,
 }: {
+  /** The server's `media_limits`, for the Media section's checks and hints. */
+  limits: MediaLimits
   form: FormState
   set: Set
   /** The id is the folder name, so an existing definition's is fixed. */
   editing: boolean
   onIdTyped(): void
+  /** The server's category list (`GET /api/apps` `categories`). */
+  categories: string[]
+  /** The app being edited, for its current media; null when adding. */
+  app: AppEntry | null
+  media: MediaState
+  onMedia(next: MediaState): void
 }) {
   const env = (i: number, patch: Partial<FormState['env'][number]>) =>
     set('env', form.env.map((r, j) => (j === i ? { ...r, ...patch } : r)))
@@ -198,8 +213,23 @@ export function AppForm({
       </div>
       {field('publisher', 'Publisher')}
       {field('licence', 'Licence')}
-      {field('homepage', 'Homepage', { wide: true })}
+      <div className="fld">
+        <label htmlFor="appdef-category">Category</label>
+        <Select
+          id="appdef-category"
+          value={form.category}
+          options={categories.map((c) => ({ value: c, label: c }))}
+          onChange={(v) => set('category', v)}
+        />
+      </div>
+      {field('tags', 'Tags, comma-separated', { placeholder: 'agent, memory' })}
       {field('blurb', 'One-line description', { wide: true })}
+      {field('homepage', 'Homepage (https)', { mono: true, placeholder: 'https://…' })}
+      {field('docs', 'Docs (https)', { mono: true, placeholder: 'https://…' })}
+      {field('source', 'Source (https)', { mono: true, placeholder: 'https://github.com/…' })}
+      {field('versionTested', 'Version tested', { mono: true, placeholder: '0.23.5' })}
+      {field('versionDate', 'Tested on', { mono: true, placeholder: '2026-11-30' })}
+      <AppMedia app={app} media={media} onMedia={onMedia} limits={limits} />
     </div>
   )
 }

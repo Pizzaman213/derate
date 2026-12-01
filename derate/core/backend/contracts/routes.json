@@ -75,6 +75,12 @@
     },
     {
       "methods": [
+        "GET"
+      ],
+      "path": "/api/apps/{app_id}/about"
+    },
+    {
+      "methods": [
         "DELETE"
       ],
       "path": "/api/apps/{app_id}/definition"
@@ -90,6 +96,24 @@
         "PUT"
       ],
       "path": "/api/apps/{app_id}/definition"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/apps/{app_id}/icon"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/apps/{app_id}/icon"
+    },
+    {
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/apps/{app_id}/icon"
     },
     {
       "methods": [
@@ -126,6 +150,36 @@
         "POST"
       ],
       "path": "/api/apps/{app_id}/restart"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/screenshots"
+    },
+    {
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/apps/{app_id}/screenshots"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/apps/{app_id}/screenshots/{file}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/apps/{app_id}/screenshots/{file}"
+    },
+    {
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/apps/{app_id}/screenshots/{file}"
     },
     {
       "methods": [

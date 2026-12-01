@@ -73,14 +73,57 @@ def test_shipped_apps_are_pinned_and_run_here(app_id):
     spec = load_catalog(ROOT, Path("/nonexistent")).specs[app_id]
     assert image_is_pinned(spec.declared_image)
     assert "arm64" in spec.arch, "a DGX Spark is arm64; an entry that cannot run here should not ship"
-    assert (ROOT / app_id / "README.md").is_file()
+
+
+@pytest.mark.parametrize("app_id", sorted(p.name for p in ROOT.iterdir() if p.is_dir() and not p.name.startswith("_")))
+def test_shipped_apps_carry_the_whole_package(app_id):
+    """A built-in app is the reference people copy: it ships every part. The
+    same rule `check` applies, so the two cannot disagree."""
+    from backend.serving.apps.media import builtin_gaps
+    from backend.serving.apps.spec import CATEGORIES
+
+    catalog = load_catalog(ROOT, Path("/nonexistent"))
+    spec, found = catalog.specs[app_id], catalog.media[app_id]
+    assert found.problems == ()
+    assert builtin_gaps(spec, found) == []
+    assert spec.category in CATEGORIES
+
+
+def test_the_new_keys_load():
+    spec = parse_text(MINIMAL + (
+        "category: agent\ntags: [memory, tools]\nlinks: {homepage: https://x.example, docs: https://x.example/d}\n"
+        "version: {tested: v1.2.3, date: 2026-11-28}\nscreenshots: [{file: 01.png, caption: \"One, two\"}]\n"
+    ))
+    assert (spec.category, spec.tags, spec.version_tested, spec.version_date) == ("agent", ("memory", "tools"), "v1.2.3", "2026-11-28")
+    assert spec.links == {"homepage": "https://x.example", "docs": "https://x.example/d"}
+    assert spec.screenshot_captions == {"01.png": "One, two"}
+
+
+@pytest.mark.parametrize(
+    "extra, why",
+    [
+        ("screenshots: [{file: 01.png, caption: \"\\e[31mred\"}]\n", "control character"),
+        ("screenshots: [{file: 01.png, caption: \"\\u202Eevil\"}]\n", "control character"),
+        ("screenshots: [{file: 01.png}, {file: 01.png}]\n", "lists 01.png twice"),
+        ("blurb: \"\\e[31mred\"\n", "`blurb` has a control character"),
+        ("category: games\n", "`category` must be one of"),
+        ("tags: [Big Tag]\n", "lowercase"),
+        ("links: {homepage: http://x.example}\n", "https://"),
+        ("links: {blog: https://x.example}\n", "`links.blog` is not a key"),
+        ("version: {tested: 'v1 2'}\n", "`version.tested`"),
+        ("screenshots: [{file: ../x.png}]\n", "file name inside screenshots"),
+        ("homepage: https://x.example\n", "`homepage` is not a key"),
+    ],
+)
+def test_the_new_keys_refuse_with_reasons(extra, why):
+    assert any(why in p for p in _problems(MINIMAL + extra))
 
 
 def test_no_shipped_file_names_a_derate_variable():
     """test_single_source scans .yaml for DERATE_* and would demand each be
     declared; an app's own variables must never look like derate's."""
     for path in ROOT.rglob("*"):
-        if path.is_file() and path.suffix != ".md":
+        if path.is_file() and path.suffix not in (".md", ".png", ".webp", ".jpg", ".jpeg"):
             assert not re.search(r"\bDERATE_[A-Z0-9_]+", path.read_text()), path
 
 

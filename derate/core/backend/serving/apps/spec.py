@@ -44,6 +44,56 @@ SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 URL_PATH_RE = re.compile(r"^/[A-Za-z0-9._~/%-]{0,199}$")
 ARCHES = frozenset({"arm64", "amd64"})
 
+#: The order the Apps screen's filter shows them in; "other" is last on purpose.
+CATEGORIES = ("agent", "chat", "workflow", "search", "coding", "data", "voice", "other")
+TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,23}$")
+MAX_TAGS = 8
+LINK_KEYS = ("homepage", "docs", "source")
+VERSION_RE = re.compile(r"^[A-Za-z0-9._+-]{1,40}$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+MAX_SCREENSHOTS = 6
+CAPTION_MAX = 160
+#: C0, DEL, C1 (0x9b is an 8-bit CSI) and the bidi overrides and isolates:
+#: nothing a one-line caption needs, all things a terminal or a reader obeys.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+#: A lone surrogate is not text: JSON and YAML escapes can produce one, and the
+#: listing that later tries to encode it as UTF-8 fails for every app.
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+
+
+def text_problem(value: str) -> str | None:
+    """Why *value* cannot be one line of displayed text, or None."""
+    if _SURROGATE.search(value):
+        return "has a character that is not valid text"
+    if _CONTROL.search(value):
+        return "has a control character; it must be one line of plain text"
+    return None
+
+
+def _strings(value: Any, where: str = ""):
+    """Every string in a parsed definition, keys included, with where it is."""
+    if isinstance(value, str):
+        yield where or "the definition", value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield from _strings(k, where or "a key")
+            yield from _strings(v, f"{where}.{k}" if where else str(k))
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            yield from _strings(v, f"{where}[{i}]")
+
+
+def caption_problem(caption: str) -> str | None:
+    """Why *caption* cannot be a screenshot's caption, or None. One line of
+    plain text: no control characters, so a caption can never carry a
+    terminal escape or break the YAML line it is written into."""
+    if not isinstance(caption, str):
+        return "A caption must be text."
+    if len(caption) > CAPTION_MAX:
+        return f"A caption is at most {CAPTION_MAX} characters."
+    problem = text_problem(caption)
+    return f"A caption {problem}." if problem else None
+
 DEFAULT_RPM = 600
 DEFAULT_MAX_CONCURRENT = 32
 DEFAULT_EXPIRY_DAYS = 365
@@ -72,8 +122,9 @@ REFUSED_KEYS = {
 
 _TOP_KEYS = frozenset(
     {
-        "schema", "id", "title", "publisher", "licence", "homepage", "blurb", "image",
+        "schema", "id", "title", "publisher", "licence", "blurb", "image",
         "arch", "command", "data", "ui", "ready", "needs", "key", "login", "env", "files",
+        "category", "tags", "links", "version", "screenshots",
     }
 )
 
@@ -120,8 +171,16 @@ class AppSpec:
     ui_path: str = "/"
     publisher: str = ""
     licence: str = ""
-    homepage: str = ""
     blurb: str = ""
+    category: str = "other"
+    tags: tuple[str, ...] = ()
+    #: homepage / docs / source -> an https URL; absent keys are absent.
+    links: dict[str, str] = field(default_factory=dict)
+    version_tested: str | None = None
+    version_date: str | None = None
+    #: Screenshot file name -> caption, in the order the manifest lists them.
+    #: Files it does not name follow in filename order, uncaptioned.
+    screenshot_captions: dict[str, str] = field(default_factory=dict)
     arch: tuple[str, ...] = ()
     command: tuple[str, ...] = ()
     data: str | None = None
@@ -214,6 +273,9 @@ class _Reader:
         value = value.strip()
         if len(value) > limit:
             self.add(f"`{key}` must be at most {limit} characters.")
+        problem = text_problem(value)
+        if problem:
+            self.add(f"`{key}` {problem}.")
         return value
 
     def whole(self, value: Any, where: str, *, low: int, high: int) -> int | None:
@@ -464,11 +526,93 @@ def _files(r: _Reader, folder: Path | None, data: str | None) -> dict[str, str]:
     return files
 
 
+def _category(r: _Reader) -> str:
+    value = r.raw.get("category", "other")
+    if value not in CATEGORIES:
+        r.add(f"`category` must be one of {', '.join(CATEGORIES)}.")
+        return "other"
+    return value
+
+
+def _tags(r: _Reader) -> tuple[str, ...]:
+    raw = r.raw.get("tags", [])
+    if not isinstance(raw, list) or not all(isinstance(t, str) for t in raw):
+        r.add("`tags` must be a list of short lowercase words.")
+        return ()
+    if len(raw) > MAX_TAGS:
+        r.add(f"`tags` has {len(raw)}; at most {MAX_TAGS} are shown.")
+    bad = [t for t in raw if not TAG_RE.match(t)]
+    if bad:
+        r.add(f"`tags` {', '.join(map(repr, bad))} must be lowercase letters, digits and \"-\", up to 24.")
+    return tuple(dict.fromkeys(t for t in raw if TAG_RE.match(t)))[:MAX_TAGS]
+
+
+def _links(r: _Reader) -> dict[str, str]:
+    raw = r.mapping("links", set(LINK_KEYS))
+    out: dict[str, str] = {}
+    for key in LINK_KEYS:
+        value = raw.get(key)
+        if value is None or value == "":
+            continue
+        if not isinstance(value, str) or not re.match(r"^https://[^\s\"'<>]{1,290}$", value):
+            r.add(f"`links.{key}` must be an https:// address.")
+            continue
+        out[key] = value
+    return out
+
+
+def _version(r: _Reader) -> tuple[str | None, str | None]:
+    raw = r.mapping("version", {"tested", "date"})
+    tested, date = raw.get("tested"), raw.get("date")
+    if tested is not None and (not isinstance(tested, str) or not VERSION_RE.match(tested)):
+        r.add("`version.tested` must be a version such as v0.23.5.")
+        tested = None
+    if date is not None:
+        date = str(date)  # YAML reads 2026-11-28 as a date
+        if not DATE_RE.match(date):
+            r.add("`version.date` must be a date such as 2026-11-28.")
+            date = None
+    return tested, date
+
+
+def _screenshot_captions(r: _Reader) -> dict[str, str]:
+    raw = r.raw.get("screenshots", [])
+    if not isinstance(raw, list):
+        r.add("`screenshots` must be a list of {file, caption}.")
+        return {}
+    out: dict[str, str] = {}
+    for i, item in enumerate(raw):
+        if not isinstance(item, dict) or set(item) - {"file", "caption"} or not isinstance(item.get("file"), str):
+            r.add(f"`screenshots[{i}]` must be {{file: name.png, caption: ...}}.")
+            continue
+        name = item["file"]
+        if clean_path(name, absolute=False) != name or "/" in name:
+            r.add(f"`screenshots[{i}].file` must be a file name inside screenshots/.")
+            continue
+        caption = item.get("caption", "")
+        problem = caption_problem(caption)
+        if problem:
+            r.add(f"`screenshots[{i}].caption`: {problem}")
+            continue
+        if name in out:
+            r.add(f"`screenshots` lists {name} twice.")
+            continue
+        out[name] = caption.strip()
+    if len(out) > MAX_SCREENSHOTS:
+        r.add(f"`screenshots` lists {len(out)}; at most {MAX_SCREENSHOTS} are shown.")
+    return out
+
+
 def parse_spec(raw: Any, *, folder: Path | None = None, source: str = "builtin") -> AppSpec:
     """One definition, or :class:`SpecError` naming every problem at once."""
     if not isinstance(raw, dict):
         raise SpecError(["The definition must be a YAML mapping."])
     r = _Reader(raw)
+    # Lone surrogates first, anywhere -- env values and file templates too:
+    # one that got stored would fail the whole listing's encoding.
+    for where, value in _strings(raw):
+        if _SURROGATE.search(value):
+            r.add(f"`{where}` has a character that is not valid text.")
     _top_keys(r)
     app_id, title = _identity(r, folder)
     image = _image(r)
@@ -481,6 +625,16 @@ def parse_spec(raw: Any, *, folder: Path | None = None, source: str = "builtin")
     rpm, conc, expiry = _key(r)
     user_env, password_env, env = _login_and_env(r)
     files = _files(r, folder, data)
+    category = _category(r)
+    tags = _tags(r)
+    links = _links(r)
+    version_tested, version_date = _version(r)
+    captions = _screenshot_captions(r)
+    for key in ("publisher", "licence", "blurb"):
+        value = raw.get(key)
+        problem = text_problem(value) if isinstance(value, str) else None
+        if problem:
+            r.add(f"`{key}` {problem}.")
     if r.problems:
         raise SpecError(r.problems)
     optional = _Reader(raw)  # descriptive fields: never a reason to refuse
@@ -493,8 +647,13 @@ def parse_spec(raw: Any, *, folder: Path | None = None, source: str = "builtin")
         ui_path=ui_path,
         publisher=optional.text("publisher"),
         licence=optional.text("licence"),
-        homepage=optional.text("homepage", limit=300),
         blurb=optional.text("blurb", limit=300),
+        category=category,
+        tags=tags,
+        links=links,
+        version_tested=version_tested,
+        version_date=version_date,
+        screenshot_captions=captions,
         arch=arch,
         command=command,
         data=data,

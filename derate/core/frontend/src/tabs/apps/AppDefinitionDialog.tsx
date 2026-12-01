@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import type { AppDefaults, AppDraft, AppValidation } from '../../api/appsTypes'
+import type { AppDefaults, AppDraft, AppEntry, AppValidation, MediaLimits } from '../../api/appsTypes'
 import { Dialog } from '../../components/Dialog'
 import { IssueList } from '../../components/IssueList'
 import { useBackend } from '../../state/backend'
 import { AppForm } from './AppForm'
+import { mediaFrom, type MediaState } from './AppMedia'
 import { ImportPane, PastePane } from './AppSourcePanes'
 import { ValidationResult } from './ValidationResult'
 import { errorLines } from './apps'
 import { blankForm, fromDraft, importUrlProblem, slug, toDraft, type FormState } from './definition'
+import { runMediaPlan, type SyncState } from './mediaSync'
 
 type Mode = 'form' | 'yaml' | 'import'
 
@@ -25,17 +27,35 @@ const MODES: [Mode, string][] = [
 export function AppDefinitionDialog({
   editId,
   defaults,
+  limits,
+  categories,
+  app,
   onClose,
   onSaved,
 }: {
   editId: string | null
   defaults: AppDefaults
+  /** The server's `media_limits`. */
+  limits: MediaLimits
+  categories: string[]
+  /** The app being edited, for its current icon and screenshots. */
+  app: AppEntry | null
   onClose(): void
   onSaved(): void
 }) {
   const { backend } = useBackend()
   const [mode, setMode] = useState<Mode>('form')
-  const [form, setForm] = useState<FormState>(() => blankForm(defaults))
+  const [form, setForm] = useState<FormState>(() => blankForm(defaults, categories))
+  // From the entry as the dialog opened: every file the server lists. A poll
+  // landing later does not reset what the user has arranged.
+  const [media, setMedia] = useState<MediaState>(() => mediaFrom(app))
+  // The screenshot names the server lists, as last known: what an order PUT
+  // has to name exactly once. Starts from the entry; each sync updates it.
+  const server = useRef<string[]>((app?.screenshots ?? []).map((s) => s.file))
+  // The definition saved but an upload did not: Save again retries only the
+  // uploads that are left, never a second definition write the operator did
+  // not ask for.
+  const [saved, setSaved] = useState<string | null>(null)
   const [idTouched, setIdTouched] = useState(editId !== null)
   const [yaml, setYaml] = useState('')
   const [url, setUrl] = useState('')
@@ -123,11 +143,68 @@ export function AppDefinitionDialog({
     })
   }
 
+  const blocked = [media.icon, ...media.items].some((p) => p?.problem)
+
+  // Media changes after the definition exists, through the media routes; the
+  // images never ride the definition. The order and the retry rules are
+  // mediaSync.ts's `runMediaPlan`, pinned by mediaSync.check.mjs; this only
+  // hands it the backend and folds its answer back into the dialog's state.
+  const upload = async (id: string): Promise<string[]> => {
+    const state: SyncState<File> = {
+      icon: media.icon?.file ?? null,
+      dropIcon: media.dropIcon,
+      removed: media.removed,
+      items: media.items.map((m) => ({ key: m.key, name: m.name, file: m.file, caption: m.caption.trim(), saved: m.saved })),
+      server: server.current,
+    }
+    const out = await runMediaPlan(state, {
+      putIcon: (f) => backend.uploadAppIcon(id, f),
+      deleteIcon: () => backend.deleteAppMedia(id, 'icon'),
+      deleteShot: (name) => backend.deleteAppMedia(id, { screenshot: name }),
+      caption: (name, caption) => backend.captionAppScreenshot(id, name, caption),
+      // The server names the file; it is the new last entry of the answer.
+      addShot: async (f, caption) => {
+        // The server names the file it wrote; never inferred from list order,
+        // which a file that appeared on disk meanwhile would shift.
+        const r = await backend.addAppScreenshot(id, f, caption)
+        return r.file
+      },
+      putOrder: (order) => backend.orderAppScreenshots(id, order),
+      // 404 `no_media`: that file is already gone, which is what a delete wanted.
+      isGone: (e) => (e as { status?: number; body?: string } | null)?.status === 404,
+      describe: errorLines,
+      nameOf: (f) => f.name,
+    })
+    server.current = out.state.server
+    // The icon's preview is replaced by the server's; a sent screenshot keeps
+    // showing its own bytes until the dialog closes, so its URL stays live.
+    if (media.icon && out.uploaded.includes(media.icon.file)) URL.revokeObjectURL(media.icon.preview)
+    setMedia({
+      icon: out.state.icon ? media.icon : null,
+      dropIcon: out.state.dropIcon,
+      removed: out.state.removed,
+      // Sent rows become kept rows, by the name the server gave them.
+      items: media.items.map((m) => {
+        const now = out.state.items.find((i) => i.key === m.key)
+        return now && now.name && m.file ? { ...m, name: now.name, file: null, saved: now.saved } : now ? { ...m, saved: now.saved } : m
+      }),
+    })
+    return out.failed
+  }
+
   const save = () =>
     run('save', async () => {
       const id = mode === 'form' ? form.id.trim() : (result?.draft?.id ?? editId ?? form.id.trim())
       if (!id) throw new Error('Validate first, or give the app an id.')
-      await backend.saveAppDefinition(id, body())
+      if (saved !== id) {
+        await backend.saveAppDefinition(id, body())
+        setSaved(id)
+      }
+      const failed = await upload(id)
+      if (failed.length) {
+        setErrors(['The definition was saved. These files were not; fix them and press Save again.', ...failed])
+        return
+      }
       onSaved()
     })
 
@@ -166,7 +243,17 @@ export function AppDefinitionDialog({
           Reading…
         </div>
       ) : mode === 'form' ? (
-        <AppForm form={form} set={set} editing={editId !== null} onIdTyped={() => setIdTouched(true)} />
+        <AppForm
+          form={form}
+          set={set}
+          editing={editId !== null}
+          onIdTyped={() => setIdTouched(true)}
+          categories={categories}
+          limits={limits}
+          app={app}
+          media={media}
+          onMedia={setMedia}
+        />
       ) : mode === 'yaml' ? (
         <PastePane
           yaml={yaml}
@@ -217,7 +304,7 @@ export function AppDefinitionDialog({
             <button type="button" className="ghost" disabled={busy !== null} aria-busy={busy === 'validate'} onClick={() => void validate()}>
               {busy === 'validate' ? 'Checking…' : 'Validate'}
             </button>
-            <button type="button" disabled={busy !== null || !loaded} aria-busy={busy === 'save'} onClick={() => void save()}>
+            <button type="button" disabled={busy !== null || !loaded || blocked} aria-busy={busy === 'save'} onClick={() => void save()}>
               {busy === 'save' ? 'Saving…' : 'Save'}
             </button>
           </>

@@ -3,6 +3,7 @@ import type { NodeProps } from '@xyflow/react'
 import { BlockFrame } from '../../../components/BlockFrame'
 import { SegmentBar } from '../../../components/Bars'
 import { Icon } from '../../../components/Icon'
+import { AppIcon } from '../../../components/AppIcon'
 import { Lamp } from '../../../components/Lamp'
 import { fmt, gbytes } from '../../../format'
 import { useMetrics } from '../../../state/metrics'
@@ -32,6 +33,7 @@ function MachineApps({ apps }: { apps: BlockNode<'machine'>['data']['block']['ap
         return (
           <span key={a.id} className="wapp">
             <Lamp signal={lamp.signal} hollow={lamp.hollow} label={`${a.title}: ${a.state_label}`} />
+            <AppIcon name={a.title} src={a.icon_url} size={20} />
             <a
               className="nodrag"
               href={linkTo({ dest: 'apps' })}

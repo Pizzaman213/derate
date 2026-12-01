@@ -650,6 +650,7 @@ and two mockup trees that are tracked in git, never built and never served.
 | `tsconfig.app.json` | 21 | the only project that covers `src/`: strict, `noUncheckedIndexedAccess` |
 | `tsconfig.node.json` | 15 | covers `vite.config.ts` and nothing else in the folder |
 | `.gitignore` | 11 | which previews and captures are output rather than source |
+| `scripts/app-shots.mjs` | 173 | captures a running app's screenshots for its catalog folder; `python3 -m backend.serving.apps shots` runs it, and `src/check/app-shots.check.mjs` pins its flags |
 
 ## `check.mjs`
 

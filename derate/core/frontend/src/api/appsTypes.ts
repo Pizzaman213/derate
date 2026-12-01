@@ -57,13 +57,43 @@ export interface AppFitModel {
   kinds: string[]
 }
 
+/** One screenshot, addressed by its file name in the app's screenshots/
+ *  folder -- never by position, which a reorder or a delete would shift under
+ *  a request in flight. `url` is same-origin
+ *  (`/api/apps/{id}/screenshots/{file}?v=`), drawn with a plain `<img>`. */
+export interface AppScreenshot {
+  file: string
+  url: string
+  caption: string | null
+  width: number
+  height: number
+}
+
+export interface AppLinks {
+  homepage?: string
+  docs?: string
+  source?: string
+}
+
 export interface AppEntry {
   id: string
   title: string
   publisher: string
   licence: string
-  homepage: string
   blurb: string
+  /** One of the report's `categories`. */
+  category: string
+  tags: string[]
+  /** All https; any may be absent. */
+  links: AppLinks
+  /** The version this entry was tested against, and when. */
+  version: { tested: string | null; date: string | null }
+  /** Same-origin `/api/apps/{id}/icon?v=`, or null: the card draws a monogram. */
+  icon_url: string | null
+  screenshots: AppScreenshot[]
+  /** Whether `GET /api/apps/{id}/about` has a README / a changelog to show. */
+  has_readme: boolean
+  has_changelog: boolean
   image: string
   arch: string[]
   ui_port: number
@@ -103,14 +133,39 @@ export interface AppDefaults {
   key: { rpm: number; max_concurrent: number; expiry_days: number }
 }
 
+/** What an icon or a screenshot may be. The server is the gate and publishes
+ *  these so the form can say no before a byte is sent. */
+export interface MediaLimits {
+  icon_types: string[]
+  icon_max_bytes: number
+  icon_min_px: number
+  icon_max_px: number
+  screenshot_types: string[]
+  screenshot_max_bytes: number
+  screenshot_min_width: number
+  screenshot_max_width: number
+  screenshot_max_height: number
+  max_screenshots: number
+}
+
 export interface AppsReport {
   host_arch: 'arm64' | 'amd64' | null
+  media_limits: MediaLimits
+  /** Every category, in the server's order: the filter chips and the form. */
+  categories: string[]
   defaults: AppDefaults
   custom_dir: string
   docker: boolean
   docker_reason: string | null
   problems: CatalogProblem[]
   apps: AppEntry[]
+}
+
+/** `GET /api/apps/{id}/about`, fetched only when About opens. `changelog` is
+ *  the section for `version.tested`, or the newest. */
+export interface AppAbout {
+  readme: string | null
+  changelog: string | null
 }
 
 export interface AppLogin {
@@ -132,7 +187,6 @@ export interface AppDraft {
   title: string
   publisher: string
   licence: string
-  homepage: string
   blurb: string
   image: string
   arch: string[]
@@ -146,6 +200,15 @@ export interface AppDraft {
   files: { path: string; content: string }[]
   ready: { path: string; status: number[] } | null
   key: { rpm: number; max_concurrent: number; expiry_days: number }
+  category: string
+  tags: string[]
+  /** '' means absent. */
+  links: { homepage: string; docs: string; source: string }
+  version: { tested: string; date: string }
+  /** The manifest's screenshot list, passed through untouched: the form edits
+   *  screenshots through the media routes (by file name), from the entry's own
+   *  list, never through the draft. */
+  screenshots: { file: string; caption: string }[]
 }
 
 export interface AppValidation {
@@ -175,4 +238,5 @@ export interface TopologyApp {
   model: string | null
   ui_port: number
   ui_path: string
+  icon_url: string | null
 }

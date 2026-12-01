@@ -286,7 +286,10 @@ network -- and that refusal is what makes a pasted or URL-imported definition
 safe to load; `importer.py` fetches https only, from public addresses it has
 resolved and pinned, with no redirects. Adding a key to the format is adding a
 power to every definition anyone can paste. `tests/unit/test_apps_catalog.py`
-loads every folder in `derate/apps/` and fails on the first rule it breaks.
+loads every folder in `derate/apps/` and fails on the first rule it breaks; a
+built-in app ships a README, an icon and at least one screenshot.
+`python3 -m backend.serving.apps new|check|render|shots` is the developer's
+loop over the same code, and `derate/apps/README.md` is the guide.
 
 **Every gated route is gated by `gateway/authz.py`, not per handler.** The open
 list (`/healthz`, `/install.sh`, `POST /api/nodes/join`, `GET /api/auth/state`,

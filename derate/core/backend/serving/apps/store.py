@@ -112,6 +112,18 @@ class AppStore:
             fsutil.write_private_atomic(path, text)
         return path
 
+    def write_bytes(self, path: Path, data: bytes) -> None:
+        """An uploaded picture, written as one rename inside the custom root.
+
+        Through ``fsutil.write_private_atomic``: its temporary file is created
+        fresh by mkstemp, so a symlink planted where a fixed temp name would be
+        is never followed."""
+        root = self.custom_root.resolve()
+        if not path.resolve().is_relative_to(root) or path.is_symlink():
+            raise ValueError(f"{path} is outside {root}")
+        with self._lock:
+            fsutil.write_private_atomic(path, data)
+
     def delete_definition(self, app_id: str) -> bool:
         folder = self.custom_root / app_id
         with self._lock:

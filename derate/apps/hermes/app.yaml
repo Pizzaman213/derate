@@ -5,8 +5,18 @@ id: hermes
 title: Hermes Agent
 publisher: Nous Research
 licence: MIT
-homepage: https://github.com/NousResearch/hermes-agent
 blurb: An agent with memory, skills and a web dashboard, running on this cluster's models.
+category: agent
+tags: [memory, tools, skills, dashboard]
+links:
+  homepage: https://github.com/NousResearch/hermes-agent
+  docs: https://hermes-agent.nousresearch.com/docs
+  source: https://github.com/NousResearch/hermes-agent
+version: { tested: v0.23.5, date: 2026-11-28 }
+screenshots:
+  - { file: 02-chat.png, caption: "Chat, running on a model this cluster serves" }
+  - { file: 01-sessions.png, caption: "Sessions and the platforms Hermes is connected to" }
+  - { file: 03-config.png, caption: "Config, with the model derate set" }
 # Pinned. v0.23.5 is the release this entry was written against; the image is
 # published for arm64 and amd64.
 image: nousresearch/hermes-agent:v0.23.5

@@ -3655,3 +3655,19 @@ button.wrow-title:focus-visible {
 .btnlike:hover {
   background: var(--button-hover-bg);
 }
+/* components/AppIcon: an app's icon, or its monogram tile (monogram.ts), at 20 or 40. */
+.appicon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--rule); }
+.appicon-20 { width: 20px; height: 20px; font-size: var(--size-badge); }
+.appicon-40 { width: 40px; height: 40px; font-size: var(--size-body); }
+.appicon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.appicon-initials { font-family: var(--font-sans); font-weight: 600; letter-spacing: var(--tracking-normal); color: var(--on-accent); }
+/* components/ScreenshotStrip + ScreenshotViewer: 16:10 thumbnails that scroll sideways; one image at full size. */
+.shotstrip { display: flex; gap: var(--space-8); overflow-x: auto; margin: 0; padding: 0 0 var(--space-4); list-style: none; overscroll-behavior-x: contain; }
+.shotstrip > li { flex: 0 0 auto; }
+.shotthumb { display: block; width: 160px; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; background: var(--panel-sunk); }
+.shotthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* `.card.wide` sets 700px; a screenshot is the one dialog that wants the screen. */
+.card.wide.shotviewer { display: grid; gap: var(--space-8); width: min(1200px, 94vw); max-width: none; }
+.shotviewer-figure { margin: 0; display: grid; gap: var(--space-6); }
+.shotviewer-figure img { max-width: 100%; max-height: 72vh; height: auto; object-fit: contain; justify-self: center; background: var(--panel-sunk); }
+.shotviewer-nav { display: flex; align-items: center; justify-content: center; gap: var(--space-12); }

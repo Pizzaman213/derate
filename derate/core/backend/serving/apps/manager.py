@@ -40,13 +40,15 @@ from backend.core.redaction import Redactor
 from . import draft as draftmod
 from .catalog import Catalog, load_catalog
 from .definitions import Definitions
+from .pictures import Pictures
 from .docker import Docker, DockerError
 from .errors import AppError
 from .fitness import check as check_fit
 from .fitness import models_for
 from .importer import fetch, registry_refusal
 from .render import RenderError, Values, build_tar, render
-from .spec import AppSpec
+from . import media as mediamod
+from .spec import CATEGORIES, AppSpec
 from .store import AppRecord, AppStore
 
 log = logging.getLogger(__name__)
@@ -165,6 +167,10 @@ class AppManager:
         self.definitions = Definitions(
             catalog=self.catalog, reload=self.reload, store=self._store, docker=self._docker,
             arch=self._arch, port_refusal=self._port_refusal, fetch=fetch_url, **extra,
+        )
+        self.pictures = Pictures(
+            catalog=self.catalog, one=self.one, reload=self.reload,
+            store=self._store, definitions=self.definitions,
         )
 
     # -- catalog --------------------------------------------------------------
@@ -291,7 +297,11 @@ class AppManager:
             "title": spec.title,
             "publisher": spec.publisher,
             "licence": spec.licence,
-            "homepage": spec.homepage,
+            "category": spec.category,
+            "tags": list(spec.tags),
+            "links": dict(spec.links),
+            "version": {"tested": spec.version_tested, "date": spec.version_date},
+            **self.pictures.payload(spec.id),
             "blurb": spec.blurb,
             "image": spec.image,
             "arch": list(spec.arch),
@@ -329,6 +339,8 @@ class AppManager:
                 "managed. Check that the docker CLI is installed and the socket is mounted."
             ),
             "defaults": draftmod.defaults(),
+            "categories": list(CATEGORIES),
+            "media_limits": mediamod.limits(),
             "problems": [
                 {"source": p.source, "folder": p.folder, "problem": p.problem} for p in catalog.problems
             ],
@@ -367,6 +379,7 @@ class AppManager:
                 "state_label": STATE_LABELS.get(state[0], state[0]), "state_detail": state[1],
                 "model": record.model if record else None,
                 "ui_port": spec.ui_port, "ui_path": spec.ui_path,
+                "icon_url": self.pictures.payload(app_id)["icon_url"],
             })
         return out
 
@@ -693,7 +706,8 @@ class AppManager:
 
     def delete_definition(self, app_id: str) -> dict:
         in_use = self._busy(app_id) or app_id in (self._states_now(fresh=True) or {})
-        self.definitions.delete(app_id, in_use=in_use)
+        with self.definitions.lock:  # never mid-way through a picture change
+            self.definitions.delete(app_id, in_use=in_use)
         return {"deleted": True}
 
     def close(self) -> None:

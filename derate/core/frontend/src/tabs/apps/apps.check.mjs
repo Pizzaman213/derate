@@ -14,7 +14,9 @@ const unfit = {
   kinds: ['local'],
 }
 const base = {
-  id: 'hermes', title: 'Hermes Agent', publisher: '', licence: '', homepage: '', blurb: '',
+  id: 'hermes', title: 'Hermes Agent', publisher: '', licence: '', blurb: '',
+  category: 'agent', tags: ['memory'], links: {}, version: { tested: '0.23.5', date: null },
+  icon_url: null, screenshots: [], has_readme: true, has_changelog: false,
   image: 'x:1', arch: ['arm64'], ui_port: 9119, ui_path: '/', source: 'builtin', overrides: false,
   editable: false, needs: { tools: true, min_context: 64000 }, has_login: true, installable: true,
   orphan: false, refusal: null, state: 'absent', state_label: 'Not installed', state_detail: null, installed: null,
@@ -124,6 +126,27 @@ o = M.openUrl(base, { hostname: 'derate.ts.net', protocol: 'https:' }, [])
 check(!o.sharesSignIn, 'over https the session cookie does not go to a plain-http app')
 check(M.openUrl(base, http('::1')).url === 'http://[::1]:9119/', 'ipv6 host is bracketed')
 check(M.sharedSignInWarning('Hermes Agent').includes('sends this page\'s sign-in to Hermes Agent'), 'the warning names the app')
+
+// ── The catalog's filter row ───────────────────────────────────────────────
+const order = ['agent', 'chat', 'workflow', 'search', 'coding', 'data', 'voice', 'other']
+const cat = (id, category, extra = {}) => ({ id, title: id, publisher: '', blurb: '', category, tags: [], ...extra })
+const grid = [
+  cat('hermes', 'agent', { title: 'Hermes Agent', publisher: 'Nous Research', tags: ['memory', 'tools'] }),
+  cat('webui', 'chat', { title: 'Open WebUI', blurb: 'Chat with documents.' }),
+  cat('n8n', 'workflow'),
+  cat('flow', 'workflow'),
+  cat('odd', 'robotics'),
+]
+check(JSON.stringify(M.categoriesPresent(order, grid)) === '["agent","chat","workflow","robotics"]', 'chips: server order, only categories in use, unknown ones last')
+check(M.categoriesPresent(order, []).length === 0, 'no apps, no chips')
+check(M.filterApps(grid, 'workflow', '').map((a) => a.id).join() === 'n8n,flow', 'a category keeps the catalog order')
+check(M.filterApps(grid, null, 'NOUS').map((a) => a.id).join() === 'hermes', 'search is case-insensitive over the publisher')
+check(M.filterApps(grid, null, 'tools memory').map((a) => a.id).join() === 'hermes', 'every word must match, tags count')
+check(M.filterApps(grid, null, 'documents chat').map((a) => a.id).join() === 'webui', 'blurb and category are searched')
+check(M.filterApps(grid, 'chat', 'hermes').length === 0, 'category and search both apply')
+check(M.filterApps(grid, null, '   ').length === grid.length, 'a blank query filters nothing')
+check(M.SEARCH_FROM === 7, 'search appears past six apps')
+check(M.versionPill('0.23.5') === 'v0.23.5' && M.versionPill('v1') === 'v1' && M.versionPill(null) === null, 'version pill adds the v once')
 
 // ── Key line and errors ────────────────────────────────────────────────────
 check(M.keyLine(installed, 1_000).startsWith('expires in '), 'key expiry is relative, from keys/rows.ts')

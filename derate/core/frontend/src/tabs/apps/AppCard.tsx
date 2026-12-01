@@ -1,20 +1,29 @@
 import { useEffect, useState } from 'react'
 import type { AppEntry } from '../../api/appsTypes'
+import { AppIcon } from '../../components/AppIcon'
 import { Icon } from '../../components/Icon'
 import { Lamp } from '../../components/Lamp'
 import { Disclosure } from '../../components/Panel'
+import { ScreenshotStrip } from '../../components/ScreenshotStrip'
 import { Verbatim, VerbatimList } from '../../components/Verbatim'
-import { useBackend } from '../../state/backend'
 import { AppActions } from './AppActions'
+import { AppAbout, AppLogs } from './AppPanels'
 import { AppFacts } from './AppFacts'
-import { defaultModel, errorLines, fitOf, openUrl, viewOf } from './apps'
+import { defaultModel, fitOf, openUrl, versionPill, viewOf } from './apps'
 
-/** One app in the catalog: its state, its facts, and every action on it.
+const LINKS: [keyof AppEntry['links'], string][] = [
+  ['homepage', 'Homepage'],
+  ['docs', 'Docs'],
+  ['source', 'Source'],
+]
+
+/** One app in the catalog: who makes it and what it looks like, its state,
+ *  its facts, and every action on it.
  *
  *  What a button may do comes from `viewOf`, over the server's answer; the
- *  only state here is the model picked in the dropdown. `identities` are the
- *  coordinator's other names (its address and hostname), so Open can avoid
- *  the host this page's session cookie is set on. */
+ *  only state here is the model picked in the dropdown and which disclosures
+ *  are open. `identities` are the coordinator's other names (its address and
+ *  hostname), so Open can avoid the host this page's session cookie is set on. */
 export function AppCard({
   app,
   docker,
@@ -28,6 +37,7 @@ export function AppCard({
 }) {
   const [picked, setPicked] = useState(() => defaultModel(app))
   const [logsOpen, setLogsOpen] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
 
   // The first fit model arrives with the first poll; keep a choice once made.
   useEffect(() => {
@@ -37,19 +47,49 @@ export function AppCard({
   const view = viewOf(app, picked, docker)
   const fit = fitOf(app, picked)
   const target = openUrl(app, window.location, identities)
+  const version = versionPill(app.version.tested)
+  const links = LINKS.filter(([k]) => app.links[k])
 
   return (
     <div className="card2 appcard">
       <div className="apphead">
-        <h3>{app.title}</h3>
-        {app.source === 'custom' ? <span className="pill">custom</span> : null}
-        {app.overrides ? <span className="pill">replaces built-in</span> : null}
+        <AppIcon name={app.title} src={app.icon_url} size={40} />
+        <div className="apptitle">
+          <h3>{app.title}</h3>
+          {app.publisher ? <span className="unit">{app.publisher}</span> : null}
+        </div>
         <span className="appstate">
           <Lamp signal={view.lamp.signal} hollow={view.lamp.hollow} label={view.label} />
           <span aria-live="polite">{view.label}</span>
         </span>
       </div>
+      <div className="apppills">
+        {app.category ? <span className="pill">{app.category}</span> : null}
+        {version ? (
+          <span className="pill" title={app.version.date ? `tested ${app.version.date}` : undefined}>
+            {version}
+          </span>
+        ) : null}
+        {app.source === 'custom' ? <span className="pill">custom</span> : null}
+        {app.overrides ? <span className="pill">replaces built-in</span> : null}
+      </div>
       {app.blurb ? <div className="unit">{app.blurb}</div> : null}
+      {app.tags.length || links.length ? (
+        <div className="apppills">
+          {app.tags.map((t) => (
+            <span key={t} className="pill">
+              {t}
+            </span>
+          ))}
+          {links.map(([k, label]) => (
+            <a key={k} className="mdl-extlink" href={app.links[k]} target="_blank" rel="noopener noreferrer">
+              {label} <Icon name="external-link" size={12} decorative />
+            </a>
+          ))}
+        </div>
+      ) : null}
+
+      <ScreenshotStrip title={app.title} shots={app.screenshots} />
 
       <AppFacts app={app} view={view} picked={picked} onPick={setPicked} target={target} />
 
@@ -59,56 +99,16 @@ export function AppCard({
 
       <AppActions app={app} view={view} picked={picked} target={target} onEdit={onEdit} />
 
+      {app.has_readme || app.has_changelog ? (
+        <Disclosure summary="About" open={aboutOpen} onToggle={() => setAboutOpen((o) => !o)}>
+          <AppAbout id={app.id} version={version} />
+        </Disclosure>
+      ) : null}
       {app.installed || app.state !== 'absent' ? (
         <Disclosure summary="Recent log lines" open={logsOpen} onToggle={() => setLogsOpen((o) => !o)}>
           <AppLogs id={app.id} />
         </Disclosure>
       ) : null}
-    </div>
-  )
-}
-
-/** The container's last lines, fetched only while the disclosure is open and
- *  refreshed on request: a log tail is a look, not a stream. Drawn in the
- *  same `.logbox` frame as a deployment's backend log. */
-function AppLogs({ id }: { id: string }) {
-  const { backend } = useBackend()
-  const [lines, setLines] = useState<string[] | null>(null)
-  const [error, setError] = useState<string[]>([])
-  const [round, setRound] = useState(0)
-  const [pending, setPending] = useState(false)
-
-  useEffect(() => {
-    let live = true
-    setPending(true)
-    backend
-      .appLogs(id, 50)
-      .then((r) => {
-        if (!live) return
-        setLines(r.lines)
-        setError([])
-      })
-      .catch((e) => live && setError(errorLines(e)))
-      .finally(() => live && setPending(false))
-    return () => {
-      live = false
-    }
-  }, [backend, id, round])
-
-  return (
-    <div className="logbox">
-      <h4>
-        <span>
-          container log
-          {lines ? <span className="unit"> · {lines.length} lines</span> : null}
-        </span>
-        <button type="button" onClick={() => setRound((n) => n + 1)} disabled={pending}>
-          <Icon name="refresh" size={12} decorative /> {pending ? 'Reading…' : 'Refresh'}
-        </button>
-      </h4>
-      {error.length ? <VerbatimList items={error} /> : null}
-      {lines !== null && lines.length > 0 ? <pre className="mono body">{lines.join('\n')}</pre> : null}
-      {lines !== null && lines.length === 0 ? <div className="unit">The container has written nothing yet.</div> : null}
     </div>
   )
 }

@@ -6,7 +6,7 @@ import { useBackend } from '../state/backend'
 import { useApps, useTopology } from '../state/resources'
 import { AppCard } from './apps/AppCard'
 import { AppDefinitionDialog } from './apps/AppDefinitionDialog'
-import { errorLines } from './apps/apps'
+import { categoriesPresent, errorLines, filterApps, SEARCH_FROM } from './apps/apps'
 import './apps/apps.css'
 
 /** `/apps`: one card per app in either catalog -- the built-in one in
@@ -25,7 +25,14 @@ export function AppsTab() {
   const [dialog, setDialog] = useState<{ edit: string | null } | null>(null)
   const [reloading, setReloading] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
+  const [category, setCategory] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
   const r = apps.data
+  const chips = r ? categoriesPresent(r.categories, r.apps) : []
+  const searchable = (r?.apps.length ?? 0) >= SEARCH_FROM
+  // A chip whose last app was removed drops out; its filter must not linger.
+  const active = category && chips.includes(category) ? category : null
+  const shown = r ? filterApps(r.apps, active, searchable ? query : '') : []
   const coordinator = topology.data?.nodes.find((n) => n.role === 'coordinator')
   const identities = [coordinator?.address, coordinator?.hostname]
 
@@ -77,14 +84,45 @@ export function AppsTab() {
               <Verbatim text={r.docker_reason} size="label" />
             </div>
           ) : null}
+          {chips.length > 1 || searchable ? (
+            <div className="appfilters">
+              {chips.length > 1 ? (
+                <div className="chips" role="group" aria-label="Category">
+                  <button type="button" aria-pressed={active === null} onClick={() => setCategory(null)}>
+                    All
+                  </button>
+                  {chips.map((c) => (
+                    <button key={c} type="button" aria-pressed={active === c} onClick={() => setCategory(c)}>
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {searchable ? (
+                <label className="appsearch">
+                  <Icon name="search" size={14} decorative />
+                  <input
+                    type="search"
+                    aria-label="Search apps"
+                    placeholder="Search apps"
+                    spellCheck={false}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </label>
+              ) : null}
+            </div>
+          ) : null}
           {r.apps.length === 0 ? (
             <div className="unit">
               No apps yet. Add one with Add app, or put a folder with an app.yaml in{' '}
               <span className="mono">{r.custom_dir}</span>.
             </div>
+          ) : shown.length === 0 ? (
+            <div className="unit">No app matches. Clear the search or pick All.</div>
           ) : (
             <div className="appgrid">
-              {r.apps.map((a) => (
+              {shown.map((a) => (
                 <AppCard
                   key={a.id}
                   app={a}
@@ -97,10 +135,13 @@ export function AppsTab() {
           )}
           {r.problems.length ? (
             <div className="card2">
-              <h3>Definitions that did not load</h3>
-              <div className="unit">Fix the file and press Reload catalog. The other apps are unaffected.</div>
+              <h3>Problems in the catalog</h3>
+              <div className="unit">
+                A definition with a problem is left out; a picture with one is left off its card. Fix the file and press
+                Reload catalog. Everything else is unaffected.
+              </div>
               <IssueList
-                label="Definitions that did not load"
+                label="Problems in the catalog"
                 issues={issues(r.problems.map((p) => `${p.source} ${p.folder}: ${p.problem}`))}
               />
             </div>
@@ -123,6 +164,9 @@ export function AppsTab() {
         <AppDefinitionDialog
           editId={dialog.edit}
           defaults={r.defaults}
+          limits={r.media_limits}
+          categories={r.categories}
+          app={dialog.edit ? (r.apps.find((a) => a.id === dialog.edit) ?? null) : null}
           onClose={() => setDialog(null)}
           onSaved={() => {
             setDialog(null)

@@ -1,4 +1,4 @@
-// The chat answer's markdown renderer. Two things types cannot see: that the
+// The markdown renderer the chat answer and an app's README share. Two things types cannot see: that the
 // block parser files each line where a reader expects it (a streaming fence is
 // code, a list item's continuation stays in the item), and that model output
 // can never become live markup -- an `<img onerror>` or a `javascript:` link
@@ -9,10 +9,10 @@ import { build } from 'esbuild'
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { report } from '../../check/harness.mjs'
+import { report } from '../check/harness.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const uiRoot = join(here, '..', '..', '..')
+const uiRoot = join(here, '..', '..')
 
 const R = await import('react')
 const { renderToStaticMarkup } = await import('react-dom/server')

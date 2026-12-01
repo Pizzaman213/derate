@@ -24,7 +24,6 @@ hermetic -- it holds the transcript's colours to `.omp/design/tokens/tokens.flat
 | `reasoning.ts` | 151 | how the picked model thinks: family table, `--reasoning-parser` off the launch flags, the chips it gets and what each sends |
 | `stats.ts` | 133 | `turnFigures`, `sessionFigures`, `reasoningVerdict`: every derived figure and the verdict sentence under an answer |
 | `SessionStats.tsx` | 59 | the session strip above the transcript, absent until an answer has finished |
-| `Markdown.tsx` | 178 | `parseMarkdown` and `Markdown`: an answer rendered as React elements only, links http(s) only |
 | `tags.ts` | 114 | `tagsFor`, `tagStyle`, `tagInk`: which model a turn went to, drawn as a colour |
 | `VoiceFields.tsx` | 104 | voice and container format for a speech model; `OWN_VOICE`, `resolveVoice` |
 | `UploadFields.tsx` | 87 | file and language for `/v1/audio/transcriptions`; `DEFAULT_LANGUAGE` |
@@ -35,7 +34,6 @@ hermetic -- it holds the transcript's colours to `.omp/design/tokens/tokens.flat
 | `voices.check.mjs` | 110 | requires a coordinator: `SPEECH_FORMATS` against the runtime's own table, and the voices route's refusals |
 | `reasoning.check.mjs` | 58 | hermetic: family rows, parser read from both flag forms, the options each chip sends, never a template switch to a provider |
 | `stats.check.mjs` | 75 | hermetic: think/gen time, tok/s over decode time, session sums, every verdict sentence |
-| `markdown.check.mjs` | 100 | hermetic: block shapes, a streaming fence, and that raw HTML, `javascript:` links and images stay text |
 | `chat.check.mjs` | 182 | requires browser + coordinator: the tab with the model side scripted by `page.route`; writes `screens/chat-thinking.png` |
 
 ## `ModelList.tsx`
@@ -442,3 +440,7 @@ under an AAC content type fails a long way from here.
 **A styled file button.** The native input keeps the file name, the drag target
 and the keyboard behaviour that a hidden input behind a custom button throws
 away.
+
+The answer's markdown renderer (`Markdown`, `parseMarkdown`) and its verifier moved to
+`components/Markdown.tsx` and `components/markdown.check.mjs` on 2026-12-01, when the Apps
+screen's README panel became its second user.

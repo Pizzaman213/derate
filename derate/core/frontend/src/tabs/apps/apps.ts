@@ -294,3 +294,38 @@ export function errorLines(e: unknown): string[] {
   }
   return lines
 }
+
+// ── The catalog's filter row ───────────────────────────────────────────────
+
+/** The categories to offer as chips: the server's order, only those some app
+ *  is in, so a chip never filters to nothing. An app filed under a category
+ *  the server did not list still gets a chip, after the listed ones. */
+export function categoriesPresent(order: readonly string[], apps: readonly Pick<AppEntry, 'category'>[]): string[] {
+  const used = new Set(apps.map((a) => a.category).filter(Boolean))
+  const listed = order.filter((c) => used.has(c))
+  const extra = [...used].filter((c) => !order.includes(c)).sort()
+  return [...listed, ...extra]
+}
+
+/** The search box appears only once the grid is longer than one screen. */
+export const SEARCH_FROM = 7
+
+type Searchable = Pick<AppEntry, 'id' | 'title' | 'publisher' | 'blurb' | 'category' | 'tags'>
+
+/** Apps in `category` (null = all) whose words contain every word of `query`,
+ *  case-insensitively. Order is kept: the server's order is the catalog's. */
+export function filterApps<T extends Searchable>(apps: readonly T[], category: string | null, query: string): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  return apps.filter((a) => {
+    if (category && a.category !== category) return false
+    if (words.length === 0) return true
+    const hay = [a.id, a.title, a.publisher, a.blurb, a.category, ...a.tags].join(' ').toLowerCase()
+    return words.every((w) => hay.includes(w))
+  })
+}
+
+/** "v0.23.5" for a tested version, with the v added once; null when untested. */
+export function versionPill(tested: string | null): string | null {
+  if (!tested) return null
+  return /^\d/.test(tested) ? `v${tested}` : tested
+}

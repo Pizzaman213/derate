@@ -18,6 +18,9 @@ containers on the coordinator host, and gives each one a key of its own.
 | `definitions.py` | the Add app form's work: validate, import, read, save, delete |
 | `store.py` | `apps.json` (installed apps) and the custom definition folder |
 | `importer.py` | fetching a definition from a URL, and checking a registry host, without becoming a proxy into the LAN |
+| `media.py` | an app's icon, screenshots, README and CHANGELOG: found by name, checked from their bytes, dimensions read from their own headers |
+| `pictures.py` | serving those pictures and pages, and taking uploads for a custom app |
+| `cli.py`, `__main__.py` | `python3 -m backend.serving.apps new / check / render / shots` -- the developer's loop, over this same code |
 | `errors.py` | `AppError`, the one refusal every module raises |
 | `manager.py` | `AppManager`: jobs and lifecycle, the one object `gateway/apps_api.py` calls |
 
@@ -82,3 +85,12 @@ accepts. Containers are named `derate-app-<id>` and labelled `io.derate.app`;
 **A failed install leaves nothing but the volume.** Any step after the key is
 minted that fails removes the container, deletes the key and drops the record.
 The volume stays because it may hold a previous install's data.
+
+**Pictures are checked from their bytes and served by derate.** The page's
+`img-src` is `'self'`, so an app's icon and screenshots come from
+`/api/apps/<id>/icon` and `/screenshots/<n>`, never from the publisher. Each
+file is sniffed (`providers/catalog/logos.py::sniff`) and its dimensions read
+from its own header; a name that disagrees with the bytes is refused. The URL
+carries the content hash (`?v=`), which is what makes the year-long immutable
+cache safe. SVG is allowed for the icon only and goes out under `CSP_SVG`.
+Uploads are custom apps only: a built-in app's pictures change through a PR.

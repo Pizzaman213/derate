@@ -492,5 +492,5 @@ def test_the_cluster_tab_sees_apps_with_a_container(world):
     world.m.install("agent", "local-model", actor="admin")
     assert world.m.on_node() == [
         {"id": "agent", "title": "Agent", "state": "running", "state_label": "Running",
-         "state_detail": "running just now", "model": "local-model", "ui_port": 9200, "ui_path": "/"}
+         "state_detail": "running just now", "model": "local-model", "ui_port": 9200, "ui_path": "/", "icon_url": None}
     ]
