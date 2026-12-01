@@ -10,7 +10,7 @@
 // The scheme, and the rule that decides which half of a URL a thing goes in:
 //
 //   the PATH names the screen           /dashboard /models /cluster
-//                                       /chat /usage /settings
+//                                       /chat /apps /usage /settings
 //   ...and the screen's own subject     /models/<model id>
 //                                       /usage/requests/<id>  /usage/keys/<id>
 //   the QUERY names what is selected    ?node= ?link= ?dep= ?open= ?ctx= ?seq=
@@ -37,6 +37,9 @@ export type Dest =
   | 'models'
   | 'cluster'
   | 'chat'
+  // One-click apps that run against /v1 (Hermes Agent first): a catalog of
+  // cards, each a container on the coordinator with a key of its own.
+  | 'apps'
   // Who used what, what it cost, and under which key: one destination with
   // three panes (USAGE_SUBS) in the path -- `/usage` (the overview),
   // `/usage/requests`, `/usage/keys`. A request id and a key id are subjects
@@ -199,6 +202,7 @@ const SEGMENT: Record<Dest, string> = {
   models: 'models',
   cluster: 'cluster',
   chat: 'chat',
+  apps: 'apps',
   usage: 'usage',
   settings: 'settings',
   setup: 'setup',

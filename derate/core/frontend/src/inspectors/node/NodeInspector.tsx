@@ -19,6 +19,7 @@ import { RequestsTable } from './RequestsTable'
 import { EventsAndLogs } from './EventsAndLogs'
 import { ResidentProcesses } from './ResidentProcesses'
 import { NodeRuntimeCard } from './NodeRuntimeCard'
+import { NodeApps } from './NodeApps'
 import { NodeTerminal } from './Terminal'
 import { RenameNode } from './RenameNode'
 import { DeploymentLog } from '../DeploymentLog'
@@ -199,6 +200,10 @@ export function NodeInspector({ node, deployments, routing, frame, stale, onClos
           <RequestsTable nodeId={p.node_id} window={window} />
 
           <ResidentProcesses nodeId={p.node_id} />
+
+          {node.role === 'coordinator' ? (
+            <NodeApps nodeId={p.node_id} identities={[p.address, p.hostname]} />
+          ) : null}
 
           {/* Renders only when something is actually listening, so this is
               silent on the machines where it would be noise. */}

@@ -2186,6 +2186,8 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         top_hw = max(raw_hw.values()) if raw_hw else 0.0
 
         window = settings.metrics_rate_window_s
+        # `docker ps` blocks; one call answers for every app.
+        apps_here = await asyncio.to_thread(ctx.apps.on_node) if ctx.apps is not None else []
         node_payloads = []
         for node in nodes:
             node_id = node.profile.node_id
@@ -2225,6 +2227,9 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                     "sample_ts": node.sample_ts or None,
                     "strength": round(strength, 4),
                     "deployments": by_node.get(node_id, []),
+                    # Apps run on the coordinator's own docker, so only its
+                    # plate carries them.
+                    **({"apps": apps_here} if node_id == settings.coordinator_node_id else {}),
                 }
             )
 

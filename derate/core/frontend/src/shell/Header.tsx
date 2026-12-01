@@ -11,6 +11,7 @@ const DESTS: { id: Dest; label: string }[] = [
   { id: 'models', label: 'Models' },
   { id: 'cluster', label: 'Cluster' },
   { id: 'chat', label: 'Chat' },
+  { id: 'apps', label: 'Apps' },
   { id: 'usage', label: 'Usage' },
   { id: 'settings', label: 'Settings' },
 ]

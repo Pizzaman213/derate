@@ -1,0 +1,19 @@
+# Copy this folder to derate/apps/<your-id>/ (a built-in app, shipped with
+# derate) or to <data dir>/apps/<your-id>/ (your own, kept across upgrades),
+# rename it, and fill it in. derate/apps/README.md explains every key.
+# Folders whose name starts with "_" are never listed.
+schema: 1
+id: template                       # lowercase, digits and "-"; equals the folder name
+title: Example App
+publisher: Example Org
+licence: MIT
+homepage: https://example.com
+blurb: One sentence saying what the app does.
+image: ghcr.io/example/app:1.2.3   # a pinned tag or @sha256 digest; never latest
+arch: [arm64, amd64]               # what the image is built for
+ui: { port: 3000, path: / }        # the port the app's web page listens on
+data: /data                        # optional: the folder kept in a named volume
+env:
+  OPENAI_API_BASE_URL: "{{base_url}}"
+  OPENAI_API_KEY: "{{api_key}}"
+  DEFAULT_MODEL: "{{model}}"

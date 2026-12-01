@@ -135,3 +135,29 @@ def private_sqlite(path: Path | str) -> bool:
             if companion.exists():
                 harden_path(companion)
     return applied
+
+
+def write_private_atomic(path: Path | str, text: str) -> None:
+    """Write *text* to *path* as one rename, restricted to this user.
+
+    A temporary file in the same folder, hardened before a byte is written,
+    then ``os.replace``: a reader sees the old file or the new one, never half
+    of either. The folder is created if missing. Several stores still carry
+    their own copy of this; new code calls this one.
+    """
+    import tempfile
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}-")
+    try:
+        harden_fd(fd, path)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise

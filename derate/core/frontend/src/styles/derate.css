@@ -3111,7 +3111,8 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   min-width: 0;
   font-weight: 500;
 }
-.mdl-provider-add-head {
+/* components/Dialog.tsx: the title on the left, Close on the right. */
+.dialog-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3631,4 +3632,26 @@ button.wrow-title:focus-visible {
   color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* The apps on a machine block (blocks/Containers.tsx MachineApps): a quiet
+   list under the model rows, no sockets -- an app calls /v1, it is not wired. */
+.wapps { display: grid; gap: var(--space-3); border-top: 1px solid var(--rule); padding-top: var(--space-4); }
+.wapp { display: flex; align-items: center; gap: var(--space-6); font-size: var(--size-label); }
+.wapp a { color: inherit; }
+/* An <a> that acts like a button (an external Open link): the button tokens,
+   so it cannot drift from the real button beside it. */
+.btnlike {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  background: var(--button-bg);
+  color: var(--button-fg);
+  border: 1px solid var(--button-border);
+  border-radius: var(--button-radius);
+  padding: var(--button-pad-y) var(--button-pad-x);
+  text-decoration: none;
+}
+.btnlike:hover {
+  background: var(--button-hover-bg);
 }

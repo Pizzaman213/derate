@@ -127,6 +127,9 @@ class GatewayContext:
     # Saved and auto-recorded run profiles (gateway/profiles_store.py). Set by
     # app.py; the launch path records runs into it when present.
     profiles: "object" = None
+    # The Apps screen's manager (serving/apps/manager.py): catalog, docker
+    # lifecycle and per-app keys. Set by app.py; None on a hand-built context.
+    apps: "object" = None
 
     def __post_init__(self) -> None:
         from backend.cluster.telemetry import NULL_SINK

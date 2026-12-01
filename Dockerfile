@@ -165,6 +165,9 @@ WORKDIR /opt/derate
 # and the tree keeps the repo's depth -- enroll_api finds /opt/derate/install.sh
 # and contracts/document.py finds docs/ by counting parents from __file__.
 COPY derate/core/backend/ /opt/derate/derate/core/backend/
+# The built-in app catalog, data beside core/: serving/apps/spec.py finds it by
+# counting parents, so it keeps the repo's depth too.
+COPY derate/apps/ /opt/derate/derate/apps/
 COPY docker/ /opt/derate/docker/
 # The coordinator serves these exact bytes at GET /install.sh, so every node
 # after the first installs from the cluster it is joining rather than from the

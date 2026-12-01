@@ -87,6 +87,8 @@ _DECLARED = (
        "reads it. Overriding this alone moves nothing (audit defect M-17)"),
     _v("DERATE_CACHE_DIR", None, "derate/core/backend/models/resolver/cache.py",
        "also read by registry/storage.py"),
+    _v("DERATE_APPS_DIR", None, "derate/core/backend/serving/apps/spec.py",
+       "the built-in app catalog; absent means derate/apps beside derate/core"),
     _v("DERATE_UI_DIR", None, "derate/core/backend/serving/gateway/settings.py",
        "the built UI to serve; absent means the API answers and no screen does"),
     _v("DERATE_HF_CACHE", None, "derate/core/backend/cluster/registry/modelcache.py", ""),
@@ -267,6 +269,15 @@ VARIABLES: dict[str, EnvVar] = {v.name: v for v in _DECLARED}
 #: these -- `DERATE_OPENROUTER_API_KEY`, `DERATE_DATAPLANE_SPARK_01` -- which are
 #: values somebody configured, not variables this project declares.
 DYNAMIC: tuple[DynamicEnv, ...] = (
+    DynamicEnv(
+        prefix="DERATE_APP_",
+        suffix="_IMAGE",
+        owner="derate/core/backend/serving/apps/spec.py",
+        note=(
+            "replaces the image an app's app.yaml names, keyed by the app id upper-cased "
+            "with - as _ (DERATE_APP_HERMES_IMAGE)"
+        ),
+    ),
     DynamicEnv(
         prefix="DERATE_",
         suffix="_API_KEY",

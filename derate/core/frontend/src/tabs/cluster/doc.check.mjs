@@ -124,6 +124,24 @@ check(
   'the other machine shows rank 2 of 2',
 )
 check(machine('spark-01').rows[0].title === 'Llama-3.3-70B-Instruct', 'a row is titled by its model, not its deployment id')
+check(machine('spark-01').apps.length === 0, 'a node the topology names no apps on carries none')
+{
+  // Apps (/apps) ride the coordinator's topology node: listed on the block,
+  // never rows and never sockets -- an app calls /v1, nothing is wired to it.
+  const app = { id: 'hermes', title: 'Hermes Agent', state: 'running', ui_port: 9119, ui_path: '/' }
+  const withApps = {
+    ...setup,
+    topology: {
+      ...setup.topology,
+      nodes: setup.topology.nodes.map((n) => (n.node_id === 'spark-01' ? { ...n, apps: [app] } : n)),
+    },
+  }
+  const plain = machine('spark-01')
+  const m = D.blocks(base, withApps).find((b) => b.id === 'machine:spark-01')
+  check(m.apps.length === 1 && m.apps[0].id === 'hermes', 'the coordinator block lists its apps')
+  check(m.rows.length === plain.rows.length, 'an app is not a model row')
+  check(m.sockets.length === plain.sockets.length, 'an app adds no sockets')
+}
 const localWires = ws.filter((w) => w.kind === 'local' && w.served === 'llama-3.3-70b')
 check(
   localWires.length === 2 && localWires.every((w) => !w.to.block.endsWith('spark-02')),

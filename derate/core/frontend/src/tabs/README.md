@@ -1,20 +1,22 @@
 # tabs
 
 The destination roots. One file per screen the URL can name, each one the whole
-of what `/dashboard`, `/models`, `/cluster`, `/chat`, `/usage`, `/settings`,
+of what `/dashboard`, `/models`, `/cluster`, `/chat`, `/apps`, `/usage`, `/settings`,
 `/login` and `/setup` mean — `state/routes.ts` is the scheme, where `SEGMENT` is the
 `Record<Dest, string>` giving each destination its path segment and
-`DESTINATIONS` is derived from it. The union it keys is eight members wide and
-`shell/AppShell.tsx` is what maps them onto the files here: seven beside this
+`DESTINATIONS` is derived from it. The union it keys is nine members wide and
+`shell/AppShell.tsx` is what maps them onto the files here: eight beside this
 README, and `LoginTab`, which lives inside its own folder. `UsageTab` composes
 three panes from folders — `spend/OverviewSub`, `requests/RequestsSub` and
 `keys/KeysSub` — chosen by `Route.sub` (`/usage`, `/usage/requests`, `/usage/keys`).
 `AuditTab` lives in `audit/` too but is not a destination:
 it is the Settings → Audit log sub-tab, mounted by `SettingsTab.tsx`.
 
-Eight of them are mounted together and hidden with `hidden`, never unmounted, so a
+Seven of them are mounted together and hidden with `hidden`, never unmounted, so a
 destination keeps its in-flight polls and its scroll position across a visit
-elsewhere. `SetupTab` and `LoginTab` are the exceptions, and both are early
+elsewhere. `AppsTab` is mounted only while `/apps` is showing -- its poll runs
+every 2 s during an install and nothing else reads it. `SetupTab` and
+`LoginTab` are the other exceptions, and both are early
 returns from `shell/AppShell.tsx`, drawn **above** the header, the roster rail
 and the sidebar. Its auth gate (`GET /api/auth/state`) draws `SetupTab` while
 no admin exists (or on `/setup`), and `LoginTab` for any path while an admin
@@ -33,6 +35,7 @@ would be a promise the launch path never agreed to.
 |---|---|---|
 | `SetupTab.tsx` | 1269 | first run: five steps, a launch watcher, and the join command |
 | `ModelsTab.tsx` | 711 | one list folded over five sources, banded by the fit gate's verdict |
+| `AppsTab.tsx` | 135 | `/apps`: one card per app in both catalogs, Add app and Reload catalog, and the definitions that did not load |
 | `ChatTab.tsx` | 305 | a client for `/v1/models` and the three endpoints `send` posts to; the transcript is React state and nothing else |
 | `UsageTab.tsx` | — | `/usage`: the Overview · Requests · Keys tablist; the active pane is the URL's `Route.sub`, and all three stay mounted |
 | `ClusterTab.tsx` | 237 | the machine floor, the link rail beneath it, and the saved arrangement |
@@ -43,6 +46,7 @@ Each destination's parts live in a folder beside it:
 
 | Folder | Thesis |
 |---|---|
+| [`apps/`](./apps/README.md) | `AppCard`, the add/edit definition dialog, and the two pure folds under them: `apps.ts` (which state a card is in, which buttons are live) and `definition.ts` (the form <-> the server's draft) |
 | [`chat/`](./chat/README.md) | the picker, transcript, composer and voice fields, sectioned by the endpoint each row answers on |
 | [`cluster/`](./cluster/README.md) | the wiring editor: sockets, the document, blocks, particles and the links rail |
 | [`dashboard/`](./dashboard/README.md) | the aggregate row, the deployments strip, and the three sub-tabs under it — a headroom table, a charted `TelemetrySub`, and `LoadSub`'s node-by-target matrix |

@@ -10,12 +10,46 @@ import { useActivity } from '../../../state/resources'
 import type { DeploymentState, ProviderBackendOption } from '../../../api/types'
 import { HostTable } from '../../../components/HostTable'
 import { useBackend } from '../../../state/backend'
+import { plainClick, useRouter } from '../../../state/router'
+import { lampOf } from '../../apps/apps'
 import type { ProviderPin } from '../doc'
 import { clock, isArriving, launchView } from '../loading'
 import { markProviderLogoMissing, providerLogoMissing, providerLogoUrl, providerMonogram } from '../providerLogo'
 import { rowIn, rowOut } from '../sockets'
 import { Socket, SocketLabel, socket, toneOf, useEditor } from './editor'
 import type { BlockNode } from './Terminals'
+
+/** The apps on a machine (only the coordinator has any): a lamp, a name and a
+ *  link to /apps. Not rows -- an app calls /v1 rather than serving it, so it
+ *  carries no sockets and nothing is wired to it. */
+function MachineApps({ apps }: { apps: BlockNode<'machine'>['data']['block']['apps'] }) {
+  const { linkTo, navigate } = useRouter()
+  return (
+    <div className="wapps">
+      <span className="unit">Apps</span>
+      {apps.map((a) => {
+        const lamp = lampOf(a.state, true)
+        return (
+          <span key={a.id} className="wapp">
+            <Lamp signal={lamp.signal} hollow={lamp.hollow} label={`${a.title}: ${a.state_label}`} />
+            <a
+              className="nodrag"
+              href={linkTo({ dest: 'apps' })}
+              onClick={(e) => {
+                if (!plainClick(e)) return
+                e.preventDefault()
+                navigate({ dest: 'apps' })
+              }}
+            >
+              {a.title}
+            </a>
+            <span className="unit">{a.state_label}</span>
+          </span>
+        )
+      })}
+    </div>
+  )
+}
 
 /** A machine: one row per deployment running on it, the memory it has, and
  *  a `deploy here` socket for a draft model. Its link sockets top and bottom
@@ -70,7 +104,9 @@ export function MachineBlock({ data, selected }: NodeProps<BlockNode<'machine'>>
             </span>
           </div>
         ) : null}
-        {b.rows.length === 0 ? <span className="unit">Nothing running here.</span> : null}
+        {b.rows.length === 0 ? (
+          <span className="unit">{b.apps.length ? 'No models running here.' : 'Nothing running here.'}</span>
+        ) : null}
         {b.rows.map((r) => {
           const tps = frame?.deployments?.find((d) => d.deployment_id === r.deployment_id)?.tokens_per_sec ?? null
           const inSpec = socket(b.sockets, rowIn(r.id))
@@ -133,6 +169,7 @@ export function MachineBlock({ data, selected }: NodeProps<BlockNode<'machine'>>
             </div>
           )
         })}
+        {b.apps.length ? <MachineApps apps={b.apps} /> : null}
       </BlockFrame>
       <Socket spec={socket(b.sockets, 'link-bottom')} />
     </div>

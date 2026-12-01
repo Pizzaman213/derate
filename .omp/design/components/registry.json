@@ -232,12 +232,17 @@
       "props": [
         "secret",
         "keyId",
+        "title",
+        "lead",
+        "copyLabel",
+        "note",
         "onDone"
       ],
       "variants": {},
       "states": [
         "default",
-        "long"
+        "long",
+        "app-password"
       ],
       "tokens": [
         "panel-overlay",
@@ -309,9 +314,7 @@
         "rule",
         "space-8"
       ],
-      "icons": [
-        "close"
-      ],
+      "icons": [],
       "tests": null,
       "spec": "DESIGN.md#provideradddialog",
       "added": "2026-11-20"
@@ -1426,7 +1429,12 @@
       "kind": "screen",
       "path": "derate/core/frontend/src/tabs/cluster/blocks/Containers.tsx",
       "tokens": [
-        "ink-muted"
+        "ink-muted",
+        "rule",
+        "space-3",
+        "space-4",
+        "space-6",
+        "size-label"
       ],
       "icons": [
         "plus",
@@ -2366,6 +2374,176 @@
       "path": "derate/core/frontend/src/state/hover.tsx",
       "tokens": [],
       "icons": []
+    },
+    {
+      "name": "AppsTab",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/AppsTab.tsx",
+      "tokens": [
+        "space-8",
+        "space-12",
+        "space-14",
+        "space-16"
+      ],
+      "icons": [
+        "plus",
+        "refresh"
+      ]
+    },
+    {
+      "name": "AppCard",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppCard.tsx",
+      "tokens": [
+        "ink-muted",
+        "panel",
+        "panel-recessed",
+        "radius",
+        "rule",
+        "size-unit",
+        "space-12",
+        "space-6",
+        "space-8"
+      ],
+      "icons": [
+        "refresh"
+      ]
+    },
+    {
+      "name": "AppDefinitionDialog",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppDefinitionDialog.tsx",
+      "tokens": [
+        "space-10",
+        "space-12",
+        "space-6",
+        "space-5",
+        "space-8",
+        "size-unit",
+        "size-mono-unit",
+        "ink-muted",
+        "font-mono",
+        "panel",
+        "rule",
+        "radius"
+      ],
+      "icons": [
+        "plus",
+        "trash"
+      ]
+    },
+    {
+      "name": "NodeApps",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/inspectors/node/NodeApps.tsx",
+      "tokens": [
+        "space-4",
+        "space-6",
+        "size-label"
+      ],
+      "icons": []
+    },
+    {
+      "name": "AppFacts",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppFacts.tsx",
+      "tokens": [
+        "space-4",
+        "size-mono-unit"
+      ],
+      "icons": []
+    },
+    {
+      "name": "AppActions",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppActions.tsx",
+      "tokens": [
+        "space-4",
+        "space-6",
+        "space-8",
+        "rule",
+        "size-label",
+        "button-bg",
+        "button-fg",
+        "button-border",
+        "button-radius",
+        "button-pad-x",
+        "button-pad-y",
+        "button-hover-bg"
+      ],
+      "icons": [
+        "external-link"
+      ]
+    },
+    {
+      "name": "AppForm",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppForm.tsx",
+      "tokens": [
+        "space-6",
+        "space-10",
+        "space-12",
+        "size-unit",
+        "size-label",
+        "size-mono-unit",
+        "ink-muted"
+      ],
+      "icons": [
+        "plus",
+        "trash"
+      ]
+    },
+    {
+      "name": "AppSourcePanes",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppSourcePanes.tsx",
+      "tokens": [
+        "font-mono",
+        "size-mono-unit",
+        "panel",
+        "rule",
+        "radius",
+        "space-5",
+        "space-8"
+      ],
+      "icons": []
+    },
+    {
+      "name": "ValidationResult",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/ValidationResult.tsx",
+      "tokens": [],
+      "icons": []
+    },
+    {
+      "name": "Dialog",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/Dialog.tsx",
+      "props": [
+        "title",
+        "onClose",
+        "escape",
+        "className",
+        "children"
+      ],
+      "variants": {},
+      "states": [
+        "default",
+        "no-escape"
+      ],
+      "tokens": [
+        "panel-overlay",
+        "panel-raised",
+        "shadow-raised",
+        "z-overlay",
+        "space-8"
+      ],
+      "icons": [
+        "close"
+      ],
+      "tests": null,
+      "spec": "DESIGN.md#dialog",
+      "added": "2026-11-30"
     }
   ]
 }

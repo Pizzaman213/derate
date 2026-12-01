@@ -1,0 +1,34 @@
+# Hermes Agent, run against this cluster's /v1. Read derate/apps/README.md for
+# what every key means; this file is data, and adding an app is adding a folder.
+schema: 1
+id: hermes
+title: Hermes Agent
+publisher: Nous Research
+licence: MIT
+homepage: https://github.com/NousResearch/hermes-agent
+blurb: An agent with memory, skills and a web dashboard, running on this cluster's models.
+# Pinned. v0.23.5 is the release this entry was written against; the image is
+# published for arm64 and amd64.
+image: nousresearch/hermes-agent:v0.23.5
+arch: [arm64, amd64]
+command: [gateway, run]
+# Every byte Hermes keeps -- config, memories, sessions, skills -- lives here,
+# in the named volume derate creates for it.
+data: /opt/data
+ui: { port: 9119, path: / }
+# The dashboard answers 401 to an unauthenticated probe, which still means up.
+ready: { path: /, status: [200, 401] }
+# Hermes calls tools on every turn and wants room for them.
+needs: { tools: true, min_context: 64000 }
+# An agent bursts; the defaults a key gets (120 rpm, 16 in flight) are a chat's.
+key: { rpm: 600, max_concurrent: 32, expiry_days: 365 }
+# Hermes refuses to bind its dashboard off loopback without a login, so derate
+# generates one and shows the password once.
+login:
+  user_env: HERMES_DASHBOARD_BASIC_AUTH_USERNAME
+  password_env: HERMES_DASHBOARD_BASIC_AUTH_PASSWORD
+env:
+  HERMES_DASHBOARD: "1"
+files:
+  config.yaml: files/config.yaml
+  .env: files/env

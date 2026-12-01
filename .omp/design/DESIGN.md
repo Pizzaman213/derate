@@ -217,7 +217,7 @@ what they are for.
 
 ### Nav
 
-Header `.dest`: links to the six destinations. **States:** default
+Header `.dest`: links to the seven destinations (Dashboard, Models, Cluster, Chat, Apps, Usage, Settings). **States:** default
 `--ink-muted`; hover `--ink`; active page `aria-current="page"` with an
 underline; focus ring. **Keyboard:** Tab, Enter. **Tokens:** `--nav-fg/fg-active/underline`.
 
@@ -324,6 +324,14 @@ hash, not the key, so there is no second reveal — a lost key is rotated. It
 is shown for the three `secret_once` responses (`POST /api/setup/admin`,
 `POST /api/keys`, `POST /api/keys/{id}/rotate`); the caller holds the secret
 in state until `onDone` and drops it then.
+**Variant (2026-11-30):** optional `title`, `lead`, `copyLabel` and `note`
+replace the key wording for the one other secret it shows -- an app's
+generated dashboard password (`login.password_once` on
+`POST /api/apps/{id}/install` and `/password`, fetched through the ordinary
+scrubbed `req` -- `password_once` is not a KEY_LIKE name, which
+`tabs/apps/apps.check.mjs` pins). derate's own data keeps no copy of it, but it
+is not unreadable: it lives in the app container's environment (`docker
+inspect`). The key callers pass none of them and render exactly as before.
 **Anatomy:** a portalled `.sheet.on` scrim (the Sheet's tokens) over a card:
 heading "API key <keyId>", one sentence saying this is the only time it is
 shown and why, a `Copyable` of the whole secret (`--font-mono`, wraps, never
@@ -339,6 +347,23 @@ name the key by id, never by a prefix of the secret.
 **A11y:** `role="dialog" aria-modal="true" aria-labelledby` the heading.
 **States:** `default`, `long` (43-char secret dense in `-`/`_`, must wrap
 inside the card). **Tokens:** `--sheet-*`, plus Copyable's.
+
+### Dialog
+
+`components/Dialog.tsx`: `title`, `onClose`, `escape` (default true),
+`className`, `children`. The one modal for work that closing loses nothing
+in -- adding a provider (`ProviderAddDialog`), adding or editing an app
+(`tabs/apps/AppDefinitionDialog`). **Anatomy:** a portalled `.sheet.on` scrim
+over a `.card.wide.dialog`; a `.dialog-head` row with the `h2` title on the
+left and a ghost Close (`close` icon, `aria-label="Close"`) on the right; the
+children below. **Behaviour:** focus moves to the card on open; Tab and
+Shift+Tab stay inside (`components/focusTrap.ts`); Escape and Close both call
+`onClose` (`escape={false}` keeps only Close). **Not for secrets:**
+`RevealModal` stays separate on purpose -- it has no Close and ignores
+Escape, because a reveal dismissed by a stray key is a secret nobody wrote
+down. **A11y:** `role="dialog" aria-modal="true" aria-labelledby` the title
+(a `useId`). **States:** `default`, `no-escape`. **Tokens:** `--sheet-*`,
+`--space-8`.
 
 ### ProviderAddForm
 

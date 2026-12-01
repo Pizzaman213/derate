@@ -14,6 +14,7 @@ import { DashboardTab } from '../tabs/DashboardTab'
 import { ModelsTab } from '../tabs/ModelsTab'
 import { ClusterTab } from '../tabs/ClusterTab'
 import { ChatTab } from '../tabs/ChatTab'
+import { AppsTab } from '../tabs/AppsTab'
 import { SettingsTab } from '../tabs/SettingsTab'
 import { SetupTab } from '../tabs/SetupTab'
 import { LoginTab } from '../tabs/login/LoginTab'
@@ -215,6 +216,11 @@ function Frame({ dest }: { dest: Dest }) {
           </section>
           <section aria-label="Chat" hidden={dest !== 'chat'}>
             <ChatTab />
+          </section>
+          <section aria-label="Apps" hidden={dest !== 'apps'}>
+            {/* Mounted only while showing: its poll runs every 2 s during an
+                install, and nothing else on screen reads it. */}
+            {dest === 'apps' ? <AppsTab /> : null}
           </section>
           <section aria-label="Usage" hidden={dest !== 'usage'}>
             <UsageTab />

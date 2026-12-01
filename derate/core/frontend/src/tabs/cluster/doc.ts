@@ -852,6 +852,8 @@ export type Block =
       signal: Signal
       memory: { total: number | null; used: number | null }
       rows: MachineRow[]
+      /** Apps (/apps) running here: consumers of /v1, so no rows and no sockets. */
+      apps: NonNullable<Topology['nodes'][number]['apps']>
     })
   | (BlockBase & {
       kind: 'provider'
@@ -1018,6 +1020,7 @@ export function blocks(doc: Doc, s: ServerSnapshot): Block[] {
       signal: n.state === 'healthy' ? 'live' : n.state === 'degraded' ? 'warn' : 'fault',
       memory: { total, used: total != null && Number.isFinite(n.memory_used_pct) ? (total * n.memory_used_pct) / 100 : null },
       rows,
+      apps: n.apps ?? [],
       sockets: socketsOf('machine', id, title, descs),
     })
   }
@@ -1447,7 +1450,7 @@ function estimateHeight(b: Block): number {
     case 'model':
       return 280
     case 'machine':
-      return 110 + 64 * b.rows.length
+      return 110 + 64 * b.rows.length + (b.apps.length ? 24 + 28 * b.apps.length : 0)
     case 'provider':
       return 90 + 44 * b.rows.length
   }

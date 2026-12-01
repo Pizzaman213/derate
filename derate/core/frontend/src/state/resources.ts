@@ -232,3 +232,17 @@ export function useBenchmarks(modelId: string | null) {
   useEffect(() => setFast(running), [running])
   return res
 }
+
+/** The Apps screen: both catalogs, container states and jobs. Every 2 s while
+ *  any app has a job running (an install is a pull and a start, and its step
+ *  line should move), every 10 s otherwise. Mounted in exactly one place,
+ *  AppsTab, which is itself mounted only while /apps is showing -- the node
+ *  sheet and the Cluster tab read the apps off `/api/topology` instead, so
+ *  this poll never runs twice. */
+export function useApps() {
+  const [fast, setFast] = useState(false)
+  const res = useResource((b) => b.apps(), fast ? 2000 : 10000)
+  const running = (res.data?.apps ?? []).some((a) => a.job?.running)
+  useEffect(() => setFast(running), [running])
+  return res
+}

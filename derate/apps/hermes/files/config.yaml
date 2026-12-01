@@ -1,0 +1,8 @@
+# Written by derate on install and on every model change. The model block is
+# derate's: change the model from the Apps screen, not here.
+model:
+  provider: custom
+  default: "{{model}}"
+  base_url: "{{base_url}}"
+  key_env: LLM_API_KEY
+  context_length: {{context}}

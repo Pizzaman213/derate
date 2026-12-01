@@ -72,6 +72,7 @@ for (const [path, dest] of [
   ['/models', 'models'],
   ['/cluster', 'cluster'],
   ['/chat', 'chat'],
+  ['/apps', 'apps'],
   ['/usage', 'usage'],
   ['/settings', 'settings'],
   // Not in the header's nav, and still a destination like any other. The

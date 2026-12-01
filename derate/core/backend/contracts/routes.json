@@ -41,6 +41,108 @@
       "methods": [
         "GET"
       ],
+      "path": "/api/apps"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/import"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/reload"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/validate"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/apps/{app_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/apps/{app_id}"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/apps/{app_id}/definition"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/apps/{app_id}/definition"
+    },
+    {
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/apps/{app_id}/definition"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/install"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/key/rotate"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/apps/{app_id}/logs"
+    },
+    {
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/apps/{app_id}/model"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/password"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/restart"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/start"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/stop"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
       "path": "/api/audit"
     },
     {

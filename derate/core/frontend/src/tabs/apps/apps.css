@@ -1,0 +1,136 @@
+/* /apps: the catalog of app cards and the add/edit definition dialog.
+   Imported by tabs/AppsTab.tsx, the way tabs/setup/setup.css is by SetupTab.
+   Every card is the same .card2 every Settings card is; what is here is only
+   what an app card and the dialog add. The Cluster tab's .wapps/.wapp stay in
+   derate.css, where the machine block's own rules live. */
+
+.appstab-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-14);
+}
+.appgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+  gap: var(--space-16);
+  align-items: start;
+  margin-bottom: var(--space-14);
+}
+.appgrid > .card2 {
+  margin-bottom: 0;
+}
+.appcard {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.apphead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+.apphead .appstate {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  font-size: var(--size-unit);
+  color: var(--ink-muted);
+}
+.appcard .row > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.appcard .row .mono {
+  font-size: var(--size-mono-unit);
+}
+.appbtns {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+.appconfirm {
+  display: grid;
+  gap: var(--space-6);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--rule);
+}
+.appcheck {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  font-size: var(--size-label);
+}
+
+/* The definition dialog (AppDefinitionDialog / AppForm). */
+.appdialog {
+  max-height: 90vh;
+  overflow: auto;
+  display: grid;
+  gap: var(--space-10);
+}
+.appform {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-10) var(--space-12);
+}
+.appform .appwide {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-6);
+  justify-items: start;
+}
+.appform .appwide > * {
+  max-width: 100%;
+}
+.appform input.mono {
+  font-size: var(--size-mono-unit);
+}
+.applabel {
+  font-size: var(--size-unit);
+  color: var(--ink-muted);
+}
+.appenvrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px minmax(0, 1fr) auto;
+  gap: var(--space-6);
+  align-items: center;
+  width: 100%;
+}
+.appfilerow {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr) auto;
+  gap: var(--space-6);
+  align-items: start;
+  width: 100%;
+}
+.apptext {
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--size-mono-unit);
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: var(--space-5) var(--space-8);
+  resize: vertical;
+  width: 100%;
+}
+.appdialog-foot {
+  justify-content: flex-end;
+}
+@media (max-width: 640px) {
+  .appform {
+    grid-template-columns: 1fr;
+  }
+  .appenvrow,
+  .appfilerow {
+    grid-template-columns: 1fr;
+  }
+}
