@@ -39,6 +39,7 @@ from .hf import (
     ModelInfo,
     count_safetensors_params,
     is_hub_id,
+    loaded_shards,
     safetensors_header,
 )
 from .params import ParamBreakdown, analytic_breakdown, reconcile
@@ -1075,13 +1076,7 @@ class ModelResolver:
             # set of files, so the count travels with it. Without this a row
             # reports 123.6 GiB beside a shard count of 1 and the two disagree
             # about what is being described.
-            shards = sorted(
-                name
-                for name in info.file_sizes
-                if name.endswith(".safetensors") and "/" not in name
-            )
-            canonical = [n for n in shards if n.startswith("model")]
-            shards = canonical or shards
+            shards = loaded_shards(info.file_sizes)
             variants[index] = dataclasses.replace(
                 variants[index],
                 file_bytes=total,
@@ -1257,7 +1252,12 @@ def _count_local_shards(path: Path) -> tuple[int | None, int | None]:
     layer and hidden size is a formula, and formulas are what this component
     exists to replace.
     """
-    shards = sorted(path.glob("*.safetensors"))
+    # The same files a hub repo is measured by, so a local copy of one cannot
+    # count Mistral's consolidated duplicate the hub path leaves out.
+    shards = [
+        path / name
+        for name in loaded_shards({p.name: 0 for p in path.glob("*.safetensors")})
+    ]
     if not shards:
         return None, None
     params = 0

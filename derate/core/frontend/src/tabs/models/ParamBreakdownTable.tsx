@@ -9,6 +9,9 @@ const ROWS: [string, string][] = [
   ['router', 'Router'],
   ['norms', 'Norms'],
   ['vision', 'Vision tower'],
+  // Qwen3.8's hashed n-gram table: a third of the checkpoint, and a lookup
+  // like the embedding, so it is in the total and out of the active split.
+  ['ngram_embedding', 'N-gram table'],
   ['lm_head', 'Output head'],
 ]
 

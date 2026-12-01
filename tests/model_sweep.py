@@ -166,6 +166,10 @@ _FIT_FIELDS = (
     "sliding_window", "layers_with_full_attention", "num_nextn_predict_layers",
     "mla_latent_dim", "kv_lora_rank", "qk_nope_head_dim", "qk_rope_head_dim",
     "v_head_dim",
+    # The hybrid family's own terms: the n-gram table is a third of
+    # Qwen3.8-Flash-Next's checkpoint and its MTP head shares the model's
+    # embedding, so a drift in either moves memory or the draft's cost.
+    "linear_attention_layers", "ngram_embedding_params", "mtp_dedicated_embeddings",
 )
 
 

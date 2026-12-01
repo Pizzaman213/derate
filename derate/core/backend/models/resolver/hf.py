@@ -77,16 +77,9 @@ class ModelInfo:
         Repos carry duplicate copies of the same weights: GPT-OSS ships an
         ``original/`` tree, Mistral ships ``consolidated.safetensors`` beside
         the sharded files. Counting either doubles the weight footprint, so
-        only root-level files following the ``model*.safetensors`` convention
-        count, with everything in the root as the fallback.
+        see :func:`loaded_shards` for which files count.
         """
-        root = {
-            name: size
-            for name, size in self.file_sizes.items()
-            if name.endswith(".safetensors") and "/" not in name
-        }
-        canonical = {n: s for n, s in root.items() if n.startswith("model")}
-        total = sum((canonical or root).values())
+        total = sum(self.file_sizes[name] for name in loaded_shards(self.file_sizes))
         return total or None
 
     def gguf_files(self) -> list[str]:
@@ -104,6 +97,29 @@ class ModelInfo:
             summed = sum(v for v in params.values() if isinstance(v, int))
             return summed or None
         return None
+
+
+def loaded_shards(file_sizes: dict[str, int]) -> list[str]:
+    """The ``.safetensors`` files a runtime loads, sorted.
+
+    Root level only: a subdirectory is a second copy (GPT-OSS's ``original/``).
+    And ``consolidated*`` only when it is ALL there is, because beside a
+    sharded set it is Mistral's duplicate of the same weights.
+
+    This used to keep only names starting with ``model`` and fall back to the
+    whole root when none did. That rule read the exception as the convention:
+    ``RadixArk/Qwen3.8-Flash-Next-NVFP4`` ships its embeddings and attention
+    as ``model-*.safetensors`` and every routed expert as
+    ``layer-NNNNN-experts-*.safetensors`` -- 202 files, 68 GB -- so the
+    measured weight was 67.2 GB of a 135.2 GB checkpoint and the fit gate
+    charged half the memory the launch needs. The duplicate is the thing with
+    a name; everything else in the root is loaded.
+    """
+    root = sorted(
+        name for name in file_sizes if name.endswith(".safetensors") and "/" not in name
+    )
+    sharded = [n for n in root if not n.startswith("consolidated")]
+    return sharded or root
 
 
 def hub_stats_from(data: dict[str, Any]) -> dict[str, Any]:

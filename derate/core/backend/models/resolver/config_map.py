@@ -282,8 +282,31 @@ class Mapped:
     qk_rope_head_dim: int | None = None
     v_head_dim: int | None = None
 
+    # Linear-attention (Gated DeltaNet) layers, the hybrid layout Qwen3-Next,
+    # Qwen3.5 and Qwen3.8 share: `layer_types` names them, and their
+    # projections are sized by their own head counts rather than the
+    # attention ones. 0 everywhere else.
+    linear_attention_layers: int = 0
+    linear_num_key_heads: int = 0
+    linear_key_head_dim: int = 0
+    linear_num_value_heads: int = 0
+    linear_value_head_dim: int = 0
+    linear_conv_kernel_dim: int = 0
+
+    #: A hashed n-gram embedding table (Qwen3.8's per-layer embedding,
+    #: `ngram_vocab_size_base` rows of `ple_embed_dim`). It is memory like any
+    #: weight and a LOOKUP like `embed_tokens`: a token reads a handful of
+    #: rows, never the matrix. On `Qwen/Qwen3.8-Flash-Next` it is 51.2B of the
+    #: checkpoint's 180B parameters, so leaving it out halves the memory and
+    #: counting it as read per token quadruples the decode cost.
+    ngram_embedding_params: int = 0
+
     # Extras
     num_nextn_predict_layers: int = 0
+    #: Whether the MTP module carries its own embedding and output head. True
+    #: is DeepSeek's layout and the default; Qwen3.8 says
+    #: `mtp_use_dedicated_embeddings: false` and shares the model's.
+    mtp_dedicated_embeddings: bool = True
     # DeepSeek-V4's own speculator, which is not the MTP module above and does
     # not replace it -- deepseek-v4-flash declares both. Read here rather than
     # inferred from the architecture name for the same reason every other field
@@ -518,7 +541,16 @@ def map_config(config: dict[str, Any]) -> Mapped:
         model_type=model_type,
         target_model_type=target_model_type,
         architectures=arch_names,
-        num_nextn_predict_layers=_int(cfg.get("num_nextn_predict_layers")) or 0,
+        # DeepSeek's spelling, then the Qwen hybrid one. `Qwen/Qwen3.8-Flash-Next`
+        # declares `mtp_num_hidden_layers: 1` and ships the module in the same
+        # shards (2.6B parameters under `mtp.*`), and the pinned image
+        # registers `Qwen4ExpMTP` to load it.
+        num_nextn_predict_layers=(
+            _int(cfg.get("num_nextn_predict_layers"))
+            or _int(cfg.get("mtp_num_hidden_layers"))
+            or 0
+        ),
+        mtp_dedicated_embeddings=cfg.get("mtp_use_dedicated_embeddings") is not False,
         draft_vocab_size=_int(cfg.get("draft_vocab_size")) or 0,
         dspark_block_size=_int(cfg.get("dspark_block_size")) or 0,
         dspark_target_layer_ids=_int_tuple(cfg.get("dspark_target_layer_ids")),
@@ -530,7 +562,54 @@ def map_config(config: dict[str, Any]) -> Mapped:
     _map_moe(cfg, mapped)
     _map_sliding_window(cfg, mapped)
     _map_mla(cfg, mapped)
+    _map_linear_attention(cfg, mapped)
+    _map_ngram_embedding(cfg, mapped)
     return mapped
+
+
+def _map_linear_attention(cfg: dict[str, Any], m: Mapped) -> None:
+    """How many layers are Gated DeltaNet, and how wide their projections are.
+
+    Only `layer_types` says which layers these are. The KV-cache side is
+    `_map_sliding_window`'s, which charges them as windowed layers; this is
+    the parameter side, because a linear-attention block is not sized by
+    `num_attention_heads` -- on Qwen3.8 its value projection is 48 heads of
+    128 against the full layers' 24 query heads of 256.
+    """
+    layer_types = cfg.get("layer_types")
+    if not isinstance(layer_types, list):
+        return
+    linear = sum(1 for t in layer_types if "linear" in str(t).lower())
+    key_heads = _int(cfg.get("linear_num_key_heads"))
+    value_heads = _int(cfg.get("linear_num_value_heads"))
+    if not linear or not key_heads or not value_heads:
+        return
+    m.linear_attention_layers = linear
+    m.linear_num_key_heads = key_heads
+    m.linear_num_value_heads = value_heads
+    m.linear_key_head_dim = _int(cfg.get("linear_key_head_dim")) or 128
+    m.linear_value_head_dim = _int(cfg.get("linear_value_head_dim")) or 128
+    m.linear_conv_kernel_dim = _int(cfg.get("linear_conv_kernel_dim")) or 4
+
+
+def _map_ngram_embedding(cfg: dict[str, Any], m: Mapped) -> None:
+    """Qwen3.8's hashed n-gram table: rows times width, once per PLE layer.
+
+    Measured against `nvidia/Qwen3.8-Flash-Next-NVFP4`'s headers: one table of
+    51,200,245,760 parameters (128 shards of 2,500,012 x 160) for a config
+    saying 20,000,000 rows, width 2560 and one PLE layer -- this formula gives
+    51,200,000,000, 0.0005 percent under. More than one PLE layer has not been
+    seen; it is charged a table each, which errs toward refusing.
+    """
+    rows = _int(cfg.get("ngram_vocab_size_base"))
+    width = _int(cfg.get("ple_embed_dim"))
+    if not rows or not width:
+        return
+    multiple = _int(cfg.get("make_ngram_vocab_size_divisible_by")) or 1
+    rows = -(-rows // multiple) * multiple
+    layer_ids = cfg.get("ple_layer_ids")
+    tables = len(layer_ids) if isinstance(layer_ids, list) and layer_ids else 1
+    m.ngram_embedding_params = rows * width * tables
 
 
 
@@ -614,10 +693,21 @@ def _map_sliding_window(cfg: dict[str, Any], m: Mapped) -> None:
             m.layers_with_full_attention = full
             if window is None:
                 m.sliding_window = 4096
-                m.warnings.append(
-                    "config interleaves windowed attention but names no window size; "
-                    "assumed 4096"
-                )
+                others = [t for t in layer_types if "full" not in str(t).lower()]
+                if all("linear" in str(t).lower() for t in others):
+                    # Gated DeltaNet keeps a fixed-size recurrent state, not a
+                    # cache that grows with the context; charging it as a
+                    # window bounds it from above and says so.
+                    m.warnings.append(
+                        f"{len(others)} of {len(layer_types)} layers are linear "
+                        "attention, which keeps a fixed-size state rather than a "
+                        "cache; charged as a 4096-token window, which over-states it"
+                    )
+                else:
+                    m.warnings.append(
+                        "config interleaves windowed attention but names no window "
+                        "size; assumed 4096"
+                    )
             return
         return  # every layer is full attention
 

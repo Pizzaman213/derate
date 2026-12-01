@@ -193,6 +193,8 @@ def _from_quant_config(qc: dict[str, Any], warnings: list[str]) -> str | None:
         return None
     if method in ("modelopt", "modelopt_fp8"):
         algo = str(qc.get("quant_algo") or qc.get("algorithm") or "").lower()
+        if algo == "mixed_precision":
+            return _modelopt_mixed(qc, warnings)
         return normalize_dtype(algo)
     if method in ("torchao", "quark", "hqq", "aqlm", "quip", "eetq", "marlin"):
         key = normalize_dtype(str(qc.get("quant_algo") or qc.get("dtype") or ""))
@@ -210,6 +212,37 @@ def _from_quant_config(qc: dict[str, Any], warnings: list[str]) -> str | None:
     if method:
         warnings.append(f"unrecognised quant_method {method!r} in config.json")
     return None
+
+
+def _modelopt_mixed(qc: dict[str, Any], warnings: list[str]) -> str | None:
+    """ModelOpt's ``MIXED_PRECISION``: a scheme per layer, not per checkpoint.
+
+    The scheme most layers use is the one that describes the checkpoint --
+    on `nvidia/Qwen3.8-Flash-Next-NVFP4` that is NVFP4 on 48 expert blocks
+    against FP8 on the n-gram table and on the MTP experts. Without this the
+    method fell through to `torch_dtype` and the whole checkpoint was charged
+    as bf16: 234 GB for 133 GB of shards, refused on two Sparks it fits.
+    The measured shard bytes still carry what the wider layers cost.
+    """
+    layers = qc.get("quantized_layers")
+    if not isinstance(layers, dict) or not layers:
+        return None
+    counts: dict[str, int] = {}
+    for entry in layers.values():
+        if isinstance(entry, dict):
+            key = normalize_dtype(str(entry.get("quant_algo") or "").lower())
+            if key:
+                counts[key] = counts.get(key, 0) + 1
+    if not counts:
+        return None
+    key = max(counts, key=lambda k: counts[k])
+    if len(counts) > 1:
+        mix = ", ".join(f"{n} {k}" for k, n in sorted(counts.items(), key=lambda kv: -kv[1]))
+        warnings.append(
+            f"ModelOpt mixed precision ({mix} layers); charged as {key}, with the "
+            "measured shard bytes covering the wider layers"
+        )
+    return key
 
 
 def _from_hf_quant_config(data: dict[str, Any]) -> str | None:
