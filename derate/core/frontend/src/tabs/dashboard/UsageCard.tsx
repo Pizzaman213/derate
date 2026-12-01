@@ -125,7 +125,9 @@ export function UsageCard({ days, cluster, frame }: { days: UsageDays; cluster: 
 /** The usage window, for the dashboard's tab bar. */
 export function UsageWindow({ days, onChange }: { days: UsageDays; onChange: (d: UsageDays) => void }) {
   return (
-    <span className="chips" role="group" aria-label="Usage window">
+    // margin 0: it sits in the Dashboard's centred header row, where .chips'
+    // own bottom margin lifts it 2.3px off the tabs' line (alignment.mjs).
+    <span className="chips" role="group" aria-label="Usage window" style={{ margin: 0 }}>
       {USAGE_DAYS.map((d) => (
         <button type="button" key={d} aria-pressed={d === days} onClick={() => onChange(d)}>
           {d}d
