@@ -9,6 +9,10 @@ Every fault it injects is deterministic -- a counter and a modulus, never a
 random draw -- so a run that finds a cliff can be replayed onto it.
 
     python -m tests.load.backend --port 9001 --tokens 64 --itl 0.02
+
+It is also the functional CI job's one route (.github/workflows/publish-image.yml,
+"Give it a route"): added as a `custom` provider, which is what `GET /v1/models`
+is for. Renaming `_MODEL` is safe; that step reads the id from this route.
 """
 
 from __future__ import annotations
@@ -28,6 +32,9 @@ from starlette.routing import Route
 _STREAM_MARKERS = (b'"stream": true', b'"stream":true')
 
 _MODEL = "loadtest"
+_MODELS_BODY = json.dumps(
+    {"object": "list", "data": [{"id": _MODEL, "object": "model", "owned_by": "derate-load"}]}
+).encode()
 
 
 def _sse_frames(tokens: int) -> list[bytes]:
@@ -129,6 +136,7 @@ class FakeRuntime:
                 Route("/control", self._control, methods=["POST"]),
                 Route("/stats", self._stats, methods=["GET"]),
                 Route("/health", self._health, methods=["GET"]),
+                Route("/v1/models", self._models, methods=["GET"]),
             ]
         )
 
@@ -247,6 +255,12 @@ class FakeRuntime:
 
     async def _health(self, request: Request) -> Response:
         return Response(b'{"ok":true}', media_type=_JSON)
+
+    async def _models(self, request: Request) -> Response:
+        # What a provider's catalogue refresh reads. The functional CI job adds
+        # this fake as a `custom` provider so its empty coordinator routes one
+        # model, which dialog.check.mjs needs to have a balancer to open.
+        return Response(_MODELS_BODY, media_type=_JSON)
 
     def snapshot(self) -> dict:
         return {

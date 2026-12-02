@@ -530,19 +530,34 @@ actual fix and has not been done.
 ## `.github/workflows/publish-image.yml`
 
 The only thing that publishes anything here, and nothing else in the repo
-documents it. On a push to `main`, a `v*` tag, or `workflow_dispatch`, two jobs
-run: `verify` installs `requirements.lock` with `--require-hashes`, recompiles
-the lock from `requirements.txt` with `uv` and fails on any diff, and runs
-`python -m pytest -q -m "not slow"` from the repo root, then `npm ci`, `npm run
-typecheck`, `npm run build` and `npm run check` inside `derate/core/frontend/`; `publish` `needs`
-it and buildx-pushes `linux/amd64,linux/arm64` to
-`ghcr.io/pizzaman213/derate/node`, tagged `latest` on the default branch plus
-the branch, the tag and the long SHA, with a SLSA provenance attestation and an
-SBOM, then signs the pushed digest with keyless `cosign` and writes the digest
-and `install.sh`'s sha256 to the run summary. Every action is pinned by commit
-SHA, with its tag in a trailing comment; a tag can be moved, a SHA cannot.
+documents it. It runs on a push to `main` or `dev`, a `v*` tag, or
+`workflow_dispatch`. `main` publishes `ghcr.io/pizzaman213/derate/node` and
+`dev` publishes its own package, `derate/node-dev`, so the two cannot be
+confused by anything but a typo; each tags `latest` within its package, plus
+the branch, the tag and the long SHA. Four jobs:
 
-**The verify job is the whole point of the file.** Nothing used to run between
+- `unit` installs `requirements.lock` with `--require-hashes`, recompiles the
+  lock from `requirements.txt` with `uv` and fails on any diff, runs
+  `python -m pytest -q -m "not slow"` and the model corpus, then `npm ci` in
+  `.omp/charts` (its lockfile is tracked) and `derate/core/frontend`,
+  `npm run typecheck` and `npm run build`.
+- `functional` builds the UI, installs Playwright's Chromium, starts a
+  coordinator on 18080 and gives it what the verifiers need: an admin and a key
+  from `POST /api/setup/admin` (masked; exported as `DERATE_CHECK_*`), setup
+  completed, one route (`tests/load/backend.py`, the load harness's fake vLLM,
+  added as a `custom` provider), and the generated `tokens.flat.json`. Then
+  `npm run check -- --strict` and the API route smoke test.
+- `gateway` runs `tests/unit/test_load.py` against fake runtimes.
+- `publish` `needs` all three. It builds amd64 for a Trivy scan that fails on
+  any fixable HIGH or CRITICAL, then buildx-pushes `linux/amd64,linux/arm64`
+  with a SLSA provenance attestation and an SBOM, signs the pushed digest with
+  keyless `cosign`, and writes the digest and `install.sh`'s sha256 to the run
+  summary.
+
+Every action is pinned by commit SHA, with its tag in a trailing comment; a tag
+can be moved, a SHA cannot.
+
+**The gate jobs are the whole point of the file.** Nothing used to run between
 checkout and push, so a broken commit on the default branch became the `:latest`
 image every node pulls, on machines nobody is watching, and the first sign of it
 was an install failing in somebody else's house. `install.sh` defaults to
@@ -554,9 +569,11 @@ job's own permissions block, so this needs no PAT and no repository secret. It
 cannot set package *visibility*: after the first successful run somebody has to
 flip the package to public once, or an anonymous `docker pull` returns a 401
 that reads exactly like the "repository does not exist" failure this workflow
-was meant to end. The verifier step runs `npm run check` and lets it report its
-own skips — a runner has no coordinator, no captured fixtures and no browser, so
-those verifiers are named in the output rather than counted as passes.
+was meant to end. The verifier step runs `npm run check -- --strict`, so a
+verifier whose requirement is missing fails the job rather than being skipped;
+anything a verifier needs has to be provided by a step above it. One known gap:
+`tests/unit/test_route_smoke.py` probes `/v1/models` with no key, gets 401 and
+skips every route, so that step is green while checking nothing.
 
 ## Things that look like details and are not
 

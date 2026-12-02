@@ -296,8 +296,10 @@ h3 {
   color: var(--ink-muted);
 }
 .fld input,
-.fld select {
+.fld select,
+.fld .ddtrigger {
   padding: var(--space-5) var(--space-8);
+  height: auto; /* a Select sizes like the inputs beside it, not from --control-h */
 }
 
 .big {

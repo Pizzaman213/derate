@@ -142,11 +142,13 @@ jobs:
           cache-dependency-path: derate/core/frontend/package-lock.json
 
       # derate/core/frontend/src/components/PackChart.tsx imports chart types from .omp/charts,
-      # so `tsc -b` and vite need its d3/zod and their types installed. The
-      # pack's lockfile is gitignored on dev, so this is `install`, not `ci`.
+      # so `tsc -b` and vite need its d3/zod and their types installed. Its
+      # lockfile is tracked (de04f6c), so this is `ci`: npm 10.9 (Node 22)
+      # crashes on `install --no-package-lock` beside a lockfile ("Cannot read
+      # properties of null (reading 'edgesOut')"), which failed every publish.
       - name: Install chart pack
         working-directory: .omp/charts
-        run: npm install --ignore-scripts --no-package-lock
+        run: npm ci --ignore-scripts
 
       - name: Install UI
         working-directory: derate/core/frontend
@@ -195,11 +197,13 @@ jobs:
           cache-dependency-path: derate/core/frontend/package-lock.json
 
       # derate/core/frontend/src/components/PackChart.tsx imports chart types from .omp/charts,
-      # so `tsc -b` and vite need its d3/zod and their types installed. The
-      # pack's lockfile is gitignored on dev, so this is `install`, not `ci`.
+      # so `tsc -b` and vite need its d3/zod and their types installed. Its
+      # lockfile is tracked (de04f6c), so this is `ci`: npm 10.9 (Node 22)
+      # crashes on `install --no-package-lock` beside a lockfile ("Cannot read
+      # properties of null (reading 'edgesOut')"), which failed every publish.
       - name: Install chart pack
         working-directory: .omp/charts
-        run: npm install --ignore-scripts --no-package-lock
+        run: npm ci --ignore-scripts
 
       - name: Install UI
         working-directory: derate/core/frontend
@@ -231,8 +235,12 @@ jobs:
             PYTHONPATH="$GITHUB_WORKSPACE/derate/core" \
             nohup python3 -m backend.node > "$RUNNER_TEMP/coordinator.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/coordinator.pid"
+          # /healthz, not /v1/models: /v1 has wanted a key since 2026-11-17,
+          # so that probe answered 401 (then 429) and never saw it come up.
           for i in $(seq 1 30); do
-            if curl -sf http://localhost:18080/v1/models > /dev/null; then
+            # Ours, alive: a stranger on the port would answer /healthz too.
+            [ -d "/proc/$(cat "$RUNNER_TEMP/coordinator.pid")" ] || break
+            if curl -sf http://localhost:18080/healthz > /dev/null; then
               echo "coordinator up after ${i}s"
               exit 0
             fi
@@ -241,6 +249,63 @@ jobs:
           echo "coordinator never came up:"
           cat "$RUNNER_TEMP/coordinator.log"
           exit 1
+
+      # Every coordinator verifier logs in (src/check/auth.mjs) and --strict
+      # fails one that cannot. Same bootstrap as edge-security.yml: the first
+      # admin's response carries the default key, once, and both are masked
+      # because this log is public. Completing setup keeps every screen off
+      # the first-run wizard, which is what screens.check.mjs walks.
+      - name: Bootstrap an admin and a key
+        run: |
+          set -e
+          PW="ci-ui-$(openssl rand -hex 16)"
+          echo "::add-mask::$PW"
+          JAR="$RUNNER_TEMP/ci.cookies"
+          KEY=$(curl -sf -c "$JAR" -X POST http://localhost:18080/api/setup/admin \
+            -H 'content-type: application/json' \
+            -d "{\"username\":\"ci\",\"email\":\"ci@derate.test\",\"password\":\"$PW\"}" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["secret_once"])') \
+            || { echo "POST /api/setup/admin failed"; cat "$RUNNER_TEMP/coordinator.log"; exit 1; }
+          echo "::add-mask::$KEY"
+          curl -sf -b "$JAR" -X POST http://localhost:18080/api/setup/complete \
+            -H 'origin: http://localhost:18080' > /dev/null \
+            || { echo "POST /api/setup/complete failed"; exit 1; }
+          { echo "DERATE_CHECK_ADMIN_USER=ci"; echo "DERATE_CHECK_ADMIN_PASSWORD=$PW"; echo "DERATE_CHECK_API_KEY=$KEY"; } >> "$GITHUB_ENV"
+
+      # dialog.check.mjs opens a load balancer, so the coordinator has to route
+      # something, and nothing here can launch a model. tests/load/backend.py
+      # (the load harness's fake vLLM) on 18090, added as a `custom` provider
+      # with its one model enabled, is a route with no network and no key.
+      - name: Give it a route
+        run: |
+          set -e
+          nohup python3 -m tests.load.backend --port 18090 > "$RUNNER_TEMP/fake.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/fake.pid"
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:18090/v1/models > /dev/null && break
+            [ "$i" = 30 ] && { echo "the fake runtime never answered:"; cat "$RUNNER_TEMP/fake.log"; exit 1; }
+            sleep 1
+          done
+          # The fake's own model id, not a second copy of it typed here.
+          MODEL=$(curl -sf http://127.0.0.1:18090/v1/models | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"][0]["id"])')
+          JAR="$RUNNER_TEMP/ci.cookies"   # the admin's session, from the step above
+          O=http://localhost:18080
+          curl -sf -b "$JAR" -o /dev/null -X POST $O/api/providers -H "origin: $O" -H 'content-type: application/json' \
+            -d '{"kind":"custom","base_url":"http://127.0.0.1:18090/v1","api_key":"none"}' \
+            || { echo "POST /api/providers failed"; exit 1; }
+          curl -sf -b "$JAR" -o /dev/null -X PATCH $O/api/providers/custom -H "origin: $O" -H 'content-type: application/json' \
+            -d "{\"enabled_models\":[\"$MODEL\"]}" \
+            || { echo "PATCH /api/providers/custom failed"; exit 1; }
+          ROUTED=$(curl -sf -b "$JAR" $O/api/routing | python3 -c 'import json,sys; print(" ".join(r["served_name"] for r in json.load(sys.stdin)))') \
+            || { echo "GET /api/routing failed"; cat "$RUNNER_TEMP/coordinator.log"; exit 1; }
+          rm -f "$JAR"
+          echo "routed: $ROUTED"
+          [ -n "$ROUTED" ] || { echo "the coordinator routes nothing"; exit 1; }
+
+      # tokens.flat.json is generated and gitignored; tags.check.mjs reads the
+      # resolved palette from it. Same step design-gate.yml runs, stdlib only.
+      - name: Build design tokens
+        run: npm --prefix .omp run tokens:build
 
       # There is no UI test runner. The *.check.mjs verifiers ARE the UI's
       # test suite, and each exists because a class of bug is invisible to
@@ -260,6 +325,9 @@ jobs:
         working-directory: derate/core/frontend
         env:
           DERATE_CHECK_ORIGIN: http://localhost:18080
+          # screens.check primes its key scan from data_dir()'s stores; this
+          # is the coordinator's, so the scan looks for the secrets it holds.
+          DERATE_DATA_DIR: ${{ runner.temp }}/derate-ci-data
         run: npm run check -- --strict
 
       # Every method+path derate/core/backend/contracts/routes.json declares,
@@ -273,7 +341,9 @@ jobs:
 
       - name: Stop coordinator
         if: always()
-        run: kill "$(cat "$RUNNER_TEMP/coordinator.pid")" 2>/dev/null || true
+        run: |
+          kill "$(cat "$RUNNER_TEMP/coordinator.pid")" 2>/dev/null || true
+          kill "$(cat "$RUNNER_TEMP/fake.pid")" 2>/dev/null || true
 
   # Stage 2 -- the proxy path with nothing real behind it. tests/load starts the
   # real gateway (create_app, real GatewaySettings) against fake vLLM runtimes
