@@ -120,17 +120,25 @@ const KEY_PATTERN = /\bderate-[a-z0-9]{10}_[A-Za-z0-9_-]{32,}/
 // discovering verifiers instead of listing them -- a list stops covering the
 // newest thing at exactly the moment somebody adds one.
 //
-// The name is the segment, so `screens/<dest>.png` keeps the filenames it had.
-// /usage's panes are not destinations, so the walk does not reach them; they
-// are read out of the scheme too (`USAGE_SUBS`), and the overview is `usage`.
+// The name is the FIRST segment, so `screens/<dest>.png` keeps the filenames it
+// had -- /settings now writes its section into the path (`/settings/connection`),
+// and the whole path as a name would be a subdirectory the write fails on.
+// The panes of /usage and the sections of /settings are not destinations, so
+// the walk does not reach them; they are read out of the scheme too
+// (`USAGE_SUBS`, `SETTINGS_SUBS`), and each one's default is the bare name.
 const routes = await load(import.meta.url, '../state/routes.ts')
 const blank = routes.parse('/')
 const SCREENS = routes.DESTINATIONS.map((dest) => {
   const path = routes.href({ ...blank, dest })
-  return [path.replace(/^\//, ''), path]
+  return [path.split(/[/?]/)[1], path]
 })
 for (const sub of routes.USAGE_SUBS) {
   if (sub !== 'overview') SCREENS.push([`usage-${sub}`, routes.href({ ...blank, dest: 'usage', sub })])
+}
+for (const section of routes.SETTINGS_SUBS) {
+  if (section !== 'connection') {
+    SCREENS.push([`settings-${section}`, routes.href({ ...blank, dest: 'settings', section })])
+  }
 }
 if (someModel) SCREENS.push(['model-detail', `/models/${someModel}`])
 if (someNode) SCREENS.push(['node-sheet', `/cluster?open=node:${someNode}`])
