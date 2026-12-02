@@ -34,6 +34,7 @@ from backend.contracts import (
 # this module's own callers reach for `serialize.REDACTED`.
 from backend.contracts.deployment import EngineOptions, Lifecycle
 from backend.models.deploy import relaunch
+from backend.models.deploy.progress import bound_failure
 from backend.serving.providers.config import REDACTED
 # Re-exported: these read a NodeState, which the registry owns, and the
 # registry's own payloads have to apply the same rule. Callers here reach
@@ -597,13 +598,7 @@ def deployment_payload(deployment: Deployment, *, error_chars: int | None = None
     error = deployment.last_error
     truncated = False
     if error is not None and error_chars is not None and len(error) > error_chars:
-        # Cut from the FRONT of the tail rather than the end: the line that
-        # says what to do is the last one, and a traceback's first 1500
-        # characters are import frames.
-        error = "... (%d characters cut -- the whole of it is in the log below)\n%s" % (
-            len(error) - error_chars,
-            error[-error_chars:],
-        )
+        error = bound_failure(error, error_chars)
         truncated = True
     return {
         "deployment_id": deployment.deployment_id,

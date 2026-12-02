@@ -345,6 +345,57 @@ _FAILURE_EXPLANATIONS: tuple[tuple[str, str], ...] = (
 )
 
 
+#: The lines `manager.py` writes between its own sentence(s) about a failed
+#: launch and the dump under them: sparkrun's output (`_fail_launch`) and the
+#: container's log tail (`_post_mortem`). Everything before the first one is
+#: derate's to say; everything after is a log, and the archived launch log
+#: carries all of it. The UI splits on the same literals
+#: (`frontend/src/state/launchFailure.ts`), so a change here is a change there.
+SPARKRUN_OUTPUT_MARK = "\n--- sparkrun output ---\n"
+BACKEND_LOG_MARK = "\n--- backend log tail ---\n"
+FAILURE_DUMP_MARKS: tuple[str, ...] = (SPARKRUN_OUTPUT_MARK, BACKEND_LOG_MARK)
+
+
+def failure_dump_at(text: str) -> tuple[int, str] | None:
+    """Where the first dump starts in a `last_error`, and which marker opens it."""
+    found = [(text.find(m), m) for m in FAILURE_DUMP_MARKS if m in text]
+    return min(found) if found else None
+
+
+def bound_failure(error: str, limit: int) -> str:
+    """*error* cut to about *limit* characters, derate's own sentence kept whole.
+
+    A failed launch's `last_error` is derate's sentence(s), then a marker, then
+    a dump -- sparkrun's output or the container's 200-line log tail
+    (FAILURE_DUMP_MARKS). Cutting the whole string from the front
+    used to drop the sentence and keep the last 1500 characters of a
+    traceback, which for vLLM is `Engine core initialization failed. See root
+    cause above` with the root cause cut off. So the sentence and the marker
+    stay and only the dump under them is cut, from its FRONT: a log's last
+    lines are the ones that say what died.
+
+    A string with no marker, or a sentence that alone exceeds the limit, is
+    cut from the front as before. Callers bound only an error longer
+    than *limit* (`gateway/serialize.py::deployment_payload`, the list).
+    """
+    found = failure_dump_at(error)
+    if found is not None:
+        at, mark = found
+        head = error[: at + len(mark)]
+        dump = error[at + len(mark):]
+        keep = limit - len(head)
+        if keep > 0 and len(dump) > keep:
+            return "%s... (%d characters cut -- the whole of it is in the log below)\n%s" % (
+                head,
+                len(dump) - keep,
+                dump[-keep:],
+            )
+    return "... (%d characters cut -- the whole of it is in the log below)\n%s" % (
+        len(error) - limit,
+        error[-limit:],
+    )
+
+
 def explain_failure(raw: str) -> str | None:
     """First explanation whose marker appears anywhere in *raw*; None when none does."""
     for marker, why in _FAILURE_EXPLANATIONS:
