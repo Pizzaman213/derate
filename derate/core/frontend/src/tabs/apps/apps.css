@@ -14,7 +14,7 @@
 }
 .appgrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
   gap: var(--space-16);
   align-items: start;
   margin-bottom: var(--space-14);
@@ -33,13 +33,44 @@
   gap: var(--space-8);
   flex-wrap: wrap;
 }
-.apphead .appstate {
-  margin-left: auto;
+.apptitle {
+  display: grid;
+  min-width: 0;
+}
+.apptitle h3 {
+  overflow-wrap: anywhere;
+}
+/* The status beside a card's title and the app panel's: one rule; only the
+   card pushes it to the far edge. */
+.apphead .appstate,
+.appsheethead .appstate {
   display: inline-flex;
   align-items: center;
   gap: var(--space-6);
   font-size: var(--size-unit);
   color: var(--ink-muted);
+}
+.apphead .appstate {
+  margin-left: auto;
+}
+/* The app panel (inspectors/app): its header wraps on a phone, and both of
+   its columns may shrink below their content, or the facts push the sheet
+   wider than the screen. */
+.appsheethead,
+.appsheettitle,
+.appsheetbtns {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.appsheethead {
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+.appsheet > * {
+  min-width: 0;
 }
 .appcard .row > span:last-child {
   min-width: 0;
@@ -68,6 +99,70 @@
   font-size: var(--size-label);
 }
 
+/* Pills under the title (category, version, custom) and under the blurb (tags,
+   then links). One wrapping row each. */
+.apppills {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  flex-wrap: wrap;
+}
+/* About: the README through components/Markdown, in a bounded scroll. */
+.appabout {
+  display: grid;
+  gap: var(--space-10);
+  max-height: 480px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.appabout h4 {
+  margin: 0 0 var(--space-4);
+  font-size: var(--size-unit);
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+/* The filter row: category chips and, past six apps, a search box. `.chips`
+   carries a bottom margin for its usual home above a grid; in this centred
+   row that margin would hang it high, so it is zeroed here. */
+.appfilters {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-14);
+}
+.appfilters .chips {
+  margin: 0;
+}
+.appsearch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  flex: 0 1 280px;
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 0 var(--space-8);
+  color: var(--ink-muted);
+}
+.appsearch input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: var(--space-5) 0;
+  color: var(--ink);
+}
+.appsearch input:focus {
+  outline: none;
+}
+.appsearch:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 /* The definition dialog (AppDefinitionDialog / AppForm). */
 .appdialog {
   max-height: 90vh;
@@ -88,6 +183,11 @@
 }
 .appform .appwide > * {
   max-width: 100%;
+}
+/* A wide text field spans the row; justify-items: start above is for the
+   checkboxes and buttons that share the class, and shrank this to its text. */
+.appform .appwide > input {
+  justify-self: stretch;
 }
 .appform input.mono {
   font-size: var(--size-mono-unit);
@@ -125,6 +225,33 @@
 .appdialog-foot {
   justify-content: flex-end;
 }
+/* Media: the icon preview and the screenshot rows in the form. */
+.appmedia-icon {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  flex-wrap: wrap;
+}
+.appmedia-icon img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.appshotrow {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  gap: var(--space-8);
+  align-items: center;
+  width: 100%;
+}
+.appshotrow img {
+  width: 96px;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  background: var(--panel-sunk);
+}
 @media (max-width: 640px) {
   .appform {
     grid-template-columns: 1fr;
@@ -133,4 +260,18 @@
   .appfilerow {
     grid-template-columns: 1fr;
   }
+}
+/* A refused file's own sentence, on its row (AppMedia RowProblem). */
+.appshotfield {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.approwproblem {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  color: var(--fault);
+  font-size: var(--size-unit);
+  overflow-wrap: anywhere;
 }

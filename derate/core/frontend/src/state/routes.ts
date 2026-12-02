@@ -62,7 +62,9 @@ export type Dest =
 /** What the sheet (shell/Sheet.tsx) is showing. The model kind takes its two
  *  numbers from `ctx`/`seq`, so it is fully described by a kind and an id. */
 export interface SheetRef {
-  kind: 'node' | 'dep' | 'model'
+  /** `app` is an app on /apps (`?open=app:hermes`), opened from its block on
+   *  the Cluster canvas or its card's Details. */
+  kind: 'node' | 'dep' | 'model' | 'app'
   id: string
 }
 
@@ -233,7 +235,7 @@ const BY_SEGMENT = new Map<string, Dest>(
  *  so the address bar is rewritten to the one spelling on arrival. */
 const LEGACY_USAGE: Record<string, UsageSub> = { spend: 'overview', keys: 'keys', requests: 'requests' }
 
-const SHEET_KINDS = new Set<SheetRef['kind']>(['node', 'dep', 'model'])
+const SHEET_KINDS = new Set<SheetRef['kind']>(['node', 'dep', 'model', 'app'])
 
 /** `:`, `/` and `,` are all legal unescaped in a query string (RFC 3986 §3.4)
  *  and a browser leaves them alone, so `?open=model:meta-llama/Llama-3.1-8B`

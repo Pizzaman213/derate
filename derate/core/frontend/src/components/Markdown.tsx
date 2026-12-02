@@ -1,7 +1,9 @@
 import { Fragment, type ReactNode } from 'react'
 
-// A model's answer, rendered as the markdown it was written in -- the subset
-// chat models actually emit, and nothing that could execute.
+// Markdown from somewhere derate does not control -- a model's answer in Chat,
+// an app's README on the Apps screen -- rendered as the subset those actually
+// use, and nothing that could execute. Moved here from tabs/chat/ on
+// 2026-12-01 once a second screen needed it.
 //
 // Hand-rolled rather than a dependency on purpose: everything is a React
 // element, so a model that writes `<img onerror=…>` or a `javascript:` link

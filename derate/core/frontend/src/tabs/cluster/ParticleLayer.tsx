@@ -53,12 +53,14 @@ export function ParticleLayer({ wires, routing }: { wires: Wire[]; routing: Rout
   const streams = useMemo(
     () =>
       wires
-        .filter((w) => w.kind === 'local-back' || w.kind === 'cloud-back')
+        .filter((w) => w.kind === 'local-back' || w.kind === 'cloud-back' || w.kind === 'client')
         .map((w) => ({
           pathKey: w.id,
           tokensPerSec: stale
             ? 0
-            : ((w.kind === 'local-back'
+            : w.kind === 'client'
+              ? (w.tokens_per_sec ?? 0)
+              : ((w.kind === 'local-back'
                 ? frame?.deployments?.find((d) => d.deployment_id === w.target_id)?.tokens_per_sec
                 : frame?.remotes?.find((r) => r.target_id === w.target_id)?.tokens_per_sec) ?? 0),
           streaming: w.served === selDep ? streaming : null,

@@ -695,7 +695,7 @@ the canonical value.
 
 ## HTTP surface
 
-### Coordinator gateway (175 routes)
+### Coordinator gateway (184 routes)
 
 | Method | Path |
 |---|---|
@@ -711,15 +711,24 @@ the canonical value.
 | POST | `/api/apps/validate` |
 | DELETE | `/api/apps/{app_id}` |
 | GET | `/api/apps/{app_id}` |
+| GET | `/api/apps/{app_id}/about` |
 | DELETE | `/api/apps/{app_id}/definition` |
 | GET | `/api/apps/{app_id}/definition` |
 | PUT | `/api/apps/{app_id}/definition` |
+| DELETE | `/api/apps/{app_id}/icon` |
+| GET | `/api/apps/{app_id}/icon` |
+| PUT | `/api/apps/{app_id}/icon` |
 | POST | `/api/apps/{app_id}/install` |
 | POST | `/api/apps/{app_id}/key/rotate` |
 | GET | `/api/apps/{app_id}/logs` |
 | PUT | `/api/apps/{app_id}/model` |
 | POST | `/api/apps/{app_id}/password` |
 | POST | `/api/apps/{app_id}/restart` |
+| POST | `/api/apps/{app_id}/screenshots` |
+| PUT | `/api/apps/{app_id}/screenshots` |
+| DELETE | `/api/apps/{app_id}/screenshots/{file}` |
+| GET | `/api/apps/{app_id}/screenshots/{file}` |
+| PATCH | `/api/apps/{app_id}/screenshots/{file}` |
 | POST | `/api/apps/{app_id}/start` |
 | POST | `/api/apps/{app_id}/stop` |
 | GET | `/api/audit` |

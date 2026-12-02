@@ -1,47 +1,29 @@
 import type { AppEntry } from '../../api/appsTypes'
-import { Select, type SelectOption } from '../../components/Select'
 import { plainClick, useRouter } from '../../state/router'
-import { keyLine, type CardView, type OpenTarget } from './apps'
+import { keyLine, modelLine, type OpenTarget } from './apps'
 
 const NONE = '—'
 
-/** The card's rows: the model picker, the app's key (a link into
- *  /usage/keys/<id>, where its traffic is), the login user, where Open goes
- *  and the image. Unfit models stay in the picker, disabled, with the reason
- *  as their title -- the card states the same reason in full. */
-export function AppFacts({
-  app,
-  view,
-  picked,
-  onPick,
-  target,
-}: {
-  app: AppEntry
-  view: CardView
-  picked: string
-  onPick(model: string): void
-  target: OpenTarget
-}) {
+/** The card's rows: the model it starts (or started) on, the app's own key
+ *  (a link into /usage/keys/<id>, where its traffic is) and when it renews,
+ *  the login user, where Open goes and the image.
+ *
+ *  There is no model picker. Install starts the app on the server's
+ *  `start_model`, and the model is changed inside the app afterwards: its key
+ *  reaches every model /v1 serves, and a key renewal keeps the app's choice. */
+export function AppFacts({ app, target }: { app: AppEntry; target: OpenTarget }) {
   const { linkTo, navigate } = useRouter()
-  const options: SelectOption<string>[] = app.models.map((m) => ({
-    value: m.name,
-    label: m.context ? `${m.name} · ${Math.round(m.context / 1000)}k` : m.name,
-    disabled: !m.ok,
-    title: m.reason ?? m.note ?? undefined,
-  }))
   const installed = app.installed
+  const model = modelLine(app)
   return (
     <div>
-      {app.models.length > 0 && view.state !== 'unavailable' ? (
+      {model ? (
         <div className="row">
           <span>Model</span>
-          <Select
-            aria-label={`Model for ${app.title}`}
-            value={picked}
-            options={options}
-            onChange={onPick}
-            disabled={view.state === 'working'}
-          />
+          <span>
+            {model.lead}
+            <span className="unit">{model.tail}</span>
+          </span>
         </div>
       ) : null}
       {installed ? (

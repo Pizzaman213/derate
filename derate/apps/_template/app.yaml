@@ -7,8 +7,13 @@ id: template                       # lowercase, digits and "-"; equals the folde
 title: Example App
 publisher: Example Org
 licence: MIT
-homepage: https://example.com
 blurb: One sentence saying what the app does.
+category: other                    # agent, chat, workflow, search, coding, data, voice or other
+tags: [example]                    # up to 8 lowercase words
+links: { homepage: https://example.com, docs: https://example.com/docs, source: https://example.com/src }
+version: { tested: 1.2.3, date: 2026-01-01 }   # the tag you ran, and when
+screenshots:                       # optional captions; files live in screenshots/
+  - { file: 01-main.png, caption: "What the first screen shows" }   # quote captions: a comma ends them
 image: ghcr.io/example/app:1.2.3   # a pinned tag or @sha256 digest; never latest
 arch: [arm64, amd64]               # what the image is built for
 ui: { port: 3000, path: / }        # the port the app's web page listens on

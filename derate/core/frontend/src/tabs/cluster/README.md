@@ -16,7 +16,9 @@ One split/merge pair per served name. Draft model blocks (palette items) sit
 under the balancers. Machines, providers and balancers come from the server;
 only draft models and rate limits are created in the editor. Double-clicking a
 split or merge opens its balancer dialog; double-clicking a machine opens its
-node page.
+node page; double-clicking an app opens its sheet (`?open=app:<id>`,
+`inspectors/app/AppInspector.tsx`), and a single click selects it and lights
+the client wire it is fed by.
 
 LB_POLICY = failover: `gateway/policies.py::select_failover` returns the first healthy, admitting target in `_stable_order` (locals before remotes, then by id), so a remote is chosen only when no local admits; `select_local_first` additionally spills to remote when every local is merely saturated, which is not the triangle's contract.
 
@@ -43,10 +45,12 @@ spill-on-saturation, change the one constant `LB_POLICY` in `sockets.ts`.
 | `loading.ts` | a launch's phase (preparing, downloading, loading, serving) and its clock |
 | `providerLogo.ts` | a provider's logo URL, or none (the monogram tile is always painted under it) |
 | `blocks/editor.tsx` | `EditorContext` (the edit callbacks blocks call) and `Socket`, the one handle component |
-| `blocks/Terminals.tsx` | `InputBlock`, `OutputBlock`, `LimitBlock` |
+| `blocks/Terminals.tsx` | `InputBlock`, `OutputBlock` (with an `apps` socket when apps run here), `LimitBlock` |
 | `blocks/Balancer.tsx` | `SplitBlock`, `MergeBlock`: SVG triangle chrome, handles at the socket points |
 | `blocks/Containers.tsx` | `MachineBlock` (deployment rows with their launch-flag chips, memory bar, `deploy here`, link handles), `ProviderBlock` (an OpenRouter row's Choose host popover, a `HostTable`) |
 | `blocks/ModelBlock.tsx` | a draft model: model, runtime, context, concurrency, verdict, MTP |
+| `blocks/AppBlock.tsx` | an app (/apps): icon, state, model, the day's requests and tokens, last call, links to /apps, its key's usage and Open. Read-only |
+| `clients.ts` | pure: what an app block and its client wire say -- usage line, wire label and tone, last call. Pinned by `clients.check.mjs` |
 | `../ClusterTab.tsx` | owns `doc`, `base`, plans, dry run and Save; the four cards under the canvas |
 
 ## Sockets
@@ -200,3 +204,20 @@ discovered by `npm run check`.
 - `particles.check.mjs` — emission is one block per request in flight, flight
   times, stream rates and their caps.
 - `loading.check.mjs` — a launch's phase and stepper rules.
+
+## Apps are clients, drawn off API Output
+
+An app (`/apps`) calls this cluster's `/v1` with a key of its own, so it is
+drawn as a `kind: 'app'` block in a column right of API Output, fed by a
+`client` wire from Output's `apps` socket -- never as a row on a machine and
+never as a router target. Like the machine rows it is derived from the
+topology (each node's `apps`), so it is in no draft: `diff()` emits nothing for
+it, `removeBlock`, `connect` and `disconnect` leave the document as it was, and
+both its sockets are fixed. The wire is labelled with the app key's tokens over
+the recent window and drawn exactly like a model's response wire -- same type,
+weight and colour -- and its teal particles run at the app's measured recent
+tokens/sec (`clientTokensPerSec`: the window's tokens over its length), the way
+a model's back wire runs at its own. `usage: null` means not recorded: no label
+and a still wire, rather than a made-up zero.
+The machine block only counts its apps. `doc.check.mjs` pins all of that and
+the layout.

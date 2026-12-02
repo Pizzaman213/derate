@@ -157,6 +157,10 @@ function KeyList() {
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 'var(--space-6)',
+                        // One line: the table scrolls sideways at phone width,
+                        // and a name that wrapped ("app: Hermes Agent") sat
+                        // 9.5px off its row's baseline.
+                        whiteSpace: 'nowrap',
                       }}
                     >
                       <Lamp signal={r.lamp.signal} hollow={r.lamp.hollow} label={r.lamp.label} />

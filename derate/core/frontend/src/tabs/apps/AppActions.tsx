@@ -15,15 +15,19 @@ import { errorLines, sharedSignInWarning, type CardView, type OpenTarget } from 
 export function AppActions({
   app,
   view,
-  picked,
   target,
   onEdit,
+  onDetails,
+  onRemoved,
 }: {
   app: AppEntry
   view: CardView
-  picked: string
   target: OpenTarget
   onEdit?: () => void
+  /** Opens the app sheet (`?open=app:<id>`); the card passes it, the sheet does not. */
+  onDetails?: () => void
+  /** Called once Remove has succeeded: the sheet closes itself. */
+  onRemoved?: () => void
 }) {
   const { backend, invalidate } = useBackend()
   const [errors, setErrors] = useState<string[]>([])
@@ -77,7 +81,7 @@ export function AppActions({
             type="button"
             disabled={!view.can.install || busy}
             aria-busy={busy}
-            onClick={() => void act(() => backend.installApp(app.id, picked))}
+            onClick={() => void act(() => backend.installApp(app.id))}
           >
             {view.state === 'failed' ? 'Install again' : 'Install'}
           </button>
@@ -92,11 +96,15 @@ export function AppActions({
             Open <Icon name="external-link" size={12} decorative />
           </a>
         ) : null}
-        {view.can.changeModel ? ghost(`Use ${picked}`, () => backend.setAppModel(app.id, picked)) : null}
         {view.can.start ? ghost('Start', () => backend.startApp(app.id)) : null}
         {view.can.stop ? ghost('Stop', () => backend.stopApp(app.id)) : null}
         {view.can.password ? ghost('Reset password', () => backend.resetAppPassword(app.id)) : null}
-        {view.can.rotate ? ghost('Renew key', () => backend.rotateAppKey(app.id)) : null}
+        {view.can.rotate ? ghost('Renew key now', () => backend.rotateAppKey(app.id)) : null}
+        {onDetails ? (
+          <button type="button" className="ghost" onClick={onDetails}>
+            Details
+          </button>
+        ) : null}
         {onEdit ? (
           <button type="button" className="ghost" onClick={onEdit}>
             Edit definition
@@ -127,6 +135,7 @@ export function AppActions({
                   await backend.removeApp(app.id, purge)
                   setConfirming(false)
                   setPurge(false)
+                  onRemoved?.()
                 })
               }
             >

@@ -13,7 +13,7 @@ from typing import Any
 
 import yaml
 
-from .spec import DEFAULT_EXPIRY_DAYS, DEFAULT_MAX_CONCURRENT, DEFAULT_RPM, PLACEHOLDERS, AppSpec, SpecError
+from .spec import LINK_KEYS, DEFAULT_EXPIRY_DAYS, DEFAULT_MAX_CONCURRENT, DEFAULT_RPM, PLACEHOLDERS, AppSpec, SpecError
 
 ENV_KINDS = ("fixed", *sorted(PLACEHOLDERS))
 
@@ -32,8 +32,12 @@ def from_spec(spec: AppSpec) -> dict[str, Any]:
         "title": spec.title,
         "publisher": spec.publisher,
         "licence": spec.licence,
-        "homepage": spec.homepage,
         "blurb": spec.blurb,
+        "category": spec.category,
+        "tags": list(spec.tags),
+        "links": {k: spec.links.get(k, "") for k in LINK_KEYS},
+        "version": {"tested": spec.version_tested or "", "date": spec.version_date or ""},
+        "screenshots": [{"file": f, "caption": c} for f, c in spec.screenshot_captions.items()],
         "image": spec.declared_image or spec.image,
         "arch": list(spec.arch),
         "ui_port": spec.ui_port,
@@ -67,6 +71,7 @@ def defaults() -> dict[str, Any]:
     return {
         "ui_path": "/",
         "arch": ["arm64", "amd64"],
+        "category": "other",
         "key": {
             "rpm": DEFAULT_RPM,
             "max_concurrent": DEFAULT_MAX_CONCURRENT,
@@ -80,6 +85,33 @@ def _text(d: dict, key: str) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def _descriptive(draft: dict) -> dict[str, Any]:
+    """category, tags, links, version and captions: what the card shows about
+    an app rather than how it runs. Each keeps only its non-empty values."""
+    out: dict[str, Any] = {}
+    if _text(draft, "category"):
+        out["category"] = _text(draft, "category")
+    tags = draft.get("tags") or []
+    if tags:
+        out["tags"] = tags
+    links = draft.get("links") or {}
+    if isinstance(links, dict):
+        kept = {k: links[k].strip() for k in LINK_KEYS if isinstance(links.get(k), str) and links[k].strip()}
+        if kept:
+            out["links"] = kept
+    version = draft.get("version") or {}
+    if isinstance(version, dict):
+        kept = {k: version[k].strip() for k in ("tested", "date") if isinstance(version.get(k), str) and version[k].strip()}
+        if kept:
+            out["version"] = kept
+    shots = draft.get("screenshots") or []
+    if isinstance(shots, list) and shots:
+        out["screenshots"] = [
+            {"file": i.get("file"), "caption": i.get("caption") or ""} for i in shots if isinstance(i, dict)
+        ]
+    return out
+
+
 def to_yaml(draft: Any) -> str:
     """A draft as `app.yaml` text. Shape errors are :class:`SpecError`; the
     content is judged afterwards by parsing the text back."""
@@ -87,9 +119,10 @@ def to_yaml(draft: Any) -> str:
         raise SpecError(["The draft must be an object."])
     problems: list[str] = []
     out: dict[str, Any] = {"schema": 1}
-    for key in ("id", "title", "publisher", "licence", "homepage", "blurb", "image"):
+    for key in ("id", "title", "publisher", "licence", "blurb", "image"):
         if _text(draft, key):
             out[key] = _text(draft, key)
+    out.update(_descriptive(draft))
     arch = draft.get("arch") or []
     if arch:
         out["arch"] = arch

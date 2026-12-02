@@ -12,7 +12,9 @@
 // environment (`docker inspect`).
 
 import type {
+  AppAbout,
   AppDefinition,
+  AppEntry,
   AppDraft,
   AppStarted,
   AppsReport,
@@ -27,11 +29,12 @@ export interface AppsBackend {
   apps(): Promise<AppsReport>
   /** `POST /api/apps/reload`: re-read both catalog folders. */
   reloadApps(): Promise<AppsReport>
-  installApp(id: string, model: string): Promise<AppStarted>
+  /** The server picks the model (`start_model`); 400 `no_model_fits` when
+   *  nothing served can run the app. */
+  installApp(id: string): Promise<AppStarted>
   startApp(id: string): Promise<{ ok: boolean }>
   stopApp(id: string): Promise<{ ok: boolean }>
   restartApp(id: string): Promise<{ ok: boolean }>
-  setAppModel(id: string, model: string): Promise<AppStarted>
   resetAppPassword(id: string): Promise<AppStarted>
   rotateAppKey(id: string): Promise<AppStarted>
   appLogs(id: string, tail: number): Promise<{ lines: string[] }>
@@ -41,6 +44,19 @@ export interface AppsBackend {
   appDefinition(id: string): Promise<AppDefinition>
   saveAppDefinition(id: string, body: { yaml?: string; draft?: AppDraft }): Promise<{ ok: boolean }>
   deleteAppDefinition(id: string): Promise<{ deleted: boolean }>
+  /** `GET /api/apps/{id}/about`: README and the changelog section, on demand. */
+  appAbout(id: string): Promise<AppAbout>
+  /** Raw image bytes, custom apps only (a built-in answers 409). Lands as
+   *  `icon.<ext>`. */
+  uploadAppIcon(id: string, file: File): Promise<{ ok: boolean; app: AppEntry }>
+  /** Appends one screenshot; the server picks its file name, answers it as
+   *  `file`, and refuses past the limit. */
+  addAppScreenshot(id: string, file: File, caption: string): Promise<{ ok: boolean; app: AppEntry; file: string }>
+  captionAppScreenshot(id: string, file: string, caption: string): Promise<{ ok: boolean; app: AppEntry }>
+  /** `order` names every current screenshot file exactly once. */
+  orderAppScreenshots(id: string, order: string[]): Promise<{ ok: boolean; app: AppEntry }>
+  /** The icon, or one screenshot by its file name. */
+  deleteAppMedia(id: string, what: 'icon' | { screenshot: string }): Promise<{ ok: boolean; app: AppEntry }>
 }
 
 // fetchOk already sends content-type: application/json.
@@ -49,16 +65,32 @@ const json = (method: string, body?: unknown): RequestInit => ({
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 })
 
+// A raw image body: the file's own type, and its base name in `x-file-name`.
+// The server checks both against the bytes and refuses a file whose name,
+// type and content disagree (a .png that is really SVG); the name is used only
+// for its extension and never becomes a path. The type replaces fetchOk's
+// default JSON content-type. Over the size cap the report's `media_limits`
+// publishes, the server answers 413 `payload_too_large`.
+const raw = (method: string, file: File): RequestInit => ({
+  method,
+  body: file,
+  headers: {
+    'content-type': file.type || 'application/octet-stream',
+    // A header value must be printable ASCII or fetch throws; only the
+    // extension matters to the server, so anything else becomes "_".
+    'x-file-name': (file.name.split(/[\\/]/).pop() ?? '').replace(/[^\x20-\x7e]/g, '_'),
+  },
+})
+
 export function appsBackend(req: Req): AppsBackend {
   const at = (id: string, rest = '') => `/api/apps/${encodeURIComponent(id)}${rest}`
   return {
     apps: () => req<AppsReport>('/api/apps'),
     reloadApps: () => req<AppsReport>('/api/apps/reload', json('POST')),
-    installApp: (id, model) => req<AppStarted>(at(id, '/install'), json('POST', { model })),
+    installApp: (id) => req<AppStarted>(at(id, '/install'), json('POST', {})),
     startApp: (id) => req(at(id, '/start'), json('POST')),
     stopApp: (id) => req(at(id, '/stop'), json('POST')),
     restartApp: (id) => req(at(id, '/restart'), json('POST')),
-    setAppModel: (id, model) => req<AppStarted>(at(id, '/model'), json('PUT', { model })),
     resetAppPassword: (id) => req<AppStarted>(at(id, '/password'), json('POST')),
     rotateAppKey: (id) => req<AppStarted>(at(id, '/key/rotate'), json('POST')),
     appLogs: (id, tail) => req(at(id, `/logs?tail=${tail}`)),
@@ -68,5 +100,14 @@ export function appsBackend(req: Req): AppsBackend {
     appDefinition: (id) => req<AppDefinition>(at(id, '/definition')),
     saveAppDefinition: (id, body) => req(at(id, '/definition'), json('PUT', body)),
     deleteAppDefinition: (id) => req(at(id, '/definition'), json('DELETE')),
+    appAbout: (id) => req<AppAbout>(at(id, '/about')),
+    uploadAppIcon: (id, file) => req(at(id, '/icon'), raw('PUT', file)),
+    addAppScreenshot: (id, file, caption) =>
+      req(at(id, `/screenshots${caption ? `?caption=${encodeURIComponent(caption)}` : ''}`), raw('POST', file)),
+    captionAppScreenshot: (id, file, caption) =>
+      req(at(id, `/screenshots/${encodeURIComponent(file)}`), json('PATCH', { caption })),
+    orderAppScreenshots: (id, order) => req(at(id, '/screenshots'), json('PUT', { order })),
+    deleteAppMedia: (id, what) =>
+      req(at(id, what === 'icon' ? '/icon' : `/screenshots/${encodeURIComponent(what.screenshot)}`), json('DELETE')),
   }
 }

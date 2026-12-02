@@ -271,7 +271,12 @@ writes it nowhere; it lives in the app container's environment.
 
 **An app is a definition, and the definition is the sandbox.** Apps
 (`/apps`) are containers on the coordinator that call `/v1` with a key of
-their own, which reaches every model (`allowed_models=None`). Built-in ones
+their own, which reaches every model (`allowed_models=None`), lives 30 days
+and is renewed by derate 3 days before it expires (`AppManager.rotate_due`):
+same key id, new secret, new expiry (`KeyService.renew_key`), so its usage is
+one history; a rotation rewrites only the files that carry the key, and a key
+an operator disabled is never renewed around. Install picks the
+starting model (`fitness.best`); the operator changes it inside the app. Built-in ones
 are folders in `derate/apps/`; the operator's own are the same format under
 `data_dir()/apps`, written by the Add app form, and a custom id replaces a
 built-in one. Every container runs with `--network host`, `--cap-drop NET_RAW`,
@@ -286,7 +291,10 @@ network -- and that refusal is what makes a pasted or URL-imported definition
 safe to load; `importer.py` fetches https only, from public addresses it has
 resolved and pinned, with no redirects. Adding a key to the format is adding a
 power to every definition anyone can paste. `tests/unit/test_apps_catalog.py`
-loads every folder in `derate/apps/` and fails on the first rule it breaks.
+loads every folder in `derate/apps/` and fails on the first rule it breaks; a
+built-in app ships a README, an icon and at least one screenshot.
+`python3 -m backend.serving.apps new|check|render|shots` is the developer's
+loop over the same code, and `derate/apps/README.md` is the guide.
 
 **Every gated route is gated by `gateway/authz.py`, not per handler.** The open
 list (`/healthz`, `/install.sh`, `POST /api/nodes/join`, `GET /api/auth/state`,
@@ -987,7 +995,7 @@ Added 2026-09-07. The path names the screen (`/dashboard`, `/models`,
 `/cluster`, `/chat`, `/apps`, `/usage`, `/settings`, plus `/setup`, which is
 a real destination and off the nav) and that screen's own subject
 (`/models/<model id>`, `/usage/requests/<id>`, `/usage/keys/<id>`); the query names what is selected (`?node=`, `?link=`,
-`?dep=`, `?open=node:spark-01`, `?ctx=`/`?seq=`, and `/usage`'s own `?win=`). `/usage`'s pane
+`?dep=`, `?open=node:spark-01`, `?open=app:hermes`, `?ctx=`/`?seq=`, and `/usage`'s own `?win=`). `/usage`'s pane
 (Overview, Requests, Rate limits, Keys) is a path segment, `Route.sub`; the old `/spend`, `/keys` and
 `/requests` paths are parse-only aliases since 2026-11-18, rewritten to `/usage...`. `derate/core/frontend/src/state/
 routes.ts` is the scheme -- pure, verified by `router.check.mjs` --

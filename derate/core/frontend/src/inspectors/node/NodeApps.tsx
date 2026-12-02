@@ -1,3 +1,4 @@
+import { AppIcon } from '../../components/AppIcon'
 import { Lamp } from '../../components/Lamp'
 import { plainClick, useRouter } from '../../state/router'
 import { useTopology } from '../../state/resources'
@@ -24,6 +25,7 @@ export function NodeApps({ nodeId, identities }: { nodeId: string; identities: (
             <div className="row">
               <span className="wapp">
                 <Lamp signal={lamp.signal} hollow={lamp.hollow} label={`${a.title}: ${a.state_label}`} />
+                <AppIcon name={a.title} src={a.icon_url} size={20} />
                 <a
                   href={linkTo({ dest: 'apps' })}
                   onClick={(e) => {

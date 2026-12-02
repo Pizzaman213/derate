@@ -4,6 +4,10 @@
 
 ## Verification
 
+<!-- A new or changed app folder under derate/apps/ must pass
+       PYTHONPATH=derate/core python3 -m backend.serving.apps check <id> --image
+     and have been installed once on a throwaway coordinator (derate/apps/README.md). -->
+
 <!-- pr-screens -->
 ## Screenshots
 

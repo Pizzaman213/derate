@@ -7,13 +7,13 @@
 // Install, never a local "I clicked" flag: a pull takes minutes, a reload must
 // show the truth, and a second press would otherwise start a second install.
 
-import type { AppEntry, AppFitModel, AppJobAction, AppState } from '../../api/appsTypes'
+import type { AppEntry, AppJobAction, AppState } from '../../api/appsTypes'
 import { absTime, expiresText } from '../keys/rows'
 
 export type CardState =
   | 'unavailable' // this host cannot run it at all (arch, docker)
   | 'empty' // not installed, nothing in the way
-  | 'refused' // not installed, and the picked model (or every model) cannot run it
+  | 'refused' // not installed, and no served model can run it (start_model is null)
   | 'working' // a job is running: install, model change, password, key
   | 'running'
   | 'starting'
@@ -32,7 +32,6 @@ export interface Can {
   open: boolean
   start: boolean
   stop: boolean
-  changeModel: boolean
   password: boolean
   rotate: boolean
   remove: boolean
@@ -57,7 +56,6 @@ const NONE: Can = {
   open: false,
   start: false,
   stop: false,
-  changeModel: false,
   password: false,
   rotate: false,
   remove: false,
@@ -86,18 +84,18 @@ export function lampOf(state: AppState, installed: boolean, stale = false): Lamp
   return { signal, hollow: stale }
 }
 
-/** The model a card should preselect: the installed one, else the first fit. */
-export function defaultModel(e: AppEntry): string {
-  return e.installed?.model ?? e.models.find((m) => m.ok)?.name ?? ''
+/** The Model row. The card never picks a model: Install starts the app on
+ *  the server's `start_model` (local before provider, then the longest
+ *  context), and the model is changed inside the app afterwards, through the
+ *  app's own key, which reaches every model /v1 serves. `tail` is muted. */
+export function modelLine(e: Pick<AppEntry, 'title' | 'installed' | 'start_model'>): { lead: string; tail: string } | null {
+  if (e.installed) return { lead: `started on ${e.installed.model}`, tail: `; change it in ${e.title}` }
+  if (e.start_model) return { lead: `starts on ${e.start_model}`, tail: `; change it in ${e.title} after install` }
+  return null
 }
 
-export function fitOf(e: AppEntry, model: string): AppFitModel | undefined {
-  return e.models.find((m) => m.name === model)
-}
-
-export function viewOf(e: AppEntry, picked: string, docker = true): CardView {
-  const fit = fitOf(e, picked)
-  const pickedOk = !!fit?.ok
+export function viewOf(e: AppEntry, docker = true): CardView {
+  const canStart = !!e.start_model
   const base = { reasons: [] as string[], lamp: lampOf(e.state, !!e.installed) }
 
   if (e.job?.running) {
@@ -132,8 +130,8 @@ export function viewOf(e: AppEntry, picked: string, docker = true): CardView {
 
   if (e.installed) {
     const managed = { ...NONE, remove: true, rotate: true, password: e.has_login }
-    // A job that failed after the app was installed (a model change, a key
-    // renewal) leaves the app as it was; say what failed above the state.
+    // A job that failed after the app was installed (a key renewal, a
+    // password reset) leaves the app as it was; say what failed above the state.
     const jobError = e.job?.error ?? null
     const label = e.state_label
     switch (e.state) {
@@ -143,7 +141,7 @@ export function viewOf(e: AppEntry, picked: string, docker = true): CardView {
           state: 'running',
           label,
           sentence: jobError,
-          can: { ...managed, open: true, stop: true, changeModel: pickedOk && picked !== e.installed.model },
+          can: { ...managed, open: true, stop: true },
         }
       case 'restarting':
         return { ...base, state: 'starting', label, sentence: jobError ?? e.state_detail, can: { ...managed, stop: true } }
@@ -155,7 +153,7 @@ export function viewOf(e: AppEntry, picked: string, docker = true): CardView {
           state: 'stopped',
           label,
           sentence: jobError ?? e.state_detail,
-          can: { ...managed, start: docker, changeModel: pickedOk && picked !== e.installed.model },
+          can: { ...managed, start: docker },
         }
       default:
         return {
@@ -183,35 +181,25 @@ export function viewOf(e: AppEntry, picked: string, docker = true): CardView {
       lamp: { signal: 'fault', hollow: false },
       label: 'Install failed',
       sentence: e.job.error,
-      can: { ...NONE, install: pickedOk },
+      can: { ...NONE, install: canStart },
     }
   }
 
   const label = e.state_label
-  // Nothing served can run it: say why for every model, not only the one in
-  // the picker, or the card is silent about the one thing stopping it.
-  if (e.models.length > 0 && !e.models.some((m) => m.ok)) {
+  // Nothing served can run it: no start model, and every model's reason, or
+  // the card is silent about the one thing stopping it.
+  if (!canStart) {
     return {
       ...base,
       state: 'refused',
       label,
-      sentence: null,
+      sentence: e.models.length === 0 ? 'Nothing is served on /v1 yet. Start a model, then install.' : null,
       reasons: e.models.map((m) => `${m.name}: ${m.reason ?? 'cannot run this app.'}`),
       can: NONE,
     }
   }
 
-  if (fit && !fit.ok) {
-    return { ...base, state: 'refused', label, sentence: fit.reason, can: NONE }
-  }
-
-  return {
-    ...base,
-    state: 'empty',
-    label,
-    sentence: e.models.length === 0 ? 'Nothing is served on /v1 yet. Start a model, then install.' : null,
-    can: { ...NONE, install: pickedOk },
-  }
+  return { ...base, state: 'empty', label, sentence: null, can: { ...NONE, install: true } }
 }
 
 /** Where the browser is, as far as Open is concerned. */
@@ -264,15 +252,16 @@ export function sharedSignInWarning(title: string): string {
   return `On plain http your browser sends this page's sign-in to ${title} too. Open it from a different address, or put derate behind https.`
 }
 
-/** The app key's line: "expires in 11 months (30/11/2027, …)", or its state. */
+/** The key row's tail: when derate renews the app's key, or that it is
+ *  renewing now. App keys rotate themselves (`key_rotates_at`, a few days
+ *  before they expire), so the card states a renewal, never an expiry to act
+ *  on; a key that is already expired, disabled or gone is "renewing". */
 export function keyLine(installed: NonNullable<AppEntry['installed']>, nowSeconds: number): string {
-  if (installed.key_status === 'missing') return 'deleted — Renew key mints a new one'
-  if (installed.key_status === 'disabled') return 'disabled'
-  const when = expiresText({ expires_at: installed.key_expires_at, is_admin_key: false }, nowSeconds)
-  if (installed.key_status === 'expired' || (installed.key_expires_at !== null && installed.key_expires_at <= nowSeconds)) {
-    return `${when} — Renew key`
-  }
-  return installed.key_expires_at === null ? 'never expires' : `expires ${when} (${absTime(installed.key_expires_at)})`
+  if (installed.key_status !== 'active') return 'renewing'
+  const at = installed.key_rotates_at
+  if (at !== null) return at <= nowSeconds ? 'renewing' : `renews itself on ${absTime(at)}`
+  // No renewal scheduled (a key from before rotation): say when it lapses.
+  return `expires ${expiresText({ expires_at: installed.key_expires_at, is_admin_key: false }, nowSeconds)}`
 }
 
 /** The server's refusal, from an ApiError or anything else thrown. The apps
@@ -293,4 +282,39 @@ export function errorLines(e: unknown): string[] {
     }
   }
   return lines
+}
+
+// ── The catalog's filter row ───────────────────────────────────────────────
+
+/** The categories to offer as chips: the server's order, only those some app
+ *  is in, so a chip never filters to nothing. An app filed under a category
+ *  the server did not list still gets a chip, after the listed ones. */
+export function categoriesPresent(order: readonly string[], apps: readonly Pick<AppEntry, 'category'>[]): string[] {
+  const used = new Set(apps.map((a) => a.category).filter(Boolean))
+  const listed = order.filter((c) => used.has(c))
+  const extra = [...used].filter((c) => !order.includes(c)).sort()
+  return [...listed, ...extra]
+}
+
+/** The search box appears only once the grid is longer than one screen. */
+export const SEARCH_FROM = 7
+
+type Searchable = Pick<AppEntry, 'id' | 'title' | 'publisher' | 'blurb' | 'category' | 'tags'>
+
+/** Apps in `category` (null = all) whose words contain every word of `query`,
+ *  case-insensitively. Order is kept: the server's order is the catalog's. */
+export function filterApps<T extends Searchable>(apps: readonly T[], category: string | null, query: string): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  return apps.filter((a) => {
+    if (category && a.category !== category) return false
+    if (words.length === 0) return true
+    const hay = [a.id, a.title, a.publisher, a.blurb, a.category, ...a.tags].join(' ').toLowerCase()
+    return words.every((w) => hay.includes(w))
+  })
+}
+
+/** "v0.23.5" for a tested version, with the v added once; null when untested. */
+export function versionPill(tested: string | null): string | null {
+  if (!tested) return null
+  return /^\d/.test(tested) ? `v${tested}` : tested
 }

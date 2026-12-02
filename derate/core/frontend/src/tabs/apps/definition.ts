@@ -21,13 +21,28 @@ export interface FileRow {
   content: string
 }
 
+/** A screenshot already in the app's folder: its file name and caption, in
+ *  the order the card shows them. */
+export interface ShotRow {
+  file: string
+  caption: string
+}
+
 export interface FormState {
   id: string
   title: string
   publisher: string
   licence: string
-  homepage: string
   blurb: string
+  category: string
+  /** Comma-separated, as typed. */
+  tags: string
+  homepage: string
+  docs: string
+  source: string
+  versionTested: string
+  versionDate: string
+  screenshots: ShotRow[]
   image: string
   arm64: boolean
   amd64: boolean
@@ -63,14 +78,23 @@ export const EXPIRY_DAYS = KEY_EXPIRY_DAYS.map(String)
 /** A fresh form: the two variables almost every OpenAI-compatible app reads,
  *  and every other default as the server states it (`GET /api/apps`
  *  `defaults`), so the form never restates a number the loader owns. */
-export function blankForm(defaults: AppDefaults): FormState {
+export function blankForm(defaults: AppDefaults, categories: string[] = []): FormState {
   return {
     id: '',
     title: '',
     publisher: '',
     licence: '',
-    homepage: '',
     blurb: '',
+    // "other" when the server offers it, so a new app is never filed somewhere
+    // it was not put; else the first category, else none.
+    category: categories.includes('other') ? 'other' : (categories[0] ?? ''),
+    tags: '',
+    homepage: '',
+    docs: '',
+    source: '',
+    versionTested: '',
+    versionDate: '',
+    screenshots: [],
     image: '',
     arm64: defaults.arch.length === 0 || defaults.arch.includes('arm64'),
     amd64: defaults.arch.length === 0 || defaults.arch.includes('amd64'),
@@ -128,7 +152,6 @@ export function toDraft(f: FormState): AppDraft {
     title: f.title.trim(),
     publisher: f.publisher.trim(),
     licence: f.licence.trim(),
-    homepage: f.homepage.trim(),
     blurb: f.blurb.trim(),
     image: f.image.trim(),
     arch: [...(f.arm64 ? ['arm64'] : []), ...(f.amd64 ? ['amd64'] : [])],
@@ -144,7 +167,22 @@ export function toDraft(f: FormState): AppDraft {
     files: f.files.filter((r) => r.path.trim()).map((r) => ({ path: r.path.trim(), content: r.content })),
     ready: f.readyPath.trim() ? { path: f.readyPath.trim(), status } : null,
     key: { rpm: int(f.rpm), max_concurrent: int(f.maxConcurrent), expiry_days: int(f.expiryDays) },
+    category: f.category,
+    tags: tagList(f.tags),
+    links: { homepage: f.homepage.trim(), docs: f.docs.trim(), source: f.source.trim() },
+    version: { tested: f.versionTested.trim(), date: f.versionDate.trim() },
+    screenshots: f.screenshots.map((r) => ({ file: r.file, caption: r.caption.trim() })),
   }
+}
+
+/** "agent, Tools ,agent" -> ["agent", "tools"]: lower-cased, trimmed, once each. */
+export function tagList(text: string): string[] {
+  const out: string[] = []
+  for (const t of text.split(',')) {
+    const tag = t.trim().toLowerCase()
+    if (tag && !out.includes(tag)) out.push(tag)
+  }
+  return out
 }
 
 export function fromDraft(d: AppDraft): FormState {
@@ -153,8 +191,15 @@ export function fromDraft(d: AppDraft): FormState {
     title: d.title,
     publisher: d.publisher,
     licence: d.licence,
-    homepage: d.homepage,
     blurb: d.blurb,
+    category: d.category,
+    tags: d.tags.join(', '),
+    homepage: d.links.homepage,
+    docs: d.links.docs,
+    source: d.links.source,
+    versionTested: d.version.tested,
+    versionDate: d.version.date,
+    screenshots: d.screenshots.map((r) => ({ ...r })),
     image: d.image,
     // An empty arch list means "not stated", which the form shows as both.
     arm64: d.arch.length === 0 || d.arch.includes('arm64'),

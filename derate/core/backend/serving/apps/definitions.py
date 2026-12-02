@@ -12,6 +12,8 @@ from __future__ import annotations
 import threading
 from typing import Any, Callable
 
+import yaml
+
 from . import draft as draftmod
 from .catalog import Catalog, builtin_root
 from .docker import Docker
@@ -19,6 +21,41 @@ from .errors import AppError
 from .importer import ImportRefused, registry_refusal
 from .spec import AppSpec, SpecError, parse_text
 from .store import AppStore
+
+
+def image_findings(
+    spec: AppSpec, *, docker: Docker, here: str | None,
+    registry_check: Callable[[str], str | None], built_in: bool = False,
+) -> tuple[list[str], list[str]]:
+    """``(problems, notes)`` from asking the registry about *spec*'s image.
+
+    The one check behind both the Add app form and `check --image`, so the two
+    cannot disagree. *built_in* adds what a shipped app must also satisfy: its
+    image runs on arm64, and `arch` claims nothing the registry does not list.
+    A registry derate will not contact is a note for the form (an operator's
+    LAN registry is legitimate) and a problem for a built-in (which must pull
+    from a public one).
+    """
+    why = registry_check(spec.image)
+    if why:
+        sentence = f"{spec.image} was not checked: {why}"
+        return ([sentence], []) if built_in else ([], [sentence])
+    arches, failure = docker.image_arches(spec.image)
+    if failure:
+        return [f"{spec.image} could not be found: {failure}"], []
+    if arches is None:
+        return [], [f"{spec.image} exists, but its registry does not say what it was built for."]
+    problems: list[str] = []
+    if here and here not in arches:
+        problems.append(f"{spec.image} is built for {', '.join(arches)}, not for this machine ({here}).")
+    if built_in:
+        if "arm64" not in arches:
+            problems.append(f"{spec.image} is built for {', '.join(arches)}; a DGX Spark needs arm64.")
+        claimed = set(spec.arch) - set(arches)
+        if claimed:
+            problems.append(f"`arch` claims {', '.join(sorted(claimed))}, which the registry does not list.")
+    notes = [] if problems else [f"{spec.image} exists and is built for {', '.join(arches)}."]
+    return problems, notes
 
 
 class Definitions:
@@ -44,7 +81,14 @@ class Definitions:
         self._registry_check = registry_check
         # Validate-then-write is one step: two saves on one port at once must
         # not both pass the collision check.
-        self._write_lock = threading.Lock()
+        self._write_lock = threading.RLock()
+
+    @property
+    def lock(self) -> threading.RLock:
+        """Held by every write to a custom app's folder -- definitions and
+        pictures alike -- so a picture change and a definition delete cannot
+        interleave."""
+        return self._write_lock
 
     def _spec(self, app_id: str) -> AppSpec:
         spec = self._catalog().specs.get(app_id)
@@ -53,18 +97,7 @@ class Definitions:
         return spec
 
     def _image_findings(self, spec: AppSpec) -> tuple[list[str], list[str]]:
-        why = self._registry_check(spec.image)
-        if why:
-            return [], [f"{spec.image} was not checked: {why}"]
-        arches, failure = self._docker.image_arches(spec.image)
-        here = self._arch()
-        if failure:
-            return [f"{spec.image} could not be found: {failure}"], []
-        if arches is None:
-            return [], [f"{spec.image} exists, but its registry does not say what it was built for."]
-        if here and here not in arches:
-            return [f"{spec.image} is built for {', '.join(arches)}, not for this machine ({here})."], []
-        return [], [f"{spec.image} exists and is built for {', '.join(arches)}."]
+        return image_findings(spec, docker=self._docker, here=self._arch(), registry_check=self._registry_check)
 
     def validate(self, *, text: Any = None, draft: Any = None, check_image: bool = False) -> dict:
         try:
@@ -109,10 +142,8 @@ class Definitions:
 
     def read(self, app_id: str) -> dict:
         spec = self._spec(app_id)
-        path = (
-            self._store.definition_path(app_id) if spec.source == "custom"
-            else builtin_root() / app_id / "app.yaml"
-        )
+        folder = self._catalog().folders.get(app_id) or builtin_root() / app_id
+        path = folder / "app.yaml"
         try:
             text = path.read_text(encoding="utf-8")
         except OSError:
@@ -140,6 +171,31 @@ class Definitions:
         self._store.write_definition(app_id, result["yaml"])
         self._reload()
         return spec
+
+    def set_screenshots(self, app_id: str, entries: list[tuple[str, str]]) -> None:
+        """Rewrite the custom definition's `screenshots:` list as *entries*,
+        every file in order with its caption (empty allowed). Validated like any
+        save, so the file stays one a hand-edit could have written; a refusal
+        writes nothing."""
+        with self._write_lock:
+            path = self._store.definition_path(app_id)
+            try:
+                raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+            except (OSError, yaml.YAMLError) as exc:
+                raise AppError("media_refused", f"app.yaml could not be read: {exc}") from None
+            if entries:
+                raw["screenshots"] = [{"file": f, "caption": c} for f, c in entries]
+            else:
+                raw.pop("screenshots", None)
+            text = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True, width=100)
+            try:
+                parse_text(text, folder=path.parent, source="custom")
+            except SpecError as exc:
+                raise AppError("media_refused", "The screenshots were not changed.", 400, exc.problems) from None
+            try:
+                self._store.write_definition(app_id, text)
+            except OSError as exc:
+                raise AppError("media_refused", f"app.yaml could not be written: {exc}") from None
 
     def delete(self, app_id: str, *, in_use: bool) -> None:
         """*in_use*: a job is running for it or a container exists. Either way

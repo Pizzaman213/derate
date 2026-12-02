@@ -338,7 +338,10 @@ shown and why, a `Copyable` of the whole secret (`--font-mono`, wraps, never
 truncated or masked), the `Authorization: Bearer` usage line, and the "I
 saved it" button.
 **Behaviour:** focus moves to the dialog on open; Escape and scrim clicks do
-**not** dismiss it (a stray key press would lose a key nobody wrote down);
+**not** dismiss it (a stray key press would lose a key nobody wrote down).
+Its key listener is on `document` in the CAPTURE phase and stops Escape and
+Tab there, so a modal it is opened over (the app sheet, for a password)
+neither closes under it nor fights it for Tab;
 "I saved it" is the only exit and calls `onDone` once, after which the secret
 is not in the DOM. Tab and Shift+Tab stay inside the card (the Sheet's
 containment, shared in `components/focusTrap.ts`).
@@ -347,6 +350,81 @@ name the key by id, never by a prefix of the secret.
 **A11y:** `role="dialog" aria-modal="true" aria-labelledby` the heading.
 **States:** `default`, `long` (43-char secret dense in `-`/`_`, must wrap
 inside the card). **Tokens:** `--sheet-*`, plus Copyable's.
+
+### AppIcon
+
+`components/AppIcon.tsx`: `name`, `src`, `size` (20 | 40). An app's mark:
+its own icon when `src` loads, else the coloured two-letter tile a publisher
+without an avatar gets (`components/monogram.ts`, shared with
+`tabs/models/owner.ts`, so one app and one publisher of the same name draw the
+same colour). 40 on an app card; 20 in a row -- the Cluster tab's machine
+block and the node sheet. **Behaviour:** an `<img>` that errors (the media
+route answers 404 `no_media` when a picture is gone) falls back to the tile,
+never a broken-image glyph. **A11y:** decorative -- the app's name is always
+written beside it, so `alt=""` and `aria-hidden`. **States:** `image`,
+`monogram`, `failed-to-monogram`. **Tokens:** `--avatar-1..10` (the tile),
+`--on-accent` (its letters), `--size-badge` at 20, `--size-body` at 40,
+`--tracking-normal`, `--radius-sm`, `--rule`.
+
+### ScreenshotStrip
+
+`components/ScreenshotStrip.tsx`: `title`, `shots`. A row of 16:10 thumbnails
+(160px wide) that scrolls sideways inside the card, each a button that opens
+`ScreenshotViewer` at that image. **Behaviour:** `loading="lazy"`, so a grid of
+cards fetches nothing until it is scrolled to; when the viewer closes, focus
+returns to the thumbnail that opened it. Renders nothing for no shots.
+**A11y:** a `ul` named "<title> screenshots", one `li` per thumbnail, each
+holding a button labelled by its caption or "Open screenshot n of m" (the role
+sits on the `li`, so the button keeps its own). **Tokens:**
+`--space-8`, `--panel-sunk`.
+
+### ScreenshotViewer
+
+`components/ScreenshotViewer.tsx`: `title`, `shots`, `start`, `onClose`. One
+screenshot at full size, on `Dialog`. **Anatomy:** the image (contained,
+at most 72vh), its caption under it, then Previous (`chevron-left`), "n of m",
+Next (`chevron-right`). **Behaviour:** Left and Right step and wrap
+(`components/screenshots.ts`, pinned by `screenshots.check.mjs`); a key with
+Alt, Ctrl or Meta held is left to the browser; Escape and Close leave
+(`Dialog`); the caller restores focus. One image shows no counter and no
+arrows. **A11y:** the image's alt is always "<title>, screenshot n" -- the caption
+is read once, from the `figcaption`; the counter is `aria-live="polite"`.
+**Width:** `min(1200px, 94vw)`, out-specifying `.card.wide`'s 700px. **States:** `single`, `many`,
+`captioned`. **Tokens:** `--space-6/8/12`, `--panel-sunk`.
+
+### Markdown
+
+`components/Markdown.tsx`: `text`. Markdown from somewhere derate does not
+control -- a model's answer in Chat, an app's README in its About panel --
+rendered as React elements only. Moved from `tabs/chat/` on 2026-12-01 when
+the Apps screen became its second user. **Rules:** no
+`dangerouslySetInnerHTML` anywhere; links open only for http(s); images and
+raw HTML stay literal text; an unclosed fence runs to the end (a streaming
+code block renders as code). **States:** paragraphs, lists, fence, quote,
+heading, and unsafe input as text -- all pinned by `markdown.check.mjs`.
+**Tokens:** inherits the surrounding text.
+
+### AppInspector
+
+`inspectors/app/AppInspector.tsx`: `id`, `onClose`. One app, in the sheet
+(`?open=app:<id>`, size `card full`), opened by double-clicking its block on
+the Cluster canvas or its card's **Details**. **Anatomy:** the node sheet's
+sticky `.nodehead` (the 40px `AppIcon`, title, publisher · category ·
+version, the status lamp and label, "Apps →" except over /apps itself, Close;
+Open is the controls card's) over
+the `.nodegrid` two columns, collapsing to one under 900px -- left: the
+controls card (`AppFacts`, the state sentence or every model's reason,
+`AppActions`), then the Recent log lines and About disclosures; right: the
+key's `KeyStats` (window toggle, charts, breakdowns, recent requests).
+Nothing new is drawn: every part is the Apps card's or the key page's, so the
+figures match the Usage screen. **States** (`inspectors/app/appSheet.ts`,
+pinned by `appSheet.check.mjs`): gone ("<title or id> is no longer
+installed.", through the sheet's own `Gone`); the report unreadable (its
+error, verbatim, with Close -- never an endless "Reading…"); no key yet ("Usage appears once <title> has its
+key." in place of the charts); `usage: null` on the topology ("usage not
+recorded (telemetry off)"); a failed install, dead container or broken
+definition opens the logs on its own. **Behaviour:** Remove closes the sheet
+once it succeeds. **Tokens:** the node sheet's, plus `--size-title`.
 
 ### Dialog
 
@@ -358,7 +436,9 @@ over a `.card.wide.dialog`; a `.dialog-head` row with the `h2` title on the
 left and a ghost Close (`close` icon, `aria-label="Close"`) on the right; the
 children below. **Behaviour:** focus moves to the card on open; Tab and
 Shift+Tab stay inside (`components/focusTrap.ts`); Escape and Close both call
-`onClose` (`escape={false}` keeps only Close). **Not for secrets:**
+`onClose` (`escape={false}` keeps only Close). Focus moves in ONCE, on mount:
+`onClose` and `escape` are read through refs, so a re-render (a poll landing,
+a new closure from the parent) never pulls focus back to the card. **Not for secrets:**
 `RevealModal` stays separate on purpose -- it has no Close and ignores
 Escape, because a reveal dismissed by a stray key is a secret nobody wrote
 down. **A11y:** `role="dialog" aria-modal="true" aria-labelledby` the title

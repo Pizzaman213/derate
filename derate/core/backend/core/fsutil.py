@@ -137,8 +137,8 @@ def private_sqlite(path: Path | str) -> bool:
     return applied
 
 
-def write_private_atomic(path: Path | str, text: str) -> None:
-    """Write *text* to *path* as one rename, restricted to this user.
+def write_private_atomic(path: Path | str, text: str | bytes) -> None:
+    """Write *text* (or bytes) to *path* as one rename, restricted to this user.
 
     A temporary file in the same folder, hardened before a byte is written,
     then ``os.replace``: a reader sees the old file or the new one, never half
@@ -152,8 +152,12 @@ def write_private_atomic(path: Path | str, text: str) -> None:
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}-")
     try:
         harden_fd(fd, path)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
+        if isinstance(text, bytes):
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(text)
+        else:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
         os.replace(tmp, path)
     except BaseException:
         try:

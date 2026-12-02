@@ -179,6 +179,8 @@ the QUERY names what is selected  ?node=spark-01        a machine
                                   ?link=spark-01~spark-02   a link
                                   ?dep=qwen3-30b-a3b    the deployment in the sidebar
                                   ?open=node:spark-01   the sheet, over any screen
+                                  ?open=app:hermes      an app's sheet: its controls,
+                                                        logs and its key's usage
                                   ?ctx=32768&seq=4      an override of what the fit
                                                         verdicts are taken at; absent
                                                         means the coordinator picks
@@ -650,6 +652,7 @@ and two mockup trees that are tracked in git, never built and never served.
 | `tsconfig.app.json` | 21 | the only project that covers `src/`: strict, `noUncheckedIndexedAccess` |
 | `tsconfig.node.json` | 15 | covers `vite.config.ts` and nothing else in the folder |
 | `.gitignore` | 11 | which previews and captures are output rather than source |
+| `scripts/app-shots.mjs` | 173 | captures a running app's screenshots for its catalog folder; `python3 -m backend.serving.apps shots` runs it, and `src/check/app-shots.check.mjs` pins its flags |
 
 ## `check.mjs`
 
