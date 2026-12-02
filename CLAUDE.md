@@ -997,7 +997,11 @@ a real destination and off the nav) and that screen's own subject
 (`/models/<model id>`, `/usage/requests/<id>`, `/usage/keys/<id>`); the query names what is selected (`?node=`, `?link=`,
 `?dep=`, `?open=node:spark-01`, `?open=app:hermes`, `?ctx=`/`?seq=`, and `/usage`'s own `?win=`). `/usage`'s pane
 (Overview, Requests, Rate limits, Keys) is a path segment, `Route.sub`; the old `/spend`, `/keys` and
-`/requests` paths are parse-only aliases since 2026-11-18, rewritten to `/usage...`. `derate/core/frontend/src/state/
+`/requests` paths are parse-only aliases since 2026-11-18, rewritten to `/usage...`.
+`/settings`'s section (`/settings/connection` ... `/settings/about`, `SETTINGS_SUBS`)
+is a path segment too, `Route.section`, and always spelled out -- a bare
+`/settings` opens Instance when `?node=` is set, so omitting the default would
+not round-trip. `derate/core/frontend/src/state/
 routes.ts` is the scheme -- pure, verified by `router.check.mjs` --
 `router.tsx` is the provider, and `selection.tsx` reads and writes it so no
 call site knows a URL is involved. Selecting replaces, opening pushes. Details

@@ -13,6 +13,7 @@
 //                                       /chat /apps /usage /settings
 //   ...and the screen's own subject     /models/<model id>
 //                                       /usage/requests/<id>  /usage/keys/<id>
+//   ...and which pane of it is showing  /usage/rate-limits  /settings/<section>
 //   the QUERY names what is selected    ?node= ?link= ?dep= ?open= ?ctx= ?seq=
 //   ...and, on a model, the shape it is    ?on= ?tp= ?pp= ?ep=
 //   being planned at
@@ -96,10 +97,41 @@ export const REQUEST_WINDOWS = ['24h', '7d', '30d'] as const
 export const USAGE_SUBS = ['overview', 'requests', 'rate-limits', 'keys'] as const
 export type UsageSub = (typeof USAGE_SUBS)[number]
 
+/** The sections of /settings, in nav order. Unlike /usage, every one is
+ *  spelled in the path, `connection` included: the bare `/settings` reads as
+ *  Instance when `?node=` names a machine, so leaving the default out would
+ *  turn `/settings/connection?node=x` into Instance on the way back in. */
+export const SETTINGS_SUBS = [
+  'connection',
+  'nodes',
+  'instance',
+  'storage',
+  'providers',
+  'policy',
+  'admins',
+  'audit',
+  'update',
+  'appearance',
+  'about',
+] as const
+export type SettingsSub = (typeof SETTINGS_SUBS)[number]
+
+/** The section a `/settings` route with none named opens on. A named node
+ *  opens Instance -- arriving with `?node=` used to look exactly like a plain
+ *  `/settings` -- and anything else opens Connection, the one section that
+ *  still works when the connection does not. */
+function defaultSection(node: string | null): SettingsSub {
+  return node ? 'instance' : 'connection'
+}
+
 export interface Route {
   dest: Dest
   /** Which pane of `/usage`: `overview` on the bare path, null off `/usage`. */
   sub: UsageSub | null
+  /** Which section of `/settings`; null off `/settings`. A separate field
+   *  from `sub` so the two unions never have to be narrowed against each
+   *  other at every `dest: 'usage'` call site. */
+  section: SettingsSub | null
   /** The model open in the models tab's detail pane. Only on `/models`. */
   model: string | null
   /** The key whose detail page is open. Only on `/usage/keys`. */
@@ -348,6 +380,14 @@ export function parse(url: string): Route {
         ? (segments[1] as UsageSub)
         : params.get('dep') ? 'rate-limits' : 'overview'
       : null
+  // Anything past the section is a typo to drop, and an unknown section is
+  // the default rather than an error, like every other unrecognised segment.
+  const section: SettingsSub | null =
+    dest === 'settings'
+      ? (SETTINGS_SUBS as readonly string[]).includes(segments[1] ?? '')
+        ? (segments[1] as SettingsSub)
+        : defaultSection(params.get('node') || null)
+      : null
   // Single slugs, unlike a model id: only the segment after the pane is the
   // subject, and anything past it is a typo to drop.
   const key = sub === 'keys' ? (segments[2] ?? null) : null
@@ -384,6 +424,7 @@ export function parse(url: string): Route {
   return {
     dest,
     sub,
+    section,
     model,
     key,
     node: params.get('node') || null,
@@ -425,6 +466,9 @@ export function href(route: Route): string {
     if (sub === 'keys' && route.key) path.push(encodeURIComponent(route.key))
     if (sub === 'requests' && route.request) path.push(encodeURIComponent(route.request))
   }
+  // Always written, so the header's `navigate({dest:'settings'})` from another
+  // screen (section null) lands where `parse` would have put it.
+  if (route.dest === 'settings') path.push(route.section ?? defaultSection(route.node))
 
   const query: string[] = []
   const put = (key: string, value: string | null) => {

@@ -1,5 +1,5 @@
-import { useState } from 'react'
 import { useRouter } from '../state/router'
+import { SETTINGS_SUBS, type SettingsSub } from '../state/routes'
 import { CoordinatorCard } from './settings/CoordinatorCard'
 import { ApiTokenCard } from './settings/ApiTokenCard'
 import { TailscaleCard } from './settings/TailscaleCard'
@@ -22,35 +22,26 @@ import { EstateCard } from './storage/EstateCard'
 import { CollectionCard } from './storage/CollectionCard'
 import { AuditTab } from './audit/AuditTab'
 
-type Sub =
-  | 'connection'
-  | 'nodes'
-  | 'instance'
-  | 'storage'
-  | 'providers'
-  | 'policy'
-  | 'admins'
-  | 'audit'
-  | 'update'
-  | 'appearance'
-  | 'about'
-
-const SUBS: { id: Sub; label: string }[] = [
-  // Connection first for the same reason Coordinator used to be the first
-  // card: it is the one section that still works when the connection does
-  // not, and every other section is empty until the address in it is right.
-  { id: 'connection', label: 'Connection' },
-  { id: 'nodes', label: 'Nodes' },
-  { id: 'instance', label: 'Instance' },
-  { id: 'storage', label: 'Storage' },
-  { id: 'providers', label: 'Providers' },
-  { id: 'policy', label: 'Policy' },
-  { id: 'admins', label: 'Admins' },
-  { id: 'audit', label: 'Audit log' },
-  { id: 'update', label: 'Update' },
-  { id: 'appearance', label: 'Appearance' },
-  { id: 'about', label: 'About' },
-]
+// The ids and their order are `SETTINGS_SUBS` in state/routes.ts, which is
+// what the path is parsed against; a Record so a section added there without a
+// label here is a type error rather than a tab with no button. Connection is
+// first for the same reason Coordinator used to be the first card: it is the
+// one section that still works when the connection does not, and every other
+// section is empty until the address in it is right.
+const LABEL: Record<SettingsSub, string> = {
+  connection: 'Connection',
+  nodes: 'Nodes',
+  instance: 'Instance',
+  storage: 'Storage',
+  providers: 'Providers',
+  policy: 'Policy',
+  admins: 'Admins',
+  audit: 'Audit log',
+  update: 'Update',
+  appearance: 'Appearance',
+  about: 'About',
+}
+const SUBS = SETTINGS_SUBS.map((id) => ({ id, label: LABEL[id] }))
 
 /** The Settings destination: which coordinator this browser talks to, the
  *  machines and providers behind it, what they are allowed to cost, what they
@@ -63,11 +54,13 @@ const SUBS: { id: Sub; label: string }[] = [
  *  About cards, which are documentation and never change. Splitting on the
  *  job puts every screen inside one viewport.
  *
- *  Instance opens automatically when the address bar already names a node
- *  (`/settings?node=&dep=`, the same global selection every other screen
- *  shares) -- landing there used to be indistinguishable from a plain
- *  `/settings`, which is the bug this exists to fix. That only decides the
- *  FIRST render; switching sub-tabs by hand afterward is untouched.
+ *  The section is in the path (`/settings/admins`, `/settings/storage`), the
+ *  way /usage's panes are, so a section can be linked, reloaded and stepped
+ *  back through. Picking one pushes. A path that names none -- the bare
+ *  `/settings`, or the header's link from another screen -- opens Instance
+ *  when the address bar already names a node (`?node=&dep=`, the same global
+ *  selection every other screen shares) and Connection otherwise; that rule
+ *  is `defaultSection` in state/routes.ts, not here.
  *
  *  Storage joined this tab rather than staying its own destination: it is the
  *  same job as Nodes -- reading facts off the machines behind this
@@ -95,8 +88,8 @@ const SUBS: { id: Sub; label: string }[] = [
  *  section, plus AddNodeCard, which the mockup gestured at with an address
  *  form it could not wire up. */
 export function SettingsTab() {
-  const { route } = useRouter()
-  const [sub, setSub] = useState<Sub>(() => (route.node ? 'instance' : 'connection'))
+  const { route, navigate } = useRouter()
+  const sub: SettingsSub = route.section ?? 'connection'
 
   return (
     <div>
@@ -109,7 +102,7 @@ export function SettingsTab() {
             type="button"
             aria-selected={sub === s.id}
             aria-controls={`st-${s.id}`}
-            onClick={() => setSub(s.id)}
+            onClick={() => navigate({ dest: 'settings', section: s.id })}
           >
             {s.label}
           </button>

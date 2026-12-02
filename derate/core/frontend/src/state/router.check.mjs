@@ -38,7 +38,7 @@ await bundleWithEsbuild({
   logLevel: 'warning',
 })
 
-const { parse, href, DESTINATIONS, DEFAULT_CONTEXT, DEFAULT_CONCURRENCY } = await import(pathToFileURL(bundle).href)
+const { parse, href, DESTINATIONS, SETTINGS_SUBS, DEFAULT_CONTEXT, DEFAULT_CONCURRENCY } = await import(pathToFileURL(bundle).href)
 
 let failures = 0
 function check(what, got, want) {
@@ -74,7 +74,7 @@ for (const [path, dest] of [
   ['/chat', 'chat'],
   ['/apps', 'apps'],
   ['/usage', 'usage'],
-  ['/settings', 'settings'],
+  ['/settings/connection', 'settings'],
   // Not in the header's nav, and still a destination like any other. The
   // first-run screen has to survive being reloaded and typed, so it has to
   // round trip through the scheme like the rest.
@@ -191,6 +191,35 @@ check('provider scope survives request detail navigation',
 check('request-only filters do not leak into rate limits',
   href({ ...parse('/usage/requests?key=k&status=429&retried=1'), sub: 'rate-limits' }),
   '/usage/rate-limits')
+
+// ── /settings: one destination, every section in the path ───────────────────
+
+for (const s of SETTINGS_SUBS) {
+  check(`/settings/${s} parses`, parse(`/settings/${s}`).section, s)
+  check(`/settings/${s} round trips`, href(parse(`/settings/${s}`)), `/settings/${s}`)
+}
+check('no section off /settings', parse('/usage/keys').section, null)
+// The default is spelled out, so the node rule below cannot change a
+// written-down Connection into Instance on the way back in.
+check('bare /settings is Connection, spelled out', href(parse('/settings')), '/settings/connection')
+check('a named node opens Instance', href(parse('/settings?node=spark-01')), '/settings/instance?node=spark-01')
+check('an explicit section beats the node rule', parse('/settings/admins?node=spark-01').section, 'admins')
+check(
+  'Connection with a node survives the round trip',
+  href(parse('/settings/connection?node=spark-01')),
+  '/settings/connection?node=spark-01',
+)
+check('an unknown section is the default, tail dropped', href(parse('/settings/bogus/x')), '/settings/connection')
+check('only the section segment is kept', href(parse('/settings/audit/extra')), '/settings/audit')
+check('a section is dropped off /settings', href({ ...parse('/settings/audit'), dest: 'cluster' }), '/cluster')
+// The header's link: `navigate({dest:'settings'})` merged onto another screen.
+check('the header from /usage lands on Connection', href({ ...parse('/usage/keys'), dest: 'settings' }), '/settings/connection')
+check(
+  'the header with a node selected lands on Instance',
+  href({ ...parse('/cluster?node=spark-01'), dest: 'settings' }),
+  '/settings/instance?node=spark-01',
+)
+check('the header from a section stays on it', href({ ...parse('/settings/policy'), dest: 'settings' }), '/settings/policy')
 
 // ── Selections ───────────────────────────────────────────────────────────────
 
@@ -395,6 +424,9 @@ const URLS = [
   '/cluster?node=spark-01&open=node:spark-02',
   `/usage?open=model:${HF}&ctx=131072`,
   '/settings?node=spark-01&dep=qwen3-30b-a3b&open=dep:qwen3-30b-a3b',
+  '/settings/storage?node=spark-01',
+  '/settings/connection?node=spark-01&dep=qwen3-30b-a3b',
+  '/settings/audit',
   '/nonsense?ctx=99',
   `/models/${HF}?ctx=32768&seq=8&on=spark-4d38`,
   '/models?on=spark-01,spark-02&tp=2&pp=1&ep=1',

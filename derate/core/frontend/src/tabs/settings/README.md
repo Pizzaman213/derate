@@ -358,9 +358,9 @@ silently disagree about what a machine is doing. `runningOrPrevious`
 
 **It adds no selection state of its own.** The picker reads and writes
 `?node=`/`?dep=`, the query params every other screen already shares, so a
-link to `/settings?node=X&dep=Y` opens this card pre-filled — see
-`SettingsTab.tsx`'s lazy `useState` initializer, which is what makes the
-first render land here instead of on Connection.
+link to `/settings/instance?node=X&dep=Y` opens this card pre-filled. A bare
+`/settings?node=X` lands here too: `state/routes.ts::defaultSection` reads a
+named node as Instance, and the path is rewritten to say so.
 
 **`NodeLogFiles` gets no search box, on purpose.** Same rule `EventsAndLogs`
 already follows (see `ScopeCards.tsx`'s "Searchable logs" row): a file toggle

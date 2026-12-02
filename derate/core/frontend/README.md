@@ -175,6 +175,10 @@ the PATH names the screen         /dashboard  /models  /cluster
                                   (/usage's panes -- overview, requests, rate-limits, keys --
                                   is a path segment, Route.sub; the old /spend,
                                   /keys, /requests paths are parse-only aliases)
+                                  /settings/<section>  (connection, nodes, instance,
+                                  storage, ...: Route.section, always spelled out;
+                                  a bare /settings opens instance with ?node=,
+                                  connection without)
 the QUERY names what is selected  ?node=spark-01        a machine
                                   ?link=spark-01~spark-02   a link
                                   ?dep=qwen3-30b-a3b    the deployment in the sidebar
