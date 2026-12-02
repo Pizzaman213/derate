@@ -1366,33 +1366,35 @@ class TestLadderIsSizedOnTheMachinesThatWereNamed:
         ).json()
         return body["sized_on"], body["variants"]
 
+    def _sparks(self, client):
+        return sorted(
+            n["node_id"] for n in client.get("/api/nodes").json()
+            if n["node_id"].startswith("spark-")
+        )
+
     def test_every_gpu_machine_by_default(self, client):
-        """No `on=` means the cluster, not the coordinator.
+        """No `on=` means the cluster, not the coordinator -- as the planner sees it.
 
         `/api/capacity` keeps its one-machine clamp -- it answers "what can
         THIS machine run". This ladder answers "which published variant should
-        I pull", which is a question about the roster somebody actually has:
-        sized on one Spark, a two-Spark cluster reports refusals for variants
-        the pair holds at TP=2. The degree is still the model's to give, so
-        three enrolled machines do not make this TP=3.
+        I pull", which is a question about the roster somebody actually has.
+        Which machines and which split are the planner's: its strongest
+        homogeneous group (never a Spark paired with the 3090), split the way
+        it splits over a link this slow -- pipeline, since every fixture link
+        is under `TP_VIABLE_THRESHOLD`. The Verdict card asks the same planner.
         """
         sized_on, _ = self._sized_on(client)
-        every = [n["node_id"] for n in client.get("/api/nodes").json()]
-        assert len(every) >= 3
-        assert sized_on["tensor_parallel"] == 2, (
-            "Qwen3-30B has 4 KV heads; the default should take the widest "
-            "degree the model admits across the roster"
-        )
-        assert sized_on["nodes"] == every[:2]
+        assert sized_on["nodes"] == self._sparks(client)
+        assert "ws-3090" not in sized_on["nodes"]
+        assert (sized_on["tensor_parallel"], sized_on["pipeline_parallel"]) == (1, 2)
         assert sized_on["probed_node"] == sized_on["nodes"][0]
 
-    def test_the_default_and_naming_them_all_agree(self, client):
-        """The default is not a different question from `on=<everything>`."""
-        every = [n["node_id"] for n in client.get("/api/nodes").json()]
+    def test_the_default_and_naming_the_planners_group_agree(self, client):
+        """The default is not a different question from `on=<that group>`."""
         default, _ = self._sized_on(client)
-        named, _ = self._sized_on(client, f"&on={','.join(every)}")
-        assert default["nodes"] == named["nodes"]
-        assert default["tensor_parallel"] == named["tensor_parallel"]
+        named, _ = self._sized_on(client, f"&on={','.join(self._sparks(client))}")
+        for key in ("nodes", "tensor_parallel", "pipeline_parallel"):
+            assert default[key] == named[key], key
 
     def test_both_budgets_travel_so_the_two_refusals_read_apart(self, client):
         """"This machine cannot hold it" and "this machine is full right now"
@@ -1428,23 +1430,21 @@ class TestLadderIsSizedOnTheMachinesThatWereNamed:
                 )
 
     def test_two_ticked_machines_are_sized_as_two(self, client):
-        every = [n["node_id"] for n in client.get("/api/nodes").json()]
-        sized_on, _ = self._sized_on(client, f"&on={every[0]},{every[1]}")
-        assert sized_on["nodes"] == [every[0], every[1]]
-        assert sized_on["tensor_parallel"] == 2
+        sparks = self._sparks(client)
+        sized_on, _ = self._sized_on(client, f"&on={','.join(sparks)}")
+        assert sized_on["nodes"] == sparks
+        assert sized_on["tensor_parallel"] * sized_on["pipeline_parallel"] == 2
 
-    def test_the_degree_is_what_the_model_admits_not_what_was_ticked(self, client):
-        """Three machines do not mean TP=3. Qwen3-30B has 4 KV heads, so three
-        ranks would not divide them and the runtime would refuse to start --
-        reporting a fit at that degree is the class of answer this project
-        does not give."""
-        every = [n["node_id"] for n in client.get("/api/nodes").json()]
+    def test_naming_unlike_machines_pools_them_as_named(self, client):
+        """Ticked is the request, exactly as `/api/plan` pools it: every named
+        machine is in the placement, and the split is a legal one -- never
+        TP=3, which Qwen3-30B's 4 KV heads would not divide."""
+        every = sorted(n["node_id"] for n in client.get("/api/nodes").json())
         assert len(every) >= 3
         sized_on, _ = self._sized_on(client, f"&on={','.join(every[:3])}")
-        assert sized_on["tensor_parallel"] == 2
-        assert len(sized_on["nodes"]) == 2, (
-            "reported three machines while sizing on two"
-        )
+        assert sized_on["nodes"] == every[:3]
+        assert sized_on["tensor_parallel"] != 3
+        assert sized_on["tensor_parallel"] * sized_on["pipeline_parallel"] == 3
 
     def test_sharding_changes_the_numbers_it_claims_to_change(self, client):
         """The whole point. If the two-machine answer equalled the one-machine
@@ -1487,3 +1487,22 @@ class TestLadderIsSizedOnTheMachinesThatWereNamed:
         _, rows = self._sized_on(client)
         judged = [r["context"] for r in rows if r["context"] is not None]
         assert judged and max(judged) >= MIN_USEFUL_CONTEXT, judged
+
+    @pytest.mark.parametrize("named", [None, "sparks"])
+    def test_the_ladder_places_the_model_as_the_verdict_ranks_it(self, client, named):
+        """The rows are judged on one of the plans the Verdict card ranked --
+        same planner, same group, same split -- the widest of them, so a
+        variant the machines hold only together is judged together. The card
+        recommends fewer machines when fewer suffice; the caption says which
+        machines the rows assumed."""
+        on = self._sparks(client) if named else None
+        sized_on, _ = self._sized_on(client, f"&on={','.join(on)}" if on else "")
+        body = {"model_id": self.MODEL, **({"node_ids": on} if on else {})}
+        answer = client.post("/api/plan", json=body).json()
+        ranked = [answer["plan"], *(answer.get("alternatives") or [])]
+        shapes = {
+            (tuple(sorted(p["node_ids"])), p["tensor_parallel"], p["pipeline_parallel"])
+            for p in ranked
+        }
+        ladder = (tuple(sized_on["nodes"]), sized_on["tensor_parallel"], sized_on["pipeline_parallel"])
+        assert ladder in shapes, (ladder, sorted(shapes))

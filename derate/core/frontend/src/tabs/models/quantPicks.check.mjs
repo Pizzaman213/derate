@@ -1,6 +1,7 @@
 import { load, report } from '../../check/harness.mjs'
 const M = await load(import.meta.url, './quantPicks.ts')
 const { variantKey } = await load(import.meta.url, './ollamaTarget.ts')
+const { sizedOnCaption, namedPlacement } = await load(import.meta.url, './ladder.ts')
 const { check, done } = report()
 
 // Trimmed by hand from a live `GET /api/models/variants?model_id=Qwen/Qwen3-8B`
@@ -307,4 +308,37 @@ const idle = structuredClone(LADDER)
 idle.recommended = null
 for (const r of idle.variants) r.fits = false
 check(M.recommendedPicks(idle, 'vllm')[0]?.title === 'BEST ONCE A NODE IS FREE', 'with nothing fitting now, the idle-hardware fit leads')
+// The caption under the Quantization header. With nothing ticked the ladder
+// sizes on the planner's group of like machines, so without this line ticking those
+// changed nothing and read as the board being ignored.
+const one = sizedOnCaption(LADDER.sized_on)
+check(one === 'Sized on spark-26af, against what that node can hand out right now (38.9 GiB per node).',
+  `one machine, live: ${one}`)
+const pair = sizedOnCaption({ ...LADDER.sized_on, nodes: ['spark-26af', 'spark-4d38'], tensor_parallel: 2 })
+check(pair.startsWith('Sized on spark-26af and spark-4d38 (TP 2), against what the nodes'),
+  `two machines name both and the degree: ${pair}`)
+check(!sizedOnCaption({ ...LADDER.sized_on, nodes: ['a', 'b'], tensor_parallel: 1 }).includes('tensor-parallel'),
+  'a degree of 1 is not stated as a split')
+const none = sizedOnCaption({ ...LADDER.sized_on, nodes: [], allocatable_per_node: null })
+check(none === 'Sized on this cluster, against what the nodes can hand out right now.',
+  `no placement (the model did not resolve) names no machine: ${none}`)
+const fixed = sizedOnCaption({ ...LADDER.sized_on, budget_is_live: false, allocatable_per_node: null })
+check(fixed.includes('the idle-hardware ceiling (107.7 GiB per node) — there is no live memory reading'),
+  `a static budget says so and names the ceiling: ${fixed}`)
+check(sizedOnCaption({ ...LADDER.sized_on, budget_basis: 'host_memory', local_serving: false }).includes('nothing here can be served'),
+  'host memory with no host-pool runtime says nothing can be served')
+check(sizedOnCaption({ ...LADDER.sized_on, budget_basis: 'host_memory', local_serving: true }).includes('CPU runtime'),
+  'host memory with a host-pool runtime says the CPU runtime')
+// The model list's caption names machines through the same function.
+check(namedPlacement([], { tensor_parallel: 2 }, 'no machine') === 'no machine', 'an empty list says the caller\'s own word')
+check(namedPlacement(['a', 'b', 'c'], { tensor_parallel: 2 }, 'x') === 'a, b and c (TP 2)', 'three named, the degree stated')
+check(sizedOnCaption({ ...LADDER.sized_on, budget_is_live: undefined }).includes('idle-hardware ceiling'),
+  'a basis that does not say it is live is not described as live')
+// The planner pipelines over a slow or unmeasured link, and says so.
+const piped = sizedOnCaption({ ...LADDER.sized_on, nodes: ['spark-26af', 'spark-4d38'], tensor_parallel: 1, pipeline_parallel: 2 })
+check(piped.startsWith('Sized on spark-26af and spark-4d38 (PP 2), '), `a pipeline is named as one: ${piped}`)
+check(namedPlacement(['a', 'b', 'c', 'd'], { tensor_parallel: 2, pipeline_parallel: 2 }, 'x') === 'a, b, c and d (TP 2 · PP 2)',
+  'a hybrid split names both degrees, as the Verdict card spells them')
+check(!sizedOnCaption({ ...LADDER.sized_on, nodes: ['a', 'b'], tensor_parallel: 1 }).includes('PP'),
+  'a basis from a server without pipeline_parallel states no split it was not given')
 done()

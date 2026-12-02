@@ -27,8 +27,10 @@ from starlette.responses import JSONResponse, Response
 
 from backend.contracts import DEFAULT_GUARDRAIL
 from backend.models.fit.constants import KV_ELEM_BYTES
+from backend.models.planner import homogeneous_groups
 
 from . import errors, serialize
+from .plans import rank_plans, worst_link
 from .deps import GatewayContext
 
 log = logging.getLogger("gateway.capacity")
@@ -734,7 +736,8 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         load.
 
         ``on=`` names the machines to size against -- the same comma-separated
-        spelling the UI keeps in `?on=`. Absent, the coordinator's own host.
+        spelling the UI keeps in `?on=`. Absent, the planner's group of like
+        machines, split its way; ``sized_on`` names the placement.
         ``context=`` and ``concurrency=`` are optional, and absent means "the
         gate chooses", per variant row.
         """
@@ -1348,9 +1351,9 @@ def _variant_verdicts(
     # This ladder answers "which published variant of THIS model should I pull",
     # which is a question about the cluster the operator actually has -- a
     # two-Spark roster answered as one Spark reports refusals for variants the
-    # pair holds at TP=2. The degree still comes from `_plan_for`, i.e. from
-    # `valid_tp_degrees`, so a model that only splits one way is judged on one
-    # machine however many are enrolled.
+    # pair holds split. Which machines and which split come from the planner
+    # (`_ladder_placement`): one of the plans the Verdict card ranks, the
+    # widest, which the card itself recommends only when fewer will not do.
     allocatable = None
     if profiles and host_basis:
         allocatable = _host_budget(ctx, profiles)
@@ -1362,7 +1365,7 @@ def _variant_verdicts(
         except Exception:
             log.exception("live budget unavailable; falling back to the ceiling")
 
-    plan_for = _plan_for(ctx, profiles)
+    named = wanted_ids is not None
     basis = {
         # Filled in from the PLACEMENT below, once there is one. Empty until
         # then, and empty is the honest answer when the model could not be
@@ -1377,6 +1380,7 @@ def _variant_verdicts(
         "local_serving": bool(profiles)
         and (not host_basis or _serves_from_host_memory()),
         "tensor_parallel": 1,
+        "pipeline_parallel": 1,
         # The two denominators, so the caption can name the number the verdicts
         # were taken against instead of leaving the reader to assume it was the
         # nameplate. Filled in below against the PLACEMENT, not the candidate
@@ -1393,19 +1397,20 @@ def _variant_verdicts(
     # live budget (the one walk already IS the static one), or `host_basis`.
     static_verdicts: dict[str, Any] = {}
     if base_shape is not None and profiles:
-        # One placement for the whole ladder: every row is the same model at a
-        # different precision, and the legal degrees come from the head counts,
-        # which no quantization changes.
-        placement = (
-            plan_for(base_shape)
-            if plan_for is not None
-            else _single_ladder_plan([profiles[0].node_id])
-        )
+        # One placement for the whole ladder, so the rows can be read against
+        # each other -- and one the planner ranked, so the rows use its group
+        # and its split. The caption names it, because the card may pick fewer.
+        placement = _ladder_placement(
+            ctx, profiles, base_shape, allow_mixed_hardware=named, context=context,
+            concurrency=concurrency, kv_dtype=ctx.settings.default_kv_dtype,
+        ) or _single_ladder_plan([profiles[0].node_id])
+        plan_for = lambda _shape: placement  # noqa: E731 -- every row, one placement
         # The placement, not the candidate set. Somebody who ticks three
         # machines for a model that only splits two ways has two machines under
         # it, and reporting all three would restate the mismatch this parameter
         # exists to remove.
         basis["tensor_parallel"] = placement.tensor_parallel
+        basis["pipeline_parallel"] = placement.pipeline_parallel
         basis["nodes"] = list(placement.node_ids)
         basis["probed_node"] = placement.node_ids[0]
         placed = [p for p in profiles if p.node_id in set(placement.node_ids)]
@@ -1417,6 +1422,9 @@ def _variant_verdicts(
             ]
             if budgets:
                 basis["allocatable_per_node"] = min(budgets)
+            # Live only when every placed machine has a reading: a caption that
+            # calls a half-sampled placement "right now" overstates what is known.
+            basis["budget_is_live"] = bool(budgets) and len(budgets) == len(placed)
         if placed and not host_basis:
             basis["usable_per_node"] = min(
                 p.usable_memory(DEFAULT_GUARDRAIL) for p in placed
@@ -1728,6 +1736,52 @@ def _plan_for(ctx: GatewayContext, profiles: list):
         return probe_plan(node_ids, tp)
 
     return build
+
+
+def _ladder_placement(
+    ctx: GatewayContext,
+    profiles: list,
+    shape,
+    *,
+    allow_mixed_hardware: bool,
+    context: int,
+    concurrency: int,
+    kv_dtype: str,
+):
+    """The planner's placement, at its widest, for every row of the ladder.
+
+    Asks `plans.rank_plans` what `/api/plan` asks -- same link lookup, unlike
+    hardware pooled only when the operator named the set -- so the rows get
+    the planner's group (no 3090 paired with a Spark by default) and its split
+    (PP over a slow link, not a TP probe). The widest ranked plan is kept: a
+    variant the group holds only when split is judged split. None for one
+    machine; the old TP probe when the planner cannot answer.
+    """
+    if len(profiles) < 2:
+        return None
+    ordered = sorted(profiles, key=lambda p: p.node_id)
+    link = worst_link(ctx.deps.links, [p.node_id for p in ordered])
+    try:
+        ranked = rank_plans(
+            ctx.deps.planner, shape, ordered, link, "throughput", max(1, concurrency),
+            context_length=context, kv_dtype=kv_dtype,
+            allow_mixed_hardware=allow_mixed_hardware,
+        )
+    except Exception:
+        log.exception("planner could not place %s for the ladder", shape.model_id)
+        ranked = []
+    ranked = [p for p in ranked if getattr(p, "node_ids", None)]
+    if not ranked:
+        # The old TP probe, but over the planner's own grouping unless the
+        # operator pooled the set: probing the raw roster in coordinator-first
+        # order would pair a 3090 coordinator with a Spark.
+        if not allow_mixed_hardware:
+            group = set(homogeneous_groups(ordered)[0].node_ids)
+            profiles = [p for p in profiles if p.node_id in group]
+        probe = _plan_for(ctx, profiles)
+        return probe(shape) if probe is not None else None
+    widest = max(len(p.node_ids) for p in ranked)
+    return next(p for p in ranked if len(p.node_ids) == widest)
 
 
 def _serves_from_host_memory() -> bool:

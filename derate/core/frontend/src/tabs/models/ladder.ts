@@ -1,12 +1,13 @@
 /** The variant table's pure derivations, out here so they can be checked.
  *
- *  `QuantSection.tsx` is a component module: `rows.check.mjs` bundles plain TS
- *  and cannot reach into it. These two functions are where the table decides
- *  what a verdict LOOKS like, which is exactly the judgement that wants a
- *  verifier -- the wire is asserted elsewhere, and a green `tsc` says nothing
- *  about either of them.
+ *  `QuantSection.tsx` is a component module: `rows.check.mjs` and
+ *  `quantPicks.check.mjs` bundle plain TS and cannot reach into it. These
+ *  functions are where the table decides what a verdict LOOKS like, which is
+ *  exactly the judgement that wants a verifier -- the wire is asserted
+ *  elsewhere, and a green `tsc` says nothing about any of them.
  */
-import type { QuantVariant } from '../../api/types'
+import type { LadderBasis, QuantVariant } from '../../api/types'
+import { gbytes } from '../../format'
 
 export interface Lamp {
   signal: 'live' | 'warn' | 'fault' | 'idle'
@@ -78,4 +79,83 @@ export function decodeLabel(variant: QuantVariant): string {
   return variant.predicted_decode_tps != null && variant.fits === true
     ? `${variant.predicted_decode_tps.toFixed(0)} tok/s`
     : '—'
+}
+
+/** Degrees above one, in the planner's own abbreviations: "TP 2 · PP 2". The
+ *  Verdict card and the captions spell a split through this, so one plan reads
+ *  one way on the page. */
+export function degreeText(p: {
+  tensor_parallel: number
+  pipeline_parallel?: number
+  expert_parallel?: number
+  data_parallel?: number
+}): string {
+  return [
+    p.tensor_parallel > 1 ? `TP ${p.tensor_parallel}` : null,
+    (p.pipeline_parallel ?? 1) > 1 ? `PP ${p.pipeline_parallel}` : null,
+    (p.expert_parallel ?? 1) > 1 ? `EP ${p.expert_parallel}` : null,
+    (p.data_parallel ?? 1) > 1 ? `DP ${p.data_parallel}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** Machines named, never counted, with the split when above 1: two machines
+ *  sharded, two in a pipeline and two considered separately are different
+ *  answers over the same list. Shared by both captions on the Models tab (`machinesPhrase` and
+ *  `sizedOnCaption`), so they cannot drift into two phrasings. */
+export function namedPlacement(
+  nodes: string[],
+  split: { tensor_parallel: number; pipeline_parallel?: number },
+  empty: string,
+): string {
+  if (nodes.length === 0 || !nodes[0]) return empty
+  if (nodes.length === 1) return nodes[0]
+  const listed = `${nodes.slice(0, -1).join(', ')} and ${nodes[nodes.length - 1]}`
+  const degrees = degreeText(split)
+  return degrees ? `${listed} (${degrees})` : listed
+}
+
+/** What a set of verdicts was judged against, as a clause. One wording for
+ *  the model list's caption and the quantization ladder's, which state the
+ *  same four facts from two payloads. `perNode` is the binding figure, left
+ *  out rather than drawn as 0 when there is none. */
+export function budgetClause(b: {
+  hostMemory: boolean
+  localServing: boolean
+  live: boolean
+  oneNode: boolean
+  perNode?: number | null
+}): string {
+  const figure = b.perNode == null ? '' : ` (${gbytes(b.perNode)} GiB per node)`
+  if (b.hostMemory) {
+    return b.localServing
+      ? 'against host memory — no GPU was found, so these are sized for the CPU runtime'
+      : 'against host memory — no GPU was found, so nothing here can be served from it'
+  }
+  if (!b.live) return `against the idle-hardware ceiling${figure} — there is no live memory reading`
+  return `against what ${b.oneNode ? 'that node' : 'the nodes'} can hand out right now${figure}`
+}
+
+/** The sentence under the Quantization header: which machines, at what
+ *  degree and on which budget every row below was judged.
+ *
+ *  It existed until the Models tab redesign dropped it, and without it the
+ *  ladder's default -- the planner's group of like machines, split its way
+ *  across all of them -- was invisible. Ticking the same two Sparks the rows
+ *  were already sized on then changed nothing, and that read as the board
+ *  being ignored. The figure is the binding (smallest) one across the
+ *  placement, which is what the fit gate gates on. */
+export function sizedOnCaption(basis: LadderBasis): string {
+  const nodes = basis.nodes ?? []
+  // Absent is not live: a caption that assumes a reading claims one nobody took.
+  const live = basis.budget_is_live === true
+  const clause = budgetClause({
+    hostMemory: basis.budget_basis === 'host_memory',
+    localServing: basis.local_serving !== false,
+    live,
+    oneNode: nodes.length === 1,
+    perNode: live ? basis.allocatable_per_node : basis.usable_per_node,
+  })
+  return `Sized on ${namedPlacement(nodes, basis, 'this cluster')}, ${clause}.`
 }

@@ -43,6 +43,7 @@ from backend.contracts import (
     SpeculativeSpec,
     Verdict,
 )
+from backend.core.sigprobe import accepts_kwarg
 from backend.models.fit.capacity import (
     MAX_DERIVED_CONCURRENCY,
     concurrency_for,
@@ -59,6 +60,7 @@ from backend.models.planner import (
     Candidate,
     DEFAULT_KV_DTYPE,
     IllegalDegrees,
+    GateCharges,
     homogeneous_groups,
     pooling_note,
     valid_ep_degrees,
@@ -81,6 +83,7 @@ from . import errors, gpu_procs, livefit, serialize, states, ui_detail
 from .authz import audit_request, client_ip, is_loopback, request_context, stores_of
 from .body import BodyTooLarge, optional_json_object, payload_too_large, read_json_object
 from .loopback import LoopbackCallback
+from .plans import rank_plans, worst_link
 from backend.serving.providers.config import CHATGPT_REDIRECT_URI, SIGN_IN_ATTEMPT_TTL_S
 from .deps import GatewayContext
 
@@ -699,65 +702,6 @@ def _default_vllm_image() -> str:
     from backend.models.deploy.flags import runtime_spec
 
     return runtime_spec("vllm").default_image
-
-
-def _rank_plans(
-    planner,
-    shape,
-    nodes,
-    link,
-    target,
-    concurrency,
-    *,
-    context_length,
-    kv_dtype,
-    allow_mixed_hardware,
-    speculative_window=1,
-):
-    """The ranked plans, best first, from whichever surface this planner has.
-
-    `alternatives` is the planner's own extra API and is what `plan` calls
-    internally, so asking for the whole list costs nothing beyond the one call
-    that was already happening. A planner exposing only the frozen port still
-    works; it just cannot say what it ranked second.
-    """
-    kwargs = {"context_length": context_length, "kv_dtype": kv_dtype}
-    # Spread only when it would change an answer, on the same terms the launch
-    # path spreads `speculative`: absence is the contract for "one token per
-    # step", which is what every plan meant before the planner had heard of a
-    # draft window. A port that predates the field therefore keeps working
-    # untouched for every ordinary plan, and only a speculative request can
-    # meet one that cannot take it -- where it degrades rather than 500s.
-    if speculative_window > 1:
-        kwargs["speculative_window"] = speculative_window
-    alternatives = getattr(planner, "alternatives", None)
-    if callable(alternatives):
-        try:
-            return alternatives(
-                shape,
-                nodes,
-                link,
-                target,
-                concurrency,
-                allow_mixed_hardware=allow_mixed_hardware,
-                **kwargs,
-            )
-        except TypeError:
-            kwargs.pop("speculative_window", None)
-            return alternatives(
-                shape,
-                nodes,
-                link,
-                target,
-                concurrency,
-                allow_mixed_hardware=allow_mixed_hardware,
-                **kwargs,
-            )
-    try:
-        return [planner.plan(shape, nodes, link, target, concurrency, **kwargs)]
-    except TypeError:
-        # A port implementation that takes only the frozen five.
-        return [planner.plan(shape, nodes, link, target, concurrency)]
 
 
 def _placement_refusal(registry, runtime: str, node_id: str, profile) -> str | None:
@@ -1755,12 +1699,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             )
         nodes = runnable
 
-    link = None
-    if len(nodes) > 1:
-        try:
-            link = ctx.deps.links.worst_all_reduce([n.node_id for n in nodes])
-        except Exception:
-            log.exception("link lookup failed while planning")
+    link = worst_link(ctx.deps.links, [n.node_id for n in nodes])
 
     # The operator named the set, so the set is the request: plan across it
     # as given rather than narrowing to the strongest homogeneous group.
@@ -1768,9 +1707,21 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     # question, answered by the serve gate below -- a dry run starts
     # nothing, so it owes an honest answer about the set it was handed.
     pool = requested_nodes is not None
+    extra_replicated = (
+        int(engine_options.mm_processor_cache_gb * 2**30)
+        if engine_options.mm_processor_cache_gb
+        else 0
+    )
+    charges = GateCharges(
+        weight_bytes=weight_bytes,
+        speculative=speculative,
+        extra_replicated_bytes=extra_replicated,
+        chunk_tokens=engine_options.max_num_batched_tokens,
+    )
+    window = getattr(speculative, "num_speculative_tokens", 0) + 1 if speculative else 1
     ranked = await asyncio.to_thread(
         partial(
-            _rank_plans,
+            rank_plans,
             ctx.deps.planner,
             shape,
             nodes,
@@ -1788,11 +1739,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             # byte of them crosses the wire. The fit gate has charged them
             # since speculation landed; the planner costed every plan as if a
             # single token crossed until 2026-09-11.
-            speculative_window=(
-                getattr(speculative, "num_speculative_tokens", 0) + 1
-                if speculative is not None
-                else 1
-            ),
+            speculative_window=window,
+            memory=charges,
         )
     )
     recommended = ranked[0]
@@ -1824,6 +1772,13 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
                     concurrency or 1,
                     context_length=context_length,
                     kv_dtype=kv_dtype,
+                    # Probed like `rank_plans`: a `plan_for` older than
+                    # either keyword degrades rather than 500s.
+                    **{
+                        k: v
+                        for k, v in (("speculative_window", window), ("memory", charges))
+                        if accepts_kwarg(plan_for, k)
+                    },
                     **requested_degrees,
                 )
             )
@@ -1922,11 +1877,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         native_window=native_window,
         speculative=speculative,
         chunk_tokens=engine_options.max_num_batched_tokens,
-        extra_replicated_bytes=(
-            int(engine_options.mm_processor_cache_gb * 2**30)
-            if engine_options.mm_processor_cache_gb
-            else 0
-        ),
+        extra_replicated_bytes=extra_replicated,
     )
 
     fit, fit_live, unavailable = await asyncio.to_thread(

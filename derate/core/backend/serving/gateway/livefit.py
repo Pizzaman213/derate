@@ -22,12 +22,12 @@ Two rules run through everything here:
 
 from __future__ import annotations
 
-import inspect
 import logging
 from collections.abc import Mapping
 from typing import Any
 
 from backend.contracts import FitRequest, FitResult, NodeProfile, Verdict
+from backend.core.sigprobe import accepts_kwarg
 
 log = logging.getLogger("gateway.livefit")
 
@@ -49,16 +49,7 @@ def _accepts_allocatable(check: Any) -> bool:
     turning a real bug into a silent fallback to the budget we are trying to
     stop trusting.
     """
-    try:
-        sig = inspect.signature(check)
-    except (TypeError, ValueError):  # builtins, C callables, exotic proxies
-        return False
-    for param in sig.parameters.values():
-        if param.name == "allocatable":
-            return True
-        if param.kind is inspect.Parameter.VAR_KEYWORD:
-            return True
-    return False
+    return accepts_kwarg(check, "allocatable")
 
 
 def allocatable_map(

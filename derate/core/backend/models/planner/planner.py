@@ -41,7 +41,7 @@ from .constants import (
     MIN_NODES_FOR_CROSS_NODE_EP,
     PIPELINE_INFLIGHT_PER_STAGE,
 )
-from .fit_bridge import FitHelpers, default_fit_helpers
+from .fit_bridge import FitHelpers, GateCharges, default_fit_helpers
 from .legality import (
     Candidate,
     IllegalDegrees,
@@ -341,6 +341,7 @@ class Planner:
         kv_dtype: str = DEFAULT_KV_DTYPE,
         speculative_window: int = 1,
         allow_mixed_hardware: bool = False,
+        memory: GateCharges | None = None,
     ) -> ParallelismPlan:
         """The recommended plan.
 
@@ -360,6 +361,7 @@ class Planner:
             kv_dtype=kv_dtype,
             speculative_window=speculative_window,
             allow_mixed_hardware=allow_mixed_hardware,
+            memory=memory,
         )
         return ranked[0]
 
@@ -380,6 +382,7 @@ class Planner:
         kv_dtype: str = DEFAULT_KV_DTYPE,
         speculative_window: int = 1,
         allow_mixed_hardware: bool = False,
+        memory: GateCharges | None = None,
     ) -> list[ParallelismPlan]:
         """Every legal plan, ranked, best first.
 
@@ -400,6 +403,7 @@ class Planner:
             kv_dtype,
             allow_mixed_hardware=allow_mixed_hardware,
             speculative_window=speculative_window,
+            memory=memory,
         )
         return self._render(self._score(facts), facts)
 
@@ -461,6 +465,7 @@ class Planner:
         context_length: int | None = None,
         kv_dtype: str = DEFAULT_KV_DTYPE,
         speculative_window: int = 1,
+        memory: GateCharges | None = None,
     ) -> ParallelismPlan:
         """The plan for degrees an operator chose, with the planner's own words.
 
@@ -501,6 +506,7 @@ class Planner:
             kv_dtype,
             allow_mixed_hardware=True,
             speculative_window=speculative_window,
+            memory=memory,
         )
         scored = self._score(facts)
 
@@ -574,6 +580,7 @@ class Planner:
         kv_dtype: str,
         allow_mixed_hardware: bool = False,
         speculative_window: int = 1,
+        memory: GateCharges | None = None,
     ) -> _Facts:
         # `groups` stays the real partition either way, so the pooling warning
         # can name the odd nodes exactly as the exclusion note would have.
@@ -581,8 +588,12 @@ class Planner:
         pooled = allow_mixed_hardware and len(nodes) > 0
         group = pooled_group(nodes) if pooled else groups[0]
         context = context_length or DEFAULT_PLAN_CONTEXT
+        # Counted on what the gate charges -- measured weights (124 vs ~47 GiB
+        # by formula for a mixed-precision nvfp4 repo), a draft head, the
+        # processor cache -- so the plan and the verdict agree on node count.
         min_nodes = self._fit.min_nodes_required(
-            shape, group.exemplar, context, max(1, concurrency), kv_dtype=kv_dtype
+            shape, group.exemplar, context, max(1, concurrency), kv_dtype=kv_dtype,
+            **(memory.kwargs() if memory is not None else {}),
         )
         return _Facts(
             shape=shape,

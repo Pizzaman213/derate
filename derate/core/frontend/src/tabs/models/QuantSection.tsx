@@ -3,7 +3,7 @@ import type { QuantVariant } from '../../api/types'
 import { Lamp } from '../../components/Lamp'
 import { Verbatim } from '../../components/Verbatim'
 import { servesOnCluster } from '../../state/runtime'
-import { fitLamp } from './ladder'
+import { fitLamp, sizedOnCaption } from './ladder'
 import { partitionForRuntime, variantKey } from './ollamaTarget'
 import { OwnerMark } from './OwnerMark'
 import { ownerOf } from './owner'
@@ -120,6 +120,14 @@ export function QuantSection({ s }: { s: ModelSession }) {
           </span>
         ) : null}
       </div>
+
+      {/* What every Fit label below is ABOUT. With nothing ticked the rows are
+          sized on the planner's group of like machines, so ticking those changes
+          nothing -- and without this line that read as the board being
+          ignored. Off-cluster the rows are not judged here at all. */}
+      {onCluster && ladder.sized_on ? (
+        <p className="unit mdl-weights-note">{sizedOnCaption(ladder.sized_on)}</p>
+      ) : null}
 
       <div className="mdl-tiers" role="tablist" aria-label="Precision">
         <button

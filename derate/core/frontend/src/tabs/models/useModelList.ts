@@ -13,6 +13,7 @@ import { useBackend } from '../../state/backend'
 import { useRouter } from '../../state/router'
 import { usePlacement } from '../../state/placement'
 import type { CapacityReport, ModelSearchResponse } from '../../api/types'
+import { namedPlacement } from './ladder'
 import { pullableProviders } from './pullTargets'
 import { parseQuery, rowPasses } from './query'
 import {
@@ -120,12 +121,11 @@ const HUB_ORDER: Band[] = ['fits', 'degraded', 'notnow', 'wont']
  *  machines sharded and two machines considered separately are different
  *  answers with the same node list. */
 export function machinesPhrase(report: CapacityReport): string {
-  const nodes = report.nodes ?? []
-  const tp = Math.max(...(report.tensor_parallel ?? [1]), 1)
-  if (nodes.length === 0 || !nodes[0]) return 'no machine'
-  if (nodes.length === 1) return nodes[0]
-  const listed = `${nodes.slice(0, -1).join(', ')} and ${nodes[nodes.length - 1]}`
-  return tp > 1 ? `${listed}, tensor-parallel ${tp}` : listed
+  return namedPlacement(
+    report.nodes ?? [],
+    { tensor_parallel: Math.max(...(report.tensor_parallel ?? [1]), 1) },
+    'no machine',
+  )
 }
 
 /** Models: what you could run here, and what each quantization of it costs.

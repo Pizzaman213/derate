@@ -35,6 +35,7 @@ from .legality import (
     valid_pp_degrees,
     valid_tp_degrees,
 )
+from .fit_bridge import GateCharges
 from .planner import Planner
 from .stub import StubPlanner
 from .topology import (
@@ -62,6 +63,7 @@ __all__ = [
     "MIN_NODES_FOR_CROSS_NODE_EP",
     "NodeGroup",
     "PIPELINE_INFLIGHT_PER_STAGE",
+    "GateCharges",
     "Planner",
     "StubPlanner",
     "enumerate_candidates",

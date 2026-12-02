@@ -652,15 +652,15 @@ export function useModelSession(p: {
   // A ticked machine can leave the cluster. Drop it rather than planning
   // against a name nothing answers to. The `every` short-circuit is not an
   // optimisation: without it this writes a fresh array on every 5s cluster
-  // poll, which refires the plan effect, forever.
+  // poll, which refires the plan effect, forever. Not before `cluster` loads: `?on=` died on reload.
   const nodes = useMemo(() => cluster?.nodes ?? [], [cluster])
   useEffect(() => {
-    if (nodeIds == null) return
+    if (nodeIds == null || cluster == null) return
     const live = new Set(nodes.map((n) => n.profile.node_id))
     if (nodeIds.every((nid) => live.has(nid))) return
     const kept = nodeIds.filter((nid) => live.has(nid))
     setNodeIds(kept.length ? kept : null)
-  }, [nodes, nodeIds, setNodeIds])
+  }, [cluster, nodes, nodeIds, setNodeIds])
 
   const repoId = variant?.repo_id ?? modelId
   const board = useMemo(

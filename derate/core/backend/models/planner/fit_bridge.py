@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Protocol
+from dataclasses import dataclass
+from typing import Any, Protocol
 
 from backend.contracts import (
     COMM_BUFFER_BYTES,
@@ -33,6 +34,7 @@ from backend.contracts import (
     FRAMEWORK_OVERHEAD,
     ModelShape,
     NodeProfile,
+    SpeculativeSpec,
 )
 
 from .constants import DEFAULT_KV_DTYPE, MAX_NODES_CONSIDERED
@@ -54,6 +56,38 @@ _KV_ELEM_BYTES: dict[str, float] = {
 _ACTIVATION_CHUNK_TOKENS = 2048
 
 
+@dataclass(frozen=True)
+class GateCharges:
+    """What the fit gate charges beyond the shape, handed to the node count.
+
+    One object rather than one more keyword per fact on four planner entry
+    points and two gateway call paths: the measured weights, a draft head's
+    weights and cache, the multimodal processor cache and the prefill chunk.
+    Each was charged by the gate and not by `min_nodes_required`, so the plan
+    could stay on one node while the gate refused for want of a second. Every
+    field is a `FitRequest` field of the same name, and a test holds them to
+    it: a charge the gate gains has to be offered to the node count too.
+    """
+
+    weight_bytes: int | None = None
+    speculative: SpeculativeSpec | None = None
+    extra_replicated_bytes: int = 0
+    chunk_tokens: int | None = None
+
+    def kwargs(self) -> dict[str, Any]:
+        """The keywords `min_nodes_required` takes, only the ones that are set."""
+        out: dict[str, Any] = {}
+        if self.weight_bytes:
+            out["weight_bytes"] = int(self.weight_bytes)
+        if self.speculative is not None:
+            out["speculative"] = self.speculative
+        if self.extra_replicated_bytes:
+            out["extra_replicated_bytes"] = int(self.extra_replicated_bytes)
+        if self.chunk_tokens:
+            out["chunk_tokens"] = int(self.chunk_tokens)
+        return out
+
+
 class FitHelpers(Protocol):
     """The slice of `backend.models.fit` the planner depends on."""
 
@@ -64,6 +98,11 @@ class FitHelpers(Protocol):
         context: int,
         max_seqs: int,
         kv_dtype: str = DEFAULT_KV_DTYPE,
+        weight_bytes: int | None = None,
+        *,
+        speculative: SpeculativeSpec | None = None,
+        extra_replicated_bytes: int = 0,
+        chunk_tokens: int | None = None,
     ) -> int: ...
 
     def kv_bytes_per_token(self, shape: ModelShape, kv_dtype: str) -> float: ...
@@ -133,10 +172,12 @@ def kv_total_bytes(
     return per_layer_per_token * shape.num_layers * context * batch
 
 
-def activation_bytes(shape: ModelShape, batch: int) -> float:
+def activation_bytes(
+    shape: ModelShape, batch: int, chunk_tokens: int | None = None
+) -> float:
     """Logits buffer plus compute scratch. Replicated on every node."""
     logits = shape.vocab_size * batch * 4
-    scratch = _ACTIVATION_CHUNK_TOKENS * shape.hidden_size * 4 * 6
+    scratch = (chunk_tokens or _ACTIVATION_CHUNK_TOKENS) * shape.hidden_size * 4 * 6
     return logits + scratch
 
 
@@ -146,8 +187,21 @@ def min_nodes_required(
     context: int,
     max_seqs: int,
     kv_dtype: str = DEFAULT_KV_DTYPE,
+    weight_bytes: int | None = None,
+    *,
+    speculative: SpeculativeSpec | None = None,
+    extra_replicated_bytes: int = 0,
+    chunk_tokens: int | None = None,
 ) -> int:
     """Fewest nodes of this profile that can hold the model at this workload.
+
+    ``weight_bytes`` is the resolver's measured on-disk total. Unlike the
+    calculator, which prefers any positive measured figure, this fallback takes
+    the larger of the two: it is a floor, and a measured figure below the
+    formula would make it optimistic. The other keywords are the rest of what
+    the gate charges, on the busiest-rank rule below: a draft head's weights
+    whole on one rank, its drafted positions and own cache with the KV, the
+    processor cache replicated, and ``chunk_tokens`` sizing the scratch.
 
     Walks the node count upward and charges the same budget the fit calculator
     charges, with one deliberate simplification: rather than searching TP and PP
@@ -171,6 +225,8 @@ def min_nodes_required(
     vision = min(max(0, shape.vision_params), shape.total_params)
     weights = (shape.total_params - vision) * shape.bytes_per_param()
     replicated = vision * shape.bytes_per_param()
+    if weight_bytes and weight_bytes > weights + replicated:
+        weights = float(weight_bytes) - replicated
     # Routed experts are deliberately NOT divided by an expert-parallel degree
     # here, though the real calculator now divides them. This function has no
     # plan -- it is searching for a node COUNT -- and its whole promise is that
@@ -178,7 +234,16 @@ def min_nodes_required(
     # Dividing experts would make it optimistic, which is the one direction a
     # floor may not move.
     kv = kv_total_bytes(shape, kv_dtype, context, max_seqs)
-    activations = activation_bytes(shape, max_seqs)
+    replicated += max(0, int(extra_replicated_bytes))
+    # The draft, as `fit.calculator.speculative_{weight,kv}_bytes_per_rank`
+    # charge it but whole on one rank: this module may not import that one.
+    draft = 0.0
+    if speculative is not None:
+        draft = float(max(0, speculative.draft_bytes))
+        k = max(0, int(speculative.num_speculative_tokens))
+        ratio = max(0.0, float(speculative.draft_kv_ratio or 0.0))
+        kv += kv_bytes_per_token(shape, kv_dtype) * k * max_seqs + kv * ratio
+    activations = activation_bytes(shape, max_seqs, chunk_tokens)
     layers = max(1, shape.num_layers)
 
     for n in range(1, MAX_NODES_CONSIDERED + 1):
@@ -199,6 +264,7 @@ def min_nodes_required(
             (weights + kv) * stage_fraction
             + activations
             + replicated
+            + draft
             + comm
             + FRAMEWORK_OVERHEAD
         )

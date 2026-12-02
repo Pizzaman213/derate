@@ -12,28 +12,12 @@ import { partitionForRuntime } from './ollamaTarget'
 import { isUnslothDynamic } from './quantPicks'
 import { TERMINAL } from './rows'
 import type { ModelSession } from './useModelSession'
+import { degreeText } from './ladder'
 import { gib, planWord } from './verdictView'
 
 /** One decimal below ten, none above: "4.2" and "41", never "41.3". */
 function rate(n: number): string {
   return n < 10 ? n.toFixed(1) : n.toFixed(0)
-}
-
-/** Degrees above one, in the planner's own abbreviations. */
-function degreeText(p: {
-  tensor_parallel: number
-  pipeline_parallel: number
-  expert_parallel: number
-  data_parallel?: number
-}): string {
-  return [
-    p.tensor_parallel > 1 ? `TP ${p.tensor_parallel}` : null,
-    p.pipeline_parallel > 1 ? `PP ${p.pipeline_parallel}` : null,
-    p.expert_parallel > 1 ? `EP ${p.expert_parallel}` : null,
-    (p.data_parallel ?? 1) > 1 ? `DP ${p.data_parallel}` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
 }
 
 /** Which running deployments the "stop X" fixes offer first. */

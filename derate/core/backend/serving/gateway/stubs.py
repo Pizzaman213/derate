@@ -169,6 +169,8 @@ class StubPlanner:
         *,
         context_length: int | None = None,
         kv_dtype: str | None = None,
+        speculative_window: int = 1,
+        memory: object | None = None,
     ) -> ParallelismPlan:
         # context_length/kv_dtype are the real PlannerPort's keyword-only
         # extras (00-architecture.md 4.7); this fixed-shape stub has no use
