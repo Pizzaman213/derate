@@ -20,8 +20,14 @@
 //      that is what a percentage means, and a rate starts at zero because the
 //      ratio between two moments is what a rate chart is read for.
 //
-//   3. THE MEMO KEY NOTICES. `seriesKey` is a heuristic -- it is allowed to be
-//      -- but the cases it must catch are written down rather than assumed.
+//   3. A LONE SAMPLE IS VISIBLE. A hole lifts the pen, so a reading with no
+//      neighbour has no line to draw -- and the trace hides its points -- so
+//      an hourly 30-day window with a dozen scattered hours of traffic drew
+//      an empty box under a readout that said 847 ms. `dotted` names the
+//      points that need a dot: every run too narrow to see as a line.
+//
+//   4. THE MEMO KEY NOTICES. `seriesKey` hashes every value, and the cases it
+//      must catch are written down rather than assumed.
 //
 // chart.ts is bundled with the esbuild inside vite rather than imported
 // directly, for the same reason router.check.mjs does it: node's ESM resolver
@@ -45,7 +51,7 @@ await bundleWithEsbuild({
   logLevel: 'warning',
 })
 
-const { align, bounds, gapAt, gapSpans, kindFor, seriesKey, yRange } = await import(
+const { DOT_PX, MIN_RUN_PX, align, bounds, dotted, gapAt, gapSpans, kindFor, seriesKey, yRange } = await import(
   pathToFileURL(bundle).href
 )
 
@@ -236,12 +242,21 @@ check('a hole includes its own edges', gapAt(spans, 20).reason, 'agent restarted
 
 // ── 6. The memo key notices what it must ─────────────────────────────────────
 //
-// `seriesKey` is a heuristic and says so in its own comment. These are the
-// cases it is not allowed to miss: the live ring appending, the ring trimming
-// its far end, and a history refetch replacing the window outright.
+// These are the cases it is not allowed to miss: the live ring appending, the
+// ring trimming its far end, a history refetch replacing the window outright,
+// and a bucket in the MIDDLE filling in -- which the usage poll does, and which
+// the old ends-only key drew as a new axis maximum over the old trace.
 
 const base = [p(1, 10), p(2, 20), p(3, 30)]
 checkThat('an appended sample changes the key', seriesKey(base) !== seriesKey([...base, p(4, 40)]))
+checkThat(
+  'a value changed in the middle of an otherwise identical window changes the key',
+  seriesKey(base) !== seriesKey([p(1, 10), p(2, 100), p(3, 30)]),
+)
+checkThat(
+  'a middle hole filling in changes the key',
+  seriesKey([p(1, 10), p(2, null), p(3, 30)]) !== seriesKey([p(1, 10), p(2, 0), p(3, 30)]),
+)
 checkThat('a trimmed head changes the key', seriesKey(base) !== seriesKey(base.slice(1)))
 checkThat(
   'the newest value changing changes the key',
@@ -261,10 +276,59 @@ checkThat(
 )
 check('an empty series has a key rather than throwing', seriesKey([]), '0')
 
+// ── dotted: what a line cannot show ──────────────────────────────────────────
+// 1 px per unit of x unless a case says otherwise, so a run's pixel width is
+// simply the distance between its first and last x.
+const xs = (n) => Array.from({ length: n }, (_, i) => i)
+check(
+  'an isolated sample is dotted -- it has no neighbour to draw a line to',
+  dotted(xs(5), [null, null, 7, null, null], 1),
+  [2],
+)
+check(
+  'samples at both edges with holes beside them are dotted',
+  dotted(xs(4), [1, null, null, 2], 1),
+  [0, 3],
+)
+check(
+  'a run narrower than the threshold is dotted whole: 721 hourly buckets in 205 px is 0.3 px a bucket',
+  dotted([0, 3600, 7200, 10800], [null, 5, 6, null], 205 / (720 * 3600)),
+  [1, 2],
+)
+check('a run wide enough to read as a line gets no dots', dotted(xs(6), [null, 1, 2, 3, 4, null], 3), [])
+checkThat(
+  'a run just past the threshold is never thinner than a dot: the threshold IS the dot',
+  MIN_RUN_PX === DOT_PX,
+)
+// On a count chart 0 is the floor the line already draws, not a reading to
+// point at. Dotting it put marks on empty hours sitting between unpriced ones.
+check(
+  'with skipZero a lone 0 is not dotted, a lone reading still is',
+  dotted(xs(5), [0, null, 4, null, 0], 1, MIN_RUN_PX, true),
+  [2],
+)
+check(
+  'without skipZero a lone 0 is a reading like any other (0% acceptance in one hour)',
+  dotted(xs(3), [null, 0, null], 1),
+  [1],
+)
+check('a fully populated series gets no dots', dotted(xs(4), [1, 2, 3, 4], 10), [])
+check('an all-null series has nothing to dot', dotted(xs(3), [null, null, null], 1), [])
+check('an empty series has nothing to dot', dotted([], [], 1), [])
+check(
+  'a short run and a long run in one series: only the short one is dotted',
+  dotted(xs(9), [1, 2, null, 3, null, 4, 5, 6, 7], 6),
+  [3],
+)
+checkThat(
+  'a zero or non-finite scale (one timestamp, no width yet) dots every sample rather than none',
+  JSON.stringify(dotted([5], [9], Infinity)) === '[0]' && JSON.stringify(dotted([5, 5], [1, 2], 0)) === '[0,1]',
+)
+
 rmSync(out, { recursive: true, force: true })
 
 if (failures) {
   console.error(`\n${failures} check(s) failed.`)
   process.exit(1)
 }
-console.log('chart: alignment, axis ranges, gap geometry and memo keys all check out.')
+console.log('chart: alignment, axis ranges, gap geometry, lone-sample dots and memo keys all check out.')

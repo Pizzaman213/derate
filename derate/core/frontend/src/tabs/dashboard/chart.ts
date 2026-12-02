@@ -158,7 +158,7 @@ export function yRange(kind: YKind, b: Bounds | null): Range {
  *  a marker hard against the frame reads as "the data stops here", which is
  *  the claim `truncated` makes and this one does not. */
 export function gapSpans(
-  env: HistoryEnvelope | null | undefined,
+  env: Pick<HistoryEnvelope, 'gaps'> | null | undefined,
   x0: number,
   x1: number,
 ): GapSpan[] {
@@ -183,6 +183,64 @@ export function gapAt(spans: GapSpan[], t: number): GapSpan | null {
   return null
 }
 
+/** A lone sample's dot, in CSS px: the chart pack's isolated point is r=3. */
+export const DOT_PX = 6
+
+/** The narrowest run, in CSS pixels, that is left to the line. The same as a
+ *  dot on purpose: a run just past a smaller threshold was drawn as a 1.5 px
+ *  dash, less visible than the single hour beside it that got a dot. */
+export const MIN_RUN_PX = DOT_PX
+
+/** Which samples need a dot because a line cannot show them.
+ *
+ *  A null lifts the pen, which is the rule, and the trace hides its points so
+ *  a dense series is a line rather than a string of beads. Taken together, a
+ *  sample with no neighbour drew NOTHING: there is no line to draw from it and
+ *  its point was off. A run of two or three is no better once a window is
+ *  wide: 721 hourly buckets in a 205 px plot is 0.3 px a bucket, so a three-
+ *  hour burst of traffic was a line a third of a pixel long. That is how a
+ *  usage chart came to say 847 ms in its readout above an empty box.
+ *
+ *  So every sample in a run (a stretch with no nulls) narrower than `minPx`
+ *  is dotted, and the rest are left to the line. An isolated sample is the
+ *  zero-width case -- the same rule the chart pack draws by
+ *  (`.omp/charts/types/_shared/TrendA.ts::isolated`). A hole is still a hole:
+ *  nothing here joins across one.
+ *
+ *  `pxPerUnit` is pixels per unit of x. A scale that is zero or not finite
+ *  (one timestamp, or no width measured yet) counts every run as zero wide,
+ *  which dots every sample rather than hiding them.
+ *
+ *  `skipZero` is for a count, where 0 is the floor the line already draws
+ *  rather than a reading: dotting it marks empty hours -- the ones between
+ *  unpriced hours on a cost chart, say -- as if something happened in them.
+ *  Off by default, because elsewhere a lone 0 (0% acceptance) is a reading. */
+export function dotted(
+  xs: ArrayLike<number>,
+  ys: ArrayLike<number | null | undefined>,
+  pxPerUnit: number,
+  minPx: number = MIN_RUN_PX,
+  skipZero = false,
+): number[] {
+  const out: number[] = []
+  const n = Math.min(xs.length, ys.length)
+  let i = 0
+  while (i < n) {
+    if (real(ys[i]) == null) {
+      i += 1
+      continue
+    }
+    let j = i
+    while (j + 1 < n && real(ys[j + 1]) != null) j += 1
+    const width = (xs[j]! - xs[i]!) * pxPerUnit
+    if (!(Number.isFinite(width) && width >= minPx)) {
+      for (let k = i; k <= j; k += 1) if (!(skipZero && ys[k] === 0)) out.push(k)
+    }
+    i = j + 1
+  }
+  return out
+}
+
 /** A cheap content signature for a series, used as a memo key.
  *
  *  The arrays here are rebuilt on every render -- `nodeSeries` and `depSeries`
@@ -190,16 +248,23 @@ export function gapAt(spans: GapSpan[], t: number): GapSpan | null {
  *  whether the DATA moved. Realigning on identity would rebuild the columns
  *  and push a full canvas redraw on every mouse move across the crosshair.
  *
- *  What it assumes, and why that holds here: a series either grows at the end
- *  (the live ring appends and trims by time) or is replaced wholesale (a
- *  history refetch returns a new window). It does NOT detect a value edited in
- *  the middle of an otherwise identical window, because nothing in this
- *  product does that -- the archive is append-only and the ring is a queue.
+ *  Every value goes into the key (FNV-1a over its text), not just the two
+ *  ends. Reading only the ends assumed a window only ever grows at the end or
+ *  is replaced wholesale, and the usage poll breaks that: a closed bucket in
+ *  the middle fills in or changes once its rollup lands, the y range moved to
+ *  the new maximum, and the old trace was drawn under it. A few hundred values
+ *  hashed per render is far cheaper than the canvas redraw a stale key avoids.
  *  `chart.check.mjs` pins the cases that must change the key. */
 export function seriesKey(points: TelemetryPoint[]): string {
   const n = points.length
   if (n === 0) return '0'
-  const first = points[0]!
-  const last = points[n - 1]!
-  return `${n}:${first.t}:${first.v ?? 'x'}:${last.t}:${last.v ?? 'x'}`
+  let h = 0x811c9dc5
+  for (const p of points) {
+    const s = `${p.t}=${p.v ?? 'x'};`
+    for (let i = 0; i < s.length; i += 1) {
+      h ^= s.charCodeAt(i)
+      h = Math.imul(h, 0x01000193)
+    }
+  }
+  return `${n}:${points[0]!.t}:${points[n - 1]!.t}:${(h >>> 0).toString(36)}`
 }

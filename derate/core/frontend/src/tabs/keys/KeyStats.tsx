@@ -28,8 +28,10 @@ const DIMS: { dim: string; title: string }[] = [
 
 /** Thirty days (by default) of one key's traffic off the telemetry archive:
  *  the charts, why any measure is absent, three breakdowns, and the raw
- *  requests with a CSV of them. Every chart is `dashboard/Chart.tsx`, so a
- *  bucket nothing reported is a hole in the line rather than a zero. */
+ *  requests with a CSV of them. Every chart is `dashboard/Chart.tsx`. An hour
+ *  with no requests is 0 on the count charts and a hole on the per-request
+ *  ones (latency, rates), and a measure a request did not report is a hole on
+ *  both -- see `rows.ts::series`. */
 export function KeyStats({ keyId }: { keyId: string }) {
   const [win, setWin] = useState<StatsWindow>('30d')
   const start = `-${win}`
@@ -65,14 +67,19 @@ export function KeyStats({ keyId }: { keyId: string }) {
 /** One ungrouped `GET /api/usage` answer as charts, chips and error classes. */
 function UsageCharts({ result }: { result: UsageResult }) {
   const rows = result.rows
-  const s = (pick: (b: UsageBucket) => number | null | undefined) =>
+  // A measure OF the requests (latency, a rate): an hour with none is a gap.
+  const perRequest = (pick: (b: UsageBucket) => number | null | undefined) =>
     series(rows, pick, result.from, result.to, result.bucket)
+  // A count: an hour nobody called is 0, not unknown -- unless the archive
+  // recorded a hole there, which `series` keeps a hole.
+  const counted = (pick: (b: UsageBucket) => number | null | undefined) =>
+    series(rows, pick, result.from, result.to, result.bucket, { empty: 0, gaps: result.gaps })
   const pct = (pick: (b: UsageBucket) => number | null) =>
-    s((b) => {
+    perRequest((b) => {
       const v = pick(b)
       return v == null ? null : v * 100
     })
-  const requests = s((b) => b.requests)
+  const requests = counted((b) => b.requests)
   const note = `${requests.length} × ${result.bucket}`
   const chips = fieldChips(rows)
   const classes = errorClasses(rows)
@@ -89,37 +96,37 @@ function UsageCharts({ result }: { result: UsageResult }) {
         </div>
       ) : null}
       <ChartGrid>
-        <Chart title="Requests" unit="reqs" points={requests} note={note} />
-        <Chart title="Errors" unit="reqs" points={s((b) => b.failed)} note={note} />
-        <Chart title="Tokens in" unit="tok" points={s((b) => b.tokens_in)} note={note} />
-        <Chart title="Tokens out" unit="tok" points={s((b) => b.tokens_out)} note={note} />
-        <Chart title="Cost" unit="$" decimals={4} points={s((b) => b.cost_usd)} note={note} />
+        <Chart baseline title="Requests" unit="reqs" points={requests} note={note} envelope={result} />
+        <Chart baseline title="Errors" unit="reqs" points={counted((b) => b.failed)} note={note} envelope={result} />
+        <Chart baseline title="Tokens in" unit="tok" points={counted((b) => b.tokens_in)} note={note} envelope={result} />
+        <Chart baseline title="Tokens out" unit="tok" points={counted((b) => b.tokens_out)} note={note} envelope={result} />
+        <Chart baseline title="Cost" unit="$" decimals={4} points={counted((b) => b.cost_usd)} note={note} envelope={result} />
         <Chart
           title="Time to first token"
           unit="ms"
-          points={s(pctOf((b) => b.ttft_ms, 'p50'))}
-          band={s(pctOf((b) => b.ttft_ms, 'p95'))}
+          points={perRequest(pctOf((b) => b.ttft_ms, 'p50'))}
+          band={perRequest(pctOf((b) => b.ttft_ms, 'p95'))}
           lowLabel="p50"
           bandLabel="p95"
-          note={note}
+          note={note} envelope={result}
         />
         <Chart
           title="Latency"
           unit="ms"
-          points={s(pctOf((b) => b.latency_ms, 'p50'))}
-          band={s(pctOf((b) => b.latency_ms, 'p95'))}
+          points={perRequest(pctOf((b) => b.latency_ms, 'p50'))}
+          band={perRequest(pctOf((b) => b.latency_ms, 'p95'))}
           lowLabel="p50"
           bandLabel="p95"
-          note={note}
+          note={note} envelope={result}
         />
-        <Chart title="Tokens/s (p50)" unit="tok/s" decimals={1} points={s(pctOf((b) => b.tokens_per_s, 'p50'))} note={note} />
-        <Chart title="Cache hit rate" unit="%" decimals={1} points={pct((b) => b.cache_hit_rate)} note={note} />
+        <Chart title="Tokens/s (p50)" unit="tok/s" decimals={1} points={perRequest(pctOf((b) => b.tokens_per_s, 'p50'))} note={note} envelope={result} />
+        <Chart title="Cache hit rate" unit="%" decimals={1} points={pct((b) => b.cache_hit_rate)} note={note} envelope={result} />
         <Chart
           title="Spec-decode acceptance"
           unit="%"
           decimals={1}
           points={pct((b) => b.spec_acceptance_rate)}
-          note={note}
+          note={note} envelope={result}
         />
       </ChartGrid>
       <h4 className="label" style={{ marginTop: 'var(--space-12)' }}>

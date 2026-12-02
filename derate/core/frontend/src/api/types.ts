@@ -3304,7 +3304,7 @@ export interface UsageResult {
   to: number
   resolution: string
   durable: boolean
-  gaps: unknown[]
+  gaps: HistoryGap[]
   bucket: string
   group_by: string[]
   rows: UsageBucket[]

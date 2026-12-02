@@ -14,8 +14,10 @@ import 'uplot/dist/uPlot.min.css'
 import type { HistoryEnvelope } from '../../api/types'
 import type { TelemetryPoint } from '../../state/useTelemetry'
 import {
+  DOT_PX,
   align,
   bounds,
+  dotted,
   gapAt,
   gapSpans,
   kindFor,
@@ -37,9 +39,12 @@ import { readChartTheme, subscribeChartTheme, type ChartTheme } from './chartThe
 // cursor. uPlot is 45 KB of canvas that does all three, and -- the reason it
 // is the right library and Recharts is not -- its `spanGaps` defaults to
 // FALSE. A null lifts the pen without being asked, which is the one property
-// this codebase cannot trade away. Nothing about the box changed: the title
-// row, the value, the min/note/max axis line are the same markup, styled by
-// the same `.chart` rules.
+// this codebase cannot trade away. Its corollary is that a sample with a hole
+// on both sides has no line to be part of, so the trace dots every run too
+// narrow to read as a line (`chart.ts::dotted`) -- without that, a 30-day
+// hourly window of scattered traffic drew an empty box. Nothing about the box
+// changed: the title row, the value, the min/note/max axis line are the same
+// markup, styled by the same `.chart` rules.
 //
 // `ChartCell` is still SVG, and should stay that way. It is a 24px trace in a
 // table row with no axis, no cursor and no band -- none of what uPlot brings
@@ -99,10 +104,13 @@ interface ChartProps {
    *  stretches under the trace: a hole the archive KNOWS it is missing and a
    *  machine that was merely quiet are the same flat line otherwise, and
    *  saying so only in the paragraph underneath left the drawing itself
-   *  ambiguous. */
-  envelope?: HistoryEnvelope | null
+   *  ambiguous. A usage answer carries the same `gaps` and is passed as is. */
+  envelope?: Pick<HistoryEnvelope, 'gaps'> | null
   /** Overrides the axis rule inferred from `unit`. See chart.ts. */
   kind?: YKind
+  /** The series is a count, whose 0 is the floor the line draws rather than a
+   *  reading: a lone 0 gets no dot. See `chart.ts::dotted`. */
+  baseline?: boolean
   height?: number
 }
 
@@ -120,6 +128,7 @@ export function Chart({
   lowLabel,
   envelope,
   kind,
+  baseline = false,
   height = FULL_H,
 }: ChartProps) {
   const syncKey = useContext(SyncKey)
@@ -204,6 +213,7 @@ export function Chart({
         range={range}
         spans={spans}
         hasBand={!!band}
+        baseline={baseline}
         height={height}
         syncKey={syncKey}
         onHover={setHover}
@@ -229,10 +239,21 @@ interface PlotProps {
   range: { min: number; max: number }
   spans: GapSpan[]
   hasBand: boolean
+  baseline: boolean
   height: number
   syncKey: string | null
   onHover: (idx: number | null) => void
   label: string
+}
+
+/** uPlot's `points.filter`: the indices of series `si` that need a dot, at
+ *  the plot's current width -- read per draw, so a resize re-asks. `bbox` is in
+ *  canvas pixels and `dotted` thinks in CSS pixels, hence the `pxRatio`. */
+function dots(u: uPlot, si: number, skipZero: boolean): number[] | null {
+  const { min, max } = u.scales.x ?? {}
+  const pxPerUnit = u.bbox.width / uPlot.pxRatio / ((max ?? 0) - (min ?? 0))
+  const idx = dotted(u.data[0], u.data[si] ?? [], pxPerUnit, undefined, skipZero)
+  return idx.length ? idx : null
 }
 
 /** The uPlot instance and nothing else.
@@ -242,15 +263,17 @@ interface PlotProps {
  *  sync group); data, size, y-range and gap geometry all reach it through refs
  *  and imperative calls, so a hover costs one canvas redraw rather than a
  *  teardown. */
-function Plot({ cols, range, spans, hasBand, height, syncKey, onHover, label }: PlotProps) {
+function Plot({ cols, range, spans, hasBand, baseline, height, syncKey, onHover, label }: PlotProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const plotRef = useRef<uPlot | null>(null)
   const rangeRef = useRef(range)
   const spansRef = useRef(spans)
   const hoverRef = useRef(onHover)
+  const baselineRef = useRef(baseline)
   rangeRef.current = range
   spansRef.current = spans
   hoverRef.current = onHover
+  baselineRef.current = baseline
 
   const [theme, setTheme] = useState<ChartTheme>(readChartTheme)
   const [width, setWidth] = useState(0)
@@ -286,7 +309,10 @@ function Plot({ cols, range, spans, hasBand, height, syncKey, onHover, label }: 
       // for, not its axis renderer.
       axes: [{ show: false }, { show: false }],
       legend: { show: false },
-      padding: [4, 1, 0, 1],
+      // Every side leaves a dot's radius: a lone sample at the floor, the
+      // ceiling or either end of the window is drawn whole, not as a half-disc
+      // against the edge.
+      padding: [DOT_PX / 2 + 1, DOT_PX / 2 + 1, DOT_PX / 2 + 1, DOT_PX / 2 + 1],
       cursor: {
         // x only. Four charts of one machine are four different units, so a
         // horizontal line at "the same y" would be meaningless across them,
@@ -308,7 +334,9 @@ function Plot({ cols, range, spans, hasBand, height, syncKey, onHover, label }: 
         {
           stroke: theme.ink,
           width: 1.5,
-          points: { show: false },
+          // Off for the line, on for whatever the line cannot show: a sample
+          // with a hole either side, or a run too narrow to see. See `dotted`.
+          points: { show: false, size: DOT_PX, width: 0, fill: theme.ink, filter: (u: uPlot, si: number) => dots(u, si, baselineRef.current) },
           // Explicit, though it is also the default. It is the single property
           // that made uPlot the right choice, so it is written down rather
           // than inherited silently.
@@ -319,7 +347,13 @@ function Plot({ cols, range, spans, hasBand, height, syncKey, onHover, label }: 
               {
                 stroke: theme.bandEdge,
                 width: 0.75,
-                points: { show: false },
+                points: {
+                  show: false,
+                  size: DOT_PX,
+                  width: 0,
+                  fill: theme.bandEdge,
+                  filter: (u: uPlot, si: number) => dots(u, si, baselineRef.current),
+                },
                 spanGaps: false,
               },
             ]
@@ -366,10 +400,13 @@ function Plot({ cols, range, spans, hasBand, height, syncKey, onHover, label }: 
   useEffect(() => {
     const u = plotRef.current
     if (!u) return
-    // `false`: never reset the scales. The y range is ours and the x range is
-    // the window the caller asked for.
-    u.setData(cols as uPlot.AlignedData, false)
-  }, [cols])
+    // `true`: re-fit both scales to what is now drawn. The y range is still
+    // ours -- uPlot asks `rangeRef` for it -- and x is the window's own
+    // buckets. Passing false kept the FIRST draw's scales for the life of the
+    // instance, so a 60 s poll that slid the window an hour drew the new
+    // bucket off the right edge and a new maximum through the top of the box.
+    u.setData(cols as uPlot.AlignedData, true)
+  }, [cols, range])
 
   useEffect(() => {
     const u = plotRef.current
@@ -378,7 +415,7 @@ function Plot({ cols, range, spans, hasBand, height, syncKey, onHover, label }: 
 
   useEffect(() => {
     plotRef.current?.redraw(false, false)
-  }, [range, spans])
+  }, [spans])
 
   return <div ref={hostRef} className="plot" role="img" aria-label={label} style={{ height }} />
 }
