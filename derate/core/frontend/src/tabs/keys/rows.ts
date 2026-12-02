@@ -5,11 +5,14 @@
 // Nothing here invents a figure. Limit states, 30-day usage and every usage
 // bucket come off the coordinator; this module only decides which of them is
 // the tightest, what lamp a row wears, and how an absent value reads -- an em
-// dash, never 0, because 0 is a measurement and absence is not.
+// dash, never 0, because 0 is a measurement and absence is not. The one
+// exception is a count over a bucket nobody sent a request in, which IS a
+// measured 0 (see `series`).
 
 import type {
   ApiKeyRow,
   FieldError,
+  HistoryGap,
   LimitState,
   Percentiles,
   RoutingPolicy,
@@ -307,16 +310,44 @@ export function fieldChips(rows: UsageBucket[]): FieldChip[] {
 
 export const BUCKET_S: Record<string, number> = { '1m': 60, '1h': 3600, '1d': DAY_S }
 
+/** Gap reasons that cost the archive no request ROLLUPS, which is what
+ *  `/api/usage` reads: the size cap evicts raw days and keeps the rollups
+ *  (retention.py `_enforce_size`). Every other reason is taken as lost rows --
+ *  a hole is the safe direction to be wrong in. */
+const ROLLUPS_KEPT: ReadonlySet<string> = new Set(['archive_size_cap'])
+
+export interface SeriesOptions {
+  /** The value of a bucket the server left out. See `series`. */
+  empty?: number | null
+  /** The archive's recorded holes (`UsageResult.gaps`). A rowless bucket that
+   *  overlaps one is null whatever `empty` says. */
+  gaps?: readonly HistoryGap[]
+}
+
 /** One measure as a drawable series over `[from, to)`, one point per bucket
- *  step. A bucket the server left out (nothing reported it) is a null point,
- *  so the chart lifts its pen instead of drawing a line across the hole. Rows
- *  must be ungrouped (one per bucket). */
+ *  step. Rows must be ungrouped (one per bucket).
+ *
+ *  The server leaves out a bucket nobody sent a request in, and what that
+ *  absence means depends on the measure, so the caller says it with `empty`.
+ *  For a count (requests, errors, tokens, cost) it is 0: an hour with no
+ *  requests had none, and drawing it as a hole cut a 30-day chart into
+ *  scattered dots. For a measure of the requests themselves (latency, a rate)
+ *  there is no value without traffic, so the default stays null and the chart
+ *  lifts its pen.
+ *
+ *  Two things stay null whatever `empty` is. A row that IS there but did not
+ *  report the measure -- that is an unknown, not a zero. And a rowless bucket
+ *  inside one of the archive's own recorded `gaps` (rows it dropped, a node
+ *  over its quota): the absence there says nothing about traffic, so 0 would
+ *  be a confident line through a hole. Zero comes only from hours the archive
+ *  vouches for. */
 export function series(
   rows: UsageBucket[],
   pick: (b: UsageBucket) => number | null | undefined,
   from: number,
   to: number,
   bucket: string,
+  { empty = null, gaps = [] }: SeriesOptions = {},
 ): TelemetryPoint[] {
   const step = BUCKET_S[bucket] ?? 3600
   const by = new Map<number, UsageBucket>()
@@ -324,7 +355,14 @@ export function series(
   const out: TelemetryPoint[] = []
   for (let t = Math.floor(from / step) * step; t < to; t += step) {
     const r = by.get(t)
-    const v = r ? pick(r) : null
+    if (!r) {
+      const missing = gaps.some(
+        (g) => g.to_ts > g.from_ts && !ROLLUPS_KEPT.has(g.reason) && g.from_ts < t + step && g.to_ts > t,
+      )
+      out.push({ t, v: missing ? null : empty })
+      continue
+    }
+    const v = pick(r)
     out.push({ t, v: v == null || !Number.isFinite(v) ? null : v })
   }
   return out

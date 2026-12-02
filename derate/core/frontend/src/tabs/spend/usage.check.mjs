@@ -89,12 +89,21 @@ check(U.totalsBasis({ metered: null, estimated: null }) === null, 'neither is no
     row(t0, { provider: '' }, { requests: 2, cost_usd: 0.5 }),
     row(t0, { provider: 'openrouter' }, { requests: 1, cost_usd: 0.2 }),
     row(t0 + 2 * H, { provider: null }, { requests: 1, cost_usd: 0.2 }),
+    row(t0 + 3 * H, { provider: '' }, { requests: 4, cost_usd: null }),
   ]
-  const local = U.costSeries(rows, 'local', t0, t0 + 3 * H, '1h')
-  check(local.length === 3, 'one point per bucket in the window')
-  check(eq(local.map((p) => p.v), [0.5, null, 0.2]), 'local rows fold per bucket; a bucket with none is a hole')
-  const cloud = U.costSeries(rows, 'cloud', t0, t0 + 3 * H, '1h')
-  check(eq(cloud.map((p) => p.v), [0.2, null, null]), 'cloud is its own series')
+  const local = U.costSeries(rows, 'local', t0, t0 + 4 * H, '1h')
+  check(local.length === 4, 'one point per bucket in the window')
+  check(
+    eq(local.map((p) => p.v), [0.5, 0, 0.2, null]),
+    'local rows fold per bucket; an hour with no requests cost 0; requests nobody priced are a hole, not 0',
+  )
+  const cloud = U.costSeries(rows, 'cloud', t0, t0 + 4 * H, '1h')
+  check(eq(cloud.map((p) => p.v), [0.2, 0, 0, 0]), 'cloud is its own series, and an hour with no cloud requests cost 0')
+  const gaps = [{ node_id: 'n', from_ts: t0 + H, to_ts: t0 + 2 * H, reason: 'node_quota' }]
+  check(
+    eq(U.costSeries(rows, 'cloud', t0, t0 + 4 * H, '1h', gaps).map((p) => p.v), [0.2, null, 0, 0]),
+    'an hour with no cloud rows inside a recorded gap is unknown, not 0',
+  )
 }
 
 // ── Tables ───────────────────────────────────────────────────────────────────

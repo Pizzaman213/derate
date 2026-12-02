@@ -2,13 +2,14 @@
 // `GET /api/usage`. Pure, so `usage.check.mjs` runs it in node.
 //
 // The rule is `rows.ts`'s: a figure nobody reported is null and renders as an
-// em dash, never 0. `/api/usage` already says so per bucket -- every optional
+// em dash, never 0 (the one exception, as there, is an hour with no requests
+// at all, which `costSeries` draws as the 0 it is). `/api/usage` already says so per bucket -- every optional
 // measure is null when nothing reported it, `cost_usd` is null when nothing in
 // the bucket was priced -- and every sum here keeps that until something does.
 // A window with priced dollars AND unpriced requests under them is a floor
 // (`≥`), exactly as the cloud tiles mark it.
 
-import type { LimitState, UsageBucket } from '../../api/types'
+import type { HistoryGap, LimitState, UsageBucket } from '../../api/types'
 import type { SpendWindow } from '../../state/routes'
 import type { TelemetryPoint } from '../../state/useTelemetry'
 import { addNullable, EM, percent, series, tightest, type Breakdown } from '../keys/rows'
@@ -102,20 +103,24 @@ export function windowTotals(rows: UsageBucket[]): WindowTotals {
   return t
 }
 
-/** Cost per bucket for one side of the fleet over `[from, to)`, a hole as a
- *  null point (`series`' contract). Rows are grouped by provider, so a bucket
- *  is folded across the providers on its side first. */
+/** Cost per bucket for one side of the fleet over `[from, to)`. An hour with
+ *  no requests on this side is 0 -- it cost nothing -- and an hour whose
+ *  requests carried no price, or that falls in one of the archive's recorded
+ *  `gaps`, is a null point, because that is unknown. Rows
+ *  are grouped by provider, so a bucket is folded across the providers on its
+ *  side first. */
 export function costSeries(
   rows: UsageBucket[],
   kind: 'local' | 'cloud',
   from: number,
   to: number,
   bucket: string,
+  gaps: readonly HistoryGap[] = [],
 ): TelemetryPoint[] {
   const side = rows.filter((r) => isLocal(r) === (kind === 'local'))
   const folded = new Map<number, number | null>()
   for (const r of side) folded.set(r.bucket, addNullable(folded.get(r.bucket) ?? null, r.cost_usd))
-  return series(side, (b) => folded.get(b.bucket), from, to, bucket)
+  return series(side, (b) => folded.get(b.bucket), from, to, bucket, { empty: 0, gaps })
 }
 
 /** The muted lines under the spend tile: what the total leaves out, and for

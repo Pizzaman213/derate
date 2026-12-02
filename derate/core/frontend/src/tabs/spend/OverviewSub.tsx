@@ -378,8 +378,8 @@ function WindowSummary({
 }) {
   const localPct = totals.requests > 0 ? (totals.localRequests / totals.requests) * 100 : 0
   const cloudPct = totals.requests > 0 ? (totals.cloudRequests / totals.requests) * 100 : 0
-  const local = costSeries(result.rows, 'local', result.from, result.to, result.bucket)
-  const cloud = costSeries(result.rows, 'cloud', result.from, result.to, result.bucket)
+  const local = costSeries(result.rows, 'local', result.from, result.to, result.bucket, result.gaps)
+  const cloud = costSeries(result.rows, 'cloud', result.from, result.to, result.bucket, result.gaps)
   const note = `${local.length} × ${result.bucket}`
   const basis = totalsBasis(totals)
 
@@ -429,8 +429,8 @@ function WindowSummary({
       </div>
       <div style={{ marginTop: 'var(--space-14)' }}>
         <ChartGrid>
-          <Chart title="Cost, local" unit="$" decimals={4} points={local} note={note} />
-          <Chart title="Cost, cloud" unit="$" decimals={4} points={cloud} note={note} />
+          <Chart baseline title="Cost, local" unit="$" decimals={4} points={local} note={note} envelope={result} />
+          <Chart baseline title="Cost, cloud" unit="$" decimals={4} points={cloud} note={note} envelope={result} />
         </ChartGrid>
       </div>
     </>

@@ -105,6 +105,56 @@ check(chips[1].text === 'error: not_enabled (3 requests)' && chips[1].field === 
 const pts = R.series([bucket({ bucket: 3600, requests: 5 }), bucket({ bucket: 3 * 3600, requests: 0 })], (b) => b.requests, 3600, 4 * 3600, '1h')
 check(pts.length === 3, 'one point per bucket step')
 check(pts[0].v === 5 && pts[1].v === null && pts[2].v === 0, 'a missing bucket is null, a reported 0 stays 0')
+// A count has a true value for an hour nobody called: zero. `empty` says so,
+// and it reaches ONLY the bucket with no row -- a row whose measure went
+// unreported is still a hole, whatever `empty` is.
+const counts = R.series(
+  [bucket({ bucket: 3600, requests: 5, tokens_in: 9 }), bucket({ bucket: 3 * 3600, requests: 2, tokens_in: null })],
+  (b) => b.tokens_in,
+  3600,
+  4 * 3600,
+  '1h',
+  { empty: 0 },
+)
+check(counts[0].v === 9 && counts[1].v === 0, 'with empty=0 a bucket with no row is 0')
+check(counts[2].v === null, 'with empty=0 a row that did not report the measure is still null')
+// ...but only where the archive vouches for the hour. A bucket with no row
+// inside a gap the archive RECORDED (rows it dropped, a node over quota) is
+// unknown, and a 0 there would be a confident line through a hole.
+const gapped = R.series(
+  [bucket({ bucket: 3600, requests: 5 })],
+  (b) => b.requests,
+  3600,
+  5 * 3600,
+  '1h',
+  { empty: 0, gaps: [{ node_id: 'n', from_ts: 2 * 3600 + 60, to_ts: 3 * 3600 + 1, reason: 'node_quota' }] },
+)
+check(
+  JSON.stringify(gapped.map((p) => p.v)) === JSON.stringify([5, null, null, 0]),
+  'a rowless bucket that overlaps a recorded gap is null, not empty; one beside it is still 0',
+)
+const touching = R.series([], (b) => b.requests, 0, 3 * 3600, '1h', {
+  empty: 0,
+  gaps: [{ node_id: 'n', from_ts: 3600, to_ts: 2 * 3600, reason: 'x' }],
+})
+check(
+  JSON.stringify(touching.map((p) => p.v)) === JSON.stringify([0, null, 0]),
+  'a gap ending exactly where a bucket starts does not swallow that bucket',
+)
+// Not every recorded hole lost request rows. `archive_size_cap` evicts raw
+// days and keeps the rollups `/api/usage` reads, and a zero-width gap is not a
+// fact at all (journal.py refuses to write one now; old archives hold them).
+const kept = R.series([], (b) => b.requests, 0, 3 * 3600, '1h', {
+  empty: 0,
+  gaps: [
+    { node_id: 'n', from_ts: 0, to_ts: 3 * 3600, reason: 'archive_size_cap' },
+    { node_id: 'n', from_ts: 3600 + 5, to_ts: 3600 + 5, reason: 'node_quota' },
+  ],
+})
+check(
+  JSON.stringify(kept.map((p) => p.v)) === JSON.stringify([0, 0, 0]),
+  'a size-cap eviction (rollups kept) and a zero-width gap leave a count at 0',
+)
 
 // ── breakdown ───────────────────────────────────────────────────────────────
 const bd = R.breakdown([
