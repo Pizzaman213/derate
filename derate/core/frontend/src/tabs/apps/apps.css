@@ -40,13 +40,37 @@
 .apptitle h3 {
   overflow-wrap: anywhere;
 }
-.apphead .appstate {
-  margin-left: auto;
+/* The status beside a card's title and the app panel's: one rule; only the
+   card pushes it to the far edge. */
+.apphead .appstate,
+.appsheethead .appstate {
   display: inline-flex;
   align-items: center;
   gap: var(--space-6);
   font-size: var(--size-unit);
   color: var(--ink-muted);
+}
+.apphead .appstate {
+  margin-left: auto;
+}
+/* The app panel (inspectors/app): its header wraps on a phone, and both of
+   its columns may shrink below their content, or the facts push the sheet
+   wider than the screen. */
+.appsheethead,
+.appsheettitle,
+.appsheetbtns {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.appsheethead {
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+.appsheet > * {
+  min-width: 0;
 }
 .appcard .row > span:last-child {
   min-width: 0;

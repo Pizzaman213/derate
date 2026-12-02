@@ -3634,9 +3634,12 @@ button.wrow-title:focus-visible {
   text-underline-offset: 3px;
 }
 
-/* The apps on a machine block (blocks/Containers.tsx MachineApps): a quiet
-   list under the model rows, no sockets -- an app calls /v1, it is not wired. */
+/* The machine block's app count (blocks/Containers.tsx MachineApps), and an app
+   block of its own off API Output (blocks/AppBlock.tsx). */
 .wapps { display: grid; gap: var(--space-3); border-top: 1px solid var(--rule); padding-top: var(--space-4); }
+.wapp-rows { display: grid; gap: var(--space-3); min-width: 0; }
+.wapp-rows .mono { font-size: var(--size-mono-unit); overflow-wrap: anywhere; }
+.wapp-links { display: flex; align-items: center; gap: var(--space-10); flex-wrap: wrap; font-size: var(--size-unit); }
 .wapp { display: flex; align-items: center; gap: var(--space-6); font-size: var(--size-label); }
 .wapp a { color: inherit; }
 /* An <a> that acts like a button (an external Open link): the button tokens,

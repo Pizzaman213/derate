@@ -58,6 +58,18 @@ check(get('machine', 'deploy').label === 'deploy here' && get('model', 'deploy')
 check(Object.values(S.SOCKET_TYPES).every((t) => t.colour === `var(--${t.token})` && t.token.startsWith('graph-')), 'every type is drawn in its own graph-* token')
 check(S.LB_POLICY === 'failover', 'the triangle stands for failover')
 
+// Apps: Output's `apps` socket exists only with apps, and an app's one socket
+// is fixed -- a client of /v1 is drawn, never wired by hand.
+{
+  const out = S.socketsOf('output', 'output', 'API Output', [{ id: 'app:h', title: 'Hermes', served: '' }])
+  const clients = out.find((x) => x.socket === 'out')
+  const appIn = S.socketsOf('app', 'app:h', 'Hermes')[0]
+  check(clients && clients.type === 'responses' && clients.dir === 'out' && !clients.editable && clients.edge === 'right', "Output's apps socket: responses out, fixed, right")
+  check(appIn.socket === 'in' && appIn.type === 'responses' && appIn.dir === 'in' && !appIn.editable && appIn.edge === 'left', "an app's socket: responses in, fixed, left")
+  check(S.canConnect(clients, appIn) !== null, 'a client wire cannot be drawn by hand')
+  check(S.fixedSentence(appIn) === S.FIXED_SENTENCES.clients && S.fixedSentence(clients) === S.FIXED_SENTENCES.clients, 'pressing either says what an app wire is')
+}
+
 // Sides: inputs left, outputs right, with exactly two exceptions -- the
 // machine link (top/bottom, display only) and the split's limit (bottom,
 // drawn on the triangle's lower slanted edge).

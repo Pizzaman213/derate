@@ -45,11 +45,25 @@ export function RevealModal({
   useEffect(() => {
     const card = cardRef.current
     card?.focus()
-    // Tab stays inside, like the Sheet. Escape is deliberately not handled:
-    // see the comment above -- the button is the only way out.
-    const onKeyDown = (e: KeyboardEvent) => containTab(e, card)
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
+    // In the CAPTURE phase, and it stops the key there: the reveal can be
+    // opened over another modal (an app's password, from inside the app
+    // sheet), and that modal's own document listener would otherwise see the
+    // same key -- Escape would close the sheet under the reveal and lose the
+    // password, and two focus traps would fight over Tab. Escape does nothing
+    // here (the button is the only way out, see above); Tab stays in this card.
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        return
+      }
+      if (e.key === 'Tab') {
+        containTab(e, card)
+        e.stopImmediatePropagation()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => document.removeEventListener('keydown', onKeyDown, true)
   }, [])
 
   return createPortal(

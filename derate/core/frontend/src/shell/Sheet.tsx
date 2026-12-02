@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { containTab, focusables } from '../components/focusTrap'
+import { Gone } from './Gone'
 import { useSelection, type SheetTarget } from '../state/selection'
 import { useCluster, useRouting, useSettings } from '../state/resources'
 import { useMetrics } from '../state/metrics'
 import type { Cluster, RoutingConfig, Settings } from '../api/types'
 import type { SafeMetricsFrame } from '../state/useMetrics'
 import { NodeInspector } from '../inspectors/node/NodeInspector'
+import { AppInspector } from '../inspectors/app/AppInspector'
 import { DeploymentInspector } from '../inspectors/DeploymentInspector'
 import { ModelPane } from '../tabs/models/ModelPane'
 import { runners } from '../tabs/models/rows'
@@ -82,7 +84,7 @@ export function Sheet() {
   // `.full` do. That is fine now every long inspector is one of the two, and
   // the only thing left on `.card` is `Gone`, which is two lines.
   const size =
-    sheet.kind === 'node' || sheet.kind === 'dep'
+    sheet.kind === 'node' || sheet.kind === 'dep' || sheet.kind === 'app'
       ? 'card full'
       : sheet.kind === 'model'
         ? 'card wide'
@@ -112,7 +114,9 @@ export function Sheet() {
             ? sheet.id
             : sheet.kind === 'model'
               ? `${sheet.id} quantizations`
-              : `${sheet.id} deployment`
+              : sheet.kind === 'app'
+                ? `${sheet.id} app`
+                : `${sheet.id} deployment`
         }
         tabIndex={-1}
       >
@@ -166,6 +170,10 @@ function SheetBody({
     )
   }
 
+  // Resolves itself from the Apps report, polled only while this is open; an
+  // id that report no longer lists says so there.
+  if (sheet.kind === 'app') return <AppInspector key={sheet.id} id={sheet.id} onClose={onClose} />
+
   if (sheet.kind === 'node') {
     const node = cluster?.nodes.find((n) => n.profile.node_id === sheet.id)
     if (!node) return <Gone id={sheet.id} onClose={onClose} />
@@ -201,19 +209,5 @@ function SheetBody({
       settings={settings}
       onClose={onClose}
     />
-  )
-}
-
-function Gone({ id, onClose }: { id: string; onClose: () => void }) {
-  return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <span className="label mono">{id}</span>
-        <button type="button" onClick={onClose}>Close</button>
-      </div>
-      <p className="unit" style={{ marginTop: 'var(--space-8)' }}>
-        No longer in the cluster.
-      </p>
-    </div>
   )
 }

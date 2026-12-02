@@ -54,7 +54,7 @@ least one screenshot; a custom app may leave them out and gets a monogram.
 | `files` | no | path inside `data` to a template: a path in this folder, or `{content: "..."}` |
 | `ready` | no | `{path, status: [..]}` -- the HTTP answer that means "up". Default: any answer |
 | `needs` | no | `{tools: true, min_context: 64000}` -- what the model must support; an unfit model is refused with a sentence |
-| `key` | no | `{rpm, max_concurrent, expiry_days}` for the app's key. Default 600 / 32 / 365 |
+| `key` | no | `{rpm, max_concurrent, expiry_days}` for the app's own key. Default 600 / 32 / 30; derate renews it 3 days before it expires |
 | `login` | no | `{user_env, password_env}`: derate generates a login and shows the password once |
 
 ### Placeholders

@@ -615,6 +615,10 @@ def create_app(
             len(ctx.degraded_startup),
         )
 
+        # App keys renew themselves before they expire (serving/apps/manager.py).
+        if ctx.apps is not None:
+            ctx.apps.start_rotation()
+
         # 6. HTTP server binds (uvicorn does this once lifespan startup returns).
         try:
             yield
@@ -782,6 +786,7 @@ def create_app(
     # Same rule: /api/apps is JSON, and the Apps screen's first fetch.
     if ctx.apps is None:
         from backend.serving.apps import AppManager
+        from backend.serving.apps.usage import AppUsage
 
         redactor = getattr(ctx.deps.providers, "redactor", None)
         ctx.apps = AppManager(
@@ -789,6 +794,10 @@ def create_app(
             index=lambda: ctx.router.index(),
             port=settings.port,
             redact=getattr(redactor, "scrub", None),
+            usage=AppUsage(lambda: getattr(ctx.telemetry, "archive", None) if ctx.telemetry else None),
+            audit_key=lambda actor, action, before, after: ctx.auth_stores.auth.audit(
+                actor, action, "key", (after or before).key_id,
+                before=authz.key_dict(before) if before else None, after=authz.key_dict(after) if after else None),
         )
     app.include_router(apps_api.create_router(ctx))
 

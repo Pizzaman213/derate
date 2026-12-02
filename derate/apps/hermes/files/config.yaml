@@ -1,8 +1,17 @@
-# Written by derate on install and on every model change. The model block is
-# derate's: change the model from the Apps screen, not here.
+# Written by derate on install. Hermes owns this file afterwards: switch
+# models inside Hermes (`hermes model`, or /model in a chat) and it is kept --
+# a key renewal rewrites only .env, never this file.
+#
+# This cluster is a NAMED provider, `derate`: Hermes' model switcher refuses
+# the bare `provider: custom` ("Unknown provider 'custom'"). Every model the
+# cluster serves is listed from its /v1/models (discover_models).
 model:
-  provider: custom
+  provider: derate
   default: "{{model}}"
-  base_url: "{{base_url}}"
-  key_env: LLM_API_KEY
   context_length: {{context}}
+providers:
+  derate:
+    name: derate
+    base_url: "{{base_url}}"
+    key_env: LLM_API_KEY
+    discover_models: true

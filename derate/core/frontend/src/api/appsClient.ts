@@ -29,11 +29,12 @@ export interface AppsBackend {
   apps(): Promise<AppsReport>
   /** `POST /api/apps/reload`: re-read both catalog folders. */
   reloadApps(): Promise<AppsReport>
-  installApp(id: string, model: string): Promise<AppStarted>
+  /** The server picks the model (`start_model`); 400 `no_model_fits` when
+   *  nothing served can run the app. */
+  installApp(id: string): Promise<AppStarted>
   startApp(id: string): Promise<{ ok: boolean }>
   stopApp(id: string): Promise<{ ok: boolean }>
   restartApp(id: string): Promise<{ ok: boolean }>
-  setAppModel(id: string, model: string): Promise<AppStarted>
   resetAppPassword(id: string): Promise<AppStarted>
   rotateAppKey(id: string): Promise<AppStarted>
   appLogs(id: string, tail: number): Promise<{ lines: string[] }>
@@ -86,11 +87,10 @@ export function appsBackend(req: Req): AppsBackend {
   return {
     apps: () => req<AppsReport>('/api/apps'),
     reloadApps: () => req<AppsReport>('/api/apps/reload', json('POST')),
-    installApp: (id, model) => req<AppStarted>(at(id, '/install'), json('POST', { model })),
+    installApp: (id) => req<AppStarted>(at(id, '/install'), json('POST', {})),
     startApp: (id) => req(at(id, '/start'), json('POST')),
     stopApp: (id) => req(at(id, '/stop'), json('POST')),
     restartApp: (id) => req(at(id, '/restart'), json('POST')),
-    setAppModel: (id, model) => req<AppStarted>(at(id, '/model'), json('PUT', { model })),
     resetAppPassword: (id) => req<AppStarted>(at(id, '/password'), json('POST')),
     rotateAppKey: (id) => req<AppStarted>(at(id, '/key/rotate'), json('POST')),
     appLogs: (id, tail) => req(at(id, `/logs?tail=${tail}`)),

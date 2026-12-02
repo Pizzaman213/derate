@@ -3,7 +3,6 @@ import type { NodeProps } from '@xyflow/react'
 import { BlockFrame } from '../../../components/BlockFrame'
 import { SegmentBar } from '../../../components/Bars'
 import { Icon } from '../../../components/Icon'
-import { AppIcon } from '../../../components/AppIcon'
 import { Lamp } from '../../../components/Lamp'
 import { fmt, gbytes } from '../../../format'
 import { useMetrics } from '../../../state/metrics'
@@ -11,8 +10,6 @@ import { useActivity } from '../../../state/resources'
 import type { DeploymentState, ProviderBackendOption } from '../../../api/types'
 import { HostTable } from '../../../components/HostTable'
 import { useBackend } from '../../../state/backend'
-import { plainClick, useRouter } from '../../../state/router'
-import { lampOf } from '../../apps/apps'
 import type { ProviderPin } from '../doc'
 import { clock, isArriving, launchView } from '../loading'
 import { markProviderLogoMissing, providerLogoMissing, providerLogoUrl, providerMonogram } from '../providerLogo'
@@ -20,35 +17,15 @@ import { rowIn, rowOut } from '../sockets'
 import { Socket, SocketLabel, socket, toneOf, useEditor } from './editor'
 import type { BlockNode } from './Terminals'
 
-/** The apps on a machine (only the coordinator has any): a lamp, a name and a
- *  link to /apps. Not rows -- an app calls /v1 rather than serving it, so it
- *  carries no sockets and nothing is wired to it. */
-function MachineApps({ apps }: { apps: BlockNode<'machine'>['data']['block']['apps'] }) {
-  const { linkTo, navigate } = useRouter()
+/** How many apps run on this machine, in one line: each is drawn as its own
+ *  block off API Output (an app is /v1's client), so the machine only counts
+ *  them and the coordinator's card stays short. */
+function MachineApps({ count }: { count: number }) {
   return (
     <div className="wapps">
-      <span className="unit">Apps</span>
-      {apps.map((a) => {
-        const lamp = lampOf(a.state, true)
-        return (
-          <span key={a.id} className="wapp">
-            <Lamp signal={lamp.signal} hollow={lamp.hollow} label={`${a.title}: ${a.state_label}`} />
-            <AppIcon name={a.title} src={a.icon_url} size={20} />
-            <a
-              className="nodrag"
-              href={linkTo({ dest: 'apps' })}
-              onClick={(e) => {
-                if (!plainClick(e)) return
-                e.preventDefault()
-                navigate({ dest: 'apps' })
-              }}
-            >
-              {a.title}
-            </a>
-            <span className="unit">{a.state_label}</span>
-          </span>
-        )
-      })}
+      <span className="unit">
+        {count === 1 ? '1 app' : `${count} apps`} (wired to API Output)
+      </span>
     </div>
   )
 }
@@ -171,7 +148,7 @@ export function MachineBlock({ data, selected }: NodeProps<BlockNode<'machine'>>
             </div>
           )
         })}
-        {b.apps.length ? <MachineApps apps={b.apps} /> : null}
+        {b.apps.length ? <MachineApps count={b.apps.length} /> : null}
       </BlockFrame>
       <Socket spec={socket(b.sockets, 'link-bottom')} />
     </div>

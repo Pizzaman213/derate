@@ -13,7 +13,9 @@ import type { Wire } from './doc'
 import type { PathLike } from './particles'
 import { FAULT_COLOUR, SOCKET_TYPES, WARN_COLOUR, WIRE_STEP_OFFSET, WIRE_STROKE, WIRE_WEIGHT } from './sockets'
 
-export type WireEdgeType = Edge<{ wire: Wire }, 'wire'>
+/** `lit`: a fixed wire drawn as if selected because what it feeds is -- the
+ *  client wire into a selected app block. */
+export type WireEdgeType = Edge<{ wire: Wire; lit?: boolean }, 'wire'>
 
 /** Where each drawn wire registers its `<path>`, so particles can walk it.
  *  A plain object the canvas owns; edges write into it as they mount. */
@@ -95,10 +97,11 @@ export function WireEdge({
     width = w.link.measured ? 2 + (WIRE_WEIGHT - 2) * Math.min(1, (w.link.gbps ?? 0) / 40) : 2
     opacity = w.link.measured ? 0.9 : 0.45
     dash = w.link.measured ? undefined : '8 6'
-  } else if (selected && w.editable) {
+  } else if ((selected && w.editable) || data.lit) {
     opacity = WIRE_STROKE.selected.opacity
   }
   const colour = w.tone === 'fault' ? FAULT_COLOUR : w.tone === 'warn' ? WARN_COLOUR : SOCKET_TYPES[w.type].colour
+  const alarm = w.tone === 'fault' || w.tone === 'warn'
   return (
     <>
       <BaseEdge
@@ -112,7 +115,7 @@ export function WireEdge({
           // A selected link thickens; a selected wire you own darkens instead
           // (it is already at full weight): it is the one Delete or the × cuts.
           strokeWidth: selected && w.link ? width + 1.5 : width,
-          opacity: w.tone ? 1 : opacity,
+          opacity: alarm ? 1 : opacity,
           strokeDasharray: dash,
           // Square like the mark: butt ends stay on the socket, mitred
           // corners stay corners at this weight (issue #5).

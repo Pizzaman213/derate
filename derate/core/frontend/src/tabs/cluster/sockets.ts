@@ -92,7 +92,7 @@ export const WARN_COLOUR = 'var(--graph-warn)'
 
 // ── Blocks and their sockets ─────────────────────────────────────────────────
 
-export type BlockKind = 'input' | 'output' | 'split' | 'merge' | 'machine' | 'provider' | 'limit' | 'model'
+export type BlockKind = 'input' | 'output' | 'split' | 'merge' | 'machine' | 'provider' | 'limit' | 'model' | 'app'
 
 export type Direction = 'in' | 'out'
 export type SocketEdge = 'left' | 'right' | 'top' | 'bottom'
@@ -102,6 +102,8 @@ export type SocketEdge = 'left' | 'right' | 'top' | 'bottom'
 export type SocketRole =
   | 'api-in' // API Input's requests output
   | 'api-out' // API Output's responses input
+  | 'api-clients' // API Output's apps output: the apps on this cluster's /v1
+  | 'app-in' // an app: one of /v1's own clients
   | 'split-in'
   | 'split-limit'
   | 'split-local'
@@ -178,7 +180,12 @@ export function socketsOf(kind: BlockKind, block: string, blockTitle: string, ro
     case 'input':
       return [s('out', 'requests', 'out', 'api-in', false, 'right', 'requests')]
     case 'output':
-      return [s('in', 'responses', 'in', 'api-out', false, 'left', 'responses')]
+      // `rows` here are the apps calling /v1: with any, Output grows one fixed
+      // socket on its right that their client wires leave from.
+      return [
+        s('in', 'responses', 'in', 'api-out', false, 'left', 'responses'),
+        ...(rows.length > 0 ? [s('out', 'responses', 'out', 'api-clients', false, 'right', 'apps')] : []),
+      ]
     case 'split':
       return [
         s('in', 'requests', 'in', 'split-in', false, 'left', 'requests'),
@@ -223,6 +230,8 @@ export function socketsOf(kind: BlockKind, block: string, blockTitle: string, ro
       return [s('out', 'limit', 'out', 'limit-out', true, 'right', 'limit')]
     case 'model':
       return [s('deploy', 'deploy', 'out', 'model-deploy', true, 'right', 'deploy to')]
+    case 'app':
+      return [s('in', 'responses', 'in', 'app-in', false, 'left', 'answers')]
   }
 }
 
@@ -257,10 +266,13 @@ export const FIXED_SENTENCES = {
   local:
     'Fixed: the local port feeds the model on your machine that serves this name. Relaunch the model under another name to move it.',
   entry: 'Fixed: every load balancer is reachable from the API Input.',
+  clients:
+    'Fixed: an app on this cluster calls /v1 with a key of its own. The wire shows what it sent; manage it on the Apps screen.',
 } as const
 
 export function fixedSentence(s: SocketSpec): string | null {
   if (s.editable) return null
+  if (s.role === 'api-clients' || s.role === 'app-in') return FIXED_SENTENCES.clients
   if (s.type === 'responses') return FIXED_SENTENCES.responses
   if (s.type === 'link') return FIXED_SENTENCES.link
   if (s.role === 'split-local' || s.role === 'machine-row-in') return FIXED_SENTENCES.local

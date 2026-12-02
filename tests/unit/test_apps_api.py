@@ -126,7 +126,7 @@ def test_an_invalid_save_lists_every_problem(env):
 def test_the_listing_carries_the_forms_defaults(env):
     with _client() as c:
         defaults = c.get("/api/apps").json()["defaults"]
-    assert defaults["key"] == {"rpm": 600, "max_concurrent": 32, "expiry_days": 365}
+    assert defaults["key"] == {"rpm": 600, "max_concurrent": 32, "expiry_days": 30}
 
 
 def test_validate_reports_problems_and_returns_a_draft(env):

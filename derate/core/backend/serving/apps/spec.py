@@ -96,7 +96,9 @@ def caption_problem(caption: str) -> str | None:
 
 DEFAULT_RPM = 600
 DEFAULT_MAX_CONCURRENT = 32
-DEFAULT_EXPIRY_DAYS = 365
+#: An app key lives a month and is renewed by derate before it runs out
+#: (manager.ROTATE_BEFORE_S), so a leaked one is good for weeks, not a year.
+DEFAULT_EXPIRY_DAYS = 30
 
 #: Keys a docker-compose habit reaches for. Each is refused with the reason,
 #: because "unknown key" alone reads like a typo when it is a decision.
@@ -217,7 +219,12 @@ class AppSpec:
     def placeholders(self) -> set[str]:
         """Every placeholder the definition uses, wherever it appears."""
         texts = [*self.env.values(), *self.command, *self.files.values()]
-        return {m.group(1) for t in texts for m in PLACEHOLDER_RE.finditer(t)}
+        return set().union(*(placeholders_in(t) for t in texts))
+
+
+def placeholders_in(text: str) -> set[str]:
+    """The placeholder names one template uses."""
+    return {m.group(1) for m in PLACEHOLDER_RE.finditer(text)}
 
 
 def image_override_var(app_id: str) -> str:

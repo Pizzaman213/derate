@@ -97,7 +97,9 @@ def create_router(ctx: GatewayContext) -> APIRouter:
 
     @router.post("/api/apps/{app_id}/install")
     async def install(app_id: str, request: Request) -> Response:
-        body = await json_object(request)
+        # The body is optional: with no model, derate starts the app on the
+        # best one that fits (fitness.best) and the operator changes it there.
+        body = await json_object_or_empty(request)
         if isinstance(body, Response):
             return body
         actor = _actor(request)

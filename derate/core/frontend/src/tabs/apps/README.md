@@ -10,13 +10,13 @@ judges it; this folder only draws the answer and sends the buttons.
 |---|---|
 | `AppCard.tsx` | one app: icon (`AppIcon`), title, publisher, category and version pills, lamp; tags and links; the `ScreenshotStrip`; the sentence or every unfit model's reason; the About and recent-log disclosures |
 | `AppPanels.tsx` | `AppAbout` -- the README and "What's new in vX" through `components/Markdown`, fetched the first time About opens -- and `AppLogs` (in the `.logbox` frame) |
-| `AppFacts.tsx` | the card's rows: the model picker (unfit models disabled), the key link into `/usage/keys/<id>`, login, address, image |
-| `AppActions.tsx` | Install / Open / Use model / Start / Stop / Reset password / Renew key / Edit / Remove, the inline Remove confirmation, the server's refusal, and the one-time password reveal |
+| `AppFacts.tsx` | the card's rows: the model it starts (or started) on, the key link into `/usage/keys/<id>` and when it renews itself, login, address, image. No model picker |
+| `AppActions.tsx` | Install (no model: the server picks) / Open / Start / Stop / Reset password / Renew key now / Edit / Remove, the inline Remove confirmation, the server's refusal, and the one-time password reveal |
 | `AppDefinitionDialog.tsx` | Add app and Edit definition, in `components/Dialog`: a form, a pasted `app.yaml`, or a link the coordinator fetches. Validate asks the server; Save writes `<data dir>/apps/<id>/app.yaml`; Delete confirms inline |
 | `AppMedia.tsx` | the form's Media section: an icon with a preview, and every screenshot the SERVER lists (not the draft's list, which can omit a file) plus new ones, each with a caption, reordered with up/down. Nothing is sent until Save; refusals show on their own row |
 | `AppForm.tsx`, `AppSourcePanes.tsx`, `ValidationResult.tsx` | the form's fields; the paste and import panes; what Validate found, as an `IssueList` (problems red, notes amber) |
 | `apps.css` | the card and dialog styles, imported by `AppsTab` (the `setup.css` precedent); the Cluster block's `.wapps` stay in derate.css |
-| `apps.ts` | pure: `categoriesPresent` and `filterApps` (the chips and the search box, which appears past six apps), `versionPill`; `viewOf(entry, picked)` -> the card's state, lamp, sentence and which buttons are live; `lampOf` (the one lamp, used by the card, the machine block and the node sheet); `openUrl`, `keyLine`, `errorLines` |
+| `apps.ts` | pure: `modelLine` and `keyLine` (the Model and Key rows); `categoriesPresent` and `filterApps` (the chips and the search box, which appears past six apps), `versionPill`; `viewOf(entry, picked)` -> the card's state, lamp, sentence and which buttons are live; `lampOf` (the one lamp, used by the card, the machine block and the node sheet); `openUrl`, `keyLine`, `errorLines` |
 | `definition.ts` | pure: the form's own state <-> the server's `AppDraft` (category, tags, links, version and the kept screenshots' order and captions included). Numbers stay text until Validate, so a half-typed port is never coerced. The media half lives in `media.ts` |
 | `media.ts` | pure: `mediaProblem` and `mediaHint` against the report's `media_limits` (the browser restates no number), `moveItem`, and `orderFor` -- the full order PUT, every file the server lists exactly once |
 | `mediaSync.ts` | `runMediaPlan(state, api)`: the Save's media calls with the backend injected, every screenshot by FILE NAME -- icon, DELETE removed names (404 = already gone), PATCH changed captions, POST new files (the server names them), then one order PUT when the form's order differs. The returned state makes a retry send only what is left. Pinned by `mediaSync.check.mjs` |
@@ -56,3 +56,14 @@ with sockets: an app calls `/v1`, nothing is wired to it.
 1440x900 with the Playwright Chromium the checks already use;
 `python3 -m backend.serving.apps shots` shells out to it, so its flags are a
 contract.
+
+**The card does not pick a model.** Install sends no model; the server starts
+the app on `start_model` (a local model before a provider's, then the longest
+context) and answers 400 `no_model_fits` when nothing can run it -- the card
+shows that case before anyone presses anything, listing every model's reason.
+The model is changed inside the app afterwards: its key reaches every model
+`/v1` serves. That key is the app's own and renews itself (`key_rotates_at`, a
+few days before it would expire); a renewal restarts the container for a few
+seconds and keeps the app's own settings, the model it chose included. "Renew
+key now" does the same on demand. `PUT /api/apps/{id}/model` remains for
+scripts; the card does not offer it.

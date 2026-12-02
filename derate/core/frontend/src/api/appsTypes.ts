@@ -41,6 +41,10 @@ export interface AppInstalled {
   key_expires_at: number | null
   /** The key's own status, or `missing` when it was deleted under the app. */
   key_status: KeyStatus | 'missing'
+  /** When derate renews the key on its own (a few days before expiry); a
+   *  renewal restarts the container for a few seconds and keeps the app's
+   *  own settings, including the model chosen inside it. */
+  key_rotates_at: number | null
   installed_at: number
   installed_by: string
   login_user: string | null
@@ -117,6 +121,10 @@ export interface AppEntry {
   installed: AppInstalled | null
   job: AppJob | null
   models: AppFitModel[]
+  /** The model Install will start the app on (local before provider, then the
+   *  longest context); null when nothing served fits, and `models[].reason`
+   *  say why. The model is changed inside the app after that. */
+  start_model: string | null
 }
 
 export interface CatalogProblem {
@@ -239,4 +247,24 @@ export interface TopologyApp {
   ui_port: number
   ui_path: string
   icon_url: string | null
+  /** The app's own derate key: what its traffic is attributed to. */
+  key_id: string | null
+  /** When that key last made a call (epoch s); null = never. */
+  last_used_at: number | null
+  /** Its traffic, from the usage rollups (~2 min behind, cached 30 s). Null
+   *  means usage is not recorded here (telemetry off or unreadable); zeros
+   *  are a real "nothing sent". */
+  usage: AppUsage | null
+}
+
+/** One app key's traffic: the last `window_s` (a day) and the last
+ *  `recent_s` (two hours), the latter for the Cluster tab's wire label. */
+export interface AppUsage {
+  window_s: number
+  requests: number
+  tokens_in: number
+  tokens_out: number
+  recent_s: number
+  recent_tokens: number
+  recent_requests: number
 }

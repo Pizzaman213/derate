@@ -20,9 +20,12 @@ export function InputBlock({ data, selected }: NodeProps<BlockNode<'input'>>) {
   )
 }
 
-/** API Output: where every answer leaves, through its balancer's merge. */
+/** API Output: where every answer leaves, through its balancer's merge --
+ *  and, when apps run on this cluster, the fixed `apps` socket their client
+ *  wires leave from (an app is a caller of /v1, not a target). */
 export function OutputBlock({ data, selected }: NodeProps<BlockNode<'output'>>) {
   const input = socket(data.block.sockets, 'in')
+  const clients = data.block.sockets.find((s) => s.socket === 'out')
   return (
     <div className="wnode">
       <BlockFrame title="API Output" sub="/v1" icon="arrow-right" selected={selected}>
@@ -30,6 +33,12 @@ export function OutputBlock({ data, selected }: NodeProps<BlockNode<'output'>>) 
           <Socket spec={input} />
           <SocketLabel spec={input} />
         </div>
+        {clients ? (
+          <div className="wport wport-right">
+            <SocketLabel spec={clients} align="right" />
+            <Socket spec={clients} />
+          </div>
+        ) : null}
       </BlockFrame>
     </div>
   )

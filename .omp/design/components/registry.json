@@ -1446,10 +1446,10 @@
       "tokens": [
         "ink-muted",
         "rule",
+        "size-label",
         "space-3",
         "space-4",
-        "space-6",
-        "size-label"
+        "space-6"
       ],
       "icons": [
         "plus",
@@ -2696,6 +2696,42 @@
       "icons": [
         "refresh"
       ]
+    },
+    {
+      "name": "AppBlock",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/cluster/blocks/AppBlock.tsx",
+      "tokens": [
+        "space-3",
+        "space-10",
+        "size-unit",
+        "size-mono-unit"
+      ],
+      "icons": [
+        "external-link"
+      ]
+    },
+    {
+      "name": "AppInspector",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/inspectors/app/AppInspector.tsx",
+      "tokens": [
+        "size-title",
+        "space-8",
+        "space-10",
+        "space-12",
+        "space-14"
+      ],
+      "icons": []
+    },
+    {
+      "name": "Gone",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/shell/Gone.tsx",
+      "tokens": [
+        "space-8"
+      ],
+      "icons": []
     }
   ]
 }

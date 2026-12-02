@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { AppEntry } from '../../api/appsTypes'
 import { AppIcon } from '../../components/AppIcon'
 import { Icon } from '../../components/Icon'
@@ -6,10 +6,11 @@ import { Lamp } from '../../components/Lamp'
 import { Disclosure } from '../../components/Panel'
 import { ScreenshotStrip } from '../../components/ScreenshotStrip'
 import { Verbatim, VerbatimList } from '../../components/Verbatim'
+import { useSelection } from '../../state/selection'
 import { AppActions } from './AppActions'
 import { AppAbout, AppLogs } from './AppPanels'
 import { AppFacts } from './AppFacts'
-import { defaultModel, fitOf, openUrl, versionPill, viewOf } from './apps'
+import { openUrl, versionPill, viewOf } from './apps'
 
 const LINKS: [keyof AppEntry['links'], string][] = [
   ['homepage', 'Homepage'],
@@ -21,8 +22,9 @@ const LINKS: [keyof AppEntry['links'], string][] = [
  *  its facts, and every action on it.
  *
  *  What a button may do comes from `viewOf`, over the server's answer; the
- *  only state here is the model picked in the dropdown and which disclosures
- *  are open. `identities` are the coordinator's other names (its address and
+ *  only state here is which disclosures are open. There is no model picker:
+ *  the server starts the app on `start_model` and the model is changed inside
+ *  the app. `identities` are the coordinator's other names (its address and
  *  hostname), so Open can avoid the host this page's session cookie is set on. */
 export function AppCard({
   app,
@@ -35,17 +37,12 @@ export function AppCard({
   identities: (string | null | undefined)[]
   onEdit?: () => void
 }) {
-  const [picked, setPicked] = useState(() => defaultModel(app))
+  const { openSheet } = useSelection()
   const [logsOpen, setLogsOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
 
-  // The first fit model arrives with the first poll; keep a choice once made.
-  useEffect(() => {
-    if (!picked) setPicked(defaultModel(app))
-  }, [app, picked])
-
-  const view = viewOf(app, picked, docker)
-  const fit = fitOf(app, picked)
+  const view = viewOf(app, docker)
+  const fit = app.models.find((m) => m.name === app.start_model)
   const target = openUrl(app, window.location, identities)
   const version = versionPill(app.version.tested)
   const links = LINKS.filter(([k]) => app.links[k])
@@ -91,13 +88,19 @@ export function AppCard({
 
       <ScreenshotStrip title={app.title} shots={app.screenshots} />
 
-      <AppFacts app={app} view={view} picked={picked} onPick={setPicked} target={target} />
+      <AppFacts app={app} target={target} />
 
       {view.sentence ? <Verbatim text={view.sentence} size="label" /> : null}
       {view.reasons.length ? <VerbatimList items={view.reasons} /> : null}
-      {fit?.note && view.state !== 'refused' ? <Verbatim text={fit.note} size="unit" /> : null}
+      {!app.installed && fit?.note ? <Verbatim text={fit.note} size="unit" /> : null}
 
-      <AppActions app={app} view={view} picked={picked} target={target} onEdit={onEdit} />
+      <AppActions
+        app={app}
+        view={view}
+        target={target}
+        onEdit={onEdit}
+        onDetails={() => openSheet({ kind: 'app', id: app.id })}
+      />
 
       {app.has_readme || app.has_changelog ? (
         <Disclosure summary="About" open={aboutOpen} onToggle={() => setAboutOpen((o) => !o)}>

@@ -208,6 +208,9 @@ check('sheet on a model keeps its slashes', parse(`/dashboard?open=model:${HF}`)
   id: HF,
 })
 check('unknown sheet kind is no sheet', parse('/cluster?open=wat:x').sheet, null)
+check('an app sheet parses', parse('/cluster?open=app:hermes').sheet, { kind: 'app', id: 'hermes' })
+check('an app sheet round trips', href(parse('/apps?open=app:hermes')), '/apps?open=app:hermes')
+check('an app sheet with no id is no sheet', parse('/cluster?open=app:').sheet, null)
 check('sheet with no id is no sheet', parse('/cluster?open=node:').sheet, null)
 
 // Selections outlive a destination change: they are what the whole shell is

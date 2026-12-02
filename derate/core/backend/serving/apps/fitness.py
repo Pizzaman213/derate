@@ -127,6 +127,17 @@ def check(spec: AppSpec, name: str, index) -> ModelFit:
     return ModelFit(name, True, None, " ".join(notes) or None, context, kinds)
 
 
+def best(spec: AppSpec, index) -> ModelFit | None:
+    """The model an app starts on when nobody picks one: of those that fit, a
+    local one before a provider's (it costs nothing per token), then the
+    longest context, then by name so the choice is stable. The operator
+    changes it inside the app; derate only seeds the first default."""
+    fits = [f for f in models_for(spec, index) if f.ok]
+    if not fits:
+        return None
+    return min(fits, key=lambda f: ("local" not in f.kinds, -(f.context or 0), f.name.lower()))
+
+
 def models_for(spec: AppSpec, index) -> list[ModelFit]:
     """Every name `/v1` serves, fit ones first, each with its verdict."""
     fits = [check(spec, name, index) for name in sorted(index.targets)]

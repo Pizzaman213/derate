@@ -338,7 +338,10 @@ shown and why, a `Copyable` of the whole secret (`--font-mono`, wraps, never
 truncated or masked), the `Authorization: Bearer` usage line, and the "I
 saved it" button.
 **Behaviour:** focus moves to the dialog on open; Escape and scrim clicks do
-**not** dismiss it (a stray key press would lose a key nobody wrote down);
+**not** dismiss it (a stray key press would lose a key nobody wrote down).
+Its key listener is on `document` in the CAPTURE phase and stops Escape and
+Tab there, so a modal it is opened over (the app sheet, for a password)
+neither closes under it nor fights it for Tab;
 "I saved it" is the only exit and calls `onDone` once, after which the secret
 is not in the DOM. Tab and Shift+Tab stay inside the card (the Sheet's
 containment, shared in `components/focusTrap.ts`).
@@ -400,6 +403,28 @@ raw HTML stay literal text; an unclosed fence runs to the end (a streaming
 code block renders as code). **States:** paragraphs, lists, fence, quote,
 heading, and unsafe input as text -- all pinned by `markdown.check.mjs`.
 **Tokens:** inherits the surrounding text.
+
+### AppInspector
+
+`inspectors/app/AppInspector.tsx`: `id`, `onClose`. One app, in the sheet
+(`?open=app:<id>`, size `card full`), opened by double-clicking its block on
+the Cluster canvas or its card's **Details**. **Anatomy:** the node sheet's
+sticky `.nodehead` (the 40px `AppIcon`, title, publisher · category ·
+version, the status lamp and label, "Apps →" except over /apps itself, Close;
+Open is the controls card's) over
+the `.nodegrid` two columns, collapsing to one under 900px -- left: the
+controls card (`AppFacts`, the state sentence or every model's reason,
+`AppActions`), then the Recent log lines and About disclosures; right: the
+key's `KeyStats` (window toggle, charts, breakdowns, recent requests).
+Nothing new is drawn: every part is the Apps card's or the key page's, so the
+figures match the Usage screen. **States** (`inspectors/app/appSheet.ts`,
+pinned by `appSheet.check.mjs`): gone ("<title or id> is no longer
+installed.", through the sheet's own `Gone`); the report unreadable (its
+error, verbatim, with Close -- never an endless "Reading…"); no key yet ("Usage appears once <title> has its
+key." in place of the charts); `usage: null` on the topology ("usage not
+recorded (telemetry off)"); a failed install, dead container or broken
+definition opens the logs on its own. **Behaviour:** Remove closes the sheet
+once it succeeds. **Tokens:** the node sheet's, plus `--size-title`.
 
 ### Dialog
 

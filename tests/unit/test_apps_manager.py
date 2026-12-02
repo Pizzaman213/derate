@@ -359,14 +359,13 @@ def test_a_password_reset_reveals_a_new_one(world):
     assert world.docker.env["agent"]["DASH_PASSWORD"] == new
 
 
-def test_renewing_mints_a_new_key_and_deletes_the_old(world):
+def test_renewing_keeps_the_key_id_so_usage_is_one_history(world):
     world.m.install("agent", "local-model", actor="admin")
     old = world.store.get("agent").key_id
     world.m.renew_key("agent", actor="admin")
-    new = world.store.get("agent").key_id
-    assert new != old
-    assert world.keys.get_key(old).deleted_at is not None
-    assert world.keys.get_key(new).deleted_at is None
+    assert world.store.get("agent").key_id == old
+    assert world.keys.get_key(old).deleted_at is None
+    assert len([k for k in world.keys.list_keys() if k.deleted_at is None and k.name.startswith("app:")]) == 1
 
 
 def test_uninstall_deletes_the_key_and_keeps_the_volume_unless_purged(world):
@@ -492,5 +491,123 @@ def test_the_cluster_tab_sees_apps_with_a_container(world):
     world.m.install("agent", "local-model", actor="admin")
     assert world.m.on_node() == [
         {"id": "agent", "title": "Agent", "state": "running", "state_label": "Running",
-         "state_detail": "running just now", "model": "local-model", "ui_port": 9200, "ui_path": "/", "icon_url": None}
+         "state_detail": "running just now", "model": "local-model", "ui_port": 9200, "ui_path": "/", "icon_url": None,
+         "key_id": world.store.get("agent").key_id, "last_used_at": None, "usage": None}
     ]
+
+
+def test_the_cluster_tab_sees_what_each_apps_own_key_used(world):
+    class FakeUsage:
+        def for_keys(self, ids):
+            return {i: {"requests": 3, "tokens_in": 100, "tokens_out": 20} for i in ids}
+
+    world.m._usage = FakeUsage()
+    world.m.install("agent", "local-model", actor="admin")
+    [plate] = world.m.on_node()
+    assert plate["usage"] == {"requests": 3, "tokens_in": 100, "tokens_out": 20}
+
+
+def test_usage_that_cannot_be_read_never_fails_the_plate(world):
+    class Broken:
+        def for_keys(self, ids):
+            raise RuntimeError("archive locked")
+
+    world.m._usage = Broken()
+    world.m.install("agent", "local-model", actor="admin")
+    assert world.m.on_node()[0]["usage"] is None
+
+
+# -- the model is picked, the key rotates itself -------------------------------------
+
+
+def test_install_with_no_model_starts_on_the_best_fit(world):
+    world.state.index = _index(remote_tools=True)  # local-model 131k and cloud-model 200k both fit
+    world.m.install("agent", None, actor="admin")
+    assert world.store.get("agent").model == "local-model", "a local model before a provider's"
+
+
+def test_no_fitting_model_is_a_sentence_naming_why(world):
+    world.state.index = _index(parser=None)
+    with pytest.raises(AppError) as exc:
+        world.m.install("agent", None, actor="admin")
+    assert exc.value.code == "no_model_fits" and "tool-call parser" in exc.value.detail
+
+
+def test_the_key_rotates_before_it_expires_and_keeps_the_apps_own_config(world):
+    from backend.serving.apps import manager as mgr
+
+    world.m.install("agent", "local-model", actor="admin")
+    key_id = world.store.get("agent").key_id
+    old_secret = _tar_files(world.docker.tars["agent"])["opt/data/.env"].split("=", 1)[1].strip()
+    expires = world.keys.get_key(key_id).expires_at
+    assert world.m.one("agent")["installed"]["key_rotates_at"] == expires - mgr.ROTATE_BEFORE_S
+    assert world.m.rotate_due() == [], "a fresh key is not due"
+    world.docker.tars.clear()
+    at = expires - mgr.ROTATE_BEFORE_S + 1
+    world.m._clock = lambda: at
+    world.keys._clock = lambda: at
+    assert world.m.rotate_due() == ["agent"]
+    # Renewed IN PLACE: the same id, so the app's usage is one history.
+    assert world.store.get("agent").key_id == key_id
+    assert world.keys.get_key(key_id).expires_at > expires, "a new expiry"
+    # Only the file carrying the key was rewritten: config.yaml, where the app
+    # keeps its own default model, was left alone.
+    assert set(_tar_files(world.docker.tars["agent"])) == {"opt/data/.env"}
+    new_secret = _tar_files(world.docker.tars["agent"])["opt/data/.env"].split("=", 1)[1].strip()
+    assert new_secret != old_secret
+    assert world.keys.authenticate(new_secret, ip="127.0.0.1", now=at + 1).key_id == key_id
+    with pytest.raises(Exception):
+        world.keys.authenticate(old_secret, ip="127.0.0.1", now=at + 1)
+
+
+def test_a_disabled_key_is_an_operators_decision_and_is_not_renewed(world):
+    world.m.install("agent", "local-model", actor="admin")
+    key_id = world.store.get("agent").key_id
+    world.keys.disable_key(key_id, actor="someone", reason="paused by hand")
+    assert world.m.rotate_due() == []
+    assert world.store.get("agent").key_id == key_id
+
+
+def test_a_deleted_key_cuts_the_app_off_until_an_operator_renews_it(world):
+    world.m.install("agent", "local-model", actor="admin")
+    world.keys.delete_key(world.store.get("agent").key_id, actor="someone")
+    assert world.m.rotate_due() == [], "the background pass never re-mints a deleted key"
+    assert world.m.one("agent")["installed"]["key_status"] == "missing"
+    world.m.renew_key("agent", actor="admin")  # "Renew key now", by hand
+    assert world.m.one("agent")["installed"]["key_status"] == "active"
+
+
+def test_every_key_change_the_manager_makes_is_audited(world):
+    from backend.contracts.auth import AuditAction
+
+    rows = []
+    world.m.keys._audit = lambda actor, action, before, after: rows.append(
+        (actor, action, before and before.key_id, after and after.key_id))
+    world.m.install("agent", "local-model", actor="admin")
+    key_id = world.store.get("agent").key_id
+    world.m.renew_key("agent", actor="admin")
+    world.m.uninstall("agent", purge=False, actor="admin")
+    assert rows == [
+        ("admin", AuditAction.KEY_CREATED, None, key_id),
+        ("admin", AuditAction.KEY_ROTATED, key_id, key_id),
+        ("admin", AuditAction.KEY_DELETED, key_id, None),
+    ]
+
+
+def test_uninstall_holds_the_job_slot_so_a_renewal_cannot_slip_in(world):
+    world.m.install("agent", "local-model", actor="admin")
+    seen = []
+    real_remove = world.m._docker.remove
+
+    def remove(spec):
+        # Mid-uninstall: a renewal must be refused, not queued behind it.
+        with pytest.raises(AppError) as exc:
+            world.m.renew_key("agent", actor="system:key-rotation")
+        seen.append(exc.value.code)
+        return real_remove(spec)
+
+    world.m._docker.remove = remove
+    world.m.uninstall("agent", purge=False, actor="admin")
+    assert seen == ["already_running"]
+    assert world.store.get("agent") is None
+    assert not [k for k in world.keys.list_keys() if k.name.startswith("app:")]

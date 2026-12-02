@@ -5,8 +5,8 @@
       "reason": "CI-flake fix for test_memory_pressure_never_kills_in_flight_work (wait for the held request, try/finally): record 7536 + 8 lines of this change"
     },
     "derate/core/backend/serving/gateway/app.py": {
-      "max": 835,
-      "reason": "Settings -> Update (+2) and Apps: +1 router import, the AppManager construction beside include_router (+11), and its close() in the lifespan shutdown (+4)"
+      "max": 844,
+      "reason": "Settings -> Update (+2); Apps: router import, AppManager + AppUsage construction beside include_router, its audit hook for app keys (KEY_CREATED/ROTATED/DELETED, through authz.key_dict which lives here), close() in shutdown, key-rotation start at the end of lifespan startup (+9)"
     },
     "install.sh": {
       "max": 932,
@@ -29,12 +29,16 @@
       "reason": "Apps: TopologyNode.apps (the coordinator's apps, for the Cluster tab) -- +2 lines, type imported inline from appsTypes.ts"
     },
     "derate/core/frontend/src/tabs/cluster/doc.ts": {
-      "max": 1559,
-      "reason": "Apps: the machine block carries `apps` (+2 type lines, +1 builder line); estimateHeight counts them on the same line"
+      "max": 1600,
+      "reason": "Apps on the canvas: the `app` block kind (type, builder, its own layout column), the read-only client wire from API Output, and Output's apps socket -- the sentences and the topology walk live in clients.ts"
     },
     "derate/core/backend/serving/gateway/internal_api.py": {
       "max": 6527,
       "reason": "Apps: /api/topology carries the coordinator's apps -- one docker ps off the event loop (+2) and the apps key on the coordinator plate (+3)"
+    },
+    "derate/core/backend/serving/apps/manager.py": {
+      "max": 815,
+      "reason": "The app lifecycle is one lock and one job thread per app; key rotation (rotate_due/start_rotation) and the Cluster plate's per-key usage need both. The key handling itself moved out to appkeys.py"
     }
   }
 }

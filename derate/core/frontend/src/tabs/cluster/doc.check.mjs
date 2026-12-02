@@ -126,21 +126,55 @@ check(
 check(machine('spark-01').rows[0].title === 'Llama-3.3-70B-Instruct', 'a row is titled by its model, not its deployment id')
 check(machine('spark-01').apps.length === 0, 'a node the topology names no apps on carries none')
 {
-  // Apps (/apps) ride the coordinator's topology node: listed on the block,
-  // never rows and never sockets -- an app calls /v1, nothing is wired to it.
-  const app = { id: 'hermes', title: 'Hermes Agent', state: 'running', ui_port: 9119, ui_path: '/' }
-  const withApps = {
+  // Apps (/apps): each is a CLIENT of /v1, drawn as its own block right of
+  // API Output with one fixed wire from Output to it. Derived from the
+  // topology like the machine rows: in no draft, no diff, no op.
+  const usage = { window_s: 86400, requests: 12, tokens_in: 900, tokens_out: 300, recent_s: 7200, recent_tokens: 1200, recent_requests: 3 }
+  const app = (id, over = {}) => ({
+    id, title: id, state: 'running', state_label: 'Running', state_detail: null, model: 'qwen', ui_port: 9119, ui_path: '/',
+    icon_url: null, key_id: `k-${id}`, last_used_at: null, usage, ...over,
+  })
+  const withApps = (apps) => ({
     ...setup,
-    topology: {
-      ...setup.topology,
-      nodes: setup.topology.nodes.map((n) => (n.node_id === 'spark-01' ? { ...n, apps: [app] } : n)),
-    },
+    topology: { ...setup.topology, nodes: setup.topology.nodes.map((n) => (n.node_id === 'spark-01' ? { ...n, apps } : n)) },
+  })
+  const s2 = withApps([app('hermes'), app('webui', { usage: { ...usage, recent_tokens: 0 } }), app('quiet', { usage: null })])
+  const bs2 = D.blocks(base, s2)
+  const ws2 = D.wires(base, s2)
+  const apps = bs2.filter((b) => b.kind === 'app')
+  check(apps.map((b) => b.id).join() === 'app:hermes,app:webui,app:quiet', 'one app block per app on a node, in topology order')
+  check(bs.filter((b) => b.kind === 'app').length === 0 && !bs.find((b) => b.id === 'output').sockets.some((x) => x.socket === 'out'), 'no apps: no app blocks, and Output grows no apps socket')
+  check(bs2.find((b) => b.id === 'output').sockets.some((x) => x.socket === 'out' && x.dir === 'out' && !x.editable), 'with apps, Output has one fixed apps socket')
+  const m = bs2.find((b) => b.id === 'machine:spark-01')
+  check(m.apps.length === 3 && m.rows.length === machine('spark-01').rows.length && m.sockets.length === machine('spark-01').sockets.length, 'the machine only counts its apps: no rows, no sockets')
+  const clients = ws2.filter((w) => w.kind === 'client')
+  check(clients.length === 3 && clients.every((w) => w.from.block === 'output' && w.from.socket === 'out' && !w.editable), 'one fixed client wire from Output to each app')
+  check(clients.map((w) => w.to.block).join() === 'app:hermes,app:webui,app:quiet', 'each lands on its app')
+  const byApp = Object.fromEntries(clients.map((w) => [w.to.block, w]))
+  check(byApp['app:hermes'].label === '1,200 tok · 2h' && byApp['app:hermes'].tone === null, 'a busy app: tokens in the label, full weight')
+  check(byApp['app:webui'].label === '0 tok · 2h' && byApp['app:webui'].tokens_per_sec === 0, 'a quiet app: zero labelled, a still wire')
+  check(byApp['app:quiet'].label === null && byApp['app:quiet'].tokens_per_sec === 0, 'usage not recorded: no made-up zero on the wire')
+  check(Object.values(byApp).every((w) => w.tone === null && w.type === 'responses'), "an app wire is drawn exactly like a model's response wire")
+  check(D.diff(base, base, s2).length === 0, 'apps never become wiring ops')
+  check(D.removeBlock(base, 'app:hermes') === base, 'an app block cannot be removed from the canvas')
+  check(D.disconnect(base, byApp['app:hermes'].id) === base, 'a client wire cannot be cut')
+  const same = { block: 'output', socket: 'out' }
+  check(D.connect(base, same, { block: 'app:hermes', socket: 'in' }) === base, 'nor drawn by hand')
+  const both = D.blocks(base, withApps([app('hermes')]))
+  check(both.filter((b) => b.kind === 'app').length === 1, 'an app listed twice is drawn once')
+  // Layout: the app column sits right of Output, stacked, touching nothing.
+  const pos = D.dealPositions(bs2, {})
+  const out = pos['output']
+  check(apps.every((b) => pos[b.id].x > out.x), 'app blocks sit right of API Output')
+  check(pos['app:hermes'].y === out.y, 'the first app is level with Output')
+  const rect = (b) => ({ ...pos[b.id], ...D.sizeOf(b) })
+  const rs = bs2.map(rect)
+  let overlap = false
+  for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) {
+    const a = rs[i], c = rs[j]
+    if (a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + c.h && c.y < a.y + a.h) overlap = true
   }
-  const plain = machine('spark-01')
-  const m = D.blocks(base, withApps).find((b) => b.id === 'machine:spark-01')
-  check(m.apps.length === 1 && m.apps[0].id === 'hermes', 'the coordinator block lists its apps')
-  check(m.rows.length === plain.rows.length, 'an app is not a model row')
-  check(m.sockets.length === plain.sockets.length, 'an app adds no sockets')
+  check(!overlap, 'no block overlaps another')
 }
 const localWires = ws.filter((w) => w.kind === 'local' && w.served === 'llama-3.3-70b')
 check(

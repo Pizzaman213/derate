@@ -179,6 +179,8 @@ the QUERY names what is selected  ?node=spark-01        a machine
                                   ?link=spark-01~spark-02   a link
                                   ?dep=qwen3-30b-a3b    the deployment in the sidebar
                                   ?open=node:spark-01   the sheet, over any screen
+                                  ?open=app:hermes      an app's sheet: its controls,
+                                                        logs and its key's usage
                                   ?ctx=32768&seq=4      an override of what the fit
                                                         verdicts are taken at; absent
                                                         means the coordinator picks

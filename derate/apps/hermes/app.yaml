@@ -31,7 +31,7 @@ ready: { path: /, status: [200, 401] }
 # Hermes calls tools on every turn and wants room for them.
 needs: { tools: true, min_context: 64000 }
 # An agent bursts; the defaults a key gets (120 rpm, 16 in flight) are a chat's.
-key: { rpm: 600, max_concurrent: 32, expiry_days: 365 }
+key: { rpm: 600, max_concurrent: 32, expiry_days: 30 }   # derate renews it 3 days before it runs out
 # Hermes refuses to bind its dashboard off loopback without a login, so derate
 # generates one and shows the password once.
 login:

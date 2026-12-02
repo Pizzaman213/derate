@@ -70,6 +70,20 @@ an image exists only when the registry host resolves to public addresses
 (`importer.registry_refusal`); a private one is noted, never contacted, and a
 registry's error text is never echoed.
 
+**The key rotates itself, and the model is the app's.** An app key lives
+`key.expiry_days` (30 by default) and `AppManager.rotate_due` -- a pass at
+startup and hourly after -- renews it `ROTATE_BEFORE_S` (3 days) before it
+runs out: the SAME key id with a new secret and a new expiry
+(`KeyService.renew_key`), so the app's usage stays one history on the Usage
+screen and in its panel, and the container is recreated on the same volume. A
+key an operator DELETED or DISABLED is left alone by the background pass --
+that is how an app is cut off, and rotation never routes around it; only
+"Renew key now" replaces a deleted one. Every key change is audited
+(`appkeys.py`: KEY_CREATED, KEY_ROTATED, KEY_DELETED). A rotation rewrites only the files that carry `{{api_key}}`, so a
+default model the operator changed inside the app survives it. Install needs
+no model: `fitness.best` seeds the first default (a local model before a
+provider's, then the longest context) and the app itself is where it changes.
+
 **Every change is a recreate.** Install, a model change, a password reset and
 a key renewal all pull, set a key secret, render, recreate on the same volume
 and wait for the page. One path means one place the secret is handled. A model

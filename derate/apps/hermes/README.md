@@ -23,15 +23,28 @@ says why.
 ## How it reaches the cluster
 
 `http://127.0.0.1:<coordinator port>/v1`, with a key minted for this app alone
-that reaches every model the cluster serves -- Hermes can switch models
-itself; the one picked on the card is its default.
+that reaches every model the cluster serves. derate starts Hermes on the best
+model that fits (tool calling, 64k context; a local one first) and you switch
+models in Hermes itself. The key lasts 30 days and derate renews it 3 days
+before it runs out -- Hermes restarts for a few seconds when it does, and keeps
+its own config, including the model you picked.
 
 ## Where its data lives
 
 Everything Hermes keeps -- config, memories, sessions, skills -- is in
 `/opt/data`, in the volume `derate-app-hermes-data`. **Remove** keeps it;
-Remove with "also delete data" does not. `config.yaml`'s `model:` block and
-`.env` are rewritten on every model change, password reset and key renewal.
+Remove with "also delete data" does not. derate writes `config.yaml` once, at
+install, and after that it is Hermes': a password reset or key renewal
+rewrites only `.env`, which holds the key.
+
+## Switching models
+
+derate registers this cluster in `config.yaml` as a provider named `derate`
+(under `providers:`), and Hermes lists every model the cluster serves from its
+`/v1/models`. Switch with `/model <name>` in a chat or `hermes model` in a
+terminal, choosing the `derate` provider. The bare `provider: custom` form is
+refused by Hermes' switcher ("Unknown provider 'custom'"), which is why the
+entry is named.
 
 ## Credits
 

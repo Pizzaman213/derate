@@ -43,17 +43,26 @@ from .definitions import Definitions
 from .pictures import Pictures
 from .docker import Docker, DockerError
 from .errors import AppError
+from .fitness import best as best_fit
 from .fitness import check as check_fit
 from .fitness import models_for
 from .importer import fetch, registry_refusal
 from .render import RenderError, Values, build_tar, render
 from . import media as mediamod
-from .spec import CATEGORIES, AppSpec
+from .spec import CATEGORIES, AppSpec, placeholders_in
 from .store import AppRecord, AppStore
+from .appkeys import AppKeys, AuditKey
+from .usage import AppUsage
 
 log = logging.getLogger(__name__)
 
 READY_TIMEOUT_S = 120.0
+#: An app's key is renewed this long before it expires, so a coordinator that
+#: was down for a day or two still renews in time.
+ROTATE_BEFORE_S = 3 * 86400
+#: How often the rotation loop looks. Hourly is plenty against a 30-day key.
+ROTATE_CHECK_S = 3600.0
+ROTATION_ACTOR = "system:key-rotation"
 READY_POLL_S = 2.0
 #: `docker ps` answers every app at once; the screen and the topology both
 #: poll, so one answer serves both for this long.
@@ -141,6 +150,8 @@ class AppManager:
         fetch_url: Callable[[str], tuple[str, str]] = fetch,
         ready_timeout_s: float = READY_TIMEOUT_S,
         registry_check: Callable[[str], str | None] | None = None,
+        usage: AppUsage | None = None,
+        audit_key: AuditKey | None = None,
         pull_check: Callable[[str], str | None] = lambda image: registry_refusal(image, private_ok=True),
     ) -> None:
         self._keys = keys
@@ -158,6 +169,8 @@ class AppManager:
         self._sleep = sleep
         self._ready_timeout_s = ready_timeout_s
         self._pull_refusal = pull_check
+        self._usage = usage
+        self.keys = AppKeys(keys, audit_key)
         self._lock = threading.Lock()
         self._jobs: dict[str, Job] = {}
         self._catalog: Catalog | None = None
@@ -266,11 +279,13 @@ class AppManager:
         except Exception:  # noqa: BLE001 -- the key store answering is not this card's problem
             key = None
         if key is None or key.deleted_at is not None:
-            return {"key_name": "", "key_expires_at": None, "key_status": "missing"}
+            return {"key_name": "", "key_expires_at": None, "key_status": "missing", "key_rotates_at": None}
         status = key.status.value
         if status == "active" and key.expires_at is not None and key.expires_at <= self._clock():
             status = "expired"
-        return {"key_name": key.name, "key_expires_at": key.expires_at, "key_status": status}
+        rotates = key.expires_at - ROTATE_BEFORE_S if key.expires_at is not None else None
+        return {"key_name": key.name, "key_expires_at": key.expires_at, "key_status": status,
+                "key_rotates_at": rotates}
 
     def entry(self, spec: AppSpec, *, states, records, index) -> dict:
         record = records.get(spec.id)
@@ -282,6 +297,7 @@ class AppManager:
             self._orphan_reason(spec.id) if orphan
             else self._arch_refusal(spec) or self._port_refusal(spec)
         )
+        chosen = best_fit(spec, index) if index is not None and not orphan else None
         installed = None
         if record is not None:
             installed = {
@@ -323,6 +339,9 @@ class AppManager:
             "models": (
                 [f.payload() for f in models_for(spec, index)] if index is not None and not orphan else []
             ),
+            # What Install would start it on, so the card can say so before
+            # anything is pressed; None with no fit (the models list says why).
+            "start_model": chosen.name if chosen else None,
         }
 
     def listing(self) -> dict:
@@ -364,10 +383,17 @@ class AppManager:
         )
 
     def on_node(self) -> list[dict]:
-        """What the Cluster tab draws on the coordinator: apps with a container."""
+        """What the Cluster tab draws: every app with a container, as a client
+        of /v1 wired off API Output, with what its own key has used."""
         states = self._states_now() or {}
         records = self._store.all()
         specs = {**{s.id: s for s in self._orphans(states, records)}, **self.catalog().specs}
+        used: dict[str, dict] = {}
+        if self._usage is not None:
+            try:
+                used = self._usage.for_keys([r.key_id for r in records.values()])
+            except Exception:  # noqa: BLE001 -- usage is a reading, never a reason the plate fails
+                log.debug("app usage unavailable", exc_info=True)
         out = []
         for app_id, spec in sorted(specs.items()):
             state = states.get(app_id)
@@ -380,8 +406,21 @@ class AppManager:
                 "model": record.model if record else None,
                 "ui_port": spec.ui_port, "ui_path": spec.ui_path,
                 "icon_url": self.pictures.payload(app_id)["icon_url"],
+                "key_id": record.key_id if record else None,
+                "last_used_at": self._last_used(record),
+                # None when telemetry is off; zeros are a measurement of nothing.
+                "usage": used.get(record.key_id) if record else None,
             })
         return out
+
+    def _last_used(self, record: AppRecord | None) -> float | None:
+        if record is None:
+            return None
+        try:
+            key = self._keys().get_key(record.key_id)
+        except Exception:  # noqa: BLE001
+            return None
+        return key.last_used_at if key is not None else None
 
     # -- jobs -----------------------------------------------------------------
 
@@ -441,12 +480,22 @@ class AppManager:
         return states
 
     def _require_fit(self, spec: AppSpec, model: Any) -> str:
-        if not isinstance(model, str) or not model.strip():
-            raise AppError("model_required", f"Pick the model {spec.title} should use.")
-        model = model.strip()
         index = self._index_or_none()
         if index is None:
             raise AppError("not_ready", "The gateway has not built its routing table yet; try again in a moment.", 503)
+        if model is None or (isinstance(model, str) and not model.strip()):
+            chosen = best_fit(spec, index)
+            if chosen is None:
+                reasons = [f.reason for f in models_for(spec, index) if f.reason][:3]
+                raise AppError(
+                    "no_model_fits",
+                    f"No model this cluster serves can run {spec.title} yet."
+                    + (" " + " ".join(reasons) if reasons else " Serve a chat model first."),
+                )
+            return chosen.name
+        if not isinstance(model, str):
+            raise AppError("model_required", f"Name the model {spec.title} should start on, or leave it out.")
+        model = model.strip()
         fit = check_fit(spec, model, index)
         if not fit.ok:
             raise AppError("model_refused", fit.reason or "", 400)
@@ -459,7 +508,7 @@ class AppManager:
 
     # -- install and changes --------------------------------------------------
 
-    def install(self, app_id: str, model: Any, *, actor: str) -> dict:
+    def install(self, app_id: str, model: Any = None, *, actor: str) -> dict:
         spec = self._spec(app_id)
         self._require_idle(app_id)
         refusal = (
@@ -489,7 +538,7 @@ class AppManager:
             self._step(spec.id, "pull", f"Pulling {spec.image}.")
             self._docker.pull(spec.image)
             self._step(spec.id, "key", "Creating its key.")
-            minted = self._mint(spec, actor)
+            minted = self.keys.mint(spec, actor)
             minted_key.append(minted.key.key_id)
             self._store.put(
                 AppRecord(spec.id, model, minted.key.key_id, self._clock(), actor, login[0] if login else None)
@@ -510,29 +559,25 @@ class AppManager:
     def _login_answer(login: tuple[str, str] | None) -> dict | None:
         return {"user": login[0], "password_once": login[1]} if login else None
 
-    def _mint(self, spec: AppSpec, actor: str):
-        keys = self._keys()
-        return keys.create_key(
-            name=f"app: {spec.title}",
-            org_id=keys.default_org_id(),
-            created_by=actor,
-            expiry_days=spec.key_expiry_days,
-            limits={"rpm": float(spec.key_rpm), "max_concurrent": float(spec.key_max_concurrent)},
-            # Every model /v1 serves, now and later: an agent switches models
-            # itself, and the operator asked for the whole API.
-            allowed_models=None,
-            notes=f"Minted for the {spec.title} app on the Apps screen; removed with it.",
-        )
+    def _deploy(self, spec: AppSpec, model: str, secret: str, login: tuple[str, str] | None,
+                *, all_files: bool = True) -> None:
+        """Recreate the container from *spec* and wait for it to answer.
 
-    def _deploy(self, spec: AppSpec, model: str, secret: str, login: tuple[str, str] | None) -> None:
-        """Recreate the container from *spec* and wait for it to answer."""
+        *all_files* False is a key rotation or a new password: only the files
+        that carry the key are rewritten, so whatever the operator changed
+        inside the app -- Hermes' own default model in config.yaml -- survives
+        the monthly rotation instead of snapping back to derate's first pick.
+        """
         values = Values(self.base_url, secret, model, self._context(model, spec))
         rendered = render(spec, values, login=login)
+        files = rendered.files if all_files else {
+            dest: text for dest, text in rendered.files.items() if "api_key" in placeholders_in(spec.files[dest])
+        }
         self._step(spec.id, "container", "Creating the container.")
         self._docker.remove(spec)
         self._docker.create(spec, rendered.env, rendered.command)
-        if rendered.files:
-            self._docker.copy_in(spec, build_tar(spec.data or "/", rendered.files, clock=self._clock))
+        if files:
+            self._docker.copy_in(spec, build_tar(spec.data or "/", files, clock=self._clock))
         self._docker.start(spec)
         self._forget_states()
         self._step(spec.id, "ready", f"Waiting for {spec.title} to answer on port {spec.ui_port}.")
@@ -563,7 +608,7 @@ class AppManager:
     def _rollback(self, spec: AppSpec, key_id: str, actor: str) -> None:
         for undo in (
             lambda: self._docker.remove(spec),
-            lambda: self._keys().delete_key(key_id, actor=actor),
+            lambda: self.keys.delete(key_id, actor),
             lambda: self._store.delete(spec.id),
         ):
             try:
@@ -610,19 +655,20 @@ class AppManager:
             self._step(spec.id, "pull", f"Pulling {spec.image}.")
             self._docker.pull(spec.image)
             self._step(spec.id, "key", "Renewing its key." if how["new_key"] else "Rotating its key.")
-            keys = self._keys()
-            old = record.key_id
-            minted = self._mint(spec, actor) if how["new_key"] else keys.rotate_key(old, actor=actor)
+            current = self._store.get(app_id)
+            if current is None or current.key_id != record.key_id:
+                # Removed (or changed) while this job was queued: never bring
+                # a removed app's key back.
+                raise AppError("gone", f"{spec.title} was removed; nothing was renewed.", 409)
+            if how["new_key"]:
+                minted = self.keys.renewed(spec, record.key_id, actor)
+            else:
+                minted = self.keys.rotated(record.key_id, actor)
             self._store.put(replace(
                 record, model=model, key_id=minted.key.key_id,
                 login_user=login[0] if login else record.login_user,
             ))
-            if how["new_key"] and old != minted.key.key_id:
-                try:
-                    keys.delete_key(old, actor=actor)
-                except Exception:  # noqa: BLE001 -- the new key already works
-                    log.warning("could not delete replaced app key %s", old, exc_info=True)
-            self._deploy(spec, model, minted.secret_once, login)
+            self._deploy(spec, model, minted.secret_once, login, all_files=action == "model")
 
         self._spawn(
             lambda: self._run_job(spec, f"{spec.title} could not be changed.", body), f"derate-app-{app_id}"
@@ -667,7 +713,16 @@ class AppManager:
 
     def uninstall(self, app_id: str, *, purge: bool, actor: str) -> dict:
         spec = self._spec(app_id, orphan_ok=True)
-        self._require_idle(app_id)
+        # Claim the job slot, not just check it: a renewal queued in the gap
+        # would otherwise re-mint the key this is about to delete.
+        self._begin(app_id, "remove", f"Removing {spec.title}.")
+        try:
+            return self._uninstall(spec, app_id, purge=purge, actor=actor)
+        finally:
+            with self._lock:
+                self._jobs.pop(app_id, None)
+
+    def _uninstall(self, spec: AppSpec, app_id: str, *, purge: bool, actor: str) -> dict:
         self._require_docker()
         record = self._store.get(app_id)
         try:
@@ -679,12 +734,10 @@ class AppManager:
         self._forget_states()
         if record is not None:
             try:
-                self._keys().delete_key(record.key_id, actor=actor)
+                self.keys.delete(record.key_id, actor)
             except Exception:  # noqa: BLE001 -- a key already gone is the goal
                 log.warning("could not delete app key %s", record.key_id, exc_info=True)
             self._store.delete(app_id)
-        with self._lock:
-            self._jobs.pop(app_id, None)
         return {"removed": True, "purged": bool(purge and spec.data)}
 
     def logs(self, app_id: str, tail: int = 50) -> dict:
@@ -709,6 +762,53 @@ class AppManager:
         with self.definitions.lock:  # never mid-way through a picture change
             self.definitions.delete(app_id, in_use=in_use)
         return {"deleted": True}
+
+    # -- the key rotates itself -------------------------------------------------
+
+    def rotate_due(self) -> list[str]:
+        """Renew every installed app's key that is within ROTATE_BEFORE_S of
+        expiring, or already expired. Answers the ids it started.
+
+        A renewal keeps the key id with a new secret and expiry, rewrites only
+        the files that carry it and recreates the container on the same volume
+        (the app is down for that restart). A failure is left on the card as
+        the job's error and retried on the next pass."""
+        started: list[str] = []
+        now = self._clock()
+        for app_id, record in sorted(self._store.all().items()):
+            if app_id not in self.catalog().specs or self._busy(app_id):
+                continue
+            key = self._key_payload(record)
+            # Only a key that is still there is renewed. A DISABLED or DELETED
+            # one is an operator cutting the app off, and a store that could
+            # not be read is not evidence of anything: neither is renewed or
+            # replaced by this pass, only by "Renew key now".
+            if key["key_status"] not in ("active", "expired"):
+                continue
+            due = key["key_status"] == "expired" or (
+                key["key_expires_at"] is not None and key["key_expires_at"] - now <= ROTATE_BEFORE_S
+            )
+            if not due:
+                continue
+            try:
+                self.renew_key(app_id, actor=ROTATION_ACTOR)
+                started.append(app_id)
+            except AppError as exc:
+                log.warning("app %s: key rotation not started: %s", app_id, exc.detail)
+        return started
+
+    def start_rotation(self) -> None:
+        """The background pass, once at start and then every ROTATE_CHECK_S."""
+        def loop() -> None:
+            while not self._closing.is_set():
+                try:
+                    for app_id in self.rotate_due():
+                        log.info("app %s: key rotation started", app_id)
+                except Exception:  # noqa: BLE001 -- the loop outlives one bad pass
+                    log.exception("app key rotation pass failed")
+                self._closing.wait(ROTATE_CHECK_S)
+
+        threading.Thread(target=loop, name="derate-app-key-rotation", daemon=True).start()
 
     def close(self) -> None:
         self._closing.set()
