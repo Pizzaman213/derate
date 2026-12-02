@@ -392,6 +392,47 @@ def test_rotate_kills_old_secret_and_keeps_everything_else(svc):
     )
 
 
+def test_renew_keeps_the_id_and_issues_a_new_secret_and_expiry(svc, clock):
+    m = _key(svc, expiry_days=30, limits={"rpm": 5})
+    clock.t += 28 * 86400
+    r = svc.renew_key(m.key.key_id, expiry_days=30, actor="a")
+    assert r.key.key_id == m.key.key_id and kf.parse(r.secret_once)[0] == m.key.key_id
+    assert r.key.expires_at == clock.t + 30 * 86400
+    assert r.key.limits == {"rpm": 5.0}
+    with pytest.raises(AuthError):
+        svc.authenticate(m.secret_once, ip=None)
+    assert svc.authenticate(r.secret_once, ip=None).key_id == m.key.key_id
+
+
+def test_renew_brings_an_expired_key_back_and_leaves_a_disabled_one_disabled(svc, clock):
+    gone = _key(svc, expiry_days=1)
+    clock.t += 2 * 86400
+    with pytest.raises(AuthError):
+        svc.authenticate(gone.secret_once, ip=None)
+    back = svc.renew_key(gone.key.key_id, expiry_days=30, actor="a")
+    assert svc.authenticate(back.secret_once, ip=None).key_id == gone.key.key_id
+
+    off = _key(svc, expiry_days=30)
+    svc.disable_key(off.key.key_id, actor="a", reason="paused")
+    still = svc.renew_key(off.key.key_id, expiry_days=30, actor="a")
+    with pytest.raises(AuthError):
+        svc.authenticate(still.secret_once, ip=None)
+
+
+def test_renew_refuses_a_deleted_key_and_a_bad_expiry(svc):
+    m = _key(svc)
+    for bad in (0, -1, 1.5, True, None, 10_000):
+        with pytest.raises(ValueError):
+            svc.renew_key(m.key.key_id, expiry_days=bad, actor="a")
+    admin = _key(svc, expiry_days=None, is_admin_key=True, admin_username="bob", name="bob")
+    with pytest.raises(ValueError):
+        svc.renew_key(admin.key.key_id, expiry_days=30, actor="a")
+    assert svc.get_key(admin.key.key_id).expires_at is None, "an admin key never gains an expiry"
+    svc.delete_key(m.key.key_id, actor="a")
+    with pytest.raises(ValueError):
+        svc.renew_key(m.key.key_id, expiry_days=30, actor="a")
+
+
 # ------------------------------------------------------------------ update
 
 

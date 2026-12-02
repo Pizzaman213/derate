@@ -72,6 +72,8 @@ export interface TopologyNode {
   sample_ts?: number | null
   strength: number
   deployments: string[]
+  /** Apps running on this machine (`/apps`); only the coordinator's node has any. */
+  apps?: import('./appsTypes').TopologyApp[]
   /** bytes; present on /api/nodes, echoed here by the stub for the roster line */
   total_memory?: number
   address?: string

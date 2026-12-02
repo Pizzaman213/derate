@@ -41,6 +41,162 @@
       "methods": [
         "GET"
       ],
+      "path": "/api/apps"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/import"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/reload"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/validate"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/apps/{app_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/apps/{app_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/apps/{app_id}/about"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/apps/{app_id}/definition"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/apps/{app_id}/definition"
+    },
+    {
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/apps/{app_id}/definition"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/apps/{app_id}/icon"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/apps/{app_id}/icon"
+    },
+    {
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/apps/{app_id}/icon"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/install"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/key/rotate"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/apps/{app_id}/logs"
+    },
+    {
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/apps/{app_id}/model"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/password"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/restart"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/screenshots"
+    },
+    {
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/apps/{app_id}/screenshots"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/apps/{app_id}/screenshots/{file}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/apps/{app_id}/screenshots/{file}"
+    },
+    {
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/apps/{app_id}/screenshots/{file}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/start"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/apps/{app_id}/stop"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
       "path": "/api/audit"
     },
     {

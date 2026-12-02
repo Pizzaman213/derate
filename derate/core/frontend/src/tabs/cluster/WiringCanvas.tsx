@@ -24,6 +24,7 @@ import { MergeBlock, SplitBlock } from './blocks/Balancer'
 import { MachineBlock, ProviderBlock } from './blocks/Containers'
 import { ModelBlock } from './blocks/ModelBlock'
 import { InputBlock, LimitBlock, OutputBlock } from './blocks/Terminals'
+import { AppBlock } from './blocks/AppBlock'
 import { PathRegistry, WireConnectionLine, WireEdge, type WireEdgeType } from './edges'
 import { ParticleLayer } from './ParticleLayer'
 import type { PathLike } from './particles'
@@ -40,6 +41,7 @@ const NODE_TYPES = {
   provider: ProviderBlock,
   limit: LimitBlock,
   model: ModelBlock,
+  app: AppBlock,
 }
 const EDGE_TYPES = { wire: WireEdge }
 const DELETE_KEYS = ['Backspace', 'Delete']
@@ -143,6 +145,15 @@ export function WiringCanvas({
   const nodesRef = useRef(nodes)
   nodesRef.current = nodes
 
+  // The app blocks that are selected, as a set keyed by a string: `view`
+  // changes on every drag frame, and depending on it rebuilt every edge on
+  // each one. This changes only when the selection does.
+  const selectedAppKey = useMemo(
+    () => [...view].filter(([id, v]) => v.selected && id.startsWith('app:')).map(([id]) => id).sort().join('|'),
+    [view],
+  )
+  const selectedApps = useMemo(() => new Set(selectedAppKey ? selectedAppKey.split('|') : []), [selectedAppKey])
+
   const edges = useMemo<WireEdgeType[]>(
     () =>
       wires.map((w) => ({
@@ -152,7 +163,9 @@ export function WiringCanvas({
         sourceHandle: w.from.socket,
         target: w.to.block,
         targetHandle: w.to.socket,
-        data: { wire: w },
+        // A client wire lights up with the app block it feeds: selecting the
+        // app is how you pick its wire out of the others off API Output.
+        data: { wire: w, lit: w.kind === 'client' && selectedApps.has(w.to.block) },
         deletable: w.editable,
         reconnectable: w.editable,
         selectable: w.editable || w.link != null,
@@ -163,7 +176,7 @@ export function WiringCanvas({
           ? `Link ${w.link.a} to ${w.link.b}, ${w.label ?? ''}`
           : `${w.type} wire from ${w.from.block} to ${w.to.block}`,
       })),
-    [wires, selectedEdges, hoverLink],
+    [wires, selectedEdges, hoverLink, selectedApps],
   )
 
   const onNodesChange = useCallback(
@@ -317,6 +330,7 @@ export function WiringCanvas({
       const b = node.data.block
       if (b.kind === 'split' || b.kind === 'merge') onOpenBalancer(b.served)
       if (b.kind === 'machine') openSheet({ kind: 'node', id: b.node_id })
+      if (b.kind === 'app') openSheet({ kind: 'app', id: b.app.id })
     },
     [onOpenBalancer, openSheet],
   )

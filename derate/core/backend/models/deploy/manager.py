@@ -26,7 +26,6 @@ import logging
 import os
 import re
 import secrets
-import socket
 import tempfile
 import threading
 import time
@@ -55,6 +54,7 @@ from backend.contracts import (
     SpeculativeSpec,
     Verdict,
 )
+from backend.core.netports import port_is_free
 from backend.core.procmatch import matches_deployment
 
 from . import events as ev
@@ -323,31 +323,6 @@ class LaunchRefused(RuntimeError):
         self.verdict = fit.verdict
 
 
-def port_is_free(port: int) -> bool:
-    """Nothing is listening on this port HERE, on this machine.
-
-    Bind rather than connect: a listener on 127.0.0.1 and one on a LAN address
-    are both in the way, and only a bind on 0.0.0.0 sees both. SO_REUSEADDR so
-    a socket in TIME_WAIT -- the remains of a deployment we already stopped --
-    does not read as occupied.
-
-    Local, and that is the honest limit of it: a plan places on a node that is
-    usually not this one, and nothing here can see that machine's ports. It
-    closes the case that actually happened -- the coordinator handing out 8100
-    while a llama-server on the coordinator already held it -- and leaves the
-    rest to the identity probe, which catches a stranger wherever it runs.
-
-    Injectable through `port_free_fn` for the same reason `probe_fn` and
-    `clock` are: a test that asks the real machine which ports are taken is a
-    test whose answer depends on what else is running on the developer's box.
-    """
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            sock.bind(("0.0.0.0", port))
-        except OSError:
-            return False
-    return True
 
 
 class DuplicateDeployment(RuntimeError):

@@ -8,6 +8,7 @@ import { apiUrl } from './origin'
 import { scrub } from './redact'
 import { createThinkSplitter } from './think'
 import type { UpdateStatus } from './updateTypes'
+import { appsBackend, type AppsBackend } from './appsClient'
 import type { ThinkSplit } from './think'
 import type {
   AlertsReport,
@@ -141,7 +142,7 @@ export interface ChatStreamRequest {
   stop?: string[]
 }
 
-export interface Backend {
+export interface Backend extends AppsBackend {
   cluster(): Promise<Cluster>
   topology(): Promise<Topology>
   deployments(): Promise<DeploymentDTO[]>
@@ -884,6 +885,7 @@ function isAbort(e: unknown): boolean {
 }
 
 export const httpBackend: Backend = {
+  ...appsBackend(req),
   async cluster(): Promise<Cluster> {
     // Two calls because the wire splits what the instrument reads as one thing.
     const [wire, deployments] = await Promise.all([

@@ -26,8 +26,10 @@ import type {
   TopologyEdge,
   WiringOp,
 } from '../../api/types'
+import type { TopologyApp } from '../../api/appsTypes'
 import { DEFAULT_CONCURRENCY, DEFAULT_CONTEXT } from '../../state/routes'
 import { deploymentSignal, runners } from '../models/rows'
+import { appsOf, clientTokensPerSec, clientWireLabel } from './clients'
 import {
   LB_POLICY,
   rowIn,
@@ -852,6 +854,9 @@ export type Block =
       signal: Signal
       memory: { total: number | null; used: number | null }
       rows: MachineRow[]
+      /** Apps (/apps) on this machine: drawn as their own blocks off API
+       *  Output (they are /v1's clients); the machine only counts them. */
+      apps: TopologyApp[]
     })
   | (BlockBase & {
       kind: 'provider'
@@ -865,6 +870,16 @@ export type Block =
     })
   | (BlockBase & { kind: 'limit'; limit: LimitBlock })
   | (BlockBase & { kind: 'model'; model: ModelBlock; mtp: MtpCapability | null })
+  /** An app (/apps): a client of /v1 with a key of its own, wired from API
+   *  Output and never editable -- derived from the topology like a machine's
+   *  rows, so it is in no draft, no diff and no op. */
+  | (BlockBase & {
+      kind: 'app'
+      app: TopologyApp
+      node_id: string
+      /** The machine's names (address, hostname): Open's other-host rule. */
+      hosts: string[]
+    })
 
 /** Every served name the canvas draws a load balancer for: what the router
  *  serves, plus any a cloud wire or a launching deployment brings with it. */
@@ -1018,6 +1033,7 @@ export function blocks(doc: Doc, s: ServerSnapshot): Block[] {
       signal: n.state === 'healthy' ? 'live' : n.state === 'degraded' ? 'warn' : 'fault',
       memory: { total, used: total != null && Number.isFinite(n.memory_used_pct) ? (total * n.memory_used_pct) / 100 : null },
       rows,
+      apps: n.apps ?? [],
       sockets: socketsOf('machine', id, title, descs),
     })
   }
@@ -1070,11 +1086,17 @@ export function blocks(doc: Doc, s: ServerSnapshot): Block[] {
     const id = `merge:${name}`
     out.push({ id, kind: 'merge', title: `${name} merge`, served: name, sockets: socketsOf('merge', id, `${name} merge`) })
   }
-  out.push({ id: 'output', kind: 'output', title: 'API Output', sockets: socketsOf('output', 'output', 'API Output') })
+  const apps = appsOf(s.topology)
+  const clients: RowDesc[] = apps.map(({ app }) => ({ id: `app:${app.id}`, title: app.title, served: '' }))
+  out.push({ id: 'output', kind: 'output', title: 'API Output', sockets: socketsOf('output', 'output', 'API Output', clients) })
+  for (const { app, node, hosts } of apps) {
+    const id = `app:${app.id}`
+    out.push({ id, kind: 'app', title: app.title, app, node_id: node, hosts, sockets: socketsOf('app', id, app.title) })
+  }
   return out
 }
 
-export type WireKind = 'entry' | 'local' | 'cloud' | 'local-back' | 'cloud-back' | 'exit' | 'limit' | 'deploy' | 'link'
+export type WireKind = 'entry' | 'local' | 'cloud' | 'local-back' | 'cloud-back' | 'exit' | 'limit' | 'deploy' | 'link' | 'client'
 
 export interface Wire {
   id: string
@@ -1089,6 +1111,8 @@ export interface Wire {
   label: string | null
   /** The routing target a request wire feeds, for particles. */
   target_id?: string
+  /** Client (app) wires only: measured recent tok/s its particles run at. */
+  tokens_per_sec?: number
   /** Link wires only. */
   link?: { a: string; b: string; gbps: number | null; measured: boolean; edge: TopologyEdge | null }
 }
@@ -1171,6 +1195,16 @@ export function wires(doc: Doc, s: ServerSnapshot): Wire[] {
       if (!present.has(node)) continue
       out.push(wire({ block: m.id, socket: 'deploy' }, { block: `machine:${node}`, socket: 'deploy' }, 'deploy', 'deploy', true))
     }
+  }
+
+  // Each app is a /v1 client: one fixed, derived wire from API Output to it.
+  for (const { app } of appsOf(s.topology)) {
+    out.push(
+      wire({ block: 'output', socket: 'out' }, { block: `app:${app.id}`, socket: 'in' }, 'responses', 'client', false, {
+        label: clientWireLabel(app.usage),
+        tokens_per_sec: clientTokensPerSec(app.usage),
+      }),
+    )
   }
 
   // Machine links: drawn when measured, when a deployment spans the pair, or
@@ -1420,10 +1454,11 @@ const COLUMN: Record<BlockKind, number> = {
   provider: 2,
   merge: 3,
   output: 4,
+  app: 5,
 }
 /** Column x: wide enough for each column's widest block. Port labels sit
  *  inside the triangles, so nothing hangs into the next column. */
-const COLUMN_X = [0, 320, 680, 1080, 1380]
+const COLUMN_X = [0, 320, 680, 1080, 1380, 1700]
 export const GAP = 40
 /** Two blocks closer than this count as touching. */
 const MARGIN = 8
@@ -1447,7 +1482,9 @@ function estimateHeight(b: Block): number {
     case 'model':
       return 280
     case 'machine':
-      return 110 + 64 * b.rows.length
+      return 110 + 64 * b.rows.length + (b.apps.length ? 28 : 0)
+    case 'app':
+      return 170
     case 'provider':
       return 90 + 44 * b.rows.length
   }
@@ -1515,7 +1552,7 @@ export function resolveOverlaps(
 export function dealPositions(bs: readonly Block[], stored: Record<string, XY>, sizes: Record<string, Size> = {}): Record<string, XY> {
   const out: Record<string, XY> = {}
   const size: Record<string, Size> = Object.fromEntries(bs.map((b) => [b.id, sizeOf(b, sizes)]))
-  const y = [0, 0, 0, 0, 0]
+  const y = [0, 0, 0, 0, 0, 0]
   const splitY = new Map<string, number>()
   const place = (b: Block, col: number, at?: number) => {
     const top = at ?? y[col]!
@@ -1525,7 +1562,7 @@ export function dealPositions(bs: readonly Block[], stored: Record<string, XY>, 
   for (const b of bs) {
     const col = COLUMN[b.kind]
     if (b.kind === 'merge') continue
-    if (b.kind === 'output' || b.kind === 'input') continue
+    if (b.kind === 'output' || b.kind === 'input' || b.kind === 'app') continue
     if (b.kind === 'split') {
       splitY.set(b.served, y[col]!)
     }
@@ -1545,6 +1582,13 @@ export function dealPositions(bs: readonly Block[], stored: Record<string, XY>, 
       }
     }
     if (b.kind === 'output') out[b.id] = { x: COLUMN_X[4]!, y: mid }
+  }
+  // Apps stack in their own column right of Output, from Output's top down.
+  let clients = mid
+  for (const b of bs) {
+    if (b.kind !== 'app') continue
+    out[b.id] = { x: COLUMN_X[COLUMN.app]!, y: clients }
+    clients += size[b.id]!.h + GAP
   }
   const fixed = new Set<string>()
   for (const [id, xy] of Object.entries(stored)) {

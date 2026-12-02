@@ -2998,6 +2998,11 @@
       "owner": "derate/core/backend/serving/gateway/settings.py",
       "note": "opt-in bearer token gating /api (see gateway/auth.py); unset is a no-op"
     },
+    "DERATE_APPS_DIR": {
+      "default": null,
+      "owner": "derate/core/backend/serving/apps/spec.py",
+      "note": "the built-in app catalog; absent means derate/apps beside derate/core"
+    },
     "DERATE_AUDIT_LOG_DAYS": {
       "default": "400",
       "owner": "derate/core/backend/access/auditlog.py",

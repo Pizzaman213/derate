@@ -260,7 +260,9 @@ export function DeploymentInspector({ dep, cfg, nodes, frame, stale, settings, o
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 'var(--space-10)' }}>
+      {/* Wraps rather than squeezing: at phone width a button label that
+          broke onto two lines stood 34px taller than the rest of its row. */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 'var(--space-10)', flexWrap: 'wrap' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
           {/* Arriving is amber, not red. A launch drew the fault lamp for the
               whole of its startup because the expression only knew "serving"
@@ -283,14 +285,14 @@ export function DeploymentInspector({ dep, cfg, nodes, frame, stale, settings, o
             </span>
           ) : null}
         </span>
-        <span style={{ display: 'flex', gap: 'var(--space-8)', alignItems: 'baseline' }}>
+        <span style={{ display: 'flex', gap: 'var(--space-8)', alignItems: 'baseline', flexWrap: 'wrap', whiteSpace: 'nowrap' }}>
           {/* Offered on the API, or not. Deliberately NOT a stop: the
               container stays up and keeps its GPU memory, which is the whole
               difference between the two and is said out loud below. Only
               while the thing is actually up -- there is nothing to take off
               /v1/models once it has stopped. */}
           {!alreadyStopping && serving ? (
-            <button onClick={() => void setOffered(!offered)} disabled={switching}>
+            <button type="button" onClick={() => void setOffered(!offered)} disabled={switching}>
               {switching ? 'Saving…' : offered ? 'Take off the API' : 'Put back on the API'}
             </button>
           ) : null}

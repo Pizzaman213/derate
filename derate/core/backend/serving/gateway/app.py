@@ -38,6 +38,7 @@ from starlette.routing import Mount
 
 from . import (
     alerts_api,
+    apps_api,
     capacity_api,
     enroll_api,
     internal_api,
@@ -614,6 +615,10 @@ def create_app(
             len(ctx.degraded_startup),
         )
 
+        # App keys renew themselves before they expire (serving/apps/manager.py).
+        if ctx.apps is not None:
+            ctx.apps.start_rotation()
+
         # 6. HTTP server binds (uvicorn does this once lifespan startup returns).
         try:
             yield
@@ -628,6 +633,10 @@ def create_app(
             # holding a connection, and shutting down under them would hang
             # both sides rather than answering.
             parking.close()
+            # An app job waiting for its container stops waiting; the
+            # container itself keeps running, as it would across any restart.
+            if ctx.apps is not None:
+                ctx.apps.close()
             await container_autoadopt.stop()
             await autoadopt.stop()
             for task in (key_sweep_task, chain_watch_task):
@@ -774,6 +783,23 @@ def create_app(
     # Above the mount, same rule as every router here.
     app.include_router(alerts_api.create_router(ctx))
     app.include_router(update_api.create_router(ctx))
+    # Same rule: /api/apps is JSON, and the Apps screen's first fetch.
+    if ctx.apps is None:
+        from backend.serving.apps import AppManager
+        from backend.serving.apps.usage import AppUsage
+
+        redactor = getattr(ctx.deps.providers, "redactor", None)
+        ctx.apps = AppManager(
+            keys=lambda: ctx.auth_stores.keys,
+            index=lambda: ctx.router.index(),
+            port=settings.port,
+            redact=getattr(redactor, "scrub", None),
+            usage=AppUsage(lambda: getattr(ctx.telemetry, "archive", None) if ctx.telemetry else None),
+            audit_key=lambda actor, action, before, after: ctx.auth_stores.auth.audit(
+                actor, action, "key", (after or before).key_id,
+                before=authz.key_dict(before) if before else None, after=authz.key_dict(after) if after else None),
+        )
+    app.include_router(apps_api.create_router(ctx))
 
     @app.get("/healthz")
     async def healthz():

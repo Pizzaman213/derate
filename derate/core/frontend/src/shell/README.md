@@ -15,8 +15,8 @@ destination-to-panel mapping, the sheet's mechanics, and the boundary between
 
 | File | Lines | What it owns |
 |---|---|---|
-| `AppShell.tsx` | 185 | the frame: `SelectionProvider`, the six sections, the rail's auto-collapse, `useFirstRunRedirect` |
-| `Header.tsx` | 116 | the monogram, the roster pill, the six nav anchors, and the stored theme |
+| `AppShell.tsx` | 185 | the frame: `SelectionProvider`, the seven sections (Apps mounted only while showing), the rail's auto-collapse, `useFirstRunRedirect` |
+| `Header.tsx` | 116 | the monogram, the roster pill, the seven nav anchors, and the stored theme |
 | `screens.check.mjs` | 215 | the only verifier that opens a browser; writes `derate/core/frontend/screens/<dest>.png` |
 | `Sheet.tsx` | 249 | the one modal: portal, scrim, scroll lock, focus trap, and the kind dispatch |
 

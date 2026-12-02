@@ -695,7 +695,7 @@ the canonical value.
 
 ## HTTP surface
 
-### Coordinator gateway (158 routes)
+### Coordinator gateway (184 routes)
 
 | Method | Path |
 |---|---|
@@ -705,6 +705,32 @@ the canonical value.
 | DELETE | `/api/admins/{username}` |
 | DELETE | `/api/admins/{username}/sessions` |
 | GET | `/api/alerts` |
+| GET | `/api/apps` |
+| POST | `/api/apps/import` |
+| POST | `/api/apps/reload` |
+| POST | `/api/apps/validate` |
+| DELETE | `/api/apps/{app_id}` |
+| GET | `/api/apps/{app_id}` |
+| GET | `/api/apps/{app_id}/about` |
+| DELETE | `/api/apps/{app_id}/definition` |
+| GET | `/api/apps/{app_id}/definition` |
+| PUT | `/api/apps/{app_id}/definition` |
+| DELETE | `/api/apps/{app_id}/icon` |
+| GET | `/api/apps/{app_id}/icon` |
+| PUT | `/api/apps/{app_id}/icon` |
+| POST | `/api/apps/{app_id}/install` |
+| POST | `/api/apps/{app_id}/key/rotate` |
+| GET | `/api/apps/{app_id}/logs` |
+| PUT | `/api/apps/{app_id}/model` |
+| POST | `/api/apps/{app_id}/password` |
+| POST | `/api/apps/{app_id}/restart` |
+| POST | `/api/apps/{app_id}/screenshots` |
+| PUT | `/api/apps/{app_id}/screenshots` |
+| DELETE | `/api/apps/{app_id}/screenshots/{file}` |
+| GET | `/api/apps/{app_id}/screenshots/{file}` |
+| PATCH | `/api/apps/{app_id}/screenshots/{file}` |
+| POST | `/api/apps/{app_id}/start` |
+| POST | `/api/apps/{app_id}/stop` |
 | GET | `/api/audit` |
 | GET | `/api/audit/integrity` |
 | POST | `/api/auth/login` |
@@ -888,6 +914,7 @@ default. A blank default means absence is itself the answer.
 | `DERATE_ALLOW_BRIDGE` |  | `derate/core/backend/cluster/registry/config.py` — the container refuses bridge networking unless this is set |
 | `DERATE_API_KEY` | `` | `tests/load/loadtest.py` |
 | `DERATE_API_TOKEN` |  | `derate/core/backend/serving/gateway/settings.py` — opt-in bearer token gating /api (see gateway/auth.py); unset is a no-op |
+| `DERATE_APPS_DIR` |  | `derate/core/backend/serving/apps/spec.py` — the built-in app catalog; absent means derate/apps beside derate/core |
 | `DERATE_AUDIT_LOG_DAYS` | `400` | `derate/core/backend/access/auditlog.py` — days of logs/audit/*.jsonl kept on disk |
 | `DERATE_AUDIT_SINK` | `` | `derate/core/backend/access/auditlog.py` — remote copy of every audit row: udp://host:port or tcp://host:port (RFC 5424 syslog), http(s)://... (NDJSON POST); empty = no remote copy |
 | `DERATE_AUDIT_SINK_TOKEN` | `` | `derate/core/backend/access/auditlog.py` — bearer token sent to an http(s) audit sink; never rendered |

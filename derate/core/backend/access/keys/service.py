@@ -593,6 +593,41 @@ class KeyService:
             key = store.row_to_key(self._key_row(conn, key_id))
         return MintedKey(key=key, secret_once=f"{KEY_PREFIX}{key_id}_{secret}")
 
+    def renew_key(self, key_id: str, *, expiry_days: int, actor: str) -> MintedKey:
+        """A new secret AND a new expiry for the same key id.
+
+        Expiry cannot be edited on its own (``update_key`` refuses it): that
+        would lengthen the life of a secret somebody may already hold. Here the
+        old secret stops working in the same statement, so nothing that was
+        issued lives longer -- what survives is the id, and with it the key's
+        usage history, limits and audit trail. An expired key comes back
+        active; a disabled one stays disabled, because disabling is an
+        operator's decision and renewal is not a way around it -- though its
+        expiry does move, so a later ``enable_key`` will accept it: the secret
+        it would enable was issued now, never one that had lapsed.
+
+        Nothing here writes the audit chain (the gateway does, for its own
+        routes); the caller -- the app manager -- records ``KEY_ROTATED``.
+        """
+        days = _expiry_days(expiry_days, "expiry_days")
+        if days is None:
+            raise ValueError("expiry_days is required to renew a key")
+        secret = secrets.token_urlsafe(KEY_SECRET_BYTES)
+        now = self._clock()
+        with self._tx() as conn:
+            row = self._live_key_row(conn, key_id)
+            if row["is_admin_key"]:
+                raise ValueError(f"key {key_id} is an admin key; it never expires and is not renewed")
+            status = row["status"]
+            if status == KeyStatus.EXPIRED.value:
+                status = KeyStatus.ACTIVE.value
+            conn.execute(
+                "UPDATE api_keys SET secret_hash=?, expires_at=?, status=? WHERE key_id=?",
+                (keyformat.hash_secret(secret), now + days * DAY_S, status, key_id),
+            )
+            key = store.row_to_key(self._key_row(conn, key_id))
+        return MintedKey(key=key, secret_once=f"{KEY_PREFIX}{key_id}_{secret}")
+
     def delete_key(self, key_id: str, *, actor: str) -> None:
         with self._tx() as conn:
             row = self._key_row(conn, key_id)

@@ -5,16 +5,16 @@
       "reason": "CI-flake fix for test_memory_pressure_never_kills_in_flight_work (wait for the held request, try/finally): record 7536 + 8 lines of this change"
     },
     "derate/core/backend/serving/gateway/app.py": {
-      "max": 818,
-      "reason": "Settings -> Update: +1 router import, +1 include_router"
+      "max": 844,
+      "reason": "Settings -> Update (+2); Apps: router import, AppManager + AppUsage construction beside include_router, its audit hook for app keys (KEY_CREATED/ROTATED/DELETED, through authz.key_dict which lives here), close() in shutdown, key-rotation start at the end of lifespan startup (+9)"
     },
     "install.sh": {
       "max": 932,
       "reason": "Settings -> Update: +3 lines passing DERATE_IMAGE into the container (the node cannot otherwise learn its channel)"
     },
     "derate/core/frontend/src/api/client.ts": {
-      "max": 1707,
-      "reason": "Settings -> Update: +1 type import, +2 Backend methods (updateStatus, applyUpdate)"
+      "max": 1709,
+      "reason": "Apps: +1 import, `extends AppsBackend` and one spread of appsBackend(req); the 16 methods themselves live in api/appsClient.ts"
     },
     "derate/core/backend/serving/gateway/authz.py": {
       "max": 1599,
@@ -25,8 +25,20 @@
       "reason": "#49 (NVIDIA NIM) grew it to 3599 on dev without moving the record; the backend regroup touches it only to rewrite an import path, +0 lines"
     },
     "derate/core/frontend/src/api/types.ts": {
-      "max": 3693,
-      "reason": "#49 (NVIDIA NIM) grew it to 3693 on dev without moving the record; the backend regroup touches it only to rewrite a comment's path, +0 lines"
+      "max": 3695,
+      "reason": "Apps: TopologyNode.apps (the coordinator's apps, for the Cluster tab) -- +2 lines, type imported inline from appsTypes.ts"
+    },
+    "derate/core/frontend/src/tabs/cluster/doc.ts": {
+      "max": 1600,
+      "reason": "Apps on the canvas: the `app` block kind (type, builder, its own layout column), the read-only client wire from API Output, and Output's apps socket -- the sentences and the topology walk live in clients.ts"
+    },
+    "derate/core/backend/serving/gateway/internal_api.py": {
+      "max": 6527,
+      "reason": "Apps: /api/topology carries the coordinator's apps -- one docker ps off the event loop (+2) and the apps key on the coordinator plate (+3)"
+    },
+    "derate/core/backend/serving/apps/manager.py": {
+      "max": 815,
+      "reason": "The app lifecycle is one lock and one job thread per app; key rotation (rotate_due/start_rotation) and the Cluster plate's per-key usage need both. The key handling itself moved out to appkeys.py"
     }
   }
 }

@@ -43,7 +43,7 @@ import type { TopologyDeployment } from '../api/types'
 //                 before you opened it rather than reopening it.
 
 export type SheetTarget =
-  | { kind: 'node' | 'dep'; id: string }
+  | { kind: 'node' | 'dep' | 'app'; id: string }
   /** A model id rather than a cluster object: the sheet resolves it
    *  itself, because a model is not something the cluster holds. The two
    *  numbers ride along because the fit verdicts in the ladder are taken

@@ -17,6 +17,19 @@ import { rowIn, rowOut } from '../sockets'
 import { Socket, SocketLabel, socket, toneOf, useEditor } from './editor'
 import type { BlockNode } from './Terminals'
 
+/** How many apps run on this machine, in one line: each is drawn as its own
+ *  block off API Output (an app is /v1's client), so the machine only counts
+ *  them and the coordinator's card stays short. */
+function MachineApps({ count }: { count: number }) {
+  return (
+    <div className="wapps">
+      <span className="unit">
+        {count === 1 ? '1 app' : `${count} apps`} (wired to API Output)
+      </span>
+    </div>
+  )
+}
+
 /** A machine: one row per deployment running on it, the memory it has, and
  *  a `deploy here` socket for a draft model. Its link sockets top and bottom
  *  carry the measured line to the next machine. */
@@ -70,7 +83,9 @@ export function MachineBlock({ data, selected }: NodeProps<BlockNode<'machine'>>
             </span>
           </div>
         ) : null}
-        {b.rows.length === 0 ? <span className="unit">Nothing running here.</span> : null}
+        {b.rows.length === 0 ? (
+          <span className="unit">{b.apps.length ? 'No models running here.' : 'Nothing running here.'}</span>
+        ) : null}
         {b.rows.map((r) => {
           const tps = frame?.deployments?.find((d) => d.deployment_id === r.deployment_id)?.tokens_per_sec ?? null
           const inSpec = socket(b.sockets, rowIn(r.id))
@@ -133,6 +148,7 @@ export function MachineBlock({ data, selected }: NodeProps<BlockNode<'machine'>>
             </div>
           )
         })}
+        {b.apps.length ? <MachineApps count={b.apps.length} /> : null}
       </BlockFrame>
       <Socket spec={socket(b.sockets, 'link-bottom')} />
     </div>

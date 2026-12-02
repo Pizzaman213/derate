@@ -232,12 +232,17 @@
       "props": [
         "secret",
         "keyId",
+        "title",
+        "lead",
+        "copyLabel",
+        "note",
         "onDone"
       ],
       "variants": {},
       "states": [
         "default",
-        "long"
+        "long",
+        "app-password"
       ],
       "tokens": [
         "panel-overlay",
@@ -309,9 +314,7 @@
         "rule",
         "space-8"
       ],
-      "icons": [
-        "close"
-      ],
+      "icons": [],
       "tests": null,
       "spec": "DESIGN.md#provideradddialog",
       "added": "2026-11-20"
@@ -1337,10 +1340,25 @@
     },
     {
       "name": "Markdown",
-      "kind": "screen",
-      "path": "derate/core/frontend/src/tabs/chat/Markdown.tsx",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/Markdown.tsx",
       "tokens": [],
-      "icons": []
+      "icons": [],
+      "props": [
+        "text"
+      ],
+      "variants": {},
+      "states": [
+        "paragraphs",
+        "lists",
+        "fence",
+        "quote",
+        "heading",
+        "unsafe-as-text"
+      ],
+      "tests": "derate/core/frontend/src/components/markdown.check.mjs",
+      "spec": "DESIGN.md#markdown",
+      "added": "2026-12-01"
     },
     {
       "name": "ModelList",
@@ -1426,7 +1444,12 @@
       "kind": "screen",
       "path": "derate/core/frontend/src/tabs/cluster/blocks/Containers.tsx",
       "tokens": [
-        "ink-muted"
+        "ink-muted",
+        "rule",
+        "size-label",
+        "space-3",
+        "space-4",
+        "space-6"
       ],
       "icons": [
         "plus",
@@ -2365,6 +2388,349 @@
       "kind": "screen",
       "path": "derate/core/frontend/src/state/hover.tsx",
       "tokens": [],
+      "icons": []
+    },
+    {
+      "name": "AppsTab",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/AppsTab.tsx",
+      "tokens": [
+        "focus",
+        "ink",
+        "ink-muted",
+        "panel",
+        "radius",
+        "rule",
+        "space-12",
+        "space-14",
+        "space-16",
+        "space-5",
+        "space-6",
+        "space-8"
+      ],
+      "icons": [
+        "plus",
+        "refresh",
+        "search"
+      ]
+    },
+    {
+      "name": "AppCard",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppCard.tsx",
+      "tokens": [
+        "ink",
+        "ink-muted",
+        "panel",
+        "panel-recessed",
+        "radius",
+        "rule",
+        "size-unit",
+        "space-12",
+        "space-4",
+        "space-6",
+        "space-8"
+      ],
+      "icons": [
+        "external-link"
+      ]
+    },
+    {
+      "name": "AppDefinitionDialog",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppDefinitionDialog.tsx",
+      "tokens": [
+        "space-10",
+        "space-12",
+        "space-6",
+        "space-5",
+        "space-8",
+        "size-unit",
+        "size-mono-unit",
+        "ink-muted",
+        "font-mono",
+        "panel",
+        "rule",
+        "radius"
+      ],
+      "icons": [
+        "plus",
+        "trash"
+      ]
+    },
+    {
+      "name": "NodeApps",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/inspectors/node/NodeApps.tsx",
+      "tokens": [
+        "space-4",
+        "space-6",
+        "size-label"
+      ],
+      "icons": []
+    },
+    {
+      "name": "AppFacts",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppFacts.tsx",
+      "tokens": [
+        "space-4",
+        "size-mono-unit"
+      ],
+      "icons": []
+    },
+    {
+      "name": "AppActions",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppActions.tsx",
+      "tokens": [
+        "space-4",
+        "space-6",
+        "space-8",
+        "rule",
+        "size-label",
+        "button-bg",
+        "button-fg",
+        "button-border",
+        "button-radius",
+        "button-pad-x",
+        "button-pad-y",
+        "button-hover-bg"
+      ],
+      "icons": [
+        "external-link"
+      ]
+    },
+    {
+      "name": "AppForm",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppForm.tsx",
+      "tokens": [
+        "space-6",
+        "space-10",
+        "space-12",
+        "size-unit",
+        "size-label",
+        "size-mono-unit",
+        "ink-muted"
+      ],
+      "icons": [
+        "plus",
+        "trash"
+      ]
+    },
+    {
+      "name": "AppSourcePanes",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppSourcePanes.tsx",
+      "tokens": [
+        "font-mono",
+        "size-mono-unit",
+        "panel",
+        "rule",
+        "radius",
+        "space-5",
+        "space-8"
+      ],
+      "icons": []
+    },
+    {
+      "name": "ValidationResult",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/ValidationResult.tsx",
+      "tokens": [],
+      "icons": []
+    },
+    {
+      "name": "Dialog",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/Dialog.tsx",
+      "props": [
+        "title",
+        "onClose",
+        "escape",
+        "className",
+        "children"
+      ],
+      "variants": {},
+      "states": [
+        "default",
+        "no-escape"
+      ],
+      "tokens": [
+        "panel-overlay",
+        "panel-raised",
+        "shadow-raised",
+        "z-overlay",
+        "space-8"
+      ],
+      "icons": [
+        "close"
+      ],
+      "tests": null,
+      "spec": "DESIGN.md#dialog",
+      "added": "2026-11-30"
+    },
+    {
+      "name": "AppIcon",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/AppIcon.tsx",
+      "props": [
+        "name",
+        "src",
+        "size"
+      ],
+      "variants": {
+        "size": [
+          "20",
+          "40"
+        ]
+      },
+      "states": [
+        "image",
+        "monogram",
+        "failed-to-monogram"
+      ],
+      "tokens": [
+        "avatar-1",
+        "avatar-10",
+        "font-sans",
+        "on-accent",
+        "radius-sm",
+        "rule",
+        "size-badge",
+        "size-body",
+        "tracking-normal"
+      ],
+      "icons": [],
+      "tests": null,
+      "spec": "DESIGN.md#appicon",
+      "added": "2026-12-01"
+    },
+    {
+      "name": "ScreenshotStrip",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/ScreenshotStrip.tsx",
+      "props": [
+        "title",
+        "shots"
+      ],
+      "variants": {},
+      "states": [
+        "empty",
+        "one",
+        "many"
+      ],
+      "tokens": [
+        "space-4",
+        "space-8",
+        "panel-sunk"
+      ],
+      "icons": [],
+      "tests": null,
+      "spec": "DESIGN.md#screenshotstrip",
+      "added": "2026-12-01"
+    },
+    {
+      "name": "ScreenshotViewer",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/ScreenshotViewer.tsx",
+      "props": [
+        "title",
+        "shots",
+        "start",
+        "onClose"
+      ],
+      "variants": {},
+      "states": [
+        "single",
+        "many",
+        "captioned"
+      ],
+      "tokens": [
+        "space-6",
+        "space-8",
+        "space-12",
+        "panel-sunk"
+      ],
+      "icons": [
+        "chevron-left",
+        "chevron-right"
+      ],
+      "tests": "derate/core/frontend/src/components/screenshots.check.mjs",
+      "spec": "DESIGN.md#screenshotviewer",
+      "added": "2026-12-01"
+    },
+    {
+      "name": "AppMedia",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppMedia.tsx",
+      "tokens": [
+        "fault",
+        "ink-muted",
+        "panel-sunk",
+        "radius-sm",
+        "rule",
+        "size-unit",
+        "space-10",
+        "space-4",
+        "space-8"
+      ],
+      "icons": [
+        "chevron-down",
+        "chevron-up",
+        "trash",
+        "x-circle"
+      ]
+    },
+    {
+      "name": "AppPanels",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/apps/AppPanels.tsx",
+      "tokens": [
+        "space-4",
+        "space-10",
+        "size-unit",
+        "ink-muted"
+      ],
+      "icons": [
+        "refresh"
+      ]
+    },
+    {
+      "name": "AppBlock",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/cluster/blocks/AppBlock.tsx",
+      "tokens": [
+        "space-3",
+        "space-10",
+        "size-unit",
+        "size-mono-unit"
+      ],
+      "icons": [
+        "external-link"
+      ]
+    },
+    {
+      "name": "AppInspector",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/inspectors/app/AppInspector.tsx",
+      "tokens": [
+        "size-title",
+        "space-8",
+        "space-10",
+        "space-12",
+        "space-14"
+      ],
+      "icons": []
+    },
+    {
+      "name": "Gone",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/shell/Gone.tsx",
+      "tokens": [
+        "space-8"
+      ],
       "icons": []
     }
   ]

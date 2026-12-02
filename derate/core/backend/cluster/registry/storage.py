@@ -77,6 +77,10 @@ ESTATE: tuple[tuple[str, str, str, str], ...] = (
     ("auth", "Admins, sessions, audit", "auth.db", "file"),
     ("keys", "Orgs and API keys", "keys.db", "file"),
     ("limits", "Usage limits and pricing", "limits.db", "file"),
+    # Installed apps (which model, which key id -- never the secret) and the
+    # operator's own app definitions.
+    ("apps", "Installed apps", "apps.json", "file"),
+    ("app_definitions", "Custom app definitions", "apps", "dir"),
 )
 
 

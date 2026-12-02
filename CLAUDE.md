@@ -157,8 +157,12 @@ verifier rather than a screen.
 
 ```
 derate/                    everything derate runs, under one folder
-  core/                    the platform. apps/ will sit BESIDE it, in derate/
-                           (software that runs against /v1), never inside it.
+  core/                    the platform.
+  apps/                    the built-in app catalog: one folder per app that
+                           runs AGAINST /v1 (Hermes Agent first), data only --
+                           app.yaml, templates, README. Read by
+                           backend/serving/apps/, copied into the image beside
+                           core/. derate/apps/README.md is the format.
     backend/               the Python package `backend` (was control_plane/)
     frontend/              the UI, built by Vite into frontend/dist (was ui/)
 
@@ -209,6 +213,10 @@ backend/serving/           the HTTP surface
                            authz.py is the credential gate: a session on /api,
                            a derate- key on /v1, everything else open by name.
   providers/               remote upstreams as route targets
+  apps/                    the Apps screen's backend: reads derate/apps/ and
+                           data_dir()/apps, runs each app as a docker
+                           container on the coordinator with its own key.
+                           README.md there has the rules.
 frontend/                  the screen. See derate/core/frontend/README.md, which is thorough.
 tests/                     the suite is tests/unit/; everything beside it is not
                            collected -- the sweeps, fixtures/, resolver_data/, and
@@ -254,7 +262,39 @@ added 2026-11-17: a `derate-` secret is shown exactly once, in
 responses -- `POST /api/setup/admin`, `POST /api/keys`,
 `POST /api/keys/{id}/rotate` -- which `client.ts` fetches through
 `reqUnscrubbed()`. Nothing else may use it. The server keeps only a sha256 of
-the secret, so there is no second reveal to build.
+the secret, so there is no second reveal to build. The same modal also shows an app's generated dashboard password
+(`login.password_once` from `POST /api/apps/{id}/install` and
+`POST /api/apps/{id}/password`, added 2026-11-30). That is not a `derate-` key
+and comes through the ordinary scrubbed `req()` -- `KEY_LIKE` does not match
+`password_once`, and `apps.check.mjs` fails if it ever starts to. derate
+writes it nowhere; it lives in the app container's environment.
+
+**An app is a definition, and the definition is the sandbox.** Apps
+(`/apps`) are containers on the coordinator that call `/v1` with a key of
+their own, which reaches every model (`allowed_models=None`), lives 30 days
+and is renewed by derate 3 days before it expires (`AppManager.rotate_due`):
+same key id, new secret, new expiry (`KeyService.renew_key`), so its usage is
+one history; a rotation rewrites only the files that carry the key, and a key
+an operator disabled is never renewed around. Install picks the
+starting model (`fitness.best`); the operator changes it inside the app. Built-in ones
+are folders in `derate/apps/`; the operator's own are the same format under
+`data_dir()/apps`, written by the Add app form, and a custom id replaces a
+built-in one. Every container runs with `--network host`, `--cap-drop NET_RAW`,
+`no-new-privileges` and process/memory ceilings no definition can lower, and
+an app's variables reach it through `--env-file /dev/stdin`, never through the
+docker CLI's own environment, where `DOCKER_HOST` would redirect the process
+holding the key. On plain http an app's port receives the operator's session
+cookie (cookies are per host, not per port), which is why the screen opens apps
+on a different host string and why only trusted images belong here. `serving/apps/spec.py` refuses any key the format does not have
+-- there is no way to ask for a host mount, a device, `privileged` or a
+network -- and that refusal is what makes a pasted or URL-imported definition
+safe to load; `importer.py` fetches https only, from public addresses it has
+resolved and pinned, with no redirects. Adding a key to the format is adding a
+power to every definition anyone can paste. `tests/unit/test_apps_catalog.py`
+loads every folder in `derate/apps/` and fails on the first rule it breaks; a
+built-in app ships a README, an icon and at least one screenshot.
+`python3 -m backend.serving.apps new|check|render|shots` is the developer's
+loop over the same code, and `derate/apps/README.md` is the guide.
 
 **Every gated route is gated by `gateway/authz.py`, not per handler.** The open
 list (`/healthz`, `/install.sh`, `POST /api/nodes/join`, `GET /api/auth/state`,
@@ -952,10 +992,10 @@ an explicit `command:` verbatim.
 ## The UI's URL scheme
 
 Added 2026-09-07. The path names the screen (`/dashboard`, `/models`,
-`/cluster`, `/chat`, `/usage`, `/settings`, plus `/setup`, which is
+`/cluster`, `/chat`, `/apps`, `/usage`, `/settings`, plus `/setup`, which is
 a real destination and off the nav) and that screen's own subject
 (`/models/<model id>`, `/usage/requests/<id>`, `/usage/keys/<id>`); the query names what is selected (`?node=`, `?link=`,
-`?dep=`, `?open=node:spark-01`, `?ctx=`/`?seq=`, and `/usage`'s own `?win=`). `/usage`'s pane
+`?dep=`, `?open=node:spark-01`, `?open=app:hermes`, `?ctx=`/`?seq=`, and `/usage`'s own `?win=`). `/usage`'s pane
 (Overview, Requests, Rate limits, Keys) is a path segment, `Route.sub`; the old `/spend`, `/keys` and
 `/requests` paths are parse-only aliases since 2026-11-18, rewritten to `/usage...`. `derate/core/frontend/src/state/
 routes.ts` is the scheme -- pure, verified by `router.check.mjs` --

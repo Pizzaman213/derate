@@ -10,7 +10,7 @@
 // The scheme, and the rule that decides which half of a URL a thing goes in:
 //
 //   the PATH names the screen           /dashboard /models /cluster
-//                                       /chat /usage /settings
+//                                       /chat /apps /usage /settings
 //   ...and the screen's own subject     /models/<model id>
 //                                       /usage/requests/<id>  /usage/keys/<id>
 //   the QUERY names what is selected    ?node= ?link= ?dep= ?open= ?ctx= ?seq=
@@ -37,6 +37,9 @@ export type Dest =
   | 'models'
   | 'cluster'
   | 'chat'
+  // One-click apps that run against /v1 (Hermes Agent first): a catalog of
+  // cards, each a container on the coordinator with a key of its own.
+  | 'apps'
   // Who used what, what it cost, and under which key: one destination with
   // three panes (USAGE_SUBS) in the path -- `/usage` (the overview),
   // `/usage/requests`, `/usage/keys`. A request id and a key id are subjects
@@ -59,7 +62,9 @@ export type Dest =
 /** What the sheet (shell/Sheet.tsx) is showing. The model kind takes its two
  *  numbers from `ctx`/`seq`, so it is fully described by a kind and an id. */
 export interface SheetRef {
-  kind: 'node' | 'dep' | 'model'
+  /** `app` is an app on /apps (`?open=app:hermes`), opened from its block on
+   *  the Cluster canvas or its card's Details. */
+  kind: 'node' | 'dep' | 'model' | 'app'
   id: string
 }
 
@@ -199,6 +204,7 @@ const SEGMENT: Record<Dest, string> = {
   models: 'models',
   cluster: 'cluster',
   chat: 'chat',
+  apps: 'apps',
   usage: 'usage',
   settings: 'settings',
   setup: 'setup',
@@ -229,7 +235,7 @@ const BY_SEGMENT = new Map<string, Dest>(
  *  so the address bar is rewritten to the one spelling on arrival. */
 const LEGACY_USAGE: Record<string, UsageSub> = { spend: 'overview', keys: 'keys', requests: 'requests' }
 
-const SHEET_KINDS = new Set<SheetRef['kind']>(['node', 'dep', 'model'])
+const SHEET_KINDS = new Set<SheetRef['kind']>(['node', 'dep', 'model', 'app'])
 
 /** `:`, `/` and `,` are all legal unescaped in a query string (RFC 3986 §3.4)
  *  and a browser leaves them alone, so `?open=model:meta-llama/Llama-3.1-8B`
