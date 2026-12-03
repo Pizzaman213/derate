@@ -22,6 +22,7 @@ import { NodeRuntimeCard } from './NodeRuntimeCard'
 import { NodeApps } from './NodeApps'
 import { NodeTerminal } from './Terminal'
 import { RenameNode } from './RenameNode'
+import { splitLaunchFailure } from '../../state/launchFailure'
 
 interface Props {
   node: NodeStateDTO
@@ -102,6 +103,7 @@ export function NodeInspector({ node, deployments, routing, frame, stale, onClos
   // the moment it lands in FAILED does not just read as "Nothing.", with no
   // error, no log and no sign anything had happened.
   const { here, previous } = runningOrPrevious(deployments, p.node_id)
+  const previousWhy = previous?.last_error ? splitLaunchFailure(previous.last_error).head : ''
 
   return (
     <div>
@@ -181,7 +183,10 @@ export function NodeInspector({ node, deployments, routing, frame, stale, onClos
                   {previous.state === 'failed' ? 'failed' : 'stopped'}
                   {previous.started_at != null ? ` (started ${relativeTime(previous.started_at)})` : ''}.
                 </div>
-                {previous.last_error ? <Verbatim text={previous.last_error} size="label" /> : null}
+                {/* derate's own sentence only: the dump under it is in this
+                    deployment's log in the terminal section, and printed here
+                    it was a wall of traceback. */}
+                {previousWhy ? <Verbatim text={previousWhy} size="label" /> : null}
               </div>
             ) : (
               <div className="unit">Nothing.</div>

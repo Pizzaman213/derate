@@ -22,9 +22,10 @@ export type DoneReading =
   /** No deployment for the pick, and nothing served. */
   | { kind: 'nothing' }
 
-/** The line the deploy manager puts between its own explanation and the
- *  launcher's dump (`derate/core/backend/models/deploy/manager.py::_fail_launch`). */
-export const SPARKRUN_OUTPUT_MARK = '\n--- sparkrun output ---\n'
+/** Where a launch failure is split lives in `state/launchFailure.ts`, beside
+ *  the node panel's use of it; re-exported so this module's callers and
+ *  `done.check.mjs` keep their one import. */
+export { SPARKRUN_OUTPUT_MARK, splitLaunchFailure } from '../../state/launchFailure'
 
 /** The pick decides when there is a deployment for it -- a failed pick is
  *  reported as failed even while a provider model answers, because the person
@@ -60,13 +61,4 @@ export function doneReading(
   const first = served[0]
   if (first) return { kind: 'serving', model: first.id, local: false }
   return { kind: 'nothing' }
-}
-
-/** A launch failure, split at the launcher's dump: `head` is derate's own
- *  sentence(s), `output` sparkrun's verbatim output or null when there is none.
- *  Neither part is trimmed, re-cased or shortened. */
-export function splitLaunchFailure(text: string): { head: string; output: string | null } {
-  const at = text.indexOf(SPARKRUN_OUTPUT_MARK)
-  if (at < 0) return { head: text, output: null }
-  return { head: text.slice(0, at), output: text.slice(at + SPARKRUN_OUTPUT_MARK.length) }
 }

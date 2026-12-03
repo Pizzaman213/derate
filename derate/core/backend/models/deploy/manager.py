@@ -63,7 +63,9 @@ from .events import EventBus
 from .fsm import SERVING, TERMINAL, check as fsm_check
 from .health import HEALTH_PATHS, probe, wrong_model
 from .progress import (
+    BACKEND_LOG_MARK,
     MAX_LINE_CHARS,
+    SPARKRUN_OUTPUT_MARK,
     LaunchProgress,
     advance as advance_progress,
     clean_lines,
@@ -2427,7 +2429,7 @@ class DeploymentManager:
         detail = str(exc)
         raw = collapse_frames(exc.raw or "")
         if raw:
-            detail = "%s\n--- sparkrun output ---\n%s" % (detail, _scrub_key(record, raw))
+            detail = "%s%s%s" % (detail, SPARKRUN_OUTPUT_MARK, _scrub_key(record, raw))
         why = explain_failure(raw)
         if why:
             detail = f"{why}\n{detail}"
@@ -2472,8 +2474,9 @@ class DeploymentManager:
         if not tail:
             return
         with self._lock:
-            record.deployment.last_error = "%s\n--- backend log tail ---\n%s" % (
+            record.deployment.last_error = "%s%s%s" % (
                 record.deployment.last_error or "",
+                BACKEND_LOG_MARK,
                 tail.strip(),
             )
         if is_oom(tail):

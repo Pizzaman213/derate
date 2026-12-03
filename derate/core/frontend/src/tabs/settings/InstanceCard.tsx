@@ -16,6 +16,7 @@ import { useCluster, useRouting } from '../../state/resources'
 import { useRouter } from '../../state/router'
 import { useSelection } from '../../state/selection'
 import { runningOrPrevious } from '../models/rows'
+import { splitLaunchFailure } from '../../state/launchFailure'
 
 /** Settings -> Instance: pick a node and, optionally, a deployment on it, and
  *  see everything `NodeInspector` already shows for the pair -- reused
@@ -47,6 +48,7 @@ export function InstanceCard() {
   const { here, previous } = node
     ? runningOrPrevious(deployments, node.profile.node_id)
     : { here: [], previous: undefined }
+  const previousWhy = previous?.last_error ? splitLaunchFailure(previous.last_error).head : ''
   const missingDep = route.dep != null && !here.some((d) => d.served_name === route.dep)
 
   return (
@@ -136,7 +138,9 @@ export function InstanceCard() {
                     : ''}
                   .
                 </div>
-                {previous.last_error ? <Verbatim text={previous.last_error} size="label" /> : null}
+                {/* derate's own sentence only: the dump under it is the log that
+                    opens below, and printed here it was a wall of traceback. */}
+                {previousWhy ? <Verbatim text={previousWhy} size="label" /> : null}
                 <DeploymentLog deploymentId={previous.deployment_id} autoOpen={false} />
               </div>
             ) : (

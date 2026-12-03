@@ -46,6 +46,24 @@ const onWall = M.toChartRows(resp, ['BF16'], null, { x: 12, series: 'BF16' }).ve
 check(onWall.length === 1 && onWall[0].label === 'BF16: KV full at 12 · your setting: 12', 'a setting on the wall shares its label')
 check(M.ctxLabel(8192) === '8k' && M.ctxLabel(6656) === '6.5k', 'a context that is not whole k keeps its half')
 
+// The sentence under the chart. A node whose bandwidth the probe does not
+// know (an RTX 5090 is not in its table) gets ceiling_tps_each: null from the
+// server, and `.toFixed` on it was an uncaught TypeError that took the screen.
+check(
+  M.ceilingSentence(resp, 'BF16', 12) === 'At 8k, BF16 fits 12 users before the KV cache is full. Up to 30 tok/s each at your 12 sequences, by bandwidth.',
+  'the sentence quotes the ceiling at the chosen sequences',
+)
+const noBw = { ...resp, bandwidth_gbps: 0, series: [{ context: 8192, wall_users: 12, points: [
+  { users: 1, ceiling_tps_each: null, ceiling_tps_total: null, queued: false },
+] }] }
+let unknownSaid = null
+try { unknownSaid = M.ceilingSentence(noBw, 'BF16', 1) } catch (e) { unknownSaid = `threw ${e}` }
+check(
+  unknownSaid === "At 8k, BF16 fits 12 users before the KV cache is full. No tok/s estimate: this node's memory bandwidth is not known.",
+  `an unknown bandwidth says so instead of throwing (got ${unknownSaid})`,
+)
+check(M.toChartRows(noBw, ['BF16'], null).rows.every((r) => r.y === null), 'an unknown ceiling stays null in the rows, never 0')
+
 const ttftResp = {
   ...resp,
   series: [
