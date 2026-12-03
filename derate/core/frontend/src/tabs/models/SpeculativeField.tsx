@@ -22,6 +22,7 @@ import {
   methodChoice,
   orderHeads,
   refFor,
+  headMultiple,
   speedup,
 } from './speculative'
 
@@ -92,7 +93,6 @@ export function SpeculativeField({
         />
         <span className="label">Speculative decoding</span>
         <Estimate
-          baseline={scan.found?.baseline_tps}
           head={chosen ? null : suggested}
           busy={scan.busy}
         />
@@ -161,11 +161,9 @@ export function SpeculativeField({
  *  about the machine it ran on.
  */
 function Estimate({
-  baseline,
   head,
   busy,
 }: {
-  baseline?: number
   head: SpeculativeHead | null
   busy: boolean
 }) {
@@ -173,7 +171,7 @@ function Estimate({
   if (!head) return null
   const best = head.measured?.[0]
   const measured = best ? speedup(best.best_tps, best.baseline_tps) : null
-  const ceiling = speedup(head.ceiling_tps, baseline)
+  const ceiling = headMultiple(head)
   if (measured) {
     return (
       <span className="unit" style={{ marginLeft: 'auto' }}>
@@ -643,8 +641,8 @@ function HeadBrowser({
             </span>
             <span className="unit">
               {(() => {
-                const x = speedup(head.ceiling_tps, found.baseline_tps)
-                return x ? `up to ${x.toFixed(1)}x` : `ceiling ${head.ceiling_tps.toFixed(0)}`
+                const x = headMultiple(head)
+                return x ? `up to ${x.toFixed(1)}x` : '—'
               })()}
             </span>
           </button>

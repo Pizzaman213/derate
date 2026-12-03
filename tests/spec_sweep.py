@@ -675,12 +675,14 @@ def runtime_version(base: str, model_id: str) -> str:
     return ""
 
 
-def _print_scan(model_id: str, base: float, scored: list, rejected: list,
+def _print_scan(model_id: str, base: float | None, scored: list, rejected: list,
                 picked: list, node: dict) -> None:
     print(f"model     {model_id}")
     print(f"hardware  {node.get('gpu_name') or 'unknown'} "
           f"@ {node.get('memory_bandwidth_gbps') or 0:.0f} GB/s")
-    print(f"baseline  {base:.1f} tok/s with no speculation")
+    print(f"baseline  {base:.1f} tok/s with no speculation" if base else
+          "baseline  unknown -- this node reports no memory bandwidth, so "
+          "only the multiple is shown")
     print()
     print(f"{len(scored) + len(rejected)} candidates, {len(scored)} usable")
     print()
@@ -690,10 +692,11 @@ def _print_scan(model_id: str, base: float, scored: list, rejected: list,
     # identical scores says nothing a single row does not. The shortlist below
     # is what the list is FOR.
     shown = scored[:head_scan.TABLE_ROWS]
-    for ceiling, row, option in shown:
-        print("%-46s %-7s %3d %6.2f GB %8.0f tok/s (%.1fx)" % (
+    for multiple, row, option in shown:
+        rate = "%8.0f tok/s" % (base * multiple) if base else "%14s" % "unknown"
+        print("%-46s %-7s %3d %6.2f GB %s (%.1fx)" % (
             row["model_id"][:46], option.method.value, option.max_tokens,
-            (option.draft_bytes or 0) / 1e9, ceiling, ceiling / base if base else 0))
+            (option.draft_bytes or 0) / 1e9, rate, multiple))
     if len(scored) > len(shown):
         print("   ...and %d more usable, mostly variants of the above"
               % (len(scored) - len(shown)))
@@ -738,7 +741,9 @@ def run_scan(args) -> tuple[int, list]:
         specs = None  # no docker, no image: no opinion, never a refusal
 
     node = node_profile(args.base)
-    bandwidth = float(node.get("memory_bandwidth_gbps") or 0.0) or 273.0
+    # The node's own reading or nothing: the ranking is bandwidth-free, so an
+    # unknown bandwidth costs only the tok/s column, never the order.
+    bandwidth = float(node.get("memory_bandwidth_gbps") or 0.0)
 
     rows = head_scan.candidates(resolver, model_id)
     usable, rejected = head_scan.price(resolver, base_res.shape, rows, specs)

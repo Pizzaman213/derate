@@ -29,7 +29,7 @@ from .errors import (
 from .identity import ClusterIdentity, banner, load_or_create_identity, read_identity
 from .nodeident import load_or_create_node_id, seed_node_id
 from .net import detect_bridge_networking, primary_address, require_host_networking
-from .probe import bandwidth_for, probe_local, unknown_profile
+from .probe import probe_local, unknown_profile
 from .registry import Registry
 from .startup import NodeRuntime, start_node
 from .stub import StubRegistry
@@ -72,7 +72,6 @@ __all__ = [
     "TelemetryStore",
     "allocatable_bytes",
     "allocatable_bytes_or_none",
-    "bandwidth_for",
     "banner",
     "browse",
     "browse_async",

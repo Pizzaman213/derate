@@ -638,8 +638,8 @@ export interface SpeculativeMeasurement {
 export interface SpeculativeHeads {
   model_id: string
   /** The model's own decode rate with no speculation, for the ranking to be
-   *  read against. */
-  baseline_tps?: number
+   *  read against. Null when no node reports a memory bandwidth. */
+  baseline_tps?: number | null
   heads: SpeculativeHead[]
   /** The one to offer, already priced — or null when nothing here can be
    *  recommended. NOT the top row of `heads` and it cannot be: the ranking is
@@ -696,8 +696,13 @@ export interface SpeculativeHead {
    *  the ordinary case; when it is not, a real number displaces the ceiling. */
   measured?: SpeculativeMeasurement[]
   /** Every drafted token accepted. A bound, never a prediction — see
-   *  `caveat`. */
-  ceiling_tps: number
+   *  `caveat`. Null when the serving nodes report no memory bandwidth: tok/s
+   *  is `baseline_tps * ceiling_multiple` and exists only when a node's own
+   *  bandwidth reading does. No stand-in figure is ever used. */
+  ceiling_tps: number | null
+  /** The same ceiling as a multiple of the no-speculation rate. Bandwidth-free
+   *  (it cancels), so it is always present and it is what the ranking sorts on. */
+  ceiling_multiple: number
   downloads?: number | null
   recommended: boolean
   /** The resolver's own sentence about this head. Rendered verbatim. */

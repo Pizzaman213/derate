@@ -385,29 +385,42 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 if option.launchable
             ]
 
+            # The slowest GPU node's own reading -- the fit gate's rule
+            # (calculator.py takes the minimum over a plan's nodes) -- and
+            # when any of them has none, there is no bandwidth and no tok/s.
+            # Never another node's figure and never a constant: the ranking
+            # below is bandwidth-free, so nothing needs one to order heads.
             gpu, bandwidth = None, 0.0
             try:
-                for node in ctx.deps.registry.healthy_nodes():
-                    if node.profile.memory_bandwidth_gbps:
-                        gpu = getattr(node.profile, "gpu_name", None)
-                        bandwidth = node.profile.memory_bandwidth_gbps
-                        break
+                gpu_nodes = [
+                    n for n in ctx.deps.registry.healthy_nodes()
+                    if (getattr(n.profile, "gpu_count", 0) or 0) > 0
+                ]
+                if gpu_nodes:
+                    slowest = min(gpu_nodes, key=lambda n: n.profile.memory_bandwidth_gbps)
+                    gpu = getattr(slowest.profile, "gpu_name", None)
+                    bandwidth = max(0.0, slowest.profile.memory_bandwidth_gbps)
             except Exception:
+                log.exception("reading node bandwidth for the head scan failed")
                 gpu, bandwidth = None, 0.0
 
-            baseline, scored = head_scan.rank(
-                usable + builtin, base.shape, bandwidth or 273.0
-            )
+            baseline, scored = head_scan.rank(usable + builtin, base.shape, bandwidth)
 
             # What a sweep actually got, per method, on THIS hardware under
             # THIS image. `matching` does the keying and a mismatch misses --
             # a measurement does not travel between unlike machines.
             measured: dict[str, list] = {}
             for method in {option.method.value for _, _, option in scored}:
+                if bandwidth <= 0:
+                    # No reading, no key: `matching` with a None bandwidth
+                    # stops filtering on it, and any machine's record would
+                    # read as measured here.
+                    measured[method] = []
+                    continue
                 try:
                     measured[method] = measurements.matching(
                         wanted, method, gpu_name=gpu,
-                        memory_bandwidth_gbps=bandwidth or None,
+                        memory_bandwidth_gbps=bandwidth,
                         runtime_version=version or None,
                     )
                 except Exception:
@@ -427,7 +440,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                           4)}
             chosen = (pick[1]["model_id"], pick[2].method.value) if pick else None
 
-            def row_of(ceiling, row, option) -> dict:
+            def row_of(multiple, row, option) -> dict:
                 return {
                     "model_id": row["model_id"],
                     "method": option.method.value,
@@ -437,7 +450,10 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                     "draft_params": option.draft_params,
                     "source": option.source,
                     "declared_by": option.declared_by,
-                    "ceiling_tps": ceiling,
+                    # tok/s only with a measured bandwidth; the multiple
+                    # always, because it does not depend on one.
+                    "ceiling_tps": baseline * multiple if baseline else None,
+                    "ceiling_multiple": multiple,
                     "downloads": row.get("downloads"),
                     "recommended": (row["model_id"], option.method.value) in picked,
                     "note": option.note,

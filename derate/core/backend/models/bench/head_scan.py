@@ -169,12 +169,20 @@ def price(resolver, base_shape, rows: list[dict], specs, *, workers: int = 8,
     return usable, rejected
 
 
-def rank(usable: list, base_shape, bandwidth: float) -> list:
-    """(ceiling tok/s, row, option) per head, best first.
+def rank(usable: list, base_shape, bandwidth: float) -> tuple:
+    """``(base tok/s or None, [(multiple, row, option), ...])``, best first.
 
-    The ceiling is `speculative_decode_tps_range`'s -- every drafted token
-    accepted, with the draft's own bandwidth cost already subtracted. It is a
-    bound, not a prediction, and `_print_scan` says so beside it.
+    The MULTIPLE is the ceiling over the base rate -- every drafted token
+    accepted, with the draft's own bandwidth cost already subtracted:
+    ``(k + 1) / speculative_overhead(k, ratio)``. It does not depend on the
+    bandwidth at all (the ceiling is ``base * multiple``, so dividing by base
+    cancels it), which is why the ranking is on it: a cluster whose bandwidth
+    nobody has read still gets its heads ordered, and it is the same order a
+    known bandwidth would give, since base is a common factor.
+
+    The base is None when *bandwidth* is not positive. There is no stand-in
+    figure: tok/s is ``base * multiple`` and exists only when base does. It is
+    a bound, not a prediction, and `_print_scan` says so beside it.
     """
     from backend.models.fit.calculator import (
         draft_ratio,
@@ -182,13 +190,13 @@ def rank(usable: list, base_shape, bandwidth: float) -> list:
         speculative_overhead,
     )
 
-    base = predict_decode_tps(base_shape, bandwidth, 0.0)
+    base = predict_decode_tps(base_shape, bandwidth, 0.0) if bandwidth > 0 else None
     scored = []
     for row, option in usable:
         ratio = draft_ratio(base_shape, option.draft_params or 0)
         k = max(1, option.max_tokens)
-        ceiling = base * (k + 1) / speculative_overhead(k, ratio)
-        scored.append((ceiling, row, option))
+        multiple = (k + 1) / speculative_overhead(k, ratio)
+        scored.append((multiple, row, option))
     scored.sort(key=lambda r: -r[0])
     return base, scored
 

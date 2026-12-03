@@ -332,9 +332,23 @@ hardware is eligible" about hardware it had identified.
 On GB10 the memory numbers come from constants, not from nvidia-smi. That is
 measurement, not caution: the part reports `[N/A]` for every FB memory field, and
 the nameplate 128 GiB would also be wrong — 119.7 GiB is the GPU-reachable slice.
-`MEMORY_BANDWIDTH_GBPS` is deliberately five entries long (H100 3350, A100 2039,
-4090 1008, 3090 936, A6000 768); an unknown card returns 0.0 and is treated as
-unmeasured, because a wrong bandwidth silently corrupts every plan reading it.
+A discrete card's bandwidth is read off the card or it is unknown -- there is
+no fallback. `read_peak_bandwidth` asks NVML for GPU 0's bus width and max
+memory clock and `peak_bandwidth_gbps` turns them into the nameplate peak
+(clock x 2 x width / 8: 3090 Ti 10501/384 -> 1008, A100 1593/5120 -> 2039,
+5090 14001/512 -> 1792). A PEAK, not a timed copy, because
+`predict_decode_tps`'s efficiency constants were fitted against the nameplate
+figure and an achieved rate would count the inefficiency twice. A card whose
+NVML does not answer gets 0.0, which every consumer reads as unmeasured (the
+fit gate reports no tok/s), and a warning in node.log naming the card --
+readable without a shell at `/api/nodes/{id}/logs`.
+
+There used to be a name -> GB/s table here. It is gone on purpose: a wrong
+bandwidth silently corrupts every plan that reads it, a name is a claim about
+some other card (a laptop 5090 carries the desktop's number on half the bus),
+and the table had no entry for whatever card arrived next. The coordinator
+copies a peer's figure as sent and never fills a 0 in: the number is the
+node's own reading, and one the node did not take is not one anybody has.
 
 ## `shell.py`
 
