@@ -10,8 +10,9 @@ unselectable in the console shipped to talk to it.
 Everything here is entered through `../ChatTab.tsx`, which owns the turns, the
 abort controller and the send. This folder owns the picker, the composer, the
 transcript, and three verifiers: `rows.check.mjs` and `voices.check.mjs` hold
-the picker and the voice controls to a live gateway, and `tags.check.mjs` is
-hermetic -- it holds the transcript's colours to `.omp/design/tokens/tokens.flat.json`.
+the picker and the voice controls to a live gateway, and `tags.check.mjs` needs
+no coordinator -- it holds the transcript's colours to `.omp/design/tokens/tokens.flat.json`,
+which is generated (`npm --prefix .omp run tokens:build`).
 
 ## Layout
 
@@ -241,7 +242,9 @@ functions.
 
 ## `tags.check.mjs`
 
-Hermetic -- no `requires:` line, so `check.mjs` runs it on any checkout. Nothing
+No `requires:` line, so `check.mjs` runs it on any checkout -- but it reads the
+generated, gitignored `tokens.flat.json` and stops with the build command when
+that is missing, which on a fresh clone it is. Nothing
 it asserts is visible to `tsc`: `tagsFor` returns a `Map` whether or not two
 models share a slot, `tagStyle` returns a `CSSProperties` whether or not
 `--tag-9` exists, and an undefined var renders as no colour at all. Its header

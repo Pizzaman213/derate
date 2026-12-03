@@ -195,6 +195,13 @@ is the placeholder in `--ink-muted`. **Keyboard:** native. **Tokens:**
 `--input-bg/fg/border/placeholder/radius/height/pad-x`. The custom `Select`
 takes a per-option `disabled` (+ `title` saying why): the row stays listed,
 `aria-disabled`, `.ddopt.off` in `--ink-muted`, and is never committed.
+**Height, as the code has it:** `--input-height` says 32px and nothing reads
+it; the `Select` trigger and `.mdl-search` read `--control-h` (32px), and bare
+inputs size from padding. Inside a `.fld` every control
+-- input, native select, and the `Select` trigger since 2026-12-02 -- sizes
+from `--space-5` padding and its line (34.5px), so a `Select` beside an input
+in a bottom-aligned row shares its centre line. Reconciling one control
+height (or retiring `--input-height`/`--button-height`) is open.
 
 ### Card
 

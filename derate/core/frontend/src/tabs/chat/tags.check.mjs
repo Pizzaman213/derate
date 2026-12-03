@@ -28,7 +28,7 @@
 //      screen that loses its colours when the OS flips to dark.
 //
 //   cd derate/core/frontend && node src/tabs/chat/tags.check.mjs
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { load, report } from '../../check/harness.mjs'
 
@@ -38,9 +38,13 @@ const { check, note, done } = report()
 // The resolved palette, per theme, from the design pack. tokens.flat.json is
 // generated from tokens.json and byte-checked for staleness by tokens:check,
 // so reading it here is reading the CSS that ships.
-const flat = JSON.parse(
-  readFileSync(fileURLToPath(new URL('../../../../../../.omp/design/tokens/tokens.flat.json', import.meta.url)), 'utf8'),
-)
+// It is gitignored, so a fresh clone has none: say what makes it, not ENOENT.
+const flatPath = fileURLToPath(new URL('../../../../../../.omp/design/tokens/tokens.flat.json', import.meta.url))
+if (!existsSync(flatPath)) {
+  console.error(`${flatPath} is generated: run \`npm --prefix .omp run tokens:build\` from the repo root`)
+  process.exit(1)
+}
+const flat = JSON.parse(readFileSync(flatPath, 'utf8'))
 const THEMES = ['light', 'dark', 'high-contrast']
 const tokenIn = (name, theme) => {
   const v = flat[name]
