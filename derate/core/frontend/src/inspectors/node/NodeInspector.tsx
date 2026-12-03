@@ -22,7 +22,6 @@ import { NodeRuntimeCard } from './NodeRuntimeCard'
 import { NodeApps } from './NodeApps'
 import { NodeTerminal } from './Terminal'
 import { RenameNode } from './RenameNode'
-import { DeploymentLog } from '../DeploymentLog'
 
 interface Props {
   node: NodeStateDTO
@@ -32,6 +31,10 @@ interface Props {
   stale: boolean
   onClose: () => void
 }
+
+/** On its way in: DeploymentInspector's `arriving` allowlist, the one
+ *  /api/activity uses -- STOPPING is leaving, not arriving. */
+const arriving = (d: { state: string }) => d.state === 'planned' || d.state === 'launching'
 
 /** The node page.
  *
@@ -179,7 +182,6 @@ export function NodeInspector({ node, deployments, routing, frame, stale, onClos
                   {previous.started_at != null ? ` (started ${relativeTime(previous.started_at)})` : ''}.
                 </div>
                 {previous.last_error ? <Verbatim text={previous.last_error} size="label" /> : null}
-                <DeploymentLog deploymentId={previous.deployment_id} autoOpen={false} />
               </div>
             ) : (
               <div className="unit">Nothing.</div>
@@ -216,9 +218,10 @@ export function NodeInspector({ node, deployments, routing, frame, stale, onClos
               launch still in flight leads it with its own live log. */}
           <NodeTerminal
             nodeId={p.node_id}
-            // On its way in: DeploymentInspector's `arriving` allowlist, the
-            // one /api/activity uses -- STOPPING is leaving, not arriving.
-            launching={here.filter((d) => d.state === 'planned' || d.state === 'launching')}
+            launching={here.filter(arriving)}
+            // Everything else here -- serving, stopping -- and, when nothing
+            // is, the one that was: each with its log, in the same section.
+            logged={here.length > 0 ? here.filter((d) => !arriving(d)) : previous ? [previous] : []}
           />
         </div>
       </div>
