@@ -41,7 +41,8 @@ from backend.contracts import (
 )
 
 from . import hostfacts
-from .config import HOST_MEMORY_RESERVE, TELEMETRY_RING_SAMPLES, cpu_host_reserve
+from .config import HOST_MEMORY_RESERVE, TELEMETRY_RING_SAMPLES, cpu_host_reserve, host_reserve_for
+from .oomfloor import floor_bytes
 from .probe import _NOT_A_NUMBER, _num
 
 log = logging.getLogger(__name__)
@@ -182,6 +183,7 @@ class TelemetrySample:
     swap_out_bps: float | None = None
     major_faults_per_s: float | None = None
     memory_pressure_pct: float | None = None  # /proc/pressure/memory, full avg10
+    oom_floor_bytes: int | None = None  # where the OOM killer fires (oomfloor.py); None: unreported
 
     @property
     def throttled(self) -> bool | None:
@@ -628,6 +630,7 @@ async def read_host_sample(ts: float) -> TelemetrySample | None:
         host_memory_total=host.total if host else 0,
         host_memory_available=host.available if host else 0,
         swap_used=host.swap_used if host else 0,
+        oom_floor_bytes=floor_bytes(host.total if host else 0),
         # A machine with no GPU still swaps, and swapping is the same signal
         # there. The three clock fields stay None: there is no GPU to derate.
         **_paging_fields(),
@@ -897,6 +900,7 @@ async def read_telemetry(
         host_memory_total=host_total,
         host_memory_available=host_available,
         swap_used=swap_used,
+        oom_floor_bytes=floor_bytes(host_total),
         clock_throttle_bits=throttle_bits,
         sm_clock_mhz=worst_clock[1] if worst_clock else None,
         sm_clock_max_mhz=worst_clock[2] if worst_clock else None,
@@ -965,8 +969,10 @@ def allocatable_bytes(
         return gpu_headroom
 
     # MemAvailable already accounts for what the GPU is holding, so this is not
-    # double counting: it is the same headroom seen from the pool's side.
-    host_headroom = max(0, sample.host_memory_available - host_reserve)
+    # double counting: it is the same headroom seen from the pool's side, less
+    # this node's own reserve (config.host_reserve_for: its OOM line + headroom).
+    reserve = host_reserve_for(host_reserve, sample.oom_floor_bytes)
+    host_headroom = max(0, sample.host_memory_available - reserve)
     return min(gpu_headroom, host_headroom)
 
 

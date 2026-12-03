@@ -36,6 +36,7 @@ that vanished.
 | `identity.py` | 153 | the *cluster*'s id and permanent token, and the coordinator's banner |
 | `shell_route.py` | 132 | `GET /agent/shell`, its own module because of an annotation trap |
 | `net.py` | 126 | our address, and the refusal to start on a Docker bridge |
+| `oomfloor.py` | 118 | where this machine's OOM killer fires (earlyoom's argv, else `vm.min_free_kbytes`) |
 | `nodeident.py` | 118 | this *machine*'s id, seeded once and then kept |
 | `hostfacts.py` | 98 | what the `/proc` readers fall through to on a machine with no `/proc` |
 | `__init__.py` | 96 | 48 exported names, the largest public surface in the tree |

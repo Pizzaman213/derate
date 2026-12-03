@@ -151,6 +151,10 @@ def telemetry_to_dict(node_id: str, sample: TelemetrySample | None) -> dict:
     payload = sample.as_dict()
     payload["node_id"] = node_id
     payload["available"] = True
+    # A fact about the node rather than a reading of one second of it, so it
+    # rides the live payload the coordinator budgets with and stays out of
+    # `as_dict`, which is also the history sample every chart reads.
+    payload["oom_floor_bytes"] = sample.oom_floor_bytes
     return payload
 
 
