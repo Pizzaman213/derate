@@ -7,6 +7,7 @@ import { useShellStatus } from '../../state/history'
 import { Verbatim } from '../../components/Verbatim'
 import { tokens } from '../../../../../../.omp/design/tokens/tokens.ts'
 import { DeploymentLog } from '../DeploymentLog'
+import { LogBox } from '../../tabs/models/LivePanel'
 
 // The one dependency this UI takes that it could not have written, and it is
 // **loaded on demand**, not bundled. Both halves of that matter.
@@ -53,9 +54,14 @@ function keyIsCarriable(key: string): boolean {
 export function NodeTerminal({
   nodeId,
   launching = [],
+  logged = [],
 }: {
   nodeId: string
   launching?: Pick<DeploymentDTO, 'deployment_id' | 'served_name'>[]
+  /** Every other deployment worth a log here: the ones serving on this node,
+   *  or the one that was here when nothing is. Always open, in the Models
+   *  tab's own `LogBox`, so both screens show a deployment's log alike. */
+  logged?: Pick<DeploymentDTO, 'deployment_id' | 'served_name'>[]
 }) {
   const status = useShellStatus()
   const [phase, setPhase] = useState<Phase>('closed')
@@ -199,14 +205,26 @@ export function NodeTerminal({
     setError(null)
   }
 
-  const launchLogs = launching.map((d) => (
-    <div key={d.deployment_id}>
-      <div className="unit mono" style={{ marginBottom: 'var(--space-4)' }}>
-        {d.served_name}
-      </div>
-      <DeploymentLog deploymentId={d.deployment_id} />
-    </div>
-  ))
+  const launchLogs = (
+    <>
+      {launching.map((d) => (
+        <div key={d.deployment_id}>
+          <div className="unit mono" style={{ marginBottom: 'var(--space-4)' }}>
+            {d.served_name}
+          </div>
+          <DeploymentLog deploymentId={d.deployment_id} />
+        </div>
+      ))}
+      {logged.map((d) => (
+        <div key={d.deployment_id} style={{ marginBottom: 'var(--space-10)' }}>
+          <div className="unit mono" style={{ marginBottom: 'var(--space-4)' }}>
+            {d.served_name}
+          </div>
+          <LogBox deploymentId={d.deployment_id} />
+        </div>
+      ))}
+    </>
+  )
 
   if (status.data && !status.data.enabled) {
     return (

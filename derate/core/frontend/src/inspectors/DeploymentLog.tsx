@@ -98,6 +98,20 @@ export function DeploymentLog({
 
   const lines = logs?.lines ?? []
 
+  // Not asked for yet: a sentence and a button, the way the terminal says it is
+  // switched off -- no empty frame drawn around a log that has not been read.
+  if (!open) {
+    return (
+      <>
+        <div className="unit" style={{ marginBottom: 'var(--space-8)' }}>
+          Nothing is following this deployment any more, so reading its log runs one command on
+          the machine. Ask for it and it is read once.
+        </div>
+        <button type="button" onClick={() => setOpen(true)}>Read it</button>
+      </>
+    )
+  }
+
   return (
     <div className="logbox">
       <h4>
@@ -105,9 +119,7 @@ export function DeploymentLog({
           backend log
           {logs ? <span className="unit"> · {lines.length} lines</span> : null}
         </span>
-        {!open ? (
-          <button type="button" onClick={() => setOpen(true)}>Read it</button>
-        ) : logs?.source === 'read' ? (
+        {logs?.source === 'read' ? (
           <button type="button" onClick={() => setNonce((n) => n + 1)} disabled={pending}>
             {pending ? 'Reading…' : 'Refresh'}
           </button>
@@ -131,11 +143,6 @@ export function DeploymentLog({
             <p className="label" style={{ color: 'var(--fault)', fontWeight: 400, margin: 0 }}>
               {error}
             </p>
-          ) : !open ? (
-            <div className="unit">
-              Nothing is following this deployment any more, so reading its log runs one command
-              on the machine. Ask for it and it is read once.
-            </div>
           ) : !logs ? (
             <div className="unit">Reading…</div>
           ) : (
@@ -149,7 +156,7 @@ export function DeploymentLog({
         </div>
       )}
 
-      {open && lines.length > 0 ? (
+      {lines.length > 0 ? (
         <div className="foot unit">
           {logs?.source === 'buffer'
             ? 'Live, as the coordinator reads it.'

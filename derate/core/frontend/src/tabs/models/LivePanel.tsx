@@ -62,8 +62,10 @@ export function LivePanel({ dep }: { dep: DeploymentDTO }) {
 
 /** The deployment's own log tail. Polled only while the source is the live
  *  buffer: an archive or a snapshot is a one-time read of a file on disk, and
- *  re-reading it every three seconds would fetch the same bytes for ever. */
-function LogBox({ deploymentId }: { deploymentId: string }) {
+ *  re-reading it every three seconds would fetch the same bytes for ever.
+ *  Also the node sheet's log for every deployment on it
+ *  (inspectors/node/Terminal.tsx), so the two screens show one log one way. */
+export function LogBox({ deploymentId }: { deploymentId: string }) {
   const { backend } = useBackend()
   const [logs, setLogs] = useState<DeploymentLogs | null>(null)
   const [error, setError] = useState<string | null>(null)

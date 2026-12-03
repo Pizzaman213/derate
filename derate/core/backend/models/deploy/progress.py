@@ -566,3 +566,33 @@ def advance(
     if rank(reading.phase) < rank(current.phase):
         return current
     return reading
+
+
+#: How `manager.py::_fail_launch` and `_post_mortem` head the dumps they append
+#: to a failed launch's `last_error`.
+_SPARKRUN_OUTPUT_MARK = "\n--- sparkrun output ---\n"
+_BACKEND_LOG_MARK = "\n--- backend log tail ---\n"
+
+
+def not_in_sparkrun_dump(last_error: str, lines: list[str]) -> list[str]:
+    """*lines* less every one the `last_error`'s sparkrun-output dump already holds.
+
+    A launch sparkrun itself failed is told twice: its output streamed into the
+    log buffer line by line, and the same output handed back as the error's
+    `raw`, which `_fail_launch` puts under the sparkrun-output marker. The
+    archived log carried both, so every such failed launch read as the same
+    50 lines twice. The dump keeps the indentation the buffer's `clean_lines`
+    loses, so it is the copy that stays; a buffer line it does not hold -- a
+    front the raw was cut from, a line from the container -- is still
+    returned, so nothing is dropped. Compared stripped, because only the
+    indentation differs.
+    """
+    at = last_error.find(_SPARKRUN_OUTPUT_MARK)
+    if at < 0:
+        return lines
+    dump = last_error[at + len(_SPARKRUN_OUTPUT_MARK):]
+    end = dump.find(_BACKEND_LOG_MARK)
+    if end >= 0:
+        dump = dump[:end]
+    held = {ln.strip() for ln in dump.splitlines() if ln.strip()}
+    return [ln for ln in lines if ln.strip() not in held]

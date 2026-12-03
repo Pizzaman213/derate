@@ -72,6 +72,7 @@ from .progress import (
     frame_slot,
     from_launcher,
     from_runtime_log,
+    not_in_sparkrun_dump,
 )
 from .flags import (
     graph_capture_refusal,
@@ -1271,6 +1272,13 @@ class DeploymentManager:
         self._delete_serving_log(deployment.deployment_id)
         if not lines and not last_error:
             return
+        # sparkrun's output, once: it is already under "why it failed".
+        rest = not_in_sparkrun_dump(last_error, lines)
+        heading = (
+            "--- the launch, as it was printed ---" if len(rest) == len(lines)
+            else "--- printed besides sparkrun's output above ---"
+        )
+        lines = rest
         header = [
             "deployment: %s" % deployment.deployment_id,
             "model:      %s" % deployment.shape.model_id,
@@ -1280,9 +1288,7 @@ class DeploymentManager:
             "",
             "--- why it failed ---",
             last_error.strip(),
-            "",
-            "--- the launch, as it was printed ---",
-        ]
+        ] + (["", heading] if lines else [])
         try:
             self.failed_log_dir.mkdir(parents=True, exist_ok=True)
             path = self.failed_log_dir / (
