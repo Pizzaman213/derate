@@ -1251,3 +1251,87 @@ def test_padding_only_ever_grows_a_prompt():
     assert pad("hello", 0) == "hello"
     assert pad("hello", 200).endswith("hello")
     assert len(pad("hello", 200)) > len(pad("hello", 50))
+
+
+# --------------------------------------------------------------------------
+# the ranking needs no bandwidth, and a missing one is never stood in for
+# --------------------------------------------------------------------------
+
+
+def _three_heads():
+    return [
+        ({"model_id": "org/eagle-small", "downloads": 10}, _spec_option("eagle3", 200_000_000, max_tokens=8)),
+        ({"model_id": "org/eagle-big", "downloads": 10}, _spec_option("eagle3", 2_000_000_000, max_tokens=8)),
+        ({"model_id": "org/mtp", "downloads": 10}, _spec_option("mtp", 500_000_000, max_tokens=2)),
+    ]
+
+
+def test_rank_orders_heads_the_same_with_or_without_a_bandwidth():
+    # The ceiling is base * multiple and base is a common factor, so the order
+    # is the multiple's -- a cluster nobody has read the bandwidth of still
+    # gets an honest ranking, and a known bandwidth cannot reorder it.
+    known_base, known = head_scan.rank(_three_heads(), SHAPE, 273.0)
+    none_base, unknown = head_scan.rank(_three_heads(), SHAPE, 0.0)
+    assert known_base and known_base > 0
+    assert none_base is None
+    assert [r[1]["model_id"] for r in known] == [r[1]["model_id"] for r in unknown]
+    assert [r[0] for r in known] == [r[0] for r in unknown]  # the multiple, bandwidth-free
+
+
+def test_rank_reproduces_the_old_ceiling_as_base_times_multiple():
+    from backend.models.fit.calculator import draft_ratio, speculative_overhead
+
+    base, scored = head_scan.rank(_three_heads(), SHAPE, 273.0)
+    for multiple, _row, option in scored:
+        k = option.max_tokens
+        old_ceiling = base * (k + 1) / speculative_overhead(k, draft_ratio(SHAPE, option.draft_params))
+        assert base * multiple == pytest.approx(old_ceiling)
+
+
+def _heads_route(monkeypatch, bandwidths, model_id):
+    """GET /api/models/speculative-heads with these healthy GPU nodes and a
+    fixed scan -- no hub, no image."""
+    from types import SimpleNamespace
+
+    from fastapi.testclient import TestClient
+
+    from backend.models.resolver import support
+    from backend.serving.gateway import GatewayDeps, create_app
+
+    deps = GatewayDeps()
+    nodes = [
+        SimpleNamespace(profile=SimpleNamespace(gpu_count=1, gpu_name=f"card-{i}", memory_bandwidth_gbps=bw))
+        for i, bw in enumerate(bandwidths)
+    ]
+    monkeypatch.setattr(deps.registry, "healthy_nodes", lambda: nodes, raising=False)
+    deps.resolver = SimpleNamespace(
+        search_models=lambda *a, **k: [],
+        resolve_full=lambda _id: SimpleNamespace(shape=SHAPE, speculators=(), model_type=""),
+    )
+    monkeypatch.setattr(head_scan, "cached_scan", lambda *a, **k: (_three_heads(), [], 1.0))
+    monkeypatch.setattr(support, "probed", lambda *_a, **_k: None)
+    matched = []
+    monkeypatch.setattr(measurements, "matching", lambda *a, **k: matched.append(k) or [])
+    with TestClient(create_app(deps)) as client:
+        res = client.get("/api/models/speculative-heads", params={"model_id": model_id})
+    assert res.status_code == 200, res.text
+    return res.json(), matched
+
+
+def test_heads_route_states_no_tps_when_a_gpu_node_has_no_bandwidth(monkeypatch):
+    # It used to rank against `bandwidth or 273.0` -- the GB10's figure for a
+    # cluster that reported none -- and key measurements on that guess.
+    body, matched = _heads_route(monkeypatch, [1792.0, 0.0], "org/no-bw-model")
+    assert body["baseline_tps"] is None
+    assert body["heads"] and all(h["ceiling_tps"] is None for h in body["heads"])
+    assert all(h["ceiling_multiple"] > 1 for h in body["heads"])
+    assert matched == []  # no reading, so no measured record can match
+
+
+def test_heads_route_uses_the_slowest_gpu_nodes_own_reading(monkeypatch):
+    # The fit gate's rule: the minimum over the nodes, never the first one found.
+    body, matched = _heads_route(monkeypatch, [1792.0, 273.0], "org/two-bw-model")
+    assert body["baseline_tps"] == pytest.approx(head_scan.rank(_three_heads(), SHAPE, 273.0)[0])
+    for h in body["heads"]:
+        assert h["ceiling_tps"] == pytest.approx(body["baseline_tps"] * h["ceiling_multiple"])
+    assert matched and all(k["memory_bandwidth_gbps"] == 273.0 and k["gpu_name"] == "card-1" for k in matched)

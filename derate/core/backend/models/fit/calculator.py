@@ -840,11 +840,12 @@ class FitCalculator:
         # advertised "predicted decode 0.0 tok/s" -- a rate, stated with a
         # decimal point, that no measurement produced.
         #
-        # A CPU node is the first hardware here that reaches this: `probe.py`
-        # leaves `memory_bandwidth_gbps` at 0.0 for anything not in its known
-        # table, on the stated grounds that "guessing a number here would be
-        # indistinguishable from a measurement". None carries that same
-        # position one layer out, and the card drops the line instead.
+        # A CPU node reaches this, and so does any discrete card whose NVML
+        # does not report its bus width and memory clock: `probe.py` leaves
+        # `memory_bandwidth_gbps` at 0.0 rather than looking the card up by
+        # name, on the grounds that a guessed bandwidth is indistinguishable
+        # from a measured one. None carries that same position one layer out,
+        # and the card says there is no estimate rather than printing a rate.
         tps = predict_decode_tps(shape, bandwidth, kv_read) if bandwidth > 0 else None
         # The other end of the same range, and the honest half of the answer.
         # `kv_read` above is the cache for a sequence at the FULL requested

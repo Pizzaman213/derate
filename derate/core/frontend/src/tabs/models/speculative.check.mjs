@@ -202,4 +202,20 @@ for (const src of ['method', 'checkpoint', 'head']) {
   )
 }
 
+// ── a head's multiple, with or without a bandwidth reading ─────────────────
+//
+// The server sends `ceiling_tps: null` when no node reports its memory
+// bandwidth -- there is no stand-in figure any more -- and the row used to
+// print `ceiling ${head.ceiling_tps.toFixed(0)}`, which is a TypeError on null.
+// The multiple is bandwidth-free and always sent, so it is what the row reads.
+
+check(M.headMultiple(head({ ceiling_multiple: 6.1 })) === 6.1, 'the multiple comes straight from the server')
+check(
+  M.headMultiple(head({ ceiling_tps: null, ceiling_multiple: 6.1 })) === 6.1,
+  'an unknown bandwidth nulls tok/s and leaves the multiple',
+)
+for (const bad of [null, undefined, 0, -1, NaN, Infinity]) {
+  check(M.headMultiple(head({ ceiling_multiple: bad })) === null, `no multiple from ${bad}, never a fake one`)
+}
+
 done()

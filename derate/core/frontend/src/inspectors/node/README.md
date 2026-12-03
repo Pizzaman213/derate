@@ -53,8 +53,8 @@ The lamp disagreeing with the line under it was the whole defect.
 
 **Every part of the hardware summary is dropped when there is nothing true to
 put in it.** A Raspberry Pi read `· discrete · 0.0 GB/s`: a memory topology it
-does not have, and a bandwidth of exactly zero, which `probe.bandwidth_for`
-returns to mean "we do not know this part" and which reads on screen as a
+does not have, and a bandwidth of exactly zero, which the probe
+reports to mean "this card did not tell us" and which reads on screen as a
 measured bus. `topology` is now `null` outside `gb10` / `apple` / `discrete`,
 and the bandwidth term is dropped at `<= 0`. The separate `unified` flag stays
 GB10-only on purpose: the sentence it guards is about the static ceiling

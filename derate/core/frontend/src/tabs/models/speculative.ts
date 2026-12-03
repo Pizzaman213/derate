@@ -148,6 +148,17 @@ export function speedup(ceiling: number, baseline?: number): number | null {
   return Number.isFinite(x) && x > 0 ? x : null
 }
 
+/** A head's ceiling as a multiple, straight from the server's
+ *  `ceiling_multiple`. It no longer divides `ceiling_tps` by `baseline_tps`:
+ *  both are null when no node reports its memory bandwidth, and the multiple
+ *  does not depend on one, so it is sent whole rather than rebuilt from two
+ *  numbers that may not exist. Null on anything that is not a positive finite
+ *  number -- never `.toFixed` on a missing value. */
+export function headMultiple(head: { ceiling_multiple?: number | null }): number | null {
+  const x = head.ceiling_multiple
+  return typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : null
+}
+
 
 /** What to call a row in the ranked list.
  *

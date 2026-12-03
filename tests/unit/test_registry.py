@@ -69,7 +69,6 @@ from backend.cluster.registry.identity import (
     read_identity,
 )
 from backend.cluster.registry.net import normalize_agent_url
-from backend.cluster.registry.probe import bandwidth_for
 from backend.cluster.registry import startup as startup_mod
 from backend.cluster.registry.bootstrap import Announcement
 from backend.cluster.registry.startup import recover_credentials
@@ -276,7 +275,7 @@ def test_usable_memory_guardrail():
 
 
 def test_discrete_card_reserves_one_gib():
-    profile = probe_local(node_id="ws", address="10.0.0.50", rows=RTX3090_ROWS)
+    profile = probe_local(node_id="ws", address="10.0.0.50", rows=RTX3090_ROWS, peak_bandwidth=lambda: 936.0)
     assert profile.device_class is DeviceClass.DISCRETE
     assert profile.total_memory == 24 * 1024**3
     assert profile.addressable_memory == 23 * 1024**3
@@ -284,7 +283,7 @@ def test_discrete_card_reserves_one_gib():
 
 
 def test_multi_gpu_discrete_sums_memory():
-    profile = probe_local(address="10.0.0.50", rows=RTX3090_ROWS * 2)
+    profile = probe_local(address="10.0.0.50", rows=RTX3090_ROWS * 2, peak_bandwidth=lambda: 936.0)
     assert profile.gpu_count == 2
     assert profile.total_memory == 48 * 1024**3
     assert profile.addressable_memory == 46 * 1024**3
@@ -299,21 +298,58 @@ def test_unknown_card_returns_zero_bandwidth_not_a_guess():
 
 
 @pytest.mark.parametrize(
-    "name,expected",
+    "clock_mhz,bus_bits,expected",
     [
-        ("NVIDIA GeForce RTX 3090", 936.0),
-        # Not the plain 3090's figure: first match wins, and this one is
-        # the card on this estate (nvidia-smi max memory clock 10501 MHz).
-        ("NVIDIA GeForce RTX 3090 Ti", 1008.0),
-        ("NVIDIA GeForce RTX 4090", 1008.0),
-        ("NVIDIA RTX A6000", 768.0),
-        ("NVIDIA H100 PCIe", 3350.0),
-        ("NVIDIA A100-SXM4-80GB", 2039.0),
-        ("NVIDIA T4", 0.0),
+        # Cards whose nameplate figure is published: the arithmetic has to
+        # land on it, or the efficiency constants fitted against nameplate
+        # peak no longer mean what they say.
+        (10501, 384, 1008.0),  # RTX 3090 Ti / 4090
+        (14001, 512, 1792.0),  # RTX 5090
+        (1593, 5120, 2039.0),  # A100 80GB
     ],
 )
-def test_bandwidth_lookup_table(name, expected):
-    assert bandwidth_for(name) == expected
+def test_peak_bandwidth_is_clock_times_two_times_width(clock_mhz, bus_bits, expected):
+    assert probe_mod.peak_bandwidth_gbps(clock_mhz, bus_bits) == pytest.approx(expected, abs=1.0)
+
+
+@pytest.mark.parametrize("clock_mhz,bus_bits", [(0, 512), (14001, 0), (None, 512), (14001, None)])
+def test_peak_bandwidth_is_none_without_both_numbers(clock_mhz, bus_bits):
+    # GB10 answers bus width 0 and no memory clock: a non-answer, not 0 GB/s.
+    assert probe_mod.peak_bandwidth_gbps(clock_mhz, bus_bits) is None
+
+
+RTX5090_ROWS = [["NVIDIA GeForce RTX 5090", "32607", "575.57.08", "12.0"]]
+
+
+def test_discrete_card_reports_its_own_peak():
+    profile = probe_local(address="10.0.0.70", rows=RTX5090_ROWS, peak_bandwidth=lambda: 1792.0)
+    assert profile.device_class is DeviceClass.DISCRETE
+    assert profile.memory_bandwidth_gbps == 1792.0
+
+
+def test_a_card_that_does_not_answer_is_unknown_and_says_so(caplog):
+    # No fallback: a card known by name is still unknown if it did not report.
+    with caplog.at_level("WARNING", logger=probe_mod.log.name):
+        profile = probe_local(node_id="ws", address="10.0.0.70", rows=RTX5090_ROWS, peak_bandwidth=lambda: None)
+    assert profile.memory_bandwidth_gbps == 0.0
+    assert any("RTX 5090" in r.getMessage() and "unknown" in r.getMessage() for r in caplog.records)
+
+
+def test_there_is_no_bandwidth_table_to_fall_back_to():
+    assert not hasattr(probe_mod, "MEMORY_BANDWIDTH_GBPS")
+    assert not hasattr(probe_mod, "bandwidth_for")
+
+
+def test_injected_rows_never_read_this_machines_nvml(monkeypatch):
+    # Fake rows describe some other card; pairing them with the host's real
+    # bus width would describe neither.
+    monkeypatch.setattr(probe_mod, "read_peak_bandwidth", lambda: pytest.fail("read the host's NVML"))
+    assert probe_local(address="10.0.0.70", rows=RTX5090_ROWS).memory_bandwidth_gbps == 0.0
+
+
+def test_gb10_keeps_its_constant_whatever_nvml_says():
+    profile = probe_local(address="10.0.0.11", rows=GB10_ROWS, peak_bandwidth=lambda: 9999.0)
+    assert profile.memory_bandwidth_gbps == GB10_MEM_BANDWIDTH
 
 
 def test_missing_nvidia_smi_on_nvidia_hardware_returns_unknown(monkeypatch):
@@ -1661,6 +1697,22 @@ def test_two_nodes_form_a_cluster_with_no_configuration(tmp_path):
 def test_profile_round_trips():
     for profile in (SPARK_01, WS_3090):
         assert profile_from_dict(profile_to_dict(profile)) == profile
+
+
+def _wire(**overrides):
+    base = profile_to_dict(probe_local(node_id="ws", address="10.0.0.70", rows=RTX5090_ROWS, peak_bandwidth=lambda: 1792.0))
+    base.update(overrides)
+    return base
+
+
+def test_coordinator_copies_a_peers_bandwidth_as_sent():
+    assert profile_from_dict(_wire()).memory_bandwidth_gbps == 1792.0
+
+
+def test_coordinator_never_fills_in_a_peers_zero():
+    # The figure is the node's own reading. One the node did not take is not
+    # one anybody has -- a name lookup here would be a fallback by another route.
+    assert profile_from_dict(_wire(memory_bandwidth_gbps=0.0)).memory_bandwidth_gbps == 0.0
 
 
 def test_profile_from_dict_tolerates_an_unknown_device_class():

@@ -36,22 +36,6 @@ PROBE_QUERY = "name,memory.total,driver_version,compute_cap"
 PROBE_QUERY_FALLBACK = "name,memory.total,driver_version"
 PROBE_TIMEOUT_S = 5.0
 
-# GB/s. Keyed on a substring of the reported model name. Deliberately short:
-# a wrong bandwidth silently corrupts every plan that reads it, so an unknown
-# card returns 0.0 and the planner treats it as unmeasured.
-MEMORY_BANDWIDTH_GBPS: dict[str, float] = {
-    "h100": 3350.0,
-    "a100": 2039.0,
-    "4090": 1008.0,
-    # Before "3090": the first substring match wins, and the Ti's 21 Gbps
-    # GDDR6X (nvidia-smi: 10501 MHz max memory clock x 2 x 384-bit / 8 =
-    # 1008 GB/s) was being read as the plain 3090's 936 -- every decode
-    # prediction for it 7% slow.
-    "3090 ti": 1008.0,
-    "3090": 936.0,
-    "a6000": 768.0,
-}
-
 # What nvidia-smi prints instead of a number when it has none.
 _NOT_A_NUMBER = {"", "n/a", "[n/a]", "[not supported]", "[unknown error]", "unknown"}
 
@@ -132,17 +116,66 @@ def run_sysctl(name: str, timeout: float = PROBE_TIMEOUT_S) -> str | None:
     return value or None
 
 
-def bandwidth_for(gpu_name: str) -> float:
-    """Memory bandwidth in GB/s, or 0.0 when we do not know the card.
+# NVML's id for the memory clock in nvmlDeviceGetMaxClockInfo (nvml.h:
+# NVML_CLOCK_GRAPHICS=0, SM=1, MEM=2).
+_NVML_CLOCK_MEM = 2
 
-    0.0 means unknown and is checked for downstream. Guessing a number here
-    would be indistinguishable from a measurement, which is worse than a gap.
+def peak_bandwidth_gbps(mem_clock_mhz: float | None, bus_bits: int | None) -> float | None:
+    """A card's nameplate memory bandwidth, from the two numbers it reports.
+
+    ``max memory clock (MHz) x 2 x bus width (bits) / 8``: the clock NVML and
+    nvidia-smi report is half the per-pin data rate on every part this was
+    checked against (3090 Ti 10501 MHz/384-bit -> 1008, A100 1593/5120 ->
+    2039, 5090 14001/512 -> 1792). It is a PEAK on purpose: `predict_decode_tps`'s efficiency
+    constants were fitted as measured tok/s over the nameplate figure, so a
+    timed copy -- an achieved rate -- would count the inefficiency twice.
+
+    None unless both numbers are positive. Unified memory (GB10) answers a
+    bus width of 0 and no memory clock, and that is a non-answer, not a zero.
     """
-    name = gpu_name.lower()
-    for key, gbps in MEMORY_BANDWIDTH_GBPS.items():
-        if key in name:
-            return gbps
-    return 0.0
+    if not mem_clock_mhz or not bus_bits or mem_clock_mhz <= 0 or bus_bits <= 0:
+        return None
+    return round(mem_clock_mhz * 2 * bus_bits / 8 / 1000, 1)
+
+
+def read_peak_bandwidth() -> float | None:
+    """GPU 0's peak memory bandwidth in GB/s, read off the card through NVML.
+
+    nvidia-smi has no query field for the bus width, so this goes to
+    ``libnvidia-ml.so.1`` directly -- the library nvidia-smi itself links, so
+    it is present wherever the probe got rows at all. GPU 0 because GPU 0's
+    row is the one ``gpu_name`` comes from. Never raises: a missing library,
+    an old driver without ``nvmlDeviceGetMemoryBusWidth``, or any non-zero
+    return code is None, and the bandwidth is then unknown. There is no
+    table behind this on purpose: a lookup by name is a claim about some
+    other card, and it would look exactly like this card's own answer.
+    """
+    import ctypes
+
+    try:
+        lib = ctypes.CDLL("libnvidia-ml.so.1")
+    except OSError as exc:
+        log.debug("NVML not loadable: %s", exc)
+        return None
+    try:
+        if lib.nvmlInit_v2() != 0:
+            return None
+        try:
+            handle = ctypes.c_void_p()
+            if lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(handle)) != 0:
+                return None
+            width = ctypes.c_uint()
+            if lib.nvmlDeviceGetMemoryBusWidth(handle, ctypes.byref(width)) != 0:
+                return None
+            clock = ctypes.c_uint()
+            if lib.nvmlDeviceGetMaxClockInfo(handle, _NVML_CLOCK_MEM, ctypes.byref(clock)) != 0:
+                return None
+            return peak_bandwidth_gbps(clock.value, width.value)
+        finally:
+            lib.nvmlShutdown()
+    except Exception as exc:  # AttributeError: a driver older than the call
+        log.debug("NVML bandwidth read failed: %s", exc)
+        return None
 
 
 def nvidia_hardware_present(
@@ -366,12 +399,20 @@ def _probe_local(
     sysctl=run_sysctl,
     nvidia_present=nvidia_hardware_present,
     host_memory=None,
+    peak_bandwidth=None,
 ) -> NodeProfile:
     """Probe this machine's GPUs and return a NodeProfile.
 
     ``rows`` is an injection point for tests; production leaves it None and the
     probe shells out. This function does not raise.
+
+    ``peak_bandwidth`` reads a discrete card's own peak bandwidth. Left None it
+    reads THIS machine's NVML only when the rows came from this machine's
+    nvidia-smi too: injected rows describe some other card, and pairing them
+    with the host's real bus width would describe neither.
     """
+    if peak_bandwidth is None:
+        peak_bandwidth = read_peak_bandwidth if rows is None else (lambda: None)
     hostname = hostname or socket.gethostname()
     node_id = node_id or slugify_hostname(hostname)
     if address is None:
@@ -453,7 +494,20 @@ def _probe_local(
                 addressable_memory = (
                     max(0, per_gpu - DISCRETE_MEMORY_RESERVE) * gpu_count
                 )
-            bandwidth = bandwidth_for(gpu_name)
+            # What the card reports, or unknown. No table, no default: this
+            # number stands behind every tok/s figure and every parallelism
+            # choice, and one nobody read off this card is a guess that looks
+            # exactly like a measurement. 0.0 is "unknown" downstream -- the
+            # fit gate then reports no tok/s rather than a wrong one.
+            bandwidth = peak_bandwidth() or 0.0
+            if bandwidth <= 0:
+                log.warning(
+                    "node %s: %s did not report its memory bus width and clock "
+                    "through NVML; its bandwidth is unknown and no tok/s will "
+                    "be estimated for a plan that uses it",
+                    node_id,
+                    gpu_name,
+                )
 
         return NodeProfile(
             node_id=node_id,
