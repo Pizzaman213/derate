@@ -25,7 +25,6 @@ same discipline as ``POST /api/links/tune`` and ``POST /api/update``.
 from __future__ import annotations
 
 import logging
-import secrets
 import threading
 import time
 import urllib.error
@@ -47,6 +46,7 @@ from .fitness import best as best_fit
 from .fitness import check as check_fit
 from .fitness import models_for
 from .importer import fetch, registry_refusal
+from .login import LOGIN_USER, login_answer, login_for_change, new_login
 from .render import RenderError, Values, build_tar, render
 from . import media as mediamod
 from .spec import CATEGORIES, AppSpec, placeholders_in
@@ -67,7 +67,6 @@ READY_POLL_S = 2.0
 #: `docker ps` answers every app at once; the screen and the topology both
 #: poll, so one answer serves both for this long.
 STATES_TTL_S = 3.0
-LOGIN_USER = "derate"
 DEFAULT_CONTEXT = 8192
 MAX_LOG_LINES = 500
 
@@ -329,6 +328,7 @@ class AppManager:
             "orphan": orphan,
             "needs": {"tools": spec.needs_tools, "min_context": spec.min_context},
             "has_login": spec.has_login,
+            "password_reset": spec.has_login and spec.login_reset,
             "installable": refusal is None,
             "refusal": refusal,
             "state": state,
@@ -530,7 +530,7 @@ class AppManager:
                 "Stop whatever holds it, then install again.",
                 409,
             )
-        login = (LOGIN_USER, secrets.token_urlsafe(18)) if spec.has_login else None
+        login = new_login() if spec.has_login else None
         self._begin(app_id, "install", f"Installing {spec.title}.")
         minted_key: list[str] = []
 
@@ -553,11 +553,7 @@ class AppManager:
         self._spawn(
             lambda: self._run_job(spec, f"{spec.title} was not installed.", body, undo), f"derate-app-{app_id}"
         )
-        return {"started": True, "login": self._login_answer(login)}
-
-    @staticmethod
-    def _login_answer(login: tuple[str, str] | None) -> dict | None:
-        return {"user": login[0], "password_once": login[1]} if login else None
+        return {"started": True, "login": login_answer(login)}
 
     def _deploy(self, spec: AppSpec, model: str, secret: str, login: tuple[str, str] | None,
                 *, all_files: bool = True) -> None:
@@ -637,13 +633,9 @@ class AppManager:
         self._require_docker()
         self._require_idle(app_id)
         model = self._require_fit(spec, model) if action == "model" else record.model
-        new_password = how["new_password"]
-        login = None
-        if spec.has_login:
-            login = None if new_password else self._current_login(spec, record)
-            if login is None:
-                # A new password asked for, or the old container took it with it.
-                login, new_password = (LOGIN_USER, secrets.token_urlsafe(18)), True
+        login, new_password = login_for_change(
+            spec, self._current_login(spec, record), new_password=how["new_password"]
+        )
         messages = {
             "model": f"Switching {spec.title} to {model}.",
             "password": f"Setting a new password for {spec.title}.",
@@ -673,7 +665,7 @@ class AppManager:
         self._spawn(
             lambda: self._run_job(spec, f"{spec.title} could not be changed.", body), f"derate-app-{app_id}"
         )
-        return {"started": True, "login": self._login_answer(login) if new_password else None}
+        return {"started": True, "login": login_answer(login) if new_password else None}
 
     def set_model(self, app_id: str, model: Any, *, actor: str) -> dict:
         return self._change(app_id, "model", actor=actor, model=model)
@@ -682,6 +674,13 @@ class AppManager:
         spec = self._spec(app_id)
         if not spec.has_login:
             raise AppError("no_login", f"{spec.title} has no login for derate to reset.", 409)
+        if not spec.login_reset:
+            raise AppError(
+                "no_reset",
+                f"{spec.title} reads its login only when it first starts, so derate cannot change "
+                f"the password; change it inside {spec.title}.",
+                409,
+            )
         return self._change(app_id, "password", actor=actor)
 
     def renew_key(self, app_id: str, *, actor: str) -> dict:

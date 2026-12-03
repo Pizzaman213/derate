@@ -25,6 +25,7 @@ from pathlib import Path
 
 from . import media as mediamod
 from .catalog import builtin_root, custom_root
+from .login import LOGIN_USER
 from .media import builtin_gaps, scan
 from .render import Values, render
 from .spec import ID_RE, MAX_SCREENSHOTS, SpecError, parse_text, text_problem
@@ -153,7 +154,7 @@ def cmd_render(args) -> int:
             _out(f"PROBLEM  {p}")
         return 1
     values = Values(args.base_url, PLACEHOLDER_KEY, args.model, args.context or spec.min_context or 8192)
-    login = ("derate", "<generated at install>") if spec.has_login else None
+    login = (LOGIN_USER, "<generated at install>") if spec.has_login else None
     try:
         rendered = render(spec, values, login=login)
     except ValueError as exc:

@@ -107,6 +107,9 @@ export interface AppEntry {
   editable: boolean
   needs: { tools: boolean; min_context: number }
   has_login: boolean
+  /** has_login and the app re-reads it on every start; false hides Reset
+   *  password (Open WebUI reads WEBUI_ADMIN_* only while it has no users). */
+  password_reset: boolean
   installable: boolean
   /** True for an installed app whose definition no longer loads (deleted or
    *  broken): `refusal` says why, `models` is empty, `title` may be only the
@@ -204,7 +207,7 @@ export interface AppDraft {
   command: string[]
   env: { name: string; kind: EnvKind; value: string }[]
   needs: { tools: boolean; min_context: number }
-  login: { user_env: string; password_env: string } | null
+  login: { user_env: string; password_env: string; reset: boolean } | null
   files: { path: string; content: string }[]
   ready: { path: string; status: number[] } | null
   key: { rpm: number; max_concurrent: number; expiry_days: number }

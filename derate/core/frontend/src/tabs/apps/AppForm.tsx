@@ -160,6 +160,10 @@ export function AppForm({
               placeholder="PASSWORD variable"
               onChange={(e) => set('passwordEnv', e.target.value)}
             />
+            <label className="appcheck">
+              <input type="checkbox" checked={form.loginReset} onChange={(e) => set('loginReset', e.target.checked)} /> the
+              app reads it on every start (untick for one that reads it only at first start, like Open WebUI)
+            </label>
           </span>
         ) : null}
       </div>

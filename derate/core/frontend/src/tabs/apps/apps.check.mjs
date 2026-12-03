@@ -18,7 +18,7 @@ const base = {
   category: 'agent', tags: ['memory'], links: {}, version: { tested: '0.23.5', date: null },
   icon_url: null, screenshots: [], has_readme: true, has_changelog: false,
   image: 'x:1', arch: ['arm64'], ui_port: 9119, ui_path: '/', source: 'builtin', overrides: false,
-  editable: false, needs: { tools: true, min_context: 64000 }, has_login: true, installable: true,
+  editable: false, needs: { tools: true, min_context: 64000 }, has_login: true, password_reset: true, installable: true,
   orphan: false, refusal: null, state: 'absent', state_label: 'Not installed', state_detail: null, installed: null,
   job: null, models: [fitModel, unfit], start_model: 'qwen',
 }
@@ -79,7 +79,8 @@ v = M.viewOf(on('running', 'Running'))
 check(v.state === 'running' && v.can.open && v.can.stop && !v.can.start && v.lamp.signal === 'live', 'running: Open and Stop')
 check(v.label === 'Running', 'running label from the server')
 check(v.can.password && v.can.rotate && v.can.remove, 'running: password, renew key, remove')
-check(!M.viewOf(on('running', 'Running', { has_login: false })).can.password, 'no login: no password reset')
+check(!M.viewOf(on('running', 'Running', { has_login: false, password_reset: false })).can.password, 'no login: no password reset')
+check(!M.viewOf(on('running', 'Running', { password_reset: false })).can.password, 'a login the app reads once: no password reset')
 check(M.viewOf(on('running', 'Running', { start_model: null })).can.open, 'once installed, the start model no longer matters')
 v = M.viewOf(on('exited', 'Stopped', { state_detail: 'Exited (0) 2 minutes ago' }))
 check(v.state === 'stopped' && v.can.start && !v.can.open && !v.can.stop, 'stopped: Start, no Open')

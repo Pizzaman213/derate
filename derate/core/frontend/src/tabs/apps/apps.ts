@@ -129,7 +129,7 @@ export function viewOf(e: AppEntry, docker = true): CardView {
   }
 
   if (e.installed) {
-    const managed = { ...NONE, remove: true, rotate: true, password: e.has_login }
+    const managed = { ...NONE, remove: true, rotate: true, password: e.password_reset }
     // A job that failed after the app was installed (a key renewal, a
     // password reset) leaves the app as it was; say what failed above the state.
     const jobError = e.job?.error ?? null

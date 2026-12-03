@@ -55,7 +55,7 @@ least one screenshot; a custom app may leave them out and gets a monogram.
 | `ready` | no | `{path, status: [..]}` -- the HTTP answer that means "up". Default: any answer |
 | `needs` | no | `{tools: true, min_context: 64000}` -- what the model must support; an unfit model is refused with a sentence |
 | `key` | no | `{rpm, max_concurrent, expiry_days}` for the app's own key. Default 600 / 32 / 30; derate renews it 3 days before it expires |
-| `login` | no | `{user_env, password_env}`: derate generates a login and shows the password once |
+| `login` | no | `{user_env, password_env, reset: false}`: derate generates a login and shows the password once. `reset: false` says the app reads it only at its first start (Open WebUI), so derate offers no Reset password; default true |
 
 ### Placeholders
 

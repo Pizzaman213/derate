@@ -55,6 +55,18 @@ env:
   DEFAULT_MODEL: "{{model}}"
 """
 
+READ_ONCE = """\
+schema: 1
+id: once
+title: Once
+image: ghcr.io/example/once:2.0.0
+ui: {port: 3101}
+login: {user_env: ADMIN_USER, password_env: ADMIN_PASSWORD, reset: false}
+env:
+  OPENAI_API_BASE_URL: "{{base_url}}"
+  OPENAI_API_KEY: "{{api_key}}"
+"""
+
 
 class FakeDocker:
     """Just enough of the docker CLI: containers by app label, env, tars."""
@@ -138,7 +150,14 @@ def world(tmp_path):
     keys = KeyService.open(tmp_path / "keys.db")
     docker = FakeDocker()
     store = AppStore(tmp_path / "apps.json", tmp_path / "custom")
-    specs = {s.id: s for s in (parse_text(HERMES_LIKE, source="builtin"), parse_text(ENV_ONLY, source="builtin"))}
+    specs = {
+        s.id: s
+        for s in (
+            parse_text(HERMES_LIKE, source="builtin"),
+            parse_text(ENV_ONLY, source="builtin"),
+            parse_text(READ_ONCE, source="builtin"),
+        )
+    }
     state = SimpleNamespace(index=_index(), port_free=True, ready=True)
     manager = AppManager(
         keys=lambda: keys,
@@ -357,6 +376,28 @@ def test_a_password_reset_reveals_a_new_one(world):
     new = answer["login"]["password_once"]
     assert new != first["login"]["password_once"]
     assert world.docker.env["agent"]["DASH_PASSWORD"] == new
+
+
+def test_a_login_the_app_reads_once_is_shown_at_install_and_never_reset(world):
+    first = world.m.install("once", "local-model", actor="admin")
+    assert first["login"]["user"] == "derate"
+    assert world.docker.env["once"]["ADMIN_PASSWORD"] == first["login"]["password_once"]
+    assert world.m.one("once")["password_reset"] is False
+    with pytest.raises(AppError) as exc:
+        world.m.reset_password("once", actor="admin")
+    assert exc.value.code == "no_reset"
+    answer = world.m.renew_key("once", actor="admin")
+    assert answer["login"] is None, "a renewal reveals nothing: the password did not change"
+    assert world.docker.env["once"]["ADMIN_PASSWORD"] == first["login"]["password_once"]
+
+
+def test_a_read_once_login_the_container_lost_is_not_minted_again(world):
+    """The account lives in the app's volume; a password derate made up now
+    would not be the one it accepts, so the renewal proceeds without one."""
+    world.m.install("once", "local-model", actor="admin")
+    world.docker.env.pop("once")
+    assert world.m.renew_key("once", actor="admin")["login"] is None
+    assert "ADMIN_PASSWORD" not in world.docker.env["once"]
 
 
 def test_renewing_keeps_the_key_id_so_usage_is_one_history(world):

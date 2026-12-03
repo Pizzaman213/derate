@@ -195,6 +195,9 @@ class AppSpec:
     key_expiry_days: int = DEFAULT_EXPIRY_DAYS
     login_user_env: str | None = None
     login_password_env: str | None = None
+    #: False: the app reads the login only at its first start (Open WebUI's
+    #: WEBUI_ADMIN_*), so derate can never change the password and offers no reset.
+    login_reset: bool = True
     env: dict[str, str] = field(default_factory=dict)
     #: Path inside ``data`` -> template text, already read from disk.
     files: dict[str, str] = field(default_factory=dict)
@@ -433,13 +436,17 @@ def _key(r: _Reader) -> tuple[int, int, int]:
     return rpm, conc, expiry
 
 
-def _login_and_env(r: _Reader) -> tuple[str | None, str | None, dict[str, str]]:
-    login = r.mapping("login", {"user_env", "password_env"})
+def _login_and_env(r: _Reader) -> tuple[str | None, str | None, bool, dict[str, str]]:
+    login = r.mapping("login", {"user_env", "password_env", "reset"})
     user_env = login.get("user_env") if login else None
     password_env = login.get("password_env") if login else None
     if login and not (isinstance(user_env, str) and isinstance(password_env, str)):
         r.add("`login` needs both `user_env` and `password_env`.")
         user_env = password_env = None
+    reset = login.get("reset", True) if login else True
+    if not isinstance(reset, bool):
+        r.add("`login.reset` must be true or false.")
+        reset = True
     raw = r.raw.get("env", {}) or {}
     env: dict[str, str] = {}
     if not isinstance(raw, dict):
@@ -471,7 +478,7 @@ def _login_and_env(r: _Reader) -> tuple[str | None, str | None, dict[str, str]]:
                 r.add(f"`{name}` is refused: an app is never given a GPU; the models it calls already have them.")
     if (user_env and user_env in env) or (password_env and password_env in env):
         r.add("`login` names a variable `env` also sets; derate sets it.")
-    return user_env, password_env, env
+    return user_env, password_env, reset, env
 
 
 def _template(r: _Reader, folder: Path | None, source: Any, dest: str) -> str | None:
@@ -630,7 +637,7 @@ def parse_spec(raw: Any, *, folder: Path | None = None, source: str = "builtin")
     ready_path, ready_status = _ready(r)
     needs_tools, min_context = _needs(r)
     rpm, conc, expiry = _key(r)
-    user_env, password_env, env = _login_and_env(r)
+    user_env, password_env, reset, env = _login_and_env(r)
     files = _files(r, folder, data)
     category = _category(r)
     tags = _tags(r)
@@ -673,6 +680,7 @@ def parse_spec(raw: Any, *, folder: Path | None = None, source: str = "builtin")
         key_expiry_days=expiry,
         login_user_env=user_env,
         login_password_env=password_env,
+        login_reset=reset,
         env=env,
         files=files,
         source=source,

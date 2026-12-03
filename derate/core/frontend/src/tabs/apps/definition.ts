@@ -54,6 +54,7 @@ export interface FormState {
   tools: boolean
   minContext: string
   login: boolean
+  loginReset: boolean
   userEnv: string
   passwordEnv: string
   files: FileRow[]
@@ -109,6 +110,7 @@ export function blankForm(defaults: AppDefaults, categories: string[] = []): For
     tools: false,
     minContext: '',
     login: false,
+    loginReset: true,
     userEnv: '',
     passwordEnv: '',
     files: [],
@@ -163,7 +165,7 @@ export function toDraft(f: FormState): AppDraft {
       .filter((r) => r.name.trim())
       .map((r) => ({ name: r.name.trim(), kind: r.kind, value: r.kind === 'fixed' ? r.value : '' })),
     needs: { tools: f.tools, min_context: int(f.minContext) },
-    login: f.login ? { user_env: f.userEnv.trim(), password_env: f.passwordEnv.trim() } : null,
+    login: f.login ? { user_env: f.userEnv.trim(), password_env: f.passwordEnv.trim(), reset: f.loginReset } : null,
     files: f.files.filter((r) => r.path.trim()).map((r) => ({ path: r.path.trim(), content: r.content })),
     ready: f.readyPath.trim() ? { path: f.readyPath.trim(), status } : null,
     key: { rpm: int(f.rpm), max_concurrent: int(f.maxConcurrent), expiry_days: int(f.expiryDays) },
@@ -212,6 +214,7 @@ export function fromDraft(d: AppDraft): FormState {
     tools: d.needs.tools,
     minContext: d.needs.min_context ? String(d.needs.min_context) : '',
     login: d.login !== null,
+    loginReset: d.login?.reset ?? true,
     userEnv: d.login?.user_env ?? '',
     passwordEnv: d.login?.password_env ?? '',
     files: d.files.map((r) => ({ ...r })),
