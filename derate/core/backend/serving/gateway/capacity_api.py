@@ -353,22 +353,9 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             specs = getattr(probed, "speculators", None) if probed else None
             version = getattr(probed, "version", "") if probed else ""
 
-            hit = None if refresh else head_scan.cached_scan(wanted, version or "")
-            if hit is not None:
-                usable, rejected, scanned_at = hit
-                from_cache = True
-            else:
-                rows = head_scan.candidates(resolver, wanted)
-                usable, rejected = head_scan.price(
-                    resolver, base.shape, rows,
-                    frozenset(specs) if specs else None,
-                    target_model_type=getattr(base, "model_type", "") or "",
-                )
-                scanned_at = time.time()
-                head_scan.save_scan(
-                    wanted, version or "", usable, rejected, scanned_at
-                )
-                from_cache = False
+            usable, rejected, scanned_at, from_cache, failures = head_scan.scan(
+                resolver, wanted, base, specs, version or "", refresh=bool(refresh),
+            )
 
             # The checkpoint's own options, ranked beside the hub's. `model_id`
             # is the TARGET for these -- for `mtp` the draft ships inside the
@@ -461,6 +448,11 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 "baseline_tps": baseline,
                 "scanned_at": scanned_at,
                 "from_cache": from_cache,
+                # True when a hub search or a head's resolve failed for a
+                # reason worth retrying: the list may be missing heads, and
+                # it was not saved. `scan_failures` says which.
+                "partial": bool(failures),
+                "scan_failures": failures[:20],
                 "heads": [row_of(*s) for s in shown],
                 # The single pick, as a whole row rather than an id: the screen
                 # renders it beside a checkbox before anything is selected, so
@@ -505,7 +497,8 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             return errors.error_response(
                 502, str(exc), "server_error", "head_scan_failed",
             )
-        _heads_cache.put(memo, payload)
+        if not payload.get("partial"):
+            _heads_cache.put(memo, payload)  # a partial scan is asked again
         return JSONResponse(payload)
 
     @router.get("/api/models/search")
@@ -1152,7 +1145,7 @@ async def _hub_stats(ctx: GatewayContext, model_id: str) -> dict | None:
 
 
 _RUNTIME_DISPLAY = {
-    "vllm": "vLLM", "sglang": "SGLang", "tts": "TTS server", "llamacpp": "llama.cpp",
+    "vllm": "vLLM", "sglang": "SGLang", "llamacpp": "llama.cpp",
 }
 #: The pinned vLLM build, as its own image reports it.
 _VLLM_VERSION = "0.28.1rc1.dev462+g9ca97b28b"

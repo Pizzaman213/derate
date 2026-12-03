@@ -258,7 +258,6 @@ def test_session_mirrors_list_models_and_need_a_session(gw):
     assert listed.status_code == 200
     assert {m["id"] for m in listed.json()["data"]} == {LOCAL, CLOUD}
     assert gw.client.get("/api/chat/models").json()["error"]["code"] == "session_required"
-    assert gw.client.get("/api/chat/voices?model=x").status_code == 401
     # A session is not a key: /v1 still wants Authorization.
     assert gw.client.get("/v1/models", headers=gw.cookie).json()["error"]["code"] == "missing_api_key"
 

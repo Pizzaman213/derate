@@ -22,14 +22,13 @@ import json
 import logging
 import os
 import stat
-import tempfile
 import re
 from collections.abc import Mapping
 from pathlib import Path
 
 from ..config import SECRETS_FILE, data_dir
 
-from backend.core import envspec, fsutil
+from backend.core import envspec, fsutil, jsonstore
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +47,7 @@ def env_resolvable(ref: str) -> bool:
     """Whether *ref* may be read from the environment at all.
 
     A statically declared variable never is, even when it happens to have the
-    minted shape (`DERATE_TTS_API_KEY` is a runtime's key, not a provider's).
+    minted shape (`DERATE_AUDIT_SINK_TOKEN` is derate's own, not a provider's).
     """
     if ref in envspec.VARIABLES:
         return False
@@ -109,24 +108,11 @@ class SecretStore:
                 self.path,
                 stat.S_IMODE(st.st_mode),
             )
-        try:
-            raw = json.loads(self.path.read_text("utf-8") or "{}")
-        except (OSError, json.JSONDecodeError) as exc:
-            # Never include the exception's text: a JSON error quotes the
-            # offending line, and that line is a secret.
-            log.error("could not read %s (%s); treating as empty", self.path, type(exc).__name__)
-            raw = {}
-        if not isinstance(raw, dict):
-            # Valid JSON, wrong shape (a list, a string, a number...). This
-            # file is optional and best-effort: never fail startup over it,
-            # and never log its content — the whole point of the file is
-            # that its content is secret, well-formed or not.
-            log.warning(
-                "%s is valid JSON but not an object (got %s); treating as empty",
-                self.path,
-                type(raw).__name__,
-            )
-            raw = {}
+        # Unusable (not JSON, not an object, unreadable): kept as
+        # secrets.json.corrupt-<ts> and read as empty, so the next put writes
+        # beside it rather than over every key it held. Never fails startup,
+        # and never logs content -- every line of this file is a secret.
+        raw = jsonstore.load_object(self.path) or {}
         values = {str(k): str(v) for k, v in raw.items()}
         for value in values.values():
             self.redactor.remember(value)
@@ -167,20 +153,9 @@ class SecretStore:
 
     def put(self, ref: str, value: str) -> None:
         """Store a secret at mode 0600. Only ever called from an explicit set-key path."""
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         current = dict(self._load_file())
         current[ref] = value
-        fd, tmp = tempfile.mkstemp(dir=str(self.path.parent), prefix=".secrets-")
-        try:
-            fsutil.harden_fd(fd, self.path)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(current, fh, indent=2, sort_keys=True)
-            os.replace(tmp, self.path)
-        except BaseException:
-            with contextlib_suppress():
-                os.unlink(tmp)
-            raise
-        fsutil.harden_path(self.path)
+        fsutil.write_private_atomic(self.path, json.dumps(current, indent=2, sort_keys=True))
         self.redactor.remember(value)
         self._cache_mtime = None
         log.info("stored secret under reference %s", ref)  # the name, never the value
@@ -190,12 +165,7 @@ class SecretStore:
         if ref not in current:
             return False
         del current[ref]
-        fd, tmp = tempfile.mkstemp(dir=str(self.path.parent), prefix=".secrets-")
-        fsutil.harden_fd(fd, self.path)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(current, fh, indent=2, sort_keys=True)
-        os.replace(tmp, self.path)
-        fsutil.harden_path(self.path)
+        fsutil.write_private_atomic(self.path, json.dumps(current, indent=2, sort_keys=True))
         self._cache_mtime = None
         return True
 
@@ -203,12 +173,3 @@ class SecretStore:
         """Reference *names* present in the file. Names are safe to show."""
         return sorted(self._load_file())
 
-
-class contextlib_suppress:
-    """Tiny local suppressor; avoids an import purely for a cleanup path."""
-
-    def __enter__(self) -> None:
-        return None
-
-    def __exit__(self, *exc: object) -> bool:
-        return True

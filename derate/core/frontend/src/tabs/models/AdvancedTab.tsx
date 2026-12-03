@@ -37,8 +37,8 @@ const TARGET_OPTIONS: SelectOption<'throughput' | 'latency'>[] = [
 
 /** What each engine is for, said once. Fixed copy, not a verdict: whether one
  *  can serve THIS model is the verdict box's answer after you pick it.
- *  `logo` is the project's own mark from `.omp/design/logos/`; the TTS server
- *  is derate's own and has none, so it keeps its initials. */
+ *  `logo` is the project's own mark from `.omp/design/logos/`; `tile` is the
+ *  initials drawn when there is none. */
 const ENGINE: Record<Runtime, { tile: string; logo?: string; note: string }> = {
   vllm: { tile: 'vL', logo: vllmLogo, note: 'The default. Widest model and speculative-decoding support.' },
   sglang: {
@@ -46,7 +46,6 @@ const ENGINE: Record<Runtime, { tile: string; logo?: string; note: string }> = {
     logo: sglangLogo,
     note: 'Radix prefix cache; strong when many requests share a long prompt. No speculative decoding here.',
   },
-  tts: { tile: 'TT', note: 'derate’s own speech server, one checkpoint, one process.' },
   llamacpp: { tile: 'LC', logo: llamacppLogo, note: 'GGUF on a machine with no GPU.' },
   ollama: { tile: 'OL', logo: ollamaLogo, note: 'Pull a GGUF onto a provider machine; the gateway routes to it.' },
 }

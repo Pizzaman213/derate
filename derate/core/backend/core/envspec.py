@@ -60,8 +60,7 @@ _DECLARED = (
     _v("DERATE_PORT", "8080", "derate/core/backend/serving/gateway/main.py",
        "the coordinator's HTTP port; DEFAULT_COORDINATOR_PORT is the same number"),
     _v("DERATE_AGENT_PORT", "8081", "derate/core/backend/cluster/registry/agent.py",
-       "the node agent's port; docker/placeholder_app.py defaults it to DERATE_PORT "
-       "instead, which is a fork only reachable by running that file directly"),
+       "the node agent's port"),
     _v("DERATE_HOST", "0.0.0.0", "derate/core/backend/serving/gateway/main.py", ""),
     _v("DERATE_TOKEN", None, "derate/core/backend/cluster/registry/config.py",
        "unset: the coordinator generates one and persists it"),
@@ -110,12 +109,9 @@ _DECLARED = (
        "the vllm image for an x86 (amd64) machine; DERATE_VLLM_IMAGE is the "
        "arm64 one the DGX Sparks run"),
     _v("DERATE_SGLANG_IMAGE", None, "derate/core/backend/models/deploy/flags.py", ""),
-    _v("DERATE_TTS_IMAGE", None, "derate/core/backend/models/deploy/flags.py", ""),
     _v("DERATE_LLAMACPP_IMAGE", None, "derate/core/backend/models/deploy/flags.py",
        "the CPU runtime's image; the default is a CPU build, so a CUDA "
        "llama.cpp tag has to be named here to be used"),
-    _v("DERATE_TTS_VOICE_DIR", None, "derate/core/backend/models/runtimes/tts.py",
-       "read inside the model container, not on the node"),
     _v("DERATE_SPARKRUN_BIN", None, "derate/core/backend/models/deploy/sparkrun.py",
        "unset: whatever `sparkrun` resolves to on PATH"),
     _v("DERATE_IMAGE", "ghcr.io/pizzaman213/derate/node:latest", "install.sh",
@@ -145,14 +141,6 @@ _DECLARED = (
 
     # -- providers -----------------------------------------------------------
     _v("DERATE_PULL_HEADROOM", "0.8", "derate/core/backend/serving/providers/config.py", ""),
-    _v("DERATE_AUTO_ADOPT_RUNTIMES", "1", "derate/core/backend/serving/gateway/settings.py",
-       "0 disables the background scan that registers a detected external "
-       "runtime (e.g. Ollama) as a provider without a human clicking Adopt; "
-       "the manual POST /api/nodes/{id}/runtime route is unaffected either way"),
-    _v("DERATE_AUTO_ADOPT_CONTAINERS", "1", "derate/core/backend/serving/gateway/settings.py",
-       "0 disables the background scan that reconstructs a deployment record "
-       "for a derate-launched sparkrun container running with no matching "
-       "entry in the deployment store"),
 
     # -- the shell on a node -------------------------------------------------
     _v("DERATE_SHELL", "0", "derate/core/backend/cluster/registry/shell_config.py",
@@ -219,9 +207,6 @@ _DECLARED = (
        "bearer token sent to an http(s) audit sink; never rendered"),
     _v("DERATE_AUDIT_LOG_DAYS", "400", "derate/core/backend/access/auditlog.py",
        "days of logs/audit/*.jsonl kept on disk"),
-    _v("DERATE_TTS_API_KEY", None, "derate/core/backend/models/runtimes/tts.py",
-       "set by the recipe: the bearer the tts runtime requires on /v1; "
-       "unset means the runtime answers unauthenticated"),
     _v("DERATE_ELECTRICITY_RATE", "0", "derate/core/backend/serving/gateway/main.py",
        "currency per kWh; 0 means the spend screen shows no power cost"),
     _v("DERATE_INSTALL_SH", None, "derate/core/backend/serving/gateway/enroll_api.py",
@@ -250,17 +235,13 @@ _DECLARED = (
        "that admin's password"),
     _v("DERATE_CHECK_API_KEY", "", "derate/core/frontend/src/check/auth.mjs",
        "a derate- key for verifiers that call /v1 directly"),
-    _v("DERATE_GALLERY_ONLY", None, ".omp/tests/ui/layout.check.mjs",
-       "comma-separated component names; run.mjs sets it to scope the gallery "
-       "layout matrix to the components a ui:check path names"),
-    _v("DERATE_TTS_DEFAULT_VOICES", "1", "derate/core/backend/models/runtimes/tts.py",
-       "0 leaves an empty voice directory empty instead of fetching a "
-       "starter library"),
-    _v("DERATE_E2E_ORIGIN", "http://localhost:8088", "tests/unit/test_gateway.py",
-       "which coordinator the audio round trip launches real models on"),
-    _v("DERATE_TEST_AUDIO", None, "tests/unit/test_gateway.py",
-       "cache the tts runtime's reference clip here, so rerunning the "
-       "transcription half does not launch the speech model again"),
+    _v("DERATE_E2E_ORIGIN", None, "tests/live.py",
+       "alias of DERATE_CHECK_ORIGIN for the Python live tests; a test that "
+       "launches never defaults to a port, it must be named"),
+    _v("DERATE_E2E_MODELS", "Qwen/Qwen3-0.6B", "tests/unit/test_e2e_launch.py",
+       "comma-separated model ids the launch matrix serves end to end"),
+    _v("DERATE_TEST_AUDIO", "tests/fixtures/spoken.wav", "tests/unit/test_gateway.py",
+       "a WAV that says the Whisper test's sentence, overriding the checked-in clip"),
 )
 
 VARIABLES: dict[str, EnvVar] = {v.name: v for v in _DECLARED}

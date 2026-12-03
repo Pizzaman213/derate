@@ -217,11 +217,14 @@ class Router:
         return index
 
     def _remote_block(self, providers) -> str | None:
-        """``local_only`` or ``daily_spend_cap`` when either holds, else None.
+        """``local_only``, ``daily_spend_cap`` or ``daily_spend_cap_unreadable``
+        when one holds, else None.
 
         The spend cap is measured at each rebuild, so the overshoot is bounded
         by ``index_ttl_s``/``weight_refresh_interval_s``, not prevented to the
-        cent."""
+        cent. It fails CLOSED: a provider whose spend cannot be read is not $0,
+        and counting it as $0 is how a cap stops tripping, so while a cap is
+        set an unreadable spend blocks remotes until the next rebuild reads it."""
         block: str | None = None
         if getattr(self._settings, "local_only", False):
             block = "local_only"
@@ -229,11 +232,11 @@ class Router:
             cap = getattr(self._settings, "daily_spend_cap_usd", None)
             spend_today = getattr(self._providers, "spend_today", None)
             if cap is not None and callable(spend_today):
-                spent = sum(
-                    self._safe(lambda p=p: spend_today(p.provider_id), 0.0) or 0.0
-                    for p in providers
-                )
-                if spent >= cap:
+                unread = object()
+                read = [self._safe(lambda p=p: spend_today(p.provider_id), unread) for p in providers]
+                if any(r is unread for r in read):
+                    block = "daily_spend_cap_unreadable"
+                elif sum(r or 0.0 for r in read) >= cap:
                     block = "daily_spend_cap"
         self._remote_block_reason = block
         return block

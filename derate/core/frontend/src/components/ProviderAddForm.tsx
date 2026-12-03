@@ -105,7 +105,7 @@ export function ProviderAddForm({ providers, kinds, knownRefs, onAdded }: Provid
         style={{ marginTop: 'var(--space-12)', paddingTop: 'var(--space-10)', borderTop: '1px solid var(--rule)' }}
       >
         {signingIn
-          ? `Signing in stores ${signingIn === 'claude' ? 'Claude' : 'ChatGPT'}'s tokens on the coordinator, in oauth.json at 0600, where they are refreshed. They are never displayed, logged, or included in exports. Requests routed to this provider use your ${signingIn === 'claude' ? 'Claude subscription' : 'ChatGPT plan'} allowance, not a key.`
+          ? `Signing in stores ChatGPT's tokens on the coordinator, in oauth.json at 0600, where they are refreshed. They are never displayed, logged, or included in exports. Requests routed to this provider use your ChatGPT plan allowance, not a key.`
           : spec && !spec.requires_key
           ? `${spec.display_name} takes no key — it is a server you run, reached over the network. Only the address matters.`
           : keyMode === 'key'

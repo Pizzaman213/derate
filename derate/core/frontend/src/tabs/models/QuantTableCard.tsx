@@ -13,8 +13,8 @@ export function QuantTableCard() {
   const table = useQuantTable()
   const [open, setOpen] = useState(false)
   // Read off the payload, never typed here. There were two columns and three
-  // runtimes the day `tts` landed, and a hardcoded pair does not render as a
-  // missing column -- it renders as a complete table that quietly omits one
+  // runtimes the day a third runtime landed, and a hardcoded pair does not
+  // render as a missing column -- it renders as a complete table that quietly omits one
   // of the answers the caption promises. Order is the gateway's own.
   const runtimes = Object.keys(table.data?.schemes[0]?.runtimes ?? {})
 

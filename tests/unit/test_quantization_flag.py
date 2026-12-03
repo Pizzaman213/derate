@@ -104,17 +104,16 @@ class TestForcingAWeightQuantization:
         widths = [BYTES_PER_PARAM[d] for d in offered]
         assert widths == sorted(widths, reverse=True)
 
-    def test_vllm_and_sglang_are_told_but_tts_refuses(self):
-        """tts loads through transformers in the checkpoint's own dtype --
-        there is no quantization path at all, so it refuses rather than
-        dropping the flag."""
+    def test_vllm_and_sglang_are_told_but_llamacpp_refuses(self):
+        """llama.cpp's template has no quantization flag -- a GGUF's packing
+        is the file -- so it refuses rather than dropping the flag."""
         assert quantization_refusal("vllm", "nvfp4") is None
         assert quantization_refusal("sglang", "nvfp4") is None
-        refusal = quantization_refusal("tts", "nvfp4")
+        refusal = quantization_refusal("llamacpp", "nvfp4")
         assert refusal and "silently not reach" in refusal
 
     def test_no_runtime_refuses_an_absent_scheme(self):
-        for runtime in ("vllm", "sglang", "tts"):
+        for runtime in ("vllm", "sglang", "llamacpp"):
             assert quantization_refusal(runtime, None) is None
             assert quantization_refusal(runtime, "") is None
 

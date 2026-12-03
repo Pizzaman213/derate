@@ -3,8 +3,7 @@
 One Python package, one process, one entry point: `python3 -m backend.node`.
 It lives under `derate/core/`, which is the source root rather than a package -- run it
 from the repo root as `PYTHONPATH=derate/core python3 -m backend.node`. Until 2026-11-30
-it was `control_plane/` at the root; the tts image still answers to
-`control_plane.runtimes.tts`, see `docker/tts.Dockerfile`.
+it was `control_plane/` at the root.
 Everything else is grouped by domain, so the folder a file is in says what it
 is for:
 
@@ -13,7 +12,7 @@ is for:
 | `contracts/` | the frozen types, enums and constants. Changed in one place, announced |
 | `core/` | the leaves any package may import, and which import none of them back |
 | `cluster/` | `registry/`, `inventory/`, `links/`, `telemetry/`, `alerts.py` -- the machines and the wire |
-| `models/` | `resolver/`, `fit/`, `planner/`, `deploy/`, `engines/`, `runtimes/`, `bench/` -- what to run and how |
+| `models/` | `resolver/`, `fit/`, `planner/`, `deploy/`, `engines/`, `bench/` -- what to run and how |
 | `access/` | `auth/`, `keys/`, `limits/`, `auditlog.py`, `forensics.py` -- who may call, and the record of it |
 | `serving/` | `gateway/`, `providers/` -- the HTTP surface and the upstreams it routes to |
 
@@ -303,7 +302,6 @@ No re-exports. Importing `backend` pulls in nothing, which is what lets
 | [`serving/providers/`](serving/providers/README.md) | remote OpenAI-compatible upstreams as first-class route targets |
 | [`cluster/inventory/`](cluster/inventory/README.md) | one materialized view of what models this cluster knows about, so fourteen screens stop each deriving their own |
 | [`cluster/telemetry/`](cluster/telemetry/README.md) | per-node SQLite journals, drained by the coordinator into a typed archive and rolled into buckets |
-| [`models/runtimes/`](models/runtimes/README.md) | the inference servers derate ships itself. Runs inside a model container, never in the node image |
 
 Every link above lands on that package's own README.
 

@@ -461,7 +461,11 @@ def origin() -> str:
 
 
 def _get(url: str, timeout: float) -> dict | list:
-    with request.urlopen(url, timeout=timeout) as answer:  # noqa: S310 - local origin
+    """Signed in (tests/live.py): /api answers only to an admin session."""
+    from tests import live
+
+    headers = live.auth_headers(origin(), parse.urlsplit(url).path)
+    with request.urlopen(request.Request(url, headers=headers), timeout=timeout) as answer:  # noqa: S310
         return json.loads(answer.read().decode())
 
 

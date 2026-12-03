@@ -56,10 +56,16 @@
 # launch still works -- sparkrun, docker, vLLM, a real generated token --
 # needs actual GPU hardware this workflow does not have and deliberately
 # does not reach for with a self-hosted runner (a public repo's own risk).
-# tests/unit/test_gateway.py::test_a_real_tiny_model_launches_and_answers
-# does that check; it stays a `slow`-marked manual run against a real
-# coordinator (DERATE_E2E_ORIGIN), the same way the TTS/Whisper round trip
-# already does, rather than a gate on this file.
+# tests/unit/test_e2e_launch.py and the two real-launch tests in
+# tests/unit/test_gateway.py do that check; they stay `slow`-marked manual
+# runs against a named coordinator (DERATE_CHECK_ORIGIN plus the
+# admin credentials, see tests/live.py) rather than a gate on this
+# file.
+#
+# `vllm-audio` is the other image this file publishes: the container the
+# `vllm` runtime launches by default (docker/audio.Dockerfile). Until it had
+# a job here it existed only as a local tag on each Spark, and every default
+# launch on a fresh machine died on `manifest unknown`.
 name: publish image
 
 on:
@@ -333,10 +339,12 @@ jobs:
       # Every method+path derate/core/backend/contracts/routes.json declares,
       # fired at the coordinator started above. A liveness check, not a
       # correctness check -- a 404 on a made-up resource id is the right
-      # answer; only a 5xx fails. See tests/unit/test_route_smoke.py.
+      # answer; only a 5xx fails, and so does a 401 to a signed-in request.
+      # Signed in with the admin and key created above (tests/live.py). See
+      # tests/unit/test_route_smoke.py.
       - name: API route smoke test
         env:
-          DERATE_E2E_ORIGIN: http://localhost:18080
+          DERATE_CHECK_ORIGIN: http://localhost:18080
         run: python -m pytest -q -m slow tests/unit/test_route_smoke.py
 
       - name: Stop coordinator
@@ -498,7 +506,7 @@ jobs:
       # Signed by digest, never by tag: a tag moves, and a signature on it
       # would vouch for whatever is pushed under that name next.
       #     cosign verify ghcr.io/pizzaman213/derate/node@<digest> \
-      #       --certificate-identity-regexp 'https://github.com/Pizzaman213/derate/' \
+      #       --certificate-identity-regexp '^https://github\.com/Pizzaman213/derate/\.github/workflows/publish-image\.yml@refs/(heads/(main|dev)|tags/v.*)$' \
       #       --certificate-oidc-issuer https://token.actions.githubusercontent.com
       - name: Sign
         env:
@@ -516,3 +524,87 @@ jobs:
             echo
             echo "install.sh sha256: $(sha256sum install.sh | cut -d' ' -f1)"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ghcr.io/pizzaman213/derate/vllm-audio -- the image the `vllm` runtime
+  # launches by default (models/engines/vllm.py, deploy/flags.py): the pinned
+  # vLLM base plus an audio decoder, docker/audio.Dockerfile says why.
+  #
+  # arm64 only, because the Dockerfile is: its BASE is a GB10 build with no
+  # amd64 half, so there is nothing to make multi-arch. Built natively on
+  # GitHub's arm64 runner rather than under QEMU here -- the Dockerfile's last
+  # step imports vLLM to prove the decoder works, which emulated takes longer
+  # than the job is worth.
+  #
+  # main, version tags and manual runs only. Unlike the node image there is no
+  # -dev package: every Spark resolves vllm-audio:latest, so a dev push moving
+  # it would change what production launches. :latest plus the commit's sha,
+  # and the push is signed by digest like the node image's. Pin a node to
+  # vllm-audio@<digest> (DERATE_VLLM_IMAGE) rather than trusting :latest.
+  vllm-audio:
+    needs: unit
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      AUDIO_IMAGE: ghcr.io/pizzaman213/derate/vllm-audio
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # The base is ~24 GB unpacked, which does not fit beside a hosted
+      # runner's preinstalled toolchains. Nothing below uses them.
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          sudo docker system prune -af || true
+          df -h /
+
+      # The docker driver, not a buildx container: the base is unpacked once,
+      # in the daemon, instead of once there and again in BuildKit's store --
+      # which is the difference between fitting on this disk and not. Its
+      # layers already live on ghcr.io, so the push mounts them across
+      # repositories rather than uploading 24 GB again.
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        with:
+          driver: docker
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: ${{ env.AUDIO_IMAGE }}
+          tags: |
+            type=raw,value=latest
+            type=sha,format=long
+
+      - id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          # The Dockerfile COPYs nothing, so the repository need not be sent.
+          context: docker
+          file: docker/audio.Dockerfile
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+
+      - name: Sign
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          test -n "$DIGEST" || { echo "the push reported no digest to sign"; exit 1; }
+          cosign sign --yes "${AUDIO_IMAGE}@${DIGEST}"
+          echo "vllm-audio: ${AUDIO_IMAGE}@${DIGEST}" >> "$GITHUB_STEP_SUMMARY"

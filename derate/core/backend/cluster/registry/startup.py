@@ -474,6 +474,15 @@ async def start_node(
     decision = await resolve_role(config, profile, agent_url)
 
     if decision.role == ROLE_COORDINATOR:
+        if config.agent_token:
+            # Only reachable through DERATE_ROLE=coordinator: resolve_role never
+            # promotes a node holding a member's credential on its own.
+            log.warning(
+                "this node held an agent token as a member of cluster %s; "
+                "DERATE_ROLE=coordinator replaces it with a coordinator identity "
+                "and the old cluster no longer counts it as a member",
+                config.cluster_id or "(unknown)",
+            )
         identity = load_or_create_identity(
             config.data_dir, cluster_id=config.cluster_id, token=config.token
         )

@@ -223,6 +223,43 @@ Keep the token. It is printed on the coordinator's first start and lives in
 still has a copy. A coordinator that comes back without it mints a new one, and
 no existing node can rejoin at all.
 
+## Backing up `/data`
+
+Cold, so every SQLite database and its `-wal` file are copied at rest. The
+container is stopped for as long as `tar` takes (seconds -- a 4 MB volume on
+the 2026-12-03 drill); deployments keep serving, since sparkrun owns them.
+
+```bash
+docker stop -t 60 derate        # SIGTERM flushes the audit and security rows
+docker run --rm --entrypoint tar -v derate:/data:ro -v "$PWD":/backup \
+  ghcr.io/pizzaman213/derate/node czf /backup/derate-data.tgz -C /data .
+docker start derate
+```
+
+Restoring is the same `tar` the other way into an empty volume, then the
+ordinary `docker run`:
+
+```bash
+docker volume create derate
+docker run --rm --entrypoint tar -v derate:/data -v "$PWD":/backup:ro \
+  ghcr.io/pizzaman213/derate/node xzpf /backup/derate-data.tgz -C /data
+```
+
+What the drill checked after a wipe and restore: `cluster.json` and
+`node.json` byte-identical (so the cluster token and this machine's id are
+unchanged and no worker is orphaned), the admin signs in, an existing
+`derate-` key still answers on `/v1`, and the audit chain verifies:
+
+```bash
+docker exec derate sh -c 'cd /opt/derate && PYTHONPATH=derate/core \
+  python3 -m backend.access.auth.verify --db /data/auth.db --audit-dir /data/logs/audit'
+```
+
+The archive holds provider keys (`secrets.json`) and the cluster token: store
+it like one. It also carries `logs/`, the audit chain's own files included,
+unless `DERATE_LOG_DIR` points outside `/data`; back that folder up with it,
+or the chain will not verify after a restore.
+
 ## Health
 
 `/agent/health`, which exists in both roles. Never `/api/cluster`: that is
@@ -250,24 +287,10 @@ the image.
 sparkrun manages those on the host. This container plans, refuses, launches
 through sparkrun, and tracks. It never runs a model.
 
-That stays true even for the one backend this repository writes.
-`docker/tts.Dockerfile` builds `ghcr.io/pizzaman213/derate/tts`, the image the
-`tts` runtime launches -- derate's own text-to-speech server, which exists
-because neither vLLM nor SGLang serves `/v1/audio/speech` at all. It is a
-*model* image, in the same role as `dgx-vllm-eugr-nightly`: sparkrun pulls it
-onto the node and runs the recipe's serve command inside it. Nothing in the
-node image imports it and the node image ships no torch.
-
-```bash
-docker buildx build -f docker/tts.Dockerfile \
-    --platform linux/arm64 \
-    -t ghcr.io/pizzaman213/derate/tts:latest --push .
-```
-
-arm64 only by default -- a DGX Spark is a GB10 -- and the tag is overridable
-per cluster with `DERATE_TTS_IMAGE`, exactly as `DERATE_VLLM_IMAGE` and
-`DERATE_SGLANG_IMAGE` are. To serve cloned voices, mount a directory of
-`<name>.wav` + `<name>.txt` pairs at `/voices`.
+derate used to write one backend of its own, the local `tts` runtime and its
+`docker/tts.Dockerfile` model image. Both were removed for the first production
+install because the image was never published; issue #61 tracks bringing them
+back.
 
 ## The vLLM image is ours too, by one layer
 
@@ -287,7 +310,7 @@ about a decoder.
 `soundfile` alone does not fix it, which is worth stating because it looks
 like it should. It is what opens the file, but `load_audio_soundfile` hands
 every rate conversion to PyAV unconditionally, so a 16 kHz clip decodes and a
-44.1 kHz one -- the rate derate's *own* tts runtime writes -- raises
+44.1 kHz one raises
 `ImportError: Please install vllm[audio]`. PyAV is what makes the resample
 work, and it brings its own ffmpeg, so it covers the container formats
 libsndfile will not open as well. The Dockerfile asserts that 44.1 kHz ->
@@ -300,8 +323,8 @@ docker buildx build -f docker/audio.Dockerfile \
     -t ghcr.io/pizzaman213/derate/vllm-audio:latest --push .
 ```
 
-**Publish it before this default reaches a node.** Unlike the tts image, this
-one is on the path of every vLLM launch, so an unpublished tag is not a
+**Publish it before this default reaches a node.** It is on the path of every
+vLLM launch, so an unpublished tag is not a
 missing feature -- it is a pull failure on every deployment. A text
 deployment cannot otherwise tell the two images apart, and
 `DERATE_VLLM_IMAGE` points back at the upstream image exactly for anyone who
@@ -310,18 +333,16 @@ wants it.
 ## Layout
 
 Nothing in this folder builds the node image on its own. `Dockerfile` is at the
-repo root; this folder holds the three scripts that run *inside* that image, the
-script that builds it, and two Dockerfiles for images that are not it. Line
+repo root; this folder holds the two scripts that run *inside* that image, the
+script that builds it, and one Dockerfile for an image that is not it. Line
 counts from `wc -l`; `README.md` (this file) and `__pycache__` are omitted.
 
 | File | Lines | What it owns |
 |---|---|---|
 | `preflight.py` | 143 | the host-networking check, and nothing else |
-| `placeholder_app.py` | 123 | the stand-in from before `backend.node` existed; effectively dead |
 | `build.sh` | 110 | the multi-arch buildx wrapper, and the build id stamped into the image |
-| `tts.Dockerfile` | 84 | the model image the `tts` runtime launches |
 | `audio.Dockerfile` | 68 | the model image the `vllm` runtime launches, by default |
-| `entrypoint.sh` | 54 | refuse a bridge, prepare `/data`, default everything, exec the node app |
+| `entrypoint.sh` | 56 | refuse a bridge, prepare `/data`, default everything, exec the node app |
 
 ## `preflight.py`
 
@@ -338,26 +359,6 @@ exactly what a bridged container gets, and that is the only branch that refuses.
 `BRIDGE_MESSAGE` prints the interfaces it saw, the `--network host` run line,
 `network_mode: host` for compose, and names `DERATE_ALLOW_BRIDGE`. Five tests in
 `tests/unit/test_deploy.py` import this file by path.
-
-## `placeholder_app.py`
-
-**Dead, and worth saying so rather than describing it as live.** It predates
-`backend.node`, and `entrypoint.sh` prefers that module whenever
-`importlib.util.find_spec` finds it — which it does in every shipped image, so
-this file has not been the process since. It is left in place as a stdlib-only
-server that boots, answers `/agent/health` and `/health` with
-`{"placeholder": true, "detail": "backend.node not present in this image"}`,
-and serves one page saying what is missing.
-
-One line in it is still load-bearing as a record. `AGENT_PORT` defaults to
-`"8081"` — matching `registry/config.py::DEFAULT_AGENT_PORT` and the Dockerfile
-— and not to `PORT`, which is what it used to do. Defaulting it to `PORT` made
-the two equal whenever only `DERATE_PORT` was named, which silently collapsed
-the "serve on both ports" branch below into serving on one, with no error either
-way. `tests/unit/test_single_source.py::test_no_two_readers_of_a_variable_disagree_about_its_default`
-is that fault turned into a gate. `serve()` carries the other one: `EADDRINUSE`
-becomes a sentence naming which variable moves the port, because under host
-networking a collision is with something the operator already runs.
 
 ## `build.sh`
 
@@ -405,46 +406,16 @@ QEMU binfmt handler surfaces somewhere deep in apt and reads like a broken
 Dockerfile. It is not checked up front, because buildx reports only the native
 platform on some setups that cross-build perfectly well.
 
-## `tts.Dockerfile`
-
-The model image, covered above under **Inference backends are not in this
-image**. What that section does not say is what is in the file.
-
-`ARG BASE` is `ghcr.io/spark-arena/dgx-vllm-eugr-nightly:latest` — not what
-`deploy/flags.py` pins for the `vllm` runtime, which has been
-`ghcr.io/pizzaman213/derate/vllm-audio:latest` since `audio.Dockerfile` landed,
-but the image *that* is one pip layer over. Same base either way, so the pip
-layers below are the only new bytes a node that has served anything has to
-fetch. `audio.Dockerfile` carries the same `ARG BASE` line; bump the two
-Dockerfiles together.
-
-Both Dockerfiles pin the base by digest. The two runtime images `deploy/flags.py`
-names by default, `ghcr.io/pizzaman213/derate/vllm-audio:latest` and
-`ghcr.io/pizzaman213/derate/tts:latest`, are still moving tags: they are not
-published, so no registry digest exists to pin. Each Spark builds them from
-these Dockerfiles over its local `sparkrun-eugr-vllm:latest` and tags the
-result with the ghcr name locally. What a launch actually ran is recorded on
-the deployment as `image` and the resolved `image_id`.
-
-The install is `transformers>=4.57,<6` (pinned to a major because these
-checkpoints ship their architecture as remote code, written against one),
-`soundfile>=0.12`, `scipy>=1.11`, fastapi and uvicorn, followed by a build-time
-assertion that libsndfile in this base can write WAV, MP3, FLAC, OGG and RAW.
-scipy is there for one job: 44.1 kHz to 48 kHz for opus, which libsndfile will
-not write at the rate these codecs produce. Without it the server still serves
-the other four and refuses opus by name.
-
-It copies `derate/core/backend/__init__.py` and `derate/core/backend/models/runtimes/` and nothing
-else, because copying the whole control plane would put the coordinator's code
-and its dependency list inside a model container for no reason. `ENV
-DERATE_TTS_VOICE_DIR=/voices` is for running the image by hand; a derate launch
-overrides it through `flags.py`'s `cache_env` to `RUNTIME_CACHE_DIR/voices`,
-beside `hub/` and never inside it. No `ENTRYPOINT`, and `CMD` is `--help`.
-
 ## `audio.Dockerfile`
 
 The default vLLM image, argued above under **The vLLM image is ours too, by one
-layer**. The file is that reasoning plus one `pip install` — `ARG AV="av>=13"`,
+layer**. `ARG BASE` is `ghcr.io/spark-arena/dgx-vllm-eugr-nightly:latest`
+pinned by digest; the default tag `deploy/flags.py` names,
+`ghcr.io/pizzaman213/derate/vllm-audio:latest`, is still a moving tag because it
+is not published, so no registry digest exists to pin. Each Spark builds it
+from this Dockerfile over its local base and tags the result with the ghcr name
+locally. What a launch actually ran is recorded on the deployment as `image`
+and the resolved `image_id`. The file is that reasoning plus one `pip install` — `ARG AV="av>=13"`,
 `ARG SOUNDFILE="soundfile>=0.12"` — and one build-time proof.
 
 **The proof runs through vLLM's own entry point, not through an import.** The
@@ -456,8 +427,7 @@ build unless the result is exactly 16000 samples at 16000 — which is what a
 transcription request does with what `POST /v1/audio/speech` produced. It runs
 under `PYTHONDONTWRITEBYTECODE=1`, because importing vLLM to run the check
 writes 60 MB of `.pyc` across its tree and would bake it into the image; a
-build-time assertion must not change what ships. No `ENTRYPOINT` and, unlike
-`tts.Dockerfile`, no `CMD` either.
+build-time assertion must not change what ships. No `ENTRYPOINT` and no `CMD`.
 `tests/unit/test_deploy.py::test_the_audio_dockerfile_builds_on_the_image_it_is_a_layer_over`
 asserts the `BASE` line, both package args, and `load_audio` with `44100`.
 
@@ -476,8 +446,11 @@ Print `sparkrun --version`, or two warning lines saying that discovery,
 planning and the UI still work and a backend launch will be refused.
 
 Then dispatch, in order: arguments given exec verbatim; `DERATE_ENTRYPOINT`
-execs `python3 -m` on it; `backend.node` execs when importable; otherwise
-the placeholder.
+execs `python3 -m` on it; otherwise `backend.node` execs, and an image that
+cannot import it prints `FATAL: backend.node cannot be imported` and exits 1.
+There used to be a stand-in server (`placeholder_app.py`) on that branch; it
+answered `/agent/health`, so a broken image passed its own HEALTHCHECK, and it
+was deleted for that. `tests/unit/test_entrypoint.py` pins the refusal.
 
 ## The seam with the root `Dockerfile` and with `deploy/`
 
@@ -491,40 +464,33 @@ so npm runs once, natively, and only apt and pip go through QEMU;
 built into this image", which is what makes it obvious in a browser rather than
 in a build log.
 
-The two model images are consumed by name, from
+The model image is consumed by name, from
 `derate/core/backend/models/deploy/flags.py::RUNTIMES`:
 
 ```python
 RUNTIMES["vllm"].default_image      # ghcr.io/pizzaman213/derate/vllm-audio:latest
 RUNTIMES["vllm"].default_image_env  # DERATE_VLLM_IMAGE
-RUNTIMES["tts"].default_image       # ghcr.io/pizzaman213/derate/tts:latest
-RUNTIMES["tts"].default_image_env   # DERATE_TTS_IMAGE
 ```
 
 `recipes.container_image(spec, env)` is what resolves the pair, so the env
 variable always wins and the default is only a default.
-`derate/core/backend/models/runtimes/` is the code that runs inside the tts image, and
 `derate/core/backend/core/version.py` is the only reader of `DERATE_BUILD`.
 
-## The tts image is not in the registry
+## The vllm-audio image is not in the registry
 
-Say it plainly, because five launches died on `manifest unknown` before anyone
-noticed. `deploy/flags.py` defaults the `tts` runtime to
-`ghcr.io/pizzaman213/derate/tts:latest`, and that name does not resolve at ghcr.
-Nothing pushes it: the publish workflow below builds the node image only, and
-the `docker buildx build -f docker/tts.Dockerfile ... --push` line above is run
-by hand and has not been. So on each Spark the image is built from this
-Dockerfile against that node's own local vLLM base — only the pip layers are new
-bytes — and then **tagged with the ghcr name locally**, which is the same trick
-the `vllm-audio` default relies on. `DERATE_TTS_IMAGE` also works and is one
-restart away from being lost; it was lost that way once, and the next launch
-went straight back to `manifest unknown`. Prefer the local tag.
+`deploy/flags.py` defaults the `vllm` runtime to
+`ghcr.io/pizzaman213/derate/vllm-audio:latest`, and that name does not resolve
+at ghcr yet: the publish workflow below builds the node image only. On each
+Spark the image is built from `audio.Dockerfile` against that node's own local
+vLLM base and **tagged with the ghcr name locally**. The tts image had the same
+problem, and five launches died on `manifest unknown` before anyone noticed;
+that is why the tts runtime was removed rather than shipped (issue #61).
 
 `tests/unit/test_gateway.py::_IMAGE_MISSING` is the same fact written down as a skip:
 `manifest unknown`, `image distribution failed`, `failed to ensure local image`
 and `pull access denied` turn a live launch test into a skip rather than a
 failure, on the reasoning that this is the one launch failure that is a fact
-about the machines rather than about the code. Publishing both images is the
+about the machines rather than about the code. Publishing the image is the
 actual fix and has not been done.
 
 ## `.github/workflows/publish-image.yml`
@@ -611,9 +577,9 @@ different image on the next launch and nothing records which one served.
 - **`sparkrun` not on `PATH`.** Two warning lines and a normal start. Discovery,
   the roster, link measurement, planning, the fit verdict and the UI all work;
   a launch is refused.
-- **The port is already bound.** On the placeholder path, `EADDRINUSE` prints
-  which of `DERATE_PORT` / `DERATE_AGENT_PORT` moves it and exits 1. Any other
-  `OSError` is re-raised unchanged.
+- **`backend.node` cannot be imported.** A broken image: `FATAL: backend.node
+  cannot be imported` and exit 1, so the container restarts and reads as down
+  rather than passing its HEALTHCHECK.
 - **`docker buildx` is missing.** `build.sh` names the single-architecture
   `docker build -t ${IMAGE}:${TAG} .` fallback and exits 1.
 - **A cross-architecture build fails.** The QEMU binfmt hint is printed, but
@@ -623,22 +589,22 @@ different image on the next launch and nothing records which one served.
   says the image will report an unidentified build, and
   `version.py::describe_build` renders *"an unidentified build"* rather than
   guessing.
-- **A build-time assertion fails.** No image is produced — the libsndfile format
-  check in `tts.Dockerfile`, the 44.1 kHz to 16 kHz decode in
-  `audio.Dockerfile`. Both are `RUN` steps, so the failure is the build's.
+- **A build-time assertion fails.** No image is produced — the 44.1 kHz to
+  16 kHz decode in `audio.Dockerfile` is a `RUN` step, so the failure is the
+  build's.
 
 ## Deliberately not built
 
-**No `ENTRYPOINT` in either model image.** sparkrun runs the recipe's `command`
+**No `ENTRYPOINT` in the model image.** sparkrun runs the recipe's `command`
 verbatim, rendered by `deploy/flags.py` with every knob the planner and the fit
 gate decided on. An entrypoint here would be a second opinion about how to start
-a server this file did not write. `audio.Dockerfile` goes further and declines a
-`CMD` as well, on the grounds that the base image already has whatever it has.
+a server this file did not write. `audio.Dockerfile` declines a `CMD` as well,
+on the grounds that the base image already has whatever it has.
 
-**No amd64 for the model images.** arm64 only, because a DGX Spark is a GB10 —
+**No amd64 for the model image.** arm64 only, because a DGX Spark is a GB10 —
 the exact opposite of the rule for the node image, where a missing architecture
 means the heterogeneous case does not work at all. Building amd64 would only
-serve somebody serving speech off a workstation.
+serve somebody serving transcription off a workstation.
 
 **No second vLLM image chosen per modality.** `vllm-audio` is the default for
 every vLLM launch rather than an image picked when the model is audio: two

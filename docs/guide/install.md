@@ -33,12 +33,16 @@ Run this on the machine you want to be the coordinator.
 
 ```bash
 f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/Pizzaman213/derate/main/install.sh -o "$f" \
-  && echo "6b82e0bb85e114d712bff9a79739b3c32e2a5d2e159173f6fbb53a86007da48a  $f" | sha256sum -c - \
+  && echo "b15f4291be4024b96f3c45889ef47863766072c82575e5be180c61a22689e87c  $f" | sha256sum -c - \
   && sh "$f"
 ```
 
 The hash is `install.sh`'s at the commit this page ships with; every release
 also prints it in the publish workflow's run summary.
+
+For a production machine, pin the image too: add `--digest sha256:<digest>`
+(the digest the publish run printed) to the `sh "$f"` line, so the install
+runs exactly the build you tested rather than whatever `latest` points at now.
 
 It reports what it is doing on stderr, one line at a time:
 
@@ -71,8 +75,25 @@ The permanent cluster token stays off the terminal on purpose. A token in a
 scrollback is a token in a screenshot, and it is not the credential you carry
 to the next machine anyway — see **The two tokens** below.
 
-Open `http://192.168.1.10:8080` and the setup walkthrough runs. That is the
-next page.
+### Before exposing the port: claim the admin
+
+Until the first admin exists, `POST /api/setup/admin` is open, and the node
+listens on every interface -- so the first admin is whoever reaches the
+coordinator first. Claim it **immediately after install, from somewhere only you
+can reach**, before the port is reachable from the network:
+
+- on the machine itself: open `http://127.0.0.1:8080`;
+- from your laptop, over an SSH tunnel: `ssh -L 8080:127.0.0.1:8080 you@machine`,
+  then open `http://127.0.0.1:8080`;
+- or keep the port firewalled (`sudo ufw deny 8080`, or your network's
+  equivalent) until the admin exists, then open it.
+
+While you are there: over plain http the session cookie is sent without
+`Secure`, and the coordinator logs a warning at start saying so. Put a TLS
+terminator in front and set `DERATE_PUBLIC_ORIGIN=https://...`, or keep using
+the tunnel.
+
+Then open the UI and the setup walkthrough runs. That is the next page.
 
 ## 2. What that command actually did
 
@@ -137,7 +158,8 @@ nothing breaks; it can only no longer see or delete what the runtime downloaded.
 One thing to know before you put this on a shared network: everything on `/api`
 needs an admin session and everything on `/v1` a `derate-` key, but until the first
 admin exists, anyone who can reach the coordinator can create it (see
-[the first visit](first-run.md)), so do that first.
+[the first visit](first-run.md)), so do that first -- over loopback or a tunnel,
+as **Before exposing the port** above says.
 
 ## 3. Machine two
 

@@ -91,7 +91,6 @@ _BRAND: dict[ProviderKind, tuple[str, ...]] = {
 # The same account's mark: a ChatGPT plan provider is OpenAI's API on a different
 # credential, and its base_url is OpenAI's own.
 _BRAND[ProviderKind.CHATGPT] = _BRAND[ProviderKind.OPENAI]
-_BRAND[ProviderKind.CLAUDE_CODE] = _BRAND[ProviderKind.ANTHROPIC]
 
 #: Probed against an origin the operator configured, where there is no table to
 #: consult. SVG first because it is the only one that stays sharp at the 11

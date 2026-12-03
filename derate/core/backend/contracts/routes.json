@@ -311,12 +311,6 @@
       "methods": [
         "GET"
       ],
-      "path": "/api/chat/voices"
-    },
-    {
-      "methods": [
-        "GET"
-      ],
       "path": "/api/cluster"
     },
     {
@@ -969,24 +963,6 @@
     },
     {
       "methods": [
-        "POST"
-      ],
-      "path": "/api/sign-in/claude"
-    },
-    {
-      "methods": [
-        "GET"
-      ],
-      "path": "/api/sign-in/claude/{attempt_id}"
-    },
-    {
-      "methods": [
-        "POST"
-      ],
-      "path": "/api/sign-in/claude/{attempt_id}/complete"
-    },
-    {
-      "methods": [
         "GET"
       ],
       "path": "/api/storage"
@@ -1062,12 +1038,6 @@
         "POST"
       ],
       "path": "/v1/audio/transcriptions"
-    },
-    {
-      "methods": [
-        "GET"
-      ],
-      "path": "/v1/audio/voices"
     },
     {
       "methods": [

@@ -130,7 +130,7 @@ class MetricsHub:
         served: dict[str, str] = {}
         for dep in self._deployments.list():
             # Only vLLM exports these series, and only a READY backend is
-            # listening. sglang and tts would answer nothing useful and cost a
+            # listening. sglang and llama.cpp would answer nothing useful and cost a
             # connection attempt every round for it.
             if dep.runtime != "vllm" or dep.state is not DeploymentState.READY:
                 continue

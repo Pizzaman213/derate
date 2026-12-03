@@ -193,11 +193,6 @@ backend/models/            what to run and how
   planner/                 TP/PP/EP from measured facts
   deploy/                  sparkrun adapter, lifecycle
   engines/                 the inference engines derate can launch, one module each
-  runtimes/                the inference servers derate ships itself. Runs
-                           INSIDE a model container (docker/tts.Dockerfile),
-                           never in the node image: torch and transformers are
-                           its dependencies and neither is in requirements.txt.
-                           Nothing else in derate/core/backend/ imports it.
   bench/                   measured records and what produces them:
                            measurements, metrics_scrape, head_scan,
                            computeprobe, and the prompt sets in bench_data/
@@ -366,7 +361,7 @@ further traps on the way out. The value starts with `{`, so written as a plain
 YAML scalar it parses as a flow mapping and sparkrun substitutes a Python dict
 repr, single quotes and all, into a command already single-quoted -- it is
 `json.dumps`'d into a double-quoted scalar for that reason. And only vllm has
-the flag: `speculative_refusal()` refuses sglang and tts up front, because a
+the flag: `speculative_refusal()` refuses sglang and llamacpp up front, because a
 launch that starts and quietly decodes one token per step while the fit gate
 charged the draft's memory is the failure nobody notices.
 
@@ -805,10 +800,8 @@ which a `sleep infinity` container cannot also run; sparkrun's own Atlas
 plugin does exactly this for exactly this reason.
 
 **sparkrun ships a real `llama-cpp` plugin, so this one is not a borrow.**
-Unlike `tts`, which sets `sparkrun_runtime="vllm"` because sparkrun has never
-heard of it, sparkrun's own `runtimes/llama_cpp.py` (that path is in ITS
-package, not derate's -- `derate/core/backend/models/runtimes/` holds only `tts.py`)
-exists with `runtime_name = "llama-cpp"`, renders the recipe's `command:`
+sparkrun's own `runtimes/llama_cpp.py` (that path is in ITS package, not
+derate's) exists with `runtime_name = "llama-cpp"`, renders the recipe's `command:`
 verbatim, and resolves the GGUF into the
 container cache -- rewriting `-hf <repo>` to `-m <path>` on the way, which is
 why `adopt.py` reads both. Its model spelling is `owner/repo:QUANT` and
@@ -979,15 +972,9 @@ handler, not on a logger, because the loggers it covers are `gateway.*` and a
 **Unsloth Studio is AGPL-3.0-only.** Read it as a spec, reimplement, never
 vendor.
 
-**`tts` is a runtime like the other two, and its architecture list is a claim
-about `derate/core/backend/models/runtimes/tts.py`.** A name belongs in
-`TTS_ARCHITECTURES` once somebody has run that checkpoint through that server,
-never because the model card says TTS -- the server calls exactly
-`processor(...)`, `generate() -> codes`, `decode_audio(codes)`, and a
-checkpoint whose remote code answers something else is a launch that clears
-every gate and dies at load. Its recipe says `runtime: vllm` on purpose:
-sparkrun's runtime field picks its orchestration plugin, and every plugin runs
-an explicit `command:` verbatim.
+**The local `tts` runtime is removed (2026-12-02); issue #61 tracks bringing it
+back.** Speech synthesis comes from a provider; `Modality.SPEECH` and
+`/v1/audio/speech` stay.
 
 ## The UI's URL scheme
 
@@ -1025,7 +1012,7 @@ models out and so a TTS deployment was visible everywhere and reachable from
 nowhere. That filter was removed instead: the chat picker now lists every
 modality, `ChatTab` posts to the endpoint the picked row advertises (text and
 embedding to `/v1/chat/completions`, a speech row to `/v1/audio/speech`), and
-the composer grows a voice/format pair or a file chooser to match. `/speech`
+the composer grows a format picker or a file chooser to match. `/speech`
 was retired on 2026-09-08 once it had nothing left that `/chat` did not
 already do.
 
@@ -1063,17 +1050,7 @@ already do.
   frees, always. Either way `[ -d /proc/PID ]` is the check, not `ss -ltn`.
   Never `pkill -f backend.node`: the pattern matches the agent's own
   shell.
-- **The tts image is not published, and is faked by a local tag.**
-  `deploy/flags.py` defaults the `tts` runtime to
-  `ghcr.io/pizzaman213/derate/tts:latest`, which does not exist in the
-  registry -- five launches died on `manifest unknown` before anyone noticed.
-  It is built from `docker/tts.Dockerfile` on each Spark against that node's
-  local `sparkrun-eugr-vllm:latest` base (only the pip layers are new bytes)
-  and then **tagged with the ghcr name locally**, which is the same trick the
-  vllm-audio default relies on. `DERATE_TTS_IMAGE` also works and is one
-  restart away from being lost -- it was, at 22:58 on 2026-09-07, and the next
-  launch went straight back to `manifest unknown`. Prefer the tag. Publishing
-  the real image is the actual fix and has not been done.
+- **The tts runtime and its image are removed; issue #61 tracks their return.**
 - **Peer Claude sessions edit this checkout at the same time.** Files change and
   are deleted under you; `npm run build` will fail on somebody else's in-flight
   type error in a file you never touched (`npx vite build` bundles without

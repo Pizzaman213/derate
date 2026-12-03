@@ -58,6 +58,10 @@ def _source_files() -> list[pathlib.Path]:
         rel = path.relative_to(REPO)
         if any(part in _SKIP_DIRS or part.startswith(".history-check") for part in rel.parts):
             continue
+        # Claude Code's own worktrees (.gitignore: ".claude/worktrees/") are
+        # other branches' checkouts too, for the same reason as .worktrees.
+        if rel.parts[:2] == (".claude", "worktrees"):
+            continue
         if path.suffix in _SOURCE_SUFFIXES or path.name in _SOURCE_NAMES:
             out.append(path)
     return out
@@ -190,9 +194,9 @@ def _python_env_defaults() -> dict[str, set[tuple[str, str]]]:
 def test_no_two_readers_of_a_variable_disagree_about_its_default():
     """Two defaults for one name is a silent behavioural fork.
 
-    ``docker/placeholder_app.py`` defaulted ``DERATE_AGENT_PORT`` to whatever
-    ``DERATE_PORT`` was while the Dockerfile and ``registry/config.py`` both
-    said 8081, so an operator who named only the coordinator port got an agent
+    The image's old stand-in server (``docker/placeholder_app.py``, since
+    deleted) defaulted ``DERATE_AGENT_PORT`` to whatever ``DERATE_PORT`` was
+    while the Dockerfile and ``registry/config.py`` both said 8081, so an operator who named only the coordinator port got an agent
     on top of it and no error either way.
     """
     forks = {

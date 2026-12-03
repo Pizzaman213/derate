@@ -42,12 +42,9 @@ is **never** counted — it is for a measured number or a caveat about what the
 live data happened to contain, not for an assertion. `done()` prints the tally
 and exits.
 
-Three verifiers import it today — `shell/screens.check.mjs`,
-`tabs/chat/tags.check.mjs`, `tabs/chat/voices.check.mjs` — out of twenty-one in
-`src/`. Seventeen of the remaining eighteen still carry their own esbuild call.
-The eighteenth, `tabs/settings/allowlist.check.mjs`, bundles nothing at all: it
-asserts against the live coordinator over `fetch` and hand-rolls its own `check`
-and failure counter.
+Most verifiers in `src/` import it now (60 of 74 on 2026-12-02); the rest
+still carry their own esbuild call or, like `tabs/settings/allowlist.check.mjs`,
+bundle nothing at all and hand-roll their own `check` and failure counter.
 
 ## `browser.mjs`
 

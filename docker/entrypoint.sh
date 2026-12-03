@@ -44,11 +44,13 @@ if [ -n "${DERATE_ENTRYPOINT:-}" ]; then
     exec python3 -m "$DERATE_ENTRYPOINT"
 fi
 
-# Agents A and G provide backend.node. Until then, the placeholder keeps
-# the image a real artifact: it boots, it answers /agent/health, and it says
-# what is missing.
-if python3 -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('backend.node') else 1)" 2>/dev/null; then
-    exec python3 -m backend.node
+# backend.node is the node app, and an image that cannot import it is broken.
+# Say so and exit non-zero: a stand-in that answered /agent/health would pass
+# the HEALTHCHECK and hide the broken build behind a green container.
+if ! python3 -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('backend.node') else 1)" 2>/dev/null; then
+    echo "[derate] FATAL: backend.node cannot be imported in this image" >&2
+    echo "[derate] (PYTHONPATH=${PYTHONPATH:-unset}). The image is broken: rebuild it," >&2
+    echo "[derate] or reinstall a published one with install.sh --digest." >&2
+    exit 1
 fi
-
-exec python3 /opt/derate/docker/placeholder_app.py
+exec python3 -m backend.node

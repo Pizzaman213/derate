@@ -98,7 +98,7 @@ class TestTheCasesWorthNamingOutLoud:
     def test_qwen3_tts_resolves_and_is_still_refused(self):
         """Both halves matter. It resolves, so it renders and gets a fit
         verdict; and no runtime here claims it, which is the honest answer
-        until somebody has run it through `derate/core/backend/models/runtimes/tts.py`."""
+        while this build has no local speech server at all (issue #61)."""
         found = model_sweep.resolve_corpus("qwen3-tts-custom-voice")
         assert found.resolved and found.shape == (28, 2048, 16, 8)
         assert not found.servable
@@ -117,13 +117,14 @@ class TestTheCasesWorthNamingOutLoud:
         found = model_sweep.resolve_corpus("qwen3-embedding-0.6b")
         assert found.resolved and found.shape == (28, 1024, 16, 8)
 
-    def test_the_tts_runtimes_own_architecture_is_servable(self):
-        """`ArkttsModel` is the one checkpoint anybody has actually run
-        through derate's own speech server, and it is the only thing the tts
-        runtime should claim."""
+    def test_the_removed_tts_runtimes_own_architecture_still_resolves(self):
+        """`ArkttsModel` is the one checkpoint anybody ran through derate's own
+        speech server. That runtime is removed (issue #61), so the checkpoint
+        still resolves -- and is servable on nothing here."""
         found = model_sweep.resolve_corpus("audio8-tts-preview-0.6b")
         assert found.resolved
-        assert (found.runtimes or {}).get("tts") == "supported"
+        assert "tts" not in (found.runtimes or {})
+        assert not found.servable
 
 
 class TestDiffusionModels:

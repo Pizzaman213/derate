@@ -257,8 +257,8 @@ or, when there is no image on the coordinator to be asked:
 <Architecture> is not in vllm's supported architecture list
 ```
 
-Either sentence can end with somewhere else to go — `; the tts runtime loads it,
-on /v1/audio/speech` — when another runtime here does load that architecture.
+Either sentence can end with somewhere else to go — `; the vllm runtime loads it,
+on /v1/audio/transcriptions` — when another runtime here does load that architecture.
 Change the runtime rather than the model.
 
 The two openings are different strengths of claim and it matters which one you
@@ -287,46 +287,18 @@ vllm lists <Architecture> in its registry but it does not actually run: <what ha
 Those entries name the image version they were observed on. A newer image may
 have fixed the bug.
 
-## `manifest unknown`, and a TTS launch that never starts
+## `manifest unknown`, and a launch that never starts
 
-A TTS deployment fails early, and the error recorded against it is a registry
+A deployment fails early, and the error recorded against it is a registry
 error rather than anything about memory or architecture: `manifest unknown`,
-`pull access denied`, `failed to ensure local image`.
-
-The image is not published. The `tts` runtime is derate's own speech server, and
-its image defaults to `ghcr.io/pizzaman213/derate/tts:latest` — a tag that has
-to exist somewhere the node can pull it, and does not yet. Every gate passes,
+`pull access denied`, `failed to ensure local image`. Every gate passes,
 because none of them is asking whether the registry has the image; the failure
-happens on the node, at the pull.
+happens on the node, at the pull. (This is what retired the local `tts` runtime
+for now: its image was never published. Issue #61 tracks bringing it back.)
 
-Two ways through, and the tag is the one that survives a restart.
-
-**Build it on each machine that will serve speech, and tag it with the name the
-launch will ask for.** It is the vLLM image this project already pins plus a
-handful of pip layers, so on a node that has served anything only those layers
-are new bytes. You need a checkout of the repository on that machine — the build
-copies derate's own speech server into the image — and you run it from the root
-of that checkout:
-
-```bash
-docker buildx build -f docker/tts.Dockerfile --platform linux/arm64 --load \
-    -t ghcr.io/pizzaman213/derate/tts:latest .
-```
-
-arm64 is the platform that matters — a DGX Spark is a GB10. `--load` puts the
-result in that machine's own image store; swap it for `--push` if you can
-publish to the registry, which is the actual fix and makes the rest of this
-section unnecessary. A local tag with that name is what the launch resolves, and
-nothing pulls over it.
-
-**Or point derate at a tag of your own** with `DERATE_TTS_IMAGE`, set in the
-environment of the container running the coordinator. That variable is read when
-the launch recipe is built, so it needs a restart to take effect — and it is one
-`docker rm` away from being lost, which is how a cluster goes straight back to
-`manifest unknown` without anybody changing anything. Prefer the tag.
-
-The same failure shape reaches the vLLM runtime if its default image is not on
-your nodes either. `DERATE_VLLM_IMAGE` overrides it the same way, and pointing
+The vLLM runtime's default image, `ghcr.io/pizzaman213/derate/vllm-audio:latest`,
+is not published yet either: build it on each node from `docker/audio.Dockerfile`
+and tag it with that name, or set `DERATE_VLLM_IMAGE`. Pointing
 it at the upstream image is supported — you lose audio *decoding*, so a Whisper
 deployment launched from upstream reaches READY and then refuses every upload
 with `Invalid or unsupported audio file.`, but text deployments cannot tell the
@@ -351,12 +323,6 @@ EngineCore failed to start.
 EngineCore encountered a fatal error.
 Engine core initialization failed.
 File "/usr/local/bin/vllm"
-```
-
-and one more for derate's own speech server:
-
-```
-fatal: the speech server failed to start.
 ```
 
 When one appears, the deployment fails immediately with the runtime's line

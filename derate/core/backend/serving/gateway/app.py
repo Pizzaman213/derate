@@ -50,10 +50,8 @@ from . import (
     update_api,
 )
 from backend.contracts.auth import AuditAction
-from backend.models.deploy.autoadopt import ContainerAutoAdopter
 from backend.cluster.inventory import api as inventory_api
 from backend.core.paths import data_path
-from backend.serving.providers.local.autoadopt import RuntimeAutoAdopter
 
 from . import auth_api, authz, chainwatch, engine_targets, keys_api
 from .admission import AdmissionController
@@ -458,27 +456,6 @@ def create_app(
     restart = RestartCoordinator(ctx)
     idle = IdleMonitor(ctx)
 
-    # Wires deps.registry and deps.providers together to do, on a timer,
-    # exactly what runtime_api.py's manual POST route does on a click. See
-    # autoadopt.py for why this overrides detect.py's own "discovery
-    # proposes, a human accepts" stance on purpose.
-    autoadopt = RuntimeAutoAdopter(
-        registry=deps.registry,
-        providers=deps.providers,
-        enabled=settings.auto_adopt_runtimes,
-    )
-    # Same idea, the other gap: a container derate itself launched but lost
-    # track of (a store file lost, a launch that raced a restart). See
-    # deploy/autoadopt.py for why the fit/plan it reconstructs are real
-    # arithmetic rather than placeholders, just not decided in advance.
-    container_autoadopt = ContainerAutoAdopter(
-        registry=deps.registry,
-        resolver=deps.resolver,
-        fit=deps.fit,
-        deployments=deps.deployments,
-        enabled=settings.auto_adopt_containers,
-    )
-
     # The model registry. Guarded because it is a convenience over stores that
     # are all still readable without it: a coordinator that cannot open the
     # database must still serve, and /api/models says why rather than 500ing.
@@ -541,15 +518,6 @@ def create_app(
         await _optional_step(ctx, "deployments.start", deps.deployments, "start")
         # 5. Provider service starts its refresh/backoff loop.
         await _optional_step(ctx, "providers", deps.providers, "start", "refresh_loop")
-        # Started alongside it: the background scan that adopts a runtime
-        # detect_runtime() finds on a roster node without a human clicking
-        # Adopt. A concrete component built above, not a deps.* port, so it
-        # is awaited directly rather than through _optional_step.
-        await autoadopt.start()
-        # Depends on deployments.reconcile() above having already rehydrated
-        # every record derate DOES have -- this only ever proposes adopting
-        # what is left after that, never races it.
-        await container_autoadopt.start()
 
         if settings.coordinator_node_id is None:
             settings.coordinator_node_id = _resolve_coordinator_node(ctx, deps)
@@ -637,8 +605,6 @@ def create_app(
             # container itself keeps running, as it would across any restart.
             if ctx.apps is not None:
                 ctx.apps.close()
-            await container_autoadopt.stop()
-            await autoadopt.stop()
             for task in (key_sweep_task, chain_watch_task):
                 task.cancel()
                 try:

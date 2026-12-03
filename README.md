@@ -50,7 +50,7 @@ under Docker Desktop, `--gpus` needs the NVIDIA container toolkit, and
 
    ```bash
    f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/Pizzaman213/derate/main/install.sh -o "$f" \
-     && echo "6b82e0bb85e114d712bff9a79739b3c32e2a5d2e159173f6fbb53a86007da48a  $f" | sha256sum -c - \
+     && echo "b15f4291be4024b96f3c45889ef47863766072c82575e5be180c61a22689e87c  $f" | sha256sum -c - \
      && sh "$f"
    ```
 
@@ -148,14 +148,10 @@ Groq, Ollama, and any OpenAI-compatible URL as `custom` into ordinary route
 targets. No provider API key is ever rendered:
 responses are scrubbed on the way to the screen, and there is no inverse.
 
-Settings → Providers also offers ChatGPT plan sign-in and **Anthropic plan
-(unofficial)** for a Claude subscription. Both use the normal model catalogue and explicit **Serve on the
-API** workflow; connecting enables nothing automatically. The Claude connection
-does not use or fall back to an API key, but [Anthropic does not permit this
-third-party subscription routing](https://code.claude.com/docs/en/legal-and-compliance)
-and may restrict the account. Account-level extra usage can still be billed.
-Removing it from derate deletes local tokens, not remote Claude authorization.
-See `derate/core/backend/serving/providers/README.md` for supported requests and live-verification limits.
+Settings → Providers also offers ChatGPT plan sign-in. It uses the normal model
+catalogue and explicit **Serve on the API** workflow; connecting enables
+nothing automatically. See `derate/core/backend/serving/providers/README.md` for
+supported requests and live-verification limits.
 
 The endpoint is not open. `/v1` answers only to a derate API key,
 `Authorization: Bearer derate-<id>_<secret>`, minted on the **Keys** screen and
@@ -255,10 +251,9 @@ chain, so re-verifying it from the receiver's copy exposes them.
 | `derate/core/backend/models/deploy/` | sparkrun adapter, launch lifecycle, progress classification |
 | `derate/core/backend/serving/gateway/` | One OpenAI endpoint, routing, admission control, and the built UI |
 | `derate/core/backend/serving/providers/` | OpenRouter and other remote upstreams as route targets |
-| `derate/core/backend/models/runtimes/` | The inference servers derate ships itself. Runs inside a model container. |
 | `derate/core/frontend/` | The screen. Cluster graph, plan panel, refusal states. |
 
-## Voice and TTS
+## Voice and transcription
 
 The OpenAI surface covers audio too: `POST /v1/audio/speech`, `POST
 /v1/audio/transcriptions`, and `GET /v1/realtime` relayed to a provider.
@@ -267,19 +262,15 @@ endpoint is refused with the endpoint that would have worked — which matters
 even if you never serve audio, because an OpenAI or OpenRouter catalog is
 ingested wholesale and `tts-1` would otherwise sit in the chat picker.
 
-Four ways to serve it, cheapest first: a **remote provider**, routed like any
+Three ways to serve it, cheapest first: a **remote provider**, routed like any
 other model; an **OpenAI-compatible server on the LAN** (Kokoro-FastAPI,
-openedai-speech) added as a `custom` provider; a **Whisper deployment** on vLLM,
-fit-checked like anything else and kept off the chat routes; or a **TTS
-deployment** on the `tts` runtime, derate's own server
-(`derate/core/backend/models/runtimes/tts.py`), because neither vLLM nor SGLang serves
-`/v1/audio/speech` at all.
-
-It writes `wav`, `mp3`, `flac`, `opus` and `pcm`; `aac` and `speed` are refused
-by name, because a 1.5× that quietly returned a chipmunk is worse than a
-sentence saying so. Voices are zero-shot clones — `<name>.wav` beside
-`<name>.txt` under `DERATE_TTS_VOICE_DIR`. An audio deployment reports `—`
-rather than a token rate: none is measured, and a zero would read as stalled.
+openedai-speech) added as a `custom` provider; or a **Whisper deployment** on
+vLLM, fit-checked like anything else and kept off the chat routes. Speech
+synthesis comes from a provider: derate's own local `tts` runtime was removed
+for the first production release, and
+[issue #61](https://github.com/Pizzaman213/derate/issues/61) tracks bringing it
+back. An audio deployment reports `—` rather than a token rate: none is
+measured, and a zero would read as stalled.
 
 ## License
 

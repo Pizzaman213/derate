@@ -36,6 +36,47 @@ const turn = (m, requested = 'default') => ({
 }
 check(S.turnFigures(meta()).tokPerS === null && S.turnFigures(meta()).genMs === null, 'nothing measured, nothing derived')
 
+// The rate is the product's rate: tokens over the window AFTER the first one,
+// which is what `gateway/stats.py::TargetStats.complete` folds into
+// `decode_tps` and the deployment inspector prints as "tok/s per stream". The
+// turn this was first written from, verbatim off the screen: ttft 1985 ms,
+// 2.6 s, 40 (est.) tok -- 40 over 615 ms is 65 tok/s, not the 15 that the
+// whole request would read.
+{
+  const f = S.turnFigures(meta({ ttftMs: 1985, elapsedMs: 2600, completionTokens: 40, tokensEstimated: true }))
+  check(Math.abs(f.tokPerS - 40000 / 615) < 1e-9, `the observed turn reads 65 tok/s (${f.tokPerS})`)
+  check(Math.abs(S.turnFigures(meta({ ttftMs: 0, elapsedMs: 2600, completionTokens: 40 })).tokPerS - 40000 / 2600) < 1e-9,
+    'with no wait, the decode window is the whole request')
+}
+
+// No decode window, no rate. An upstream that ships a whole completion in one
+// frame -- or two a moment apart -- divides a real count by a window that
+// measures nothing and prints five figures of tok/s. MIN_DECODE_MS is the
+// floor; the session total takes the same floor or it inflates the same way.
+check(S.MIN_DECODE_MS > 0, 'the floor on the decode window is a positive number of milliseconds')
+for (const [name, over] of [
+  ['one frame carried everything', { elapsedMs: 1985 }],
+  ['two frames a moment apart', { elapsedMs: 1986 }],
+  ['just under the floor', { elapsedMs: 1985 + S.MIN_DECODE_MS - 0.5 }],
+  ['the stream ended before the elapsed clock', { elapsedMs: 1000 }],
+  ['no first token was ever seen', { ttftMs: null }],
+  ['the turn was never timed', { elapsedMs: null }],
+  ['nothing was counted', { completionTokens: null }],
+  ['the answer was empty', { completionTokens: 0 }],
+]) {
+  check(S.turnFigures(meta({ ttftMs: 1985, elapsedMs: 2600, completionTokens: 40, ...over })).tokPerS === null, `no rate when ${name}`)
+}
+check(S.turnFigures(meta({ ttftMs: 1985, elapsedMs: 1985 + S.MIN_DECODE_MS, completionTokens: 1 })).tokPerS === 200,
+  'a window exactly at the floor has a rate')
+{
+  const s = S.sessionFigures([
+    turn(meta({ ttftMs: 100, elapsedMs: 1100, completionTokens: 100 })),
+    turn(meta({ ttftMs: 100, elapsedMs: 101, completionTokens: 500 })), // one frame
+  ])
+  check(s.tokPerS === 100, `a one-frame turn adds nothing to the session rate (${s.tokPerS})`)
+  check(s.completionTokens === 600, '...though its tokens still count as tokens')
+}
+
 {
   const turns = [
     { ...turn(null), role: 'user' },

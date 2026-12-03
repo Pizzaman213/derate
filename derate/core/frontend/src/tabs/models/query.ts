@@ -152,7 +152,7 @@ const TASKS = [
   'feature-extraction',
 ]
 
-const ENGINES = ['vllm', 'sglang', 'tts', 'llamacpp']
+const ENGINES = ['vllm', 'sglang', 'llamacpp']
 
 /** A node as the `on:` completion describes it. */
 export interface SuggestNode {

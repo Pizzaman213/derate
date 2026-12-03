@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent } from 'react'
-import type { SpeechFormat, ThinkingChoice, VoiceLibrary } from '../../api/types'
-import { OWN_VOICE, VoiceFields, resolveVoice } from './VoiceFields'
+import type { SpeechFormat, ThinkingChoice } from '../../api/types'
+import { VoiceFields } from './VoiceFields'
 import { DEFAULT_LANGUAGE, UploadFields, type Upload } from './UploadFields'
 
 /** What a send carries beyond the text, when the endpoint takes more than
@@ -11,7 +11,7 @@ import { DEFAULT_LANGUAGE, UploadFields, type Upload } from './UploadFields'
  *  value decides which controls are drawn AND which URL the send goes to, so
  *  the composer cannot offer a voice for a request that has no voice field. */
 export type SendExtra =
-  | { kind: 'speech'; voice: string | undefined; format: SpeechFormat }
+  | { kind: 'speech'; format: SpeechFormat }
   | { kind: 'transcription'; file: File; language: string | undefined }
 
 interface Props {
@@ -22,11 +22,9 @@ interface Props {
   onStop: () => void
   onClear: () => void
   canClear: boolean
-  /** The picked model answers in audio. Draws the voice and format fields and
-   *  makes `onSend` carry them. */
+  /** The picked model answers in audio. Draws the format field and makes
+   *  `onSend` carry it. */
   speaking?: boolean
-  library?: VoiceLibrary | null
-  voicesError?: string | null
   /** The picked model takes audio and answers in text. Draws a file chooser
    *  and a language field in place of the message box -- there is no message
    *  on this endpoint, and a textarea above a file input would be a control
@@ -45,18 +43,10 @@ export function Composer({
   onClear,
   canClear,
   speaking = false,
-  library = null,
-  voicesError = null,
   transcribing = false,
   thinking,
 }: Props) {
   const [text, setText] = useState('')
-  // Held across a switch to a text model and back on purpose: picking a voice,
-  // trying a chat model, and coming back should not silently reset it. It is
-  // only ever READ when `speaking`, and `resolveVoice` drops a name the
-  // current model does not have -- so a stale voice cannot be sent to a
-  // deployment that would refuse it.
-  const [voice, setVoice] = useState<string>(OWN_VOICE)
   const [format, setFormat] = useState<SpeechFormat>('mp3')
   const [upload, setUpload] = useState<Upload>({ file: null, language: DEFAULT_LANGUAGE })
 
@@ -83,11 +73,7 @@ export function Composer({
     const body = text.trim()
     if (!body) return null
     if (!speaking) return { text: body, extra: null }
-    const active = resolveVoice(voice, library)
-    return {
-      text: body,
-      extra: { kind: 'speech', voice: active === OWN_VOICE ? undefined : active, format },
-    }
+    return { text: body, extra: { kind: 'speech', format } }
   }
 
   const send = () => {
@@ -113,18 +99,14 @@ export function Composer({
 
   return (
     <div className="composer">
-      {/* Only for a model that answers in audio. A voice and a container are
-          meaningless for a chat completion, and two dead selects above the
-          composer would be the same kind of dead end that keeping speech
-          models out of this picker used to be. */}
+      {/* Only for a model that answers in audio. A container is meaningless
+          for a chat completion, and a dead select above the composer would be
+          the same kind of dead end that keeping speech models out of this
+          picker used to be. */}
       {speaking ? (
         <VoiceFields
           disabled={disabled}
-          library={library}
-          voicesError={voicesError}
-          voice={voice}
           format={format}
-          onVoice={setVoice}
           onFormat={setFormat}
           idPrefix="chat"
         />

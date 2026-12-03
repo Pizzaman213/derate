@@ -193,6 +193,31 @@ def test_an_unquoted_model_part_alone_is_read():
     assert _multipart_field(body, content_type, "model") == "whisper"
 
 
+def test_an_english_only_whisper_is_told_its_language_and_nothing_else_is():
+    """vLLM's language detection asserts on a `.en` checkpoint (a live 500,
+    2026-12-03); the gateway names English for it, and only for it."""
+    from types import SimpleNamespace
+
+    from backend.serving.gateway.openai_api import _english_only_language, _multipart_field
+
+    english = SimpleNamespace(is_encoder_decoder=True, vocab_size=51864)
+    body, content_type = _multipart(
+        ('name="model"', b"whisper-small.en"),
+        ('name="file"; filename="a.wav"', b"\x00\x01RIFF"),
+    )
+    sent = _english_only_language(body, content_type, english)
+    assert _multipart_field(sent, content_type, "language") == "en"
+    assert _multipart_field(sent, content_type, "model") == "whisper-small.en"
+    assert b"\x00\x01RIFF" in sent and sent.endswith(body[body.rfind(b"\r\n--"):])
+
+    multilingual = SimpleNamespace(is_encoder_decoder=True, vocab_size=51865)
+    chat = SimpleNamespace(is_encoder_decoder=False, vocab_size=51864)
+    assert _english_only_language(body, content_type, multilingual) is None
+    assert _english_only_language(body, content_type, chat) is None
+    asked, content_type = _multipart(('name="language"', b"fr"), ('name="model"', b"w"))
+    assert _english_only_language(asked, content_type, english) is None
+
+
 # ---------------------------------------------------------------------------
 # K5 -- remote audio goes through the provider gate; K10 on that path
 # ---------------------------------------------------------------------------
@@ -439,35 +464,27 @@ def test_http_rate_limit_history_keeps_sanitized_reason_after_sibling_success(tm
 
 def _translated_rate_limit(tmp_path, wire):
     # Real sign-in, provider state and converters; only the HTTP boundary is fake.
-    if wire == "messages":
-        from tests.unit import test_claude_sign_in as fixture
-        fake = fixture.FakeAnthropic()
-        service = fixture.make_service(tmp_path, fake)
-        provider = asyncio.run(fixture.sign_in(service, fake))
-        model = fixture.MODEL
-        events = [fixture.message_start(), {
-            "type": "error",
-            "error": {"type": "rate_limit_error", "message": f"quota exhausted {fixture.ACCESS}"},
-        }]
-    else:
-        from tests.unit import test_chatgpt_sign_in as fixture
-        fake = fixture.OpenAI()
-        service = fixture.make_service(tmp_path, fake)
-        provider = asyncio.run(fixture.sign_in(service, fake))
-        model = "gpt-x"
-        events = [{"type": "response.created", "response": {"id": "r"}}, {
-            "type": "response.failed", "response": {"id": "r", "error": {
-                "code": "subscription_sharing_usage_limit_exceeded",
-                "message": f"quota exhausted {fixture.ACCESS}",
-            }},
-        }]
+    # The Responses wire is the only translated one since the Claude subscription
+    # sign-in (Messages wire) was removed; ``wire`` stays so a second can rejoin.
+    assert wire == "responses"
+    from tests.unit import test_chatgpt_sign_in as fixture
+    fake = fixture.OpenAI()
+    service = fixture.make_service(tmp_path, fake)
+    provider = asyncio.run(fixture.sign_in(service, fake))
+    model = "gpt-x"
+    events = [{"type": "response.created", "response": {"id": "r"}}, {
+        "type": "response.failed", "response": {"id": "r", "error": {
+            "code": "subscription_sharing_usage_limit_exceeded",
+            "message": f"quota exhausted {fixture.ACCESS}",
+        }},
+    }]
     source = _ChunkStream([fixture.sse(event) for event in events])
     fake.responses.append(httpx.Response(200, stream=source,
         headers={"content-type": "text/event-stream"}))
     return service, provider, model, fixture.ACCESS, source
 
 
-@pytest.mark.parametrize("wire", ["messages", "responses"])
+@pytest.mark.parametrize("wire", ["responses"])
 @pytest.mark.parametrize("stream", [False, True])
 def test_translated_rate_limit_history_records_logical_status(tmp_path, caplog, wire, stream):
     service, provider, model, secret, source = _translated_rate_limit(tmp_path, wire)
@@ -500,7 +517,7 @@ def test_translated_rate_limit_history_records_logical_status(tmp_path, caplog, 
     assert sum("rate limited for" in r.getMessage() for r in caplog.records) == 1
 
 
-@pytest.mark.parametrize("wire", ["messages", "responses"])
+@pytest.mark.parametrize("wire", ["responses"])
 def test_closing_translated_error_frame_records_rate_limit_and_partial_usage(tmp_path, caplog, wire):
     service, provider, model, secret, source = _translated_rate_limit(tmp_path, wire)
     caplog.set_level("INFO", logger="backend.serving.providers.runtime")
@@ -544,12 +561,7 @@ def test_closing_translated_error_frame_records_rate_limit_and_partial_usage(tmp
     assert sum("rate limited for" in r.getMessage() for r in caplog.records) == 1
 
 
-# ---------------------------------------------------------------------------
-# K2 -- /v1/audio/voices answers to the key
-# ---------------------------------------------------------------------------
-
-
-def _voices_app(backend_url: str):
+def _two_model_app(backend_url: str):
     deps = build_deps(
         deployments=FakeDeployments(
             [make_deployment("d-1", "kokoro", backend_url=backend_url,
@@ -558,36 +570,6 @@ def _voices_app(backend_url: str):
         )
     )
     return create_app(deps)
-
-
-def test_voices_refuses_a_key_whose_allowlist_lacks_the_model():
-    app = _voices_app("http://backend.invalid/v1")
-    rows: list = []
-    app.state.ctx.sink.request = rows.append
-    cookie_key = _mint_allowlisted(app, ["llama"])
-    with TestClient(app) as client:
-        reply = client.get(
-            "/v1/audio/voices", params={"model": "kokoro"},
-            headers={"Authorization": f"Bearer {cookie_key}"},
-        )
-    assert reply.status_code == 403
-    assert reply.json()["error"]["code"] == "model_not_allowed"
-    assert rows and rows[-1].error_code == "model_not_allowed"
-    assert rows[-1].request_id == reply.headers["x-request-id"]
-
-
-def test_voices_counts_against_the_key():
-    backend = FakeBackend()
-    with RunningBackend(backend) as running:
-        app = _voices_app(running.base_url)
-        key_id, key = _mint(app, requests_cycle=5)
-        with TestClient(app) as client:
-            reply = client.get(
-                "/v1/audio/voices", params={"model": "kokoro"},
-                headers={"Authorization": f"Bearer {key}"},
-            )
-    assert reply.status_code == 200
-    assert _state(app, key_id, "requests_cycle").used == 1
 
 
 def _mint_allowlisted(app, models: list[str]) -> str:
@@ -739,7 +721,7 @@ def test_requested_output_refuses_a_non_integer(value):
 
 
 def test_a_restricted_key_cannot_probe_a_model_outside_its_allowlist():
-    app = _voices_app("http://backend.invalid/v1")
+    app = _two_model_app("http://backend.invalid/v1")
     key = _mint_allowlisted(app, ["llama"])
     with TestClient(app) as client:
         known = client.post(
@@ -752,11 +734,7 @@ def test_a_restricted_key_cannot_probe_a_model_outside_its_allowlist():
             json={"model": "no-such-model", "messages": [{"role": "user", "content": "x"}]},
             headers={"Authorization": f"Bearer {key}"},
         )
-        voices_unknown = client.get(
-            "/v1/audio/voices", params={"model": "no-such-model"},
-            headers={"Authorization": f"Bearer {key}"},
-        )
-    for reply in (known, unknown, voices_unknown):
+    for reply in (known, unknown):
         assert reply.status_code == 403, reply.text
         assert reply.json()["error"]["code"] == "model_not_allowed"
 

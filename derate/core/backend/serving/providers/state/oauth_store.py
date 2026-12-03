@@ -16,15 +16,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import tempfile
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from backend.core import fsutil
+from backend.core import fsutil, jsonstore
 
-from .secrets import Redactor, contextlib_suppress
+from .secrets import Redactor
 
 log = logging.getLogger(__name__)
 
@@ -86,18 +84,16 @@ class OAuthStore:
             return {"version": _VERSION, "host_id": "", "records": {}}
         if self._cache is not None and st.st_mtime == self._cache_mtime:
             return self._cache
-        try:
-            raw = json.loads(self.path.read_text("utf-8") or "{}")
-        except (OSError, json.JSONDecodeError) as exc:
-            # The type only: a JSON error quotes the offending line, and every
-            # line of this file is a token.
-            log.warning("could not read %s (%s); treating as empty", self.path, type(exc).__name__)
-            raw = {}
-        if not isinstance(raw, dict):
-            log.warning("%s is not a JSON object; treating as empty", self.path)
-            raw = {}
+        # Unusable: kept as oauth.json.corrupt-<ts> and read as empty, so the
+        # next sign-in cannot overwrite every refresh token it held. Newer
+        # than this build: StoreTooNew. Never logs content -- it is all tokens.
+        raw = jsonstore.load_object(self.path, newest=_VERSION) or {}
+        stored = raw.get("records") or {}
+        if not isinstance(stored, dict):
+            jsonstore.quarantine(self.path, "its records field is not an object")
+            raw, stored = {}, {}
         records: dict[str, dict] = {}
-        for pid, record in (raw.get("records") or {}).items():
+        for pid, record in stored.items():
             if not isinstance(record, dict):
                 continue
             try:
@@ -159,16 +155,5 @@ class OAuthStore:
 
     def _write(self, data: dict) -> None:
         """Atomic, 0600. The same sequence as ``SecretStore.put``."""
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(self.path.parent), prefix=".oauth-")
-        try:
-            fsutil.harden_fd(fd, self.path)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, indent=2, sort_keys=True)
-            os.replace(tmp, self.path)
-        except BaseException:
-            with contextlib_suppress():
-                os.unlink(tmp)
-            raise
-        fsutil.harden_path(self.path)
+        fsutil.write_private_atomic(self.path, json.dumps(data, indent=2, sort_keys=True))
         self._cache, self._cache_mtime = None, None

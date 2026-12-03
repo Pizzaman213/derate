@@ -78,10 +78,7 @@ export function ProvidersCard() {
       const result = await backend.removeProvider(id)
       invalidate()
       if (result?.revoked === false) {
-        setError(p.kind === 'claude_code'
-          ? 'Removed from derate. Remote Claude authorization was not revoked.'
-          : 'Signed out here, but OpenAI did not confirm revocation. Disconnect derate in ChatGPT Settings → Apps.',
-        )
+        setError('Signed out here, but OpenAI did not confirm revocation. Disconnect derate in ChatGPT Settings → Apps.')
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

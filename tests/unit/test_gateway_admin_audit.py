@@ -260,11 +260,9 @@ def test_adopting_a_node_runtime_is_audited_as_a_provider_created():
     """CAP-5: the one click that adds a routing target leaves its own row."""
     registry = _runtime_registry()
     node_id = registry.states[0].profile.node_id
-    # The background scan that adopts a detected runtime on its own would have
-    # created the provider before this click; this test is about the click.
     app = create_app(
         build_deps(registry=registry, providers=_AdoptingProviders()),
-        settings=GatewaySettings(auto_adopt_runtimes=False),
+        settings=GatewaySettings(),
     )
     with TC(app) as client:
         r = client.post(f"/api/nodes/{node_id}/runtime")

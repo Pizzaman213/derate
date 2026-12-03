@@ -54,11 +54,41 @@ from typing import Callable
 import uvicorn
 
 from backend.core import logfiles
+from backend.core.jsonstore import StoreTooNew
 from backend.core.redaction import Redactor, SecretRedactingFilter
 from backend.cluster.registry import NodeRuntime, RegistryConfig, start_node
 from backend.cluster.registry.config import ROLE_COORDINATOR
+from backend.cluster.registry.identity import IdentityUnreadable
 
 log = logging.getLogger("backend.node")
+
+
+def node_secrets(runtime: NodeRuntime, env=None) -> list[str]:
+    """The credentials this process holds that no log line may ever carry.
+
+    The cluster token (a coordinator's, or a pre-upgrade worker's), this
+    node's own agent token, ``DERATE_TOKEN`` as given, and the
+    ``DERATE_API_TOKEN`` the gateway checks on ``/api``. None of them has a
+    vendor prefix the patterns could catch, so a redactor scrubs them only
+    once it has been told them -- which is what this list is for.
+    """
+    env = os.environ if env is None else env
+    identity = getattr(runtime, "identity", None)
+    config = getattr(runtime, "config", None)
+    found = (
+        getattr(identity, "token", None),
+        getattr(identity, "agent_token", None),
+        getattr(config, "token", None),
+        getattr(config, "agent_token", None),
+        env.get("DERATE_API_TOKEN"),
+    )
+    return [value for value in found if value]
+
+
+def remember_node_secrets(redactor: Redactor, runtime: NodeRuntime) -> Redactor:
+    for value in node_secrets(runtime):
+        redactor.remember(value)
+    return redactor
 
 
 def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
@@ -120,7 +150,9 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
     # the vendor key shapes but no actual value. This is the first moment a
     # thing that RESOLVES keys exists, so the file handlers are pointed at its
     # redactor -- the same instance telemetry/service.py shares, for the same
-    # reason: a Redactor only scrubs what it has been told to remember.
+    # reason: a Redactor only scrubs what it has been told to remember. It is
+    # told the node's own credentials first, or adopting it would forget them.
+    remember_node_secrets(providers.redactor, runtime)
     logfiles.adopt_redactor(providers.redactor)
 
     # runtime.identity.cluster_id is the real minted (or joined) cluster id.
@@ -356,6 +388,9 @@ async def _serve_coordinator(runtime: NodeRuntime, config: RegistryConfig) -> No
         runtime.agent_app(), host="0.0.0.0", port=config.agent_port
     )
     settings = deps.settings
+    from backend.serving.gateway.auth_api import plain_http_warning
+    if (plain := plain_http_warning(settings.host, settings.public_origin)) is not None:
+        log.warning("%s", plain)
     if settings.edge_port is None:
         gateway_server = _make_server(gateway_app, host=settings.host, port=settings.port)
     else:
@@ -399,6 +434,9 @@ async def _serve_coordinator(runtime: NodeRuntime, config: RegistryConfig) -> No
 async def run(config: RegistryConfig | None = None) -> None:
     config = config or RegistryConfig.from_env()
     runtime = await start_node(config)
+    # Both roles: a worker never builds a provider service, so this is the
+    # only redactor its log files will ever have that knows its agent token.
+    logfiles.adopt_redactor(remember_node_secrets(Redactor(), runtime))
     try:
         if runtime.role == ROLE_COORDINATOR:
             await _serve_coordinator(runtime, config)
@@ -422,7 +460,13 @@ def main() -> None:
     # Before asyncio.run, so a failure to start a node is in the file rather
     # than only on a stderr that systemd or `docker run -d` swallowed.
     logfiles.install()
-    asyncio.run(run())
+    try:
+        asyncio.run(run())
+    except (IdentityUnreadable, StoreTooNew) as exc:
+        # A refusal with its own instructions, not a crash: say it once,
+        # plainly, and exit non-zero without a traceback burying the sentence.
+        log.critical("derate will not start: %s", exc)
+        raise SystemExit(2) from None
 
 
 if __name__ == "__main__":

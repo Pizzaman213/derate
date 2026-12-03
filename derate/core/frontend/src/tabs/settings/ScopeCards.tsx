@@ -10,10 +10,8 @@
 const NOT_BUILT: [string, string][] = [
   ['Link utilisation', 'no bytes-on-the-wire telemetry exists'],
   ['Managed remote node tier', 'a target is local or a provider; there is no third kind'],
-  ['Prefix cache hit rate', 'the backend reports null for it'],
   ['Scheduled model swaps', 'time-based placement'],
   ['Auto-eviction policy', 'currently always manual'],
-  ['Alerting', 'node down, cap reached, OOM'],
 ]
 
 //: Reversed non-goals. Kept on screen rather than quietly deleted: the card
@@ -22,11 +20,11 @@ const NOT_BUILT: [string, string][] = [
 const SCOPE_CHANGED: [string, string][] = [
   [
     'Manual placement',
-    'built after all — a machine picker and manual TP/PP, with the planner’s recommendation and its own rejection line kept on screen. agents/E-planner.md always specified a recommendation, not a lock. Amended 2026-09-07',
+    'built after all — a machine picker and manual TP/PP, with the planner’s recommendation and its own rejection line kept on screen. The planner always gave a recommendation, never a lock. Amended 2026-09-07',
   ],
   [
     'Model catalog browser',
-    'built after all — browse, quantizations and fit. 00-architecture.md §1 amended 2026-09-07',
+    'built after all — browse, quantizations and fit. Amended 2026-09-07',
   ],
   [
     'Deep-dive metrics page',

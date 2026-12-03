@@ -14,27 +14,26 @@ any of these three, so env-beats-file would make the UI controls permanently
 inert -- a control that looks wired and is not, which is the exact failure mode
 audit finding H-8 is about.
 
-Write is atomic and 0600, mirroring `providers/store.py`: same mkstemp in the
-target directory, same hardening before any content, same os.replace. A crash
-between the two leaves the old file intact, never a half-written one. The mode
-goes through `derate/core/backend/core/fsutil.py`, which is where the platforms that
-cannot enforce one say so rather than pretending.
+Write is atomic and 0600 through `fsutil.write_private_atomic`: a temporary
+file in the target directory, hardened before any content, synced, then
+os.replace. A crash between the two leaves the old file intact, never a
+half-written one. The mode goes through `derate/core/backend/core/fsutil.py`,
+which is where the platforms that cannot enforce one say so rather than
+pretending.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import os
 import math
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 from backend.core.paths import data_dir as _data_dir
 
-from backend.core import fsutil
+from backend.core import fsutil, jsonstore
 
 log = logging.getLogger("gateway.settings_store")
 
@@ -142,25 +141,23 @@ class SettingsStore:
     def load(self) -> dict[str, Any]:
         """What the file says, allowlisted and validated.
 
-        A corrupt or unreadable file logs and yields `{}`. Startup does not fail
-        on it -- same posture as `ProviderStore.load`, and for the same reason:
-        an operator locked out of a running cluster by a bad config file is
-        worse off than one whose last preference was forgotten.
+        A corrupt or unreadable file is kept as `settings.json.corrupt-<ts>`
+        and yields `{}`. Startup does not fail on it -- same posture as
+        `ProviderStore.load`, and for the same reason: an operator locked out
+        of a running cluster by a bad config file is worse off than one whose
+        last preference was forgotten. A file from a NEWER build is the
+        exception and raises `StoreTooNew`: it is not bad, this build just
+        cannot read it, and reading it as empty would let the next save
+        overwrite it (`core/jsonstore.py`).
         """
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {}
-        except (OSError, json.JSONDecodeError) as exc:
-            log.warning("settings file unreadable, ignoring it: %s: %s", self.path, exc)
-            return {}
-
-        if not isinstance(raw, dict):
-            log.warning("settings file is not an object, ignoring it: %s", self.path)
+        raw = jsonstore.load_object(self.path, newest=SCHEMA_VERSION)
+        if raw is None:
             return {}
 
         version = raw.get("version")
         if version != SCHEMA_VERSION:
+            # Absent, or older than the first version: nothing this build
+            # knows how to migrate. Ignored, as it always was.
             log.warning(
                 "settings file schema %r is not %d, ignoring it: %s",
                 version, SCHEMA_VERSION, self.path,
@@ -188,19 +185,7 @@ class SettingsStore:
         text = json.dumps(
             {"version": SCHEMA_VERSION, "settings": body}, indent=2, sort_keys=True
         )
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(self.path.parent), prefix=".settings-")
-        try:
-            fsutil.harden_fd(fd, self.path)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(text)
-            os.replace(tmp, self.path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        fsutil.write_private_atomic(self.path, text)
 
     def patch(self, current: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
         """Validate a partial update, merge it over `current`, persist, return it.

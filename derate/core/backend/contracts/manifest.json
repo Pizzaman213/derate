@@ -1749,8 +1749,7 @@
         "NVIDIA_NIM": "nvidia_nim",
         "OLLAMA": "ollama",
         "CUSTOM": "custom",
-        "CHATGPT": "chatgpt",
-        "CLAUDE_CODE": "claude_code"
+        "CHATGPT": "chatgpt"
       }
     },
     "ProviderModel": {
@@ -2962,7 +2961,6 @@
       "value": [
         "vllm",
         "sglang",
-        "tts",
         "llamacpp"
       ],
       "why": "the launcher owns which runtimes exist, because a runtime without a RuntimeSpec cannot be launched whatever else claims to know it",
@@ -2976,7 +2974,7 @@
     "DERATE_AGENT_PORT": {
       "default": "8081",
       "owner": "derate/core/backend/cluster/registry/agent.py",
-      "note": "the node agent's port; docker/placeholder_app.py defaults it to DERATE_PORT instead, which is a fork only reachable by running that file directly"
+      "note": "the node agent's port"
     },
     "DERATE_ALLOWED_ORIGINS": {
       "default": "",
@@ -3017,16 +3015,6 @@
       "default": "",
       "owner": "derate/core/backend/access/auditlog.py",
       "note": "bearer token sent to an http(s) audit sink; never rendered"
-    },
-    "DERATE_AUTO_ADOPT_CONTAINERS": {
-      "default": "1",
-      "owner": "derate/core/backend/serving/gateway/settings.py",
-      "note": "0 disables the background scan that reconstructs a deployment record for a derate-launched sparkrun container running with no matching entry in the deployment store"
-    },
-    "DERATE_AUTO_ADOPT_RUNTIMES": {
-      "default": "1",
-      "owner": "derate/core/backend/serving/gateway/settings.py",
-      "note": "0 disables the background scan that registers a detected external runtime (e.g. Ollama) as a provider without a human clicking Adopt; the manual POST /api/nodes/{id}/runtime route is unaffected either way"
     },
     "DERATE_BASE_URL": {
       "default": "http://localhost:8088",
@@ -3088,10 +3076,15 @@
       "owner": "derate/core/backend/core/paths.py",
       "note": "unset: /data when writable, else the platform application-state dir"
     },
+    "DERATE_E2E_MODELS": {
+      "default": "Qwen/Qwen3-0.6B",
+      "owner": "tests/unit/test_e2e_launch.py",
+      "note": "comma-separated model ids the launch matrix serves end to end"
+    },
     "DERATE_E2E_ORIGIN": {
-      "default": "http://localhost:8088",
-      "owner": "tests/unit/test_gateway.py",
-      "note": "which coordinator the audio round trip launches real models on"
+      "default": null,
+      "owner": "tests/live.py",
+      "note": "alias of DERATE_CHECK_ORIGIN for the Python live tests; a test that launches never defaults to a port, it must be named"
     },
     "DERATE_EDGE_CLIENT_HEADER": {
       "default": "cf-connecting-ip",
@@ -3117,11 +3110,6 @@
       "default": null,
       "owner": "docker/entrypoint.sh",
       "note": ""
-    },
-    "DERATE_GALLERY_ONLY": {
-      "default": null,
-      "owner": ".omp/tests/ui/layout.check.mjs",
-      "note": "comma-separated component names; run.mjs sets it to scope the gallery layout matrix to the components a ui:check path names"
     },
     "DERATE_GATEWAY": {
       "default": null,
@@ -3359,9 +3347,9 @@
       "note": ""
     },
     "DERATE_TEST_AUDIO": {
-      "default": null,
+      "default": "tests/fixtures/spoken.wav",
       "owner": "tests/unit/test_gateway.py",
-      "note": "cache the tts runtime's reference clip here, so rerunning the transcription half does not launch the speech model again"
+      "note": "a WAV that says the Whisper test's sentence, overriding the checked-in clip"
     },
     "DERATE_TEST_NETWORK": {
       "default": null,
@@ -3377,26 +3365,6 @@
       "default": "",
       "owner": "derate/core/backend/serving/gateway/settings.py",
       "note": "comma-separated IPs/CIDRs allowed to set X-Forwarded-For/-Proto; empty = proxy headers ignored and the peer address is the client"
-    },
-    "DERATE_TTS_API_KEY": {
-      "default": null,
-      "owner": "derate/core/backend/models/runtimes/tts.py",
-      "note": "set by the recipe: the bearer the tts runtime requires on /v1; unset means the runtime answers unauthenticated"
-    },
-    "DERATE_TTS_DEFAULT_VOICES": {
-      "default": "1",
-      "owner": "derate/core/backend/models/runtimes/tts.py",
-      "note": "0 leaves an empty voice directory empty instead of fetching a starter library"
-    },
-    "DERATE_TTS_IMAGE": {
-      "default": null,
-      "owner": "derate/core/backend/models/deploy/flags.py",
-      "note": ""
-    },
-    "DERATE_TTS_VOICE_DIR": {
-      "default": null,
-      "owner": "derate/core/backend/models/runtimes/tts.py",
-      "note": "read inside the model container, not on the node"
     },
     "DERATE_UI_DIR": {
       "default": null,

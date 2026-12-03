@@ -379,12 +379,12 @@ export function useModelSession(p: {
       .then((d) => {
         if (fetchSeq.current === mine) {
           setDetail(d)
-          // The runtime follows the model, once, when the model changes. A
-          // speech checkpoint cannot load on vllm at all, and on a box with no
-          // GPU every CUDA runtime is refused on every machine -- so the
-          // default is picked on arrival, with its reason, and never re-picked
-          // by a poll: choosing vllm to read its refusal is legitimate.
-          const pick = runtimeFor(d.modality, cluster?.nodes)
+          // The runtime follows the model, once, when the model changes. On
+          // a box with no GPU every CUDA runtime is refused on every machine
+          // -- so the default is picked on arrival, with its reason, and never
+          // re-picked by a poll: choosing vllm to read its refusal is
+          // legitimate.
+          const pick = runtimeFor(cluster?.nodes)
           setRuntimeState(pick.runtime)
           setRuntimeBecause(pick.because)
         }
@@ -509,11 +509,9 @@ export function useModelSession(p: {
   // width that command cannot carry is a verdict for a different launch. It
   // is in the plan effect's dependency list for that reason.
   const usingCustomCommand = customCommand && customCommandText.trim().length > 0
-  // Opt-in to the repo's own Python. Off by default, except under `tts`:
-  // every architecture that server supports is remote code transformers does
-  // not ship. Reset whenever the runtime changes so a tick under one runtime
-  // never rides into another.
-  const [trustRemoteCode, setTrustRemoteCode] = useState(() => runtime === 'tts')
+  // Opt-in to the repo's own Python, off by default. Reset whenever the
+  // runtime changes so a tick under one runtime never rides into another.
+  const [trustRemoteCode, setTrustRemoteCode] = useState(false)
   // `applyRequest` sets the runtime and the tick together; the reset below
   // must not undo the tick it just restored.
   const keepTrust = useRef(false)
@@ -522,7 +520,7 @@ export function useModelSession(p: {
       keepTrust.current = false
       return
     }
-    setTrustRemoteCode(runtime === 'tts')
+    setTrustRemoteCode(false)
   }, [runtime])
 
   // What the context fields show. `route.context` is the override, or null

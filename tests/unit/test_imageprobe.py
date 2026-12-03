@@ -100,10 +100,10 @@ class TestProbe:
         ) is None
 
     def test_a_runtime_with_no_script_is_left_alone(self, tmp_path):
-        """`tts` is derate's own server, authored rather than read out of
-        somebody else's image -- the only runtime with no probe script."""
+        """`llamacpp`'s support table is authored rather than read out of the
+        image -- the only runtime with no probe script."""
         docker, log = _fake_docker(tmp_path)
-        assert imageprobe.probe("tts", IMAGE, cache_dir=tmp_path / "c", docker=docker) is None
+        assert imageprobe.probe("llamacpp", IMAGE, cache_dir=tmp_path / "c", docker=docker) is None
         assert not log.exists()
 
     def test_sglang_is_probed_the_same_way_vllm_is(self, tmp_path):
@@ -274,7 +274,7 @@ class TestTheProbeWins:
         """Registration alone is not "loads it" -- `DiffusionGemmaForBlockDiffusion`
         is in vLLM's own registry and still refused, via `VLLM_KNOWN_BROKEN`,
         for a documented CUDA graph capture crash. A reader refused on sglang
-        or tts must not be told "the vllm runtime loads it" when vllm's own
+        must not be told "the vllm runtime loads it" when vllm's own
         verdict for the same architecture is also UNSUPPORTED."""
         support.record_probe(self._probe(
             "LlamaForCausalLM", "DiffusionGemmaForBlockDiffusion",

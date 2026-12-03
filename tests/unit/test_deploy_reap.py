@@ -119,9 +119,9 @@ def test_a_container_inside_the_readiness_window_is_never_reapable():
 
 
 def test_an_unrecognised_serve_command_is_left_alone():
-    """The same stance autoadopt.py takes when it cannot parse a command: a
-    future sparkrun runtime this build has never heard of must not be garbage
-    by default."""
+    """A future sparkrun runtime this build has never heard of -- or a past
+    one, like the removed `tts` (issue #61) -- must not be garbage by
+    default."""
     result = verdict(facts("sparkrun_648b629fb11e_solo", command="/bin/sleep infinity"))
     assert result.reapable is False
     assert "not one this build recognises" in result.reason
@@ -165,8 +165,8 @@ def test_a_finished_record_never_overrides_a_backend_that_still_answers():
     Qwen3-4B-AWQ came back `REAP` without ever being asked what they were.
 
     A terminal record beside a live backend is not an orphan -- it is a
-    coordinator that lost track, which is precisely what `autoadopt.py`
-    repairs by ADOPTING the container. So the probe is unconditional, and no
+    coordinator that lost track (the removed `autoadopt.py` used to repair
+    that by ADOPTING the container). So the probe is unconditional, and no
     clause may return reapable above it.
     """
     result = verdict(

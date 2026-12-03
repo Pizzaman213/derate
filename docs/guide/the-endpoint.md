@@ -122,7 +122,6 @@ POST /v1/completions
 POST /v1/embeddings
 POST /v1/audio/speech
 POST /v1/audio/transcriptions
-GET  /v1/audio/voices
 GET  /v1/key
 GET  /v1/realtime               websocket
 ```
@@ -239,7 +238,8 @@ that is genuinely a different endpoint — see below.
 curl http://<coordinator>:8080/v1/audio/speech \
   -H "Authorization: Bearer $DERATE_API_KEY" \
   -H 'content-type: application/json' \
-  -d '{"model": "audio8-tts", "input": "The link is measured, not assumed.",
+  -d '{"model": "tts-1", "voice": "alloy",
+       "input": "The link is measured, not assumed.",
        "response_format": "mp3"}' --output line.mp3
 ```
 
@@ -254,16 +254,12 @@ The transcription route is the only one here that is not JSON. The upload is
 forwarded byte for byte, boundary and all — nothing re-encodes a 25 MiB file in
 order to change nothing about it.
 
-`GET /v1/audio/voices?model=<served name>` lists the reference voices a
-text-to-speech deployment has installed, and the ones it skipped. It is not an
-OpenAI route; it exists because an unknown voice is refused by design and a
-caller that cannot enumerate them has to guess at the one thing the server will
-not let them guess at. It answers for deployments this cluster runs and not for
-a provider:
-
-```
-'tts-1' is served by a provider, and a voice library is a property of a deployment this cluster runs: the reference clips live on the node, in the directory the tts runtime was pointed at. Deploy it here to choose a voice, or send /v1/audio/speech without one and the model speaks in its own.
-```
+Speech synthesis is served by a provider (an OpenAI key brings `tts-1`, or an
+OpenAI-compatible speech server on the LAN added as a `custom` provider). derate's
+own local `tts` runtime, and the `GET /v1/audio/voices` route that listed its
+reference voices, were removed for the first production release;
+[issue #61](https://github.com/Pizzaman213/derate/issues/61) tracks bringing
+them back.
 
 ### `/v1/realtime`
 

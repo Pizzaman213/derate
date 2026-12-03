@@ -29,7 +29,7 @@ from .config import (
 from .discovery import DiscoveredPeer, browse_async
 from .errors import JoinRejected, ProbeFailed
 from . import joinproof
-from .identity import read_identity, save_agent_credential
+from .identity import IdentityUnreadable, read_identity, save_agent_credential
 from .net import normalize_agent_url
 from .serde import profile_to_dict
 
@@ -182,7 +182,13 @@ def adopt_credentials(config: RegistryConfig, result: dict | None) -> RegistryCo
     if not token or not isinstance(token, str):
         return config
     cluster_id = str(result.get("cluster_id") or config.cluster_id or "")
-    stored = read_identity(config.data_dir)
+    try:
+        stored = read_identity(config.data_dir)
+    except IdentityUnreadable as exc:
+        # The unusable file is already preserved beside it; the credential
+        # the coordinator just handed over is the one worth writing now.
+        log.warning("%s; writing the agent token just delivered", exc)
+        stored = None
     unchanged = (
         token == config.agent_token
         and stored is not None
@@ -326,6 +332,27 @@ async def resolve_role(
             False,
             "DERATE_ROLE=worker but no coordinator answered; waiting to be found",
         )
+
+    if config.agent_token:
+        # This machine holds an agent token -- a coordinator handed it over in
+        # an acked join, and only a member has one. It is a worker whose
+        # coordinator is unreachable right now (restarting, rebooting, a
+        # flapping switch), not a machine with no cluster. Promoting here is
+        # the split-brain the rejected branch above refuses: a second cluster
+        # on the subnet, a freshly minted identity over the agent token in
+        # cluster.json, and a member locked out of the cluster it belongs to.
+        # The announce loop keeps looking for the coordinator and re-joins it
+        # the moment it answers. DERATE_ROLE=coordinator is the way to make a
+        # former member coordinate on purpose.
+        reason = (
+            "this node holds an agent token in cluster.json, so it is a member "
+            "of an existing cluster whose coordinator did not answer; staying a "
+            "worker and re-announcing until it does, rather than starting a "
+            "second cluster (set DERATE_ROLE=coordinator to make it coordinate "
+            "on purpose)"
+        )
+        log.warning("role resolution: %s", reason)
+        return RoleDecision(ROLE_WORKER, None, False, reason)
 
     if coordinators:
         reason = "coordinators advertised but none answered; becoming coordinator"

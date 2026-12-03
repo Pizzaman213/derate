@@ -12,7 +12,7 @@ impossible.
 vLLM and SGLang both know the answer exactly -- each keeps a model registry as
 a dict in the image -- so this module asks each and caches what it says. The
 static set stays as the fallback for a coordinator with no docker, no image,
-or a runtime with no script here at all (``tts``), which is a real deployment:
+or a runtime with no script here at all (``llamacpp``), which is a real deployment:
 nothing here ever fails a startup or a resolve.
 
 Three rules, each of which a simpler version of this got wrong:
@@ -154,8 +154,8 @@ print("derate-imageprobe:" + json.dumps({
 }))
 """
 
-#: Per-runtime introspection. `tts` has no script: it is derate's own server
-#: and its support table is authored, not read out of somebody else's image.
+#: Per-runtime introspection. `llamacpp` has no script: its support table is
+#: authored, not read out of the image.
 SCRIPTS: dict[str, str] = {"vllm": _VLLM_SCRIPT, "sglang": _SGLANG_SCRIPT}
 
 #: The marker the script prints its JSON behind.

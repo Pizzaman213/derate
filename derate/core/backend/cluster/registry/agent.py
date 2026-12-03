@@ -760,12 +760,9 @@ def create_agent_app(node_agent: NodeAgent):
         node_agent.note_refused(_peer(request), request.method, request.url.path)
         raise HTTPException(status_code=403, detail=detail)
 
-    # Open by design: profile and health, because probe-back
-    # (registry.probe_remote) and reach call them on nodes that hold no token
-    # yet -- and neither says which build is running unless the caller holds
-    # the token. Everything else is token-gated: telemetry, storage and the
-    # model cache are an inventory of this machine that no other host on the
-    # LAN needs, the journal and the process list are worse.
+    # Open by design: profile and health -- probe-back (registry.probe_remote)
+    # and reach call them on nodes with no token yet, and neither names the
+    # build without it. The rest is an inventory no other LAN host needs.
 
     @app.get("/agent/profile")
     async def get_profile(x_derate_token: str | None = Header(default=None)) -> dict:
@@ -818,15 +815,17 @@ def create_agent_app(node_agent: NodeAgent):
 
     @app.get("/agent/processes")
     async def get_processes(
-        request: Request,
-        x_derate_token: str | None = Header(default=None),
+        request: Request, x_derate_token: str | None = Header(default=None)
     ) -> dict:
         # Token-gated: command lines and PIDs of everything on the GPU.
         _require_token(request, x_derate_token)
         return await node_agent.processes_payload()
 
     @app.get("/agent/containers")
-    async def get_containers() -> dict:
+    async def get_containers(
+        request: Request, x_derate_token: str | None = Header(default=None)
+    ) -> dict:
+        _require_token(request, x_derate_token)  # every container, name and image
         return await node_agent.containers_payload()
 
     @app.get("/agent/storage")
@@ -837,10 +836,10 @@ def create_agent_app(node_agent: NodeAgent):
         return await node_agent.storage_payload()
 
     @app.get("/agent/logs")
-    async def get_logs(which: Literal["node", "proxy"] = "node", tail: int = 500) -> dict:
-        # Uncredentialed, like /agent/storage and /agent/processes: read-only,
-        # and the redacting filter on the handler already keeps a key out of
-        # the file this serves -- there is nothing secret left here to gate.
+    async def get_logs(request: Request, which: Literal["node", "proxy"] = "node",
+                       tail: int = 500, x_derate_token: str | None = Header(default=None)) -> dict:
+        # Gated: the redactor knows only some shapes; the rest is this node's record.
+        _require_token(request, x_derate_token)
         return await node_agent.logs_payload(which, max(1, min(tail, 5000)))
 
     @app.get("/agent/models/cache")

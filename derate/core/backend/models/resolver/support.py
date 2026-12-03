@@ -16,9 +16,13 @@ from backend.contracts.quant import quant_info
 from .types import QuantRequirement, RuntimeSupport, SupportLevel, SupportVerdict
 
 #: Architectures the vllm runtime can load, read out of the image this project
-#: launches -- ghcr.io/spark-arena/dgx-vllm-eugr-nightly, vLLM
+#: launches -- ghcr.io/pizzaman213/derate/vllm-audio (docker/audio.Dockerfile,
+#: built FROM ghcr.io/spark-arena/dgx-vllm-eugr-nightly), vLLM
 #: 0.28.1rc1.dev462+g9ca97b28b.d20260906, torch 2.13.0+cu130, transformers
-#: 5.16.1, read on 2026-09-07.
+#: 5.16.1, read on 2026-09-07. That base has moved since (audio.Dockerfile pins
+#: a later digest), so this is the FALLBACK: the resolver's image probe
+#: replaces it whenever the image is on the machine, and asks again every
+#: `resolver.REPROBE_AFTER_S` until it is.
 #:
 #: Generated from that image rather than curated by hand, because a hand-kept
 #: list goes stale in the one direction nobody notices: it keeps refusing
@@ -220,27 +224,6 @@ SGLANG_ARCHITECTURES: frozenset[str] = frozenset(
     }
 )
 
-#: Architectures ``derate/core/backend/models/runtimes/tts.py`` can load and drive.
-#:
-#: Narrower than "text-to-speech models", and deliberately so. That server is a
-#: transformers loader that calls exactly three things on the checkpoint --
-#: ``processor(text=..., reference_audio=..., reference_text=...)``,
-#: ``model.generate() -> codes`` and ``model.decode_audio(codes)`` -- so what
-#: belongs here is not "a TTS model" but "a checkpoint whose own remote code
-#: answers those three calls". A name goes in after somebody has run it
-#: through that server, never because the model card says TTS: a model listed
-#: here and not loadable is a launch that passes every gate and dies at load,
-#: which is the failure the support table exists to prevent.
-TTS_ARCHITECTURES: frozenset[str] = frozenset(
-    {
-        # DualAR: a slow transformer emitting one semantic token per audio
-        # frame, a fast one emitting that frame's codebooks, and a bundled
-        # 44.1 kHz codec. Verified on a GB10 against
-        # Audio8/Audio8-TTS-Preview-0.6b.
-        "ArkttsModel",
-    }
-)
-
 #: Architectures this build knows are speech models, and which endpoint family
 #: each answers. The resolver reports it; the deployment manager records it on
 #: the Deployment so the gateway can route on it. Absent means text, which is
@@ -269,10 +252,12 @@ AUDIO_ARCHITECTURES: dict[str, str] = {
     # ships it; v2 predates the port and is NeMo-only, no config.json).
     "ParakeetForTDT": "transcription",
     # Synthesis, the other direction: text in, audio out, answered on
-    # /v1/audio/speech. Every architecture the tts runtime loads is one of
-    # these by construction -- that runtime serves no other route -- so the
-    # two sets are kept in step below rather than typed twice.
-    **{name: "speech" for name in TTS_ARCHITECTURES},
+    # /v1/audio/speech. A fact about the checkpoint, not a claim that this
+    # build can serve it: no runtime here loads one since the local `tts`
+    # runtime was removed (issue #61 tracks bringing it back), so such a
+    # repo is refused on every runtime -- but as speech, never offered on
+    # /v1/chat/completions. A provider can still serve the modality.
+    "ArkttsModel": "speech",
 }
 
 
@@ -390,38 +375,8 @@ _SGLANG_QUANTS: dict[str, SupportLevel] = {
 }
 
 
-#: The tts runtime loads through transformers, in the checkpoint's own dtype.
-#: There is no quantization path at all: no GPTQ or AWQ kernel is involved,
-#: and GGUF is llama.cpp's format for a llama.cpp backend. Stated key by key
-#: rather than left to the default, so the table reads as a decision.
-_TTS_QUANTS: dict[str, SupportLevel] = {
-    "fp32": SupportLevel.SUPPORTED,
-    "fp16": SupportLevel.SUPPORTED,
-    "bf16": SupportLevel.SUPPORTED,
-    "fp8": SupportLevel.UNSUPPORTED,
-    "int8": SupportLevel.UNSUPPORTED,
-    "awq_int4": SupportLevel.UNSUPPORTED,
-    "gptq_int4": SupportLevel.UNSUPPORTED,
-    "nf4": SupportLevel.UNSUPPORTED,
-    "mxfp4": SupportLevel.UNSUPPORTED,
-    "nvfp4": SupportLevel.UNSUPPORTED,
-    "q8_0": SupportLevel.UNSUPPORTED, "q6_k": SupportLevel.UNSUPPORTED,
-    "q5_k_m": SupportLevel.UNSUPPORTED, "q4_k_m": SupportLevel.UNSUPPORTED,
-    "q4_0": SupportLevel.UNSUPPORTED, "q3_k_m": SupportLevel.UNSUPPORTED,
-    "q2_k": SupportLevel.UNSUPPORTED,
-    "q4_1": SupportLevel.UNSUPPORTED, "q5_0": SupportLevel.UNSUPPORTED,
-    "q5_1": SupportLevel.UNSUPPORTED, "q2_k_s": SupportLevel.UNSUPPORTED,
-    "iq1_s": SupportLevel.UNSUPPORTED, "iq1_m": SupportLevel.UNSUPPORTED,
-    "iq2_xxs": SupportLevel.UNSUPPORTED, "iq2_xs": SupportLevel.UNSUPPORTED,
-    "iq2_s": SupportLevel.UNSUPPORTED, "iq2_m": SupportLevel.UNSUPPORTED,
-    "iq3_xxs": SupportLevel.UNSUPPORTED, "iq3_xs": SupportLevel.UNSUPPORTED,
-    "iq3_s": SupportLevel.UNSUPPORTED, "iq3_m": SupportLevel.UNSUPPORTED,
-    "iq4_xs": SupportLevel.UNSUPPORTED, "iq4_nl": SupportLevel.UNSUPPORTED,
-}
-
-
 #: llama.cpp reads GGUF and nothing else, so this is the first table here
-#: where the ladder the other three refuse is the ladder that works -- and the
+#: where the ladder the other two refuse is the ladder that works -- and the
 #: first where `fp16`/`bf16` are UNSUPPORTED rather than the easy yes.
 #:
 #: That pair is the one worth arguing. llama.cpp can hold F16 tensors, so
@@ -472,20 +427,15 @@ class RuntimeProfile:
     quants: dict[str, SupportLevel]
     #: Registered but empirically broken, architecture -> what was observed.
     #: Empty for every runtime but vllm today, because nobody has watched
-    #: sglang or tts fail this way yet.
+    #: sglang fail this way yet.
     known_broken: dict[str, str] = field(default_factory=dict)
 
 
 RUNTIMES: dict[str, RuntimeProfile] = {
     "vllm": RuntimeProfile("vllm", VLLM_ARCHITECTURES, _VLLM_QUANTS, VLLM_KNOWN_BROKEN),
     "sglang": RuntimeProfile("sglang", SGLANG_ARCHITECTURES, _SGLANG_QUANTS),
-    # The third runtime, and the only one derate wrote itself. It exists
-    # because neither of the two above serves /v1/audio/speech, so a
-    # text-to-speech checkpoint had nowhere to run at all -- not "ran badly",
-    # nowhere. derate/core/backend/models/runtimes/tts.py.
-    "tts": RuntimeProfile("tts", TTS_ARCHITECTURES, _TTS_QUANTS),
-    # The fourth, and the only one that does not need a GPU. It exists for the
-    # machines the other three cannot use at all -- a Raspberry Pi, a NAS, a
+    # The third, and the only one that does not need a GPU. It exists for the
+    # machines the other two cannot use at all -- a Raspberry Pi, a NAS, a
     # spare x86 box -- which until now could join the roster and serve nothing.
     "llamacpp": RuntimeProfile("llamacpp", LLAMACPP_ARCHITECTURES, _LLAMACPP_QUANTS),
 }
@@ -547,7 +497,7 @@ def runtimes_serving(architectures) -> list[str]:
 
     Registration alone is not enough: `DiffusionGemmaForBlockDiffusion` is in
     vLLM's own registry and still refused, via `VLLM_KNOWN_BROKEN`, because it
-    dies in CUDA graph capture. Pointing a reader refused on sglang or tts at
+    dies in CUDA graph capture. Pointing a reader refused on sglang at
     "the vllm runtime loads it" would be false in exactly the case where the
     reason matters most -- the runtime that "loads" it also refuses it, for a
     documented crash rather than a missing name.
@@ -563,7 +513,7 @@ def runtimes_serving(architectures) -> list[str]:
 
 
 def _elsewhere(architectures: tuple[str, ...], excluding: str) -> str:
-    """`; the tts runtime loads it, on /v1/audio/speech`, or nothing.
+    """`; the vllm runtime loads it, on /v1/audio/transcriptions`, or nothing.
 
     A refusal names what to change. "Not in vllm's list" is true and leaves
     the reader with no next move; the model in front of them may be perfectly
@@ -719,6 +669,15 @@ def build_verdict(architectures: tuple[str, ...], dtype: str) -> SupportVerdict:
         runtimes=tuple(evaluate_runtime(name, architectures, dtype) for name in RUNTIMES),
         quant=quant_requirement(dtype),
     )
+
+
+def verdict_warnings(verdict: SupportVerdict) -> list[str]:
+    """The warning line a resolution carries for each runtime that cannot
+    load it. One spelling, because the resolver writes these lines and the
+    shape cache strips and re-derives them (cache.py): the verdict is this
+    build's opinion against the image it has probed, not a fact about the
+    model, so it is never stored."""
+    return [f"{entry.runtime}: {entry.reason}" for entry in verdict.runtimes if not entry.ok]
 
 
 def check_nodes(

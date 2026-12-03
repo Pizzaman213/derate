@@ -1,7 +1,7 @@
 // Which runtime a model is being served on, and the one thing every screen
 // needs to know about that choice: whether it goes through the launcher.
 //
-// `vllm`, `sglang`, `tts` and `llamacpp` mean plan -> fit gate -> sparkrun,
+// `vllm`, `sglang` and `llamacpp` mean plan -> fit gate -> sparkrun,
 // onto machines this cluster owns and measures. `ollama` means telling a
 // provider -- a box on the LAN that derate does not orchestrate -- to fetch a
 // GGUF onto itself. Two different verbs behind one control, and almost every
@@ -27,9 +27,7 @@
 // screen where it means nothing. If that changes, it goes in alongside the
 // provider choice as one announced change to `routes.ts` and its checker.
 
-import type { Modality } from '../api/types'
-
-export type Runtime = 'vllm' | 'sglang' | 'tts' | 'llamacpp' | 'ollama'
+export type Runtime = 'vllm' | 'sglang' | 'llamacpp' | 'ollama'
 
 export interface RuntimeOption {
   value: Runtime
@@ -48,7 +46,6 @@ export interface RuntimeOption {
 export const RUNTIME_OPTIONS: RuntimeOption[] = [
   { value: 'vllm', label: 'vllm' },
   { value: 'sglang', label: 'sglang' },
-  { value: 'tts', label: 'tts (speech)' },
   { value: 'llamacpp', label: 'llamacpp (CPU)' },
   { value: 'ollama', label: 'ollama (CPU)' },
 ]
@@ -89,24 +86,20 @@ export function canCarryRank(
     : node.addressable_memory > 0
 }
 
-/** The runtime that can actually load a model of this kind, on this cluster.
- *
- *  Two rules, and they are different in kind -- which is why the reason is
- *  returned alongside rather than left for the reader to infer.
- *
- *  Modality is a REQUIREMENT. `vllm` and `sglang` have no
- *  `/v1/audio/speech` at all, so a text-to-speech checkpoint under either is
- *  refused by `/api/deployments` with the resolver's own sentence. Picking it
- *  for the reader beats letting them find that out from a 400.
+/** The runtime that can actually load a model, on this cluster.
  *
  *  Hardware is a RECOMMENDATION. A cluster with no GPU cannot run vllm or
  *  sglang anywhere -- `placement_refusal` says so on every machine in it --
  *  so arriving on a model page with `vllm` selected means arriving at a red
  *  verdict with no hint that one control away is a runtime that runs here.
- *  That was the argument for picking `tts` on a speech model and it is the
- *  same argument.
  *
- *  Both are defaults rather than locks. The picker still lists every runtime,
+ *  Modality picks nothing any more. A text-to-speech checkpoint used to pick
+ *  derate's own `tts` runtime; that runtime is removed (issue #61 tracks
+ *  bringing it back), no runtime here has `/v1/audio/speech`, and such a
+ *  model is refused by `/api/plan` with the resolver's own sentence on
+ *  whichever runtime is picked.
+ *
+ *  It is a default rather than a lock. The picker still lists every runtime,
  *  because the refusal is worth being able to read, and the caller sets this
  *  on arrival rather than deriving it at render so that choosing `vllm` to
  *  read its refusal is not undone by the next poll.
@@ -117,10 +110,8 @@ export function canCarryRank(
  *  than one that never moves.
  */
 export function runtimeFor(
-  modality: Modality | undefined,
   nodes?: readonly { profile: { addressable_memory: number } }[],
 ): { runtime: Runtime; because: string | null } {
-  if (modality === 'speech') return { runtime: 'tts', because: null }
   if (nodes && nodes.length > 0 && !nodes.some((n) => n.profile.addressable_memory > 0)) {
     return {
       runtime: 'llamacpp',
@@ -145,16 +136,14 @@ export function servesOnCluster(runtime: Runtime): boolean {
 
 /** Whether this runtime shards a model across ranks.
  *
- *  `tts` is one process holding one checkpoint, so TP and PP are not degrees
- *  it has -- `deploy/flags.py::sharding_refusal` refuses a plan that carries
- *  them. The degree fields are hidden rather than shown and then rejected.
- *
- *  `llamacpp` is the same answer for a weaker reason, and the difference is
- *  worth keeping: llama.cpp DOES have a mode that spans machines (RPC), and
- *  nothing in this build has run it, so `shards=False` on the server is a
- *  statement about what has been verified rather than about what exists. */
+ *  `llamacpp` does not: `deploy/flags.py::sharding_refusal` refuses a plan
+ *  that carries a degree above one, so the degree fields are hidden rather
+ *  than shown and then rejected. llama.cpp DOES have a mode that spans
+ *  machines (RPC), and nothing in this build has run it, so `shards=False` on
+ *  the server is a statement about what has been verified rather than about
+ *  what exists. */
 export function shardsAcrossNodes(runtime: Runtime): boolean {
-  return runtime !== 'tts' && runtime !== 'llamacpp' && servesOnCluster(runtime)
+  return runtime !== 'llamacpp' && servesOnCluster(runtime)
 }
 
 /** Narrow an arbitrary string to a Runtime, falling back to the default.

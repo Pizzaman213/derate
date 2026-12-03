@@ -555,7 +555,7 @@ Verbatim, and table styles only. Checks live in `providers-status.check.mjs`.
 
 ### ProviderSignIn
 
-`tabs/settings/ProviderSignIn.tsx`: required `flow: 'chatgpt' | 'claude'`,
+`tabs/settings/ProviderSignIn.tsx`: required `flow: 'chatgpt'`,
 `providerId?`, `onDone`, `onCancel`. The server's `sign_in` discriminator
 selects the flow for both the add form and row reconnect; neither offers a key,
 Base URL or Add button. `ProviderSignInView` is the shared pure gallery render.
@@ -564,17 +564,12 @@ cannot reuse an attempt or callback. API methods are `startProviderSignIn`,
 `completeProviderSignIn` and `providerSignInStatus`, using ordinary redacted
 `req` responses at `/api/sign-in/{flow}`.
 
-**Variants:** `chatgpt`, `claude`. ChatGPT retains the loopback instructions
-(`127.0.0.1:1455`), labelled URL input, automatic callback completion through
-the two-second status poll, and plan allowance / Manage usage done state.
-Claude uses a labelled masked `Authorization code or callback URL` input for
-`code#state` or the hosted callback; it needs no loopback port. Its start and
-done states warn that third-party subscription routing is unofficial, is not
-permitted by Anthropic, and may restrict the account, linking to the official
-policy. They explicitly promise no API-key fallback and disclose possible
-Anthropic account-level extra-usage billing and unofficial compatibility
-identity. Done directs the operator to enable models in the existing catalogue;
-connecting alone never enables models.
+**Variants:** `chatgpt`. The `claude` variant (an unofficial Claude
+subscription sign-in) was removed on 2026-12-02; `flow` stays a discriminator
+so a second flow can rejoin without reshaping the component. ChatGPT has the
+loopback instructions (`127.0.0.1:1455`), labelled URL input, automatic
+callback completion through the two-second status poll, and plan allowance /
+Manage usage done state. Connecting alone never enables models.
 
 **Anatomy:** `role="group"` with a flow-specific name, a `--space-8` grid,
 start action, paste instructions and blocked-popup fallback link, labelled
@@ -591,7 +586,6 @@ cannot update another form or invoke its completion handler. Callback content
 is cleared on success, cancel and restart, and never rendered as text. Success
 invalidates shared resources immediately. Reconnect calls `onDone` at once;
 a new provider shows done, then Got it calls `onDone`. Tokens remain server-side.
-Claude removal reports local deletion without claiming remote revocation.
 
 **A11y / errors:** server refusals render verbatim in `role="alert"` with
 `--fault` and `white-space: pre-wrap`; labels are associated, all actions are

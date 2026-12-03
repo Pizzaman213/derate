@@ -16,7 +16,6 @@ import {
   reasoningSetup,
   requestOptions,
 } from './chat/reasoning'
-import { useVoices } from './chat/useVoices'
 
 // Why this exists against a named non-goal.
 //
@@ -42,14 +41,12 @@ import { useVoices } from './chat/useVoices'
 //
 // SPEECH MODELS ARE IN THE PICKER, and this tab is what makes that honest.
 // The composer posts to the endpoint the selected model is advertised on --
-// `/v1/chat/completions` for text and embedding, `/v1/audio/speech` for a TTS
-// deployment -- so picking `Audio8-TTS-Preview-0.6b` and typing a sentence
-// returns a clip instead of a `wrong_modality` 400. The picker's section
+// `/v1/chat/completions` for text and embedding, `/v1/audio/speech` for a
+// speech model -- so picking one (a provider's, since the local `tts` runtime
+// was removed; issue #61) and typing a sentence returns a clip instead of a `wrong_modality` 400. The picker's section
 // heading names that endpoint, and it comes from the same `row.modality` the
 // branch below reads, so the heading cannot promise a route the send does not
-// take. Voice and format appear in the composer for a speech model and are
-// the same component `/speech` uses, so there is one dropdown to keep in step
-// with what the server accepts rather than two.
+// take. A format picker appears in the composer for a speech model.
 //
 // Settings' "Deliberately out of scope" card was narrowed to match, so the
 // product does not deny a feature it ships.
@@ -113,11 +110,6 @@ export function ChatTab() {
   // Per model, so switching away and back keeps the choice without an effect.
   const [thinkingBy, setThinkingBy] = useState<Record<string, ThinkingChoice>>({})
   const thinking: ThinkingChoice = (active && thinkingBy[active]) || 'default'
-
-  // Only asked for a speech model: the gateway answers `wrong_modality` for
-  // anything else, correctly, and a refusal on screen about a control this
-  // tab is not drawing would be noise.
-  const { library, error: voicesError } = useVoices(active, speaking)
 
   // `?dep=` named something this picker has no row for, and the fallback above
   // quietly moved the selection to the first row instead.
@@ -208,10 +200,6 @@ export function ChatTab() {
           {
             model: active,
             input: text,
-            // From the composer's own fields. `voice` undefined is a real
-            // request and the default one -- the model speaks in its own --
-            // and client.ts omits the key rather than sending null.
-            voice: extra.voice,
             response_format: extra.format,
           },
           ac.signal,
@@ -314,8 +302,6 @@ export function ChatTab() {
           onClear={() => setTurns([])}
           canClear={turns.length > 0}
           speaking={speaking}
-          library={library}
-          voicesError={voicesError}
           transcribing={transcribing}
           thinking={
             texting && active

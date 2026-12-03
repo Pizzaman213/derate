@@ -68,7 +68,6 @@ export function keyPlaceholder(kind: string): string {
       return 'gsk_…'
     // Added by signing in; the field is never shown for this kind.
     case 'chatgpt':
-    case 'claude_code':
       return ''
     case 'nvidia_nim':
       return 'nvapi-…'

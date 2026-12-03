@@ -104,8 +104,25 @@ def test_corrupt_file_loads_empty(tmp_path):
     path.write_text("{not json")
     store = ProfileStore(path)
     assert store.list() == [] and store.pins() == []
-    path.write_text(json.dumps({"version": 99, "profiles": [], "pins": ["x"]}))
-    assert store.pins() == []
+    # Moved aside rather than left for the next save to overwrite.
+    [kept] = tmp_path.glob("profiles.json.corrupt-*")
+    assert kept.read_text() == "{not json"
+
+
+def test_a_file_from_a_newer_build_is_refused_not_emptied(tmp_path):
+    """Read as empty, the next save would overwrite a good file this build
+    just cannot read."""
+    from backend.core.jsonstore import StoreTooNew
+
+    path = tmp_path / "profiles.json"
+    text = json.dumps({"version": 99, "profiles": [], "pins": ["x"]})
+    path.write_text(text)
+    store = ProfileStore(path)
+    with pytest.raises(StoreTooNew, match="version 99"):
+        store.pins()
+    with pytest.raises(StoreTooNew):
+        store.set_pins(["y"])
+    assert path.read_text() == text
 
 
 def test_pins(client, tmp_path):

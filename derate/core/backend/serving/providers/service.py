@@ -22,7 +22,6 @@ import logging
 import math
 import re
 import time
-import threading
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -37,18 +36,12 @@ from backend.contracts.providers import Provider, ProviderKind, ProviderModel
 from backend.core.netliteral import is_numeric_host_literal
 from backend.contracts.routing import RouteTarget, TargetKind
 from .signin import chatgpt as siwc
-from .signin import claude as claude
 from .config import (
     CHATGPT_DISCOVERY_URL,
     CHATGPT_PLAN_SCOPE,
     CHATGPT_REDIRECT_URI,
     CHATGPT_RESOURCE,
     CHATGPT_TOKEN_URL,
-    CLAUDE_CLIENT_ID,
-    CLAUDE_REDIRECT_URI,
-    CLAUDE_TOKEN_URL,
-    CLAUDE_PROFILE_URL,
-    CLAUDE_SCOPES,
     COST_BLEND_INPUT_WEIGHT,
     COST_BLEND_OUTPUT_WEIGHT,
     CONNECT_TIMEOUT_S,
@@ -84,7 +77,6 @@ from .errors import (
 from .kinds import ChatWire, KindSpec, auth_headers, join_url, native_base, spec_for
 from .state.oauth_store import OAuthStore, SignInRecord
 from .adapters.responses import ResponsesToChat, chat_to_responses
-from .adapters.anthropic import MessagesToChat, chat_to_messages
 from .runtime import KeyCheck, ProviderRuntime, jittered_delay, parse_retry_after, utc_day
 from .state.secrets import (
     MINTED_REF_RE,
@@ -107,7 +99,6 @@ _SIGN_IN_REF = "ChatGPT sign-in"
 
 #: The one endpoint a Responses-wire kind serves; everything else needs a raw key.
 _RESPONSES_ONLY = "ChatGPT plan providers serve /v1/chat/completions only"
-_CLAUDE_ONLY = "Claude subscription providers serve /v1/chat/completions only"
 
 #: Client body fields that choose a different model or backend upstream
 #: (OpenRouter's fallback list and provider routing). Never forwarded (K-2).
@@ -139,8 +130,6 @@ def validate_base_url(kind: ProviderKind, url: str) -> str:
     Returns ``url`` unchanged; raises ``ValueError``.
     """
     kind = ProviderKind(kind)
-    if kind is ProviderKind.CLAUDE_CODE and url != spec_for(kind).base_url:
-        raise ValueError("claude_code base_url must be https://api.anthropic.com/v1")
     lan = kind in _LAN_KINDS
     parts = urlsplit(url)
     scheme = parts.scheme.lower()
@@ -394,8 +383,9 @@ def existing_provider_for(providers: list[Provider], base_url: str) -> Provider 
     Compared on the URL rather than on the node, because that is what makes
     two entries a duplicate as far as routing is concerned. Trailing slashes
     are normalised; nothing else is, since a different port or scheme really
-    is a different upstream. Shared by the manual ``POST /api/nodes/{id}/runtime``
-    route and the background auto-adopt loop so the two cannot drift apart.
+    is a different upstream. Used by the ``POST /api/nodes/{id}/runtime`` route
+    (an operator's Adopt click) and its ``GET`` twin, so the button and the
+    "already adopted" answer cannot drift apart.
     """
     want = (base_url or "").rstrip("/")
     for p in providers or []:
@@ -449,9 +439,6 @@ class ProviderService:
         self._sign_in_outcomes: dict[str, dict] = {}
         self._consumed: set[str] = set()
         self._siwc_discovery: dict | None = None
-        self._claude_sign_ins: dict[str, claude.ClaudeSignInAttempt] = {}
-        self._claude_outcomes: dict[str, dict] = {}
-        self._claude_credential_lock = threading.RLock()
         self._now = now
         self._refresh_interval_s = refresh_interval_s
         self._client_factory = client_factory or self._default_client_factory
@@ -599,7 +586,7 @@ class ProviderService:
     def _credential_label(self, entry: _Entry) -> str:
         """The name the runtime's messages give this provider's credential."""
         if entry.spec.sign_in:
-            return "Claude subscription sign-in" if entry.spec.sign_in == "claude" else _SIGN_IN_REF
+            return _SIGN_IN_REF
         return entry.provider.api_key_ref
 
     def _credential_present(self, entry: _Entry) -> bool:
@@ -722,8 +709,7 @@ class ProviderService:
             # The raw-key paths (multipart, realtime) would forward to an
             # endpoint the plan does not serve, with a token that expires
             # within the hour and is refreshed only by open_upstream.
-            reason = _CLAUDE_ONLY if entry.spec.sign_in == "claude" else _RESPONSES_ONLY
-            raise AdapterUnsupportedError(f"provider {provider_id!r}: {reason}")
+            raise AdapterUnsupportedError(f"provider {provider_id!r}: {_RESPONSES_ONLY}")
         if not entry.spec.requires_key and not entry.provider.api_key_ref:
             return ""
         ref = self._usable_ref(entry)
@@ -821,10 +807,6 @@ class ProviderService:
         means signing in again. Inside the lock the record is re-read, so the
         second caller finds the first one's fresh token and does not refresh.
         """
-        if entry.spec.sign_in == "claude":
-            return await self._claude_access_token(
-                entry, force=force, client=client, rejected_token=rejected_token
-            )
         provider_id = entry.provider.provider_id
         lock = self._token_locks.setdefault(provider_id, asyncio.Lock())
         async with lock:
@@ -887,243 +869,6 @@ class ProviderService:
             raise self._upstream_error(
                 provider_id, 502, f"could not refresh ChatGPT sign-in: {detail}"
             )
-
-    @staticmethod
-    def _claude_generation(record: SignInRecord | None) -> tuple | None:
-        return None if record is None else (
-            record.access_token, record.refresh_token, record.saved_at
-        )
-
-    def _claude_current(self, entry: _Entry, generation: tuple | None) -> bool:
-        pid = entry.provider.provider_id
-        return (
-            self._entries.get(pid) is entry
-            and self._claude_generation(self.oauth.get(pid)) == generation
-        )
-
-    @staticmethod
-    def _claude_token_fields(payload: dict, *, refresh: bool = False) -> tuple[str, str, float]:
-        access, rotating = payload.get("access_token"), payload.get("refresh_token")
-        expiry = payload.get("expires_in")
-        if (
-            not isinstance(access, str) or not access.strip()
-            or (not refresh and (not isinstance(rotating, str) or not rotating.strip()))
-            or (refresh and rotating is not None and (
-                not isinstance(rotating, str) or not rotating.strip()
-            ))
-            or isinstance(expiry, bool) or not isinstance(expiry, (int, float))
-            or not math.isfinite(expiry) or expiry <= 0
-        ):
-            raise ValueError("Claude returned malformed access_token, refresh_token or expires_in")
-        if "scope" in payload and (
-            not isinstance(payload["scope"], str)
-            or "user:inference" not in payload["scope"].split()
-        ):
-            raise ValueError("Claude did not grant user:inference; consent was not broadened")
-        return access, rotating or "", float(expiry)
-
-    async def _claude_access_token(
-        self, entry: _Entry, *, force: bool, client: httpx.AsyncClient | None,
-        rejected_token: str | None,
-    ) -> str:
-        pid = entry.provider.provider_id
-        lock = self._token_locks.setdefault(pid, asyncio.Lock())
-        async with lock:
-            with self._claude_credential_lock:
-                record = self.oauth.get(pid)
-                if (
-                    self._entries.get(pid) is not entry or record is None
-                    or record.needs_reauth or not record.refresh_token
-                ):
-                    raise self._upstream_error(pid, 401, "Claude subscription sign-in is missing or expired; sign in again from Settings → Providers")
-                now = self._now()
-                if record.expires_at - now > TOKEN_REFRESH_SKEW_S and (
-                    not force or (rejected_token is not None and record.access_token != rejected_token)
-                ):
-                    return record.access_token
-                generation = self._claude_generation(record)
-            try:
-                response = await (client or self._client()).post(
-                    CLAUDE_TOKEN_URL,
-                    json={"grant_type": "refresh_token", "refresh_token": record.refresh_token,
-                          "client_id": CLAUDE_CLIENT_ID},
-                    headers={"Accept": "application/json"}, timeout=DISCOVERY_TIMEOUT_S,
-                )
-            except httpx.HTTPError as exc:
-                raise self._upstream_error(pid, 502, f"could not refresh Claude subscription sign-in: {type(exc).__name__}") from None
-            payload = _json_object(response.content)
-            for field in ("access_token", "refresh_token"):
-                self.redactor.remember(str(payload.get(field) or ""))
-            with self._claude_credential_lock:
-                if not self._claude_current(entry, generation):
-                    newer = self.oauth.get(pid)
-                    if (
-                        self._entries.get(pid) is entry and newer is not None
-                        and not newer.needs_reauth and newer.access_token
-                        and newer.expires_at > self._now()
-                    ):
-                        return newer.access_token
-                    raise self._upstream_error(pid, 401, "Claude subscription credential was removed or invalidated during refresh")
-                if response.status_code == 200:
-                    try:
-                        access, rotating, expiry = self._claude_token_fields(payload, refresh=True)
-                    except ValueError as exc:
-                        raise self._upstream_error(pid, 502, str(exc)) from None
-                    updated = replace(
-                        record, access_token=access, refresh_token=rotating or record.refresh_token,
-                        expires_at=self._now() + expiry, saved_at=self._now(),
-                        scopes=payload["scope"].split() if "scope" in payload else record.scopes,
-                    )
-                    self.oauth.put(updated)
-                    return access
-                if response.status_code in (401, 403) or _oauth_error_code(payload) in {
-                    "invalid_grant", "invalid_token",
-                }:
-                    self.oauth.put(replace(record, needs_reauth=True, access_token="",
-                                           refresh_token="", saved_at=self._now()))
-                    message = "Claude subscription sign-in expired; sign in again from Settings → Providers"
-                    self._note_auth_failure(entry, self._now(), 401, message)
-                    self._check_key(entry)
-                    self._persist()
-                    raise self._upstream_error(pid, 401, message)
-                detail = self._error_message(response.status_code, response.content)
-                raise self._upstream_error(pid, 502, f"could not refresh Claude subscription sign-in: {detail}")
-
-    def _prune_claude_sign_ins(self) -> None:
-        now = self._now()
-        for key, attempt in list(self._claude_sign_ins.items()):
-            if now - attempt.created >= SIGN_IN_ATTEMPT_TTL_S:
-                del self._claude_sign_ins[key]
-        for key, outcome in list(self._claude_outcomes.items()):
-            if now - outcome["at"] >= SIGN_IN_ATTEMPT_TTL_S:
-                del self._claude_outcomes[key]
-
-    def start_claude_sign_in(self, provider_id: str | None) -> dict:
-        with self._claude_credential_lock:
-            self._prune_claude_sign_ins()
-            if provider_id is not None:
-                entry = self._entry(provider_id)
-                if entry.spec.sign_in != "claude":
-                    raise ValueError(f"provider {provider_id!r} is not a Claude subscription provider")
-                if self.oauth.get(provider_id) is None:
-                    raise ValueError("This provider has no Claude sign-in to renew; remove it and sign in again")
-            attempt = claude.new_attempt(provider_id=provider_id, now=self._now())
-            self._claude_sign_ins[attempt.attempt_id] = attempt
-            return {
-                "attempt_id": attempt.attempt_id, "authorize_url": claude.authorize_url(attempt),
-                "redirect_uri": CLAUDE_REDIRECT_URI,
-                "expires_at": attempt.created + SIGN_IN_ATTEMPT_TTL_S,
-            }
-
-    def claude_sign_in_status(self, attempt_id: str) -> dict:
-        with self._claude_credential_lock:
-            self._prune_claude_sign_ins()
-            if attempt_id in self._claude_sign_ins:
-                return {"status": "pending"}
-            outcome = self._claude_outcomes.get(attempt_id)
-            if outcome is None:
-                raise SignInError("sign_in_attempt_unknown", claude.ATTEMPT_UNKNOWN)
-            return {k: v for k, v in outcome.items() if k != "at"}
-
-    async def complete_claude_sign_in(self, attempt_id: str, callback_url: str) -> Provider:
-        with self._claude_credential_lock:
-            self._prune_claude_sign_ins()
-            attempt = self._claude_sign_ins.get(attempt_id)
-            if attempt is None:
-                raise SignInError("sign_in_attempt_unknown", claude.ATTEMPT_UNKNOWN)
-            params = claude.parse_callback(callback_url)
-            self.redactor.remember(params["code"])
-            if not hmac.compare_digest(params["state"].encode(), attempt.state.encode()):
-                raise SignInError("sign_in_state_mismatch", "That code belongs to a different Claude sign-in. Use this attempt's code, or start again.")
-            previous_entry = self._entry(attempt.provider_id) if attempt.provider_id else None
-            previous = self.oauth.get(attempt.provider_id) if attempt.provider_id else None
-            generation = self._claude_generation(previous)
-            # Consume before the first await, preventing duplicate exchanges.
-            del self._claude_sign_ins[attempt_id]
-            self._claude_outcomes[attempt_id] = {"status": "pending", "at": self._now()}
-        try:
-            provider = await self._exchange_claude_sign_in(attempt, params, previous_entry, generation)
-        except Exception as exc:
-            self._claude_outcomes[attempt_id] = {
-                "status": "failed", "code": getattr(exc, "code", None) or "sign_in_failed",
-                "message": self.redactor.scrub(getattr(exc, "message", None) or str(exc)),
-                "at": self._now(),
-            }
-            raise
-        self._claude_outcomes[attempt_id] = {
-            "status": "done", "provider_id": provider.provider_id, "at": self._now(),
-        }
-        return provider
-
-    async def _exchange_claude_sign_in(
-        self, attempt: claude.ClaudeSignInAttempt, params: dict,
-        previous_entry: _Entry | None, generation: tuple | None,
-    ) -> Provider:
-        client = self._client()
-        try:
-            response = await client.post(
-                CLAUDE_TOKEN_URL,
-                json={"grant_type": "authorization_code", "client_id": CLAUDE_CLIENT_ID,
-                      "code": params["code"], "state": params["state"],
-                      "redirect_uri": CLAUDE_REDIRECT_URI, "code_verifier": attempt.verifier},
-                headers={"Accept": "application/json"}, timeout=DISCOVERY_TIMEOUT_S,
-            )
-            payload = _json_object(response.content)
-            for field in ("access_token", "refresh_token"):
-                self.redactor.remember(str(payload.get(field) or ""))
-            if response.status_code != 200:
-                raise SignInError("sign_in_exchange_failed", f"Claude refused the sign-in code: {self._error_message(response.status_code, response.content)}")
-            try:
-                access, rotating, expiry = self._claude_token_fields(payload)
-            except ValueError as exc:
-                raise SignInError("sign_in_exchange_failed", str(exc)) from None
-            profile_response = await client.get(
-                CLAUDE_PROFILE_URL, headers=claude.oauth_headers(access), timeout=DISCOVERY_TIMEOUT_S,
-            )
-        except httpx.HTTPError as exc:
-            raise self._upstream_error("claude_code", 502, f"could not reach Claude sign-in service: {type(exc).__name__}") from None
-        profile = _json_object(profile_response.content)
-        account, org = profile.get("account"), profile.get("organization")
-        if (
-            profile_response.status_code != 200 or not isinstance(account, dict)
-            or not isinstance(org, dict)
-            or not all(isinstance(v, str) and v.strip() for v in (
-                account.get("uuid"), org.get("uuid"),
-            ))
-        ):
-            raise SignInError("sign_in_exchange_failed", "Claude profile check failed: " + (
-                self._error_message(profile_response.status_code, profile_response.content)
-                if profile_response.status_code != 200 else "account.uuid and organization.uuid are required"
-            ))
-        subject = org["uuid"] + ":" + account["uuid"]
-        with self._claude_credential_lock:
-            if previous_entry is not None:
-                if not self._claude_current(previous_entry, generation):
-                    raise SignInError("sign_in_attempt_unknown", "The Claude provider or credential changed during sign-in. Start again.")
-                previous = self.oauth.get(previous_entry.provider.provider_id)
-                if previous is None or previous.subject != subject:
-                    raise SignInError("sign_in_wrong_account", "That is a different Claude account or organization from this provider's stored account.")
-            pid = attempt.provider_id or self._mint_id(ProviderKind.CLAUDE_CODE)
-            record = SignInRecord(
-                provider_id=pid, client_id=CLAUDE_CLIENT_ID, subject=subject,
-                email=account.get("email") if isinstance(account.get("email"), str) else "",
-                id_token="", access_token=access, refresh_token=rotating,
-                expires_at=self._now() + expiry, saved_at=self._now(),
-                scopes=payload.get("scope", CLAUDE_SCOPES).split(),
-            )
-            self.oauth.put(record)
-            if previous_entry is None:
-                try:
-                    self._register({"kind": "claude_code", "provider_id": pid}, signed_in=True)
-                except BaseException:
-                    self.oauth.delete(pid)
-                    raise
-            else:
-                previous_entry.runtime.note_success(self._now())
-                self._check_key(previous_entry)
-                self._persist()
-        await self.refresh_async(pid)
-        return self.get(pid)
 
     def _upstream_error(
         self, provider_id: str, status: int, message: str, *, code: str | None = None,
@@ -1400,9 +1145,6 @@ class ProviderService:
             entry = self._entry(provider_id)
             if not entry.spec.sign_in:
                 return None
-            if entry.spec.sign_in == "claude":
-                # No remote revocation endpoint has been verified.
-                return False
             record = self.oauth.get(provider_id)
             if record is None or not record.refresh_token:
                 return None
@@ -1787,24 +1529,20 @@ class ProviderService:
             self._apply_pin_prices(entry)
 
     def remove(self, provider_id: str) -> None:
-        with self._claude_credential_lock:
-            entry = self._entry(provider_id)
-            ref = entry.provider.api_key_ref
-            del self._entries[provider_id]
-            # Only delete keys minted by derate, not operator-owned references.
-            if ref and ref == minted_ref(provider_id):
-                self.secrets.delete(ref)
-            self.oauth.delete(provider_id)
-            for attempt_id, attempt in list(self._claude_sign_ins.items()):
-                if attempt.provider_id == provider_id:
-                    del self._claude_sign_ins[attempt_id]
-            self._persist()
-            if self._key_warning_state.pop(provider_id, None) is not None and self._events is not None:
-                try:
-                    self._events.key_warning_cleared(provider_id)
-                except Exception:  # pragma: no cover - reporting may not break removal
-                    log.debug("could not clear a key warning", exc_info=True)
-            log.info("removed provider %s", provider_id)
+        entry = self._entry(provider_id)
+        ref = entry.provider.api_key_ref
+        del self._entries[provider_id]
+        # Only delete keys minted by derate, not operator-owned references.
+        if ref and ref == minted_ref(provider_id):
+            self.secrets.delete(ref)
+        self.oauth.delete(provider_id)
+        self._persist()
+        if self._key_warning_state.pop(provider_id, None) is not None and self._events is not None:
+            try:
+                self._events.key_warning_cleared(provider_id)
+            except Exception:  # pragma: no cover - reporting may not break removal
+                log.debug("could not clear a key warning", exc_info=True)
+        log.info("removed provider %s", provider_id)
 
     def _apply_aliases(self, entry: _Entry) -> None:
         for model in entry.provider.models:
@@ -2050,8 +1788,6 @@ class ProviderService:
             return self.get(provider_id)
 
         client = client or self._client()
-        if entry.spec.sign_in == "claude":
-            return await self._refresh_claude_catalogue(entry, client)
         url = join_url(entry.provider.base_url, entry.spec.models_path)
         try:
             if entry.spec.sign_in:
@@ -2146,77 +1882,6 @@ class ProviderService:
         self._persist()
         log.info("provider %s refreshed: %d model(s)", provider_id, len(models))
         return self.get(provider_id)
-
-    async def _refresh_claude_catalogue(self, entry: _Entry, client: httpx.AsyncClient) -> Provider:
-        """Discover all pages atomically; a refused page never empties the cache."""
-        pid = entry.provider.provider_id
-        now = self._now()
-        try:
-            key = await self._access_token(entry, client=client)
-            cursor = None
-            seen_cursors: set[str] = set()
-            rows = []
-            refreshed = False
-            while True:
-                params = {"limit": "1000"}
-                if cursor is not None:
-                    params["after_id"] = cursor
-                response = await client.get(
-                    join_url(entry.spec.base_url, "models"), params=params,
-                    headers={**claude.oauth_headers(key), "Accept": "application/json"},
-                    timeout=DISCOVERY_TIMEOUT_S,
-                )
-                if response.status_code == 401 and not refreshed:
-                    refreshed = True
-                    key = await self._access_token(entry, force=True, client=client, rejected_token=key)
-                    continue
-                if response.status_code != 200:
-                    detail = self._error_message(response.status_code, response.content)
-                    if response.status_code in (401, 403):
-                        self._note_auth_failure(entry, now, response.status_code, detail)
-                    raise self._upstream_error(pid, response.status_code, f"Claude model list returned {response.status_code}: {detail}")
-                payload = _json_object(response.content)
-                data = payload.get("data")
-                if (
-                    not isinstance(data, list) or not isinstance(payload.get("has_more"), bool)
-                    or any(not isinstance(r, dict) or not isinstance(r.get("id"), str)
-                           or not r["id"].strip() for r in data)
-                ):
-                    raise self._upstream_error(pid, 502, "Claude model list has a malformed data/has_more envelope")
-                for row in data:
-                    row = dict(row)
-                    context = row.get("max_input_tokens")
-                    if (not isinstance(context, bool) and isinstance(context, (int, float))
-                            and math.isfinite(context) and context > 0):
-                        row["context_length"] = int(context)
-                    row["supports_streaming"] = True
-                    rows.append(row)
-                if not payload["has_more"]:
-                    break
-                following = payload.get("last_id")
-                if not isinstance(following, str) or not following or following in seen_cursors:
-                    raise self._upstream_error(pid, 502, "Claude model list has a missing or nonadvancing last_id cursor")
-                seen_cursors.add(following)
-                cursor = following
-            models = parse_models({"data": rows}, entry.spec, aliases=entry.runtime.aliases)
-        except (httpx.HTTPError, UpstreamError) as exc:
-            if self._entries.get(pid) is not entry:
-                raise UnknownProviderError(pid) from None
-            message = exc.message if isinstance(exc, UpstreamError) else f"could not reach Claude models: {type(exc).__name__}"
-            self._note_refresh_failure(entry, now, message)
-            self._persist()
-            return self.get(pid)
-        if self._entries.get(pid) is not entry:
-            raise UnknownProviderError(pid)
-        entry.provider.models = models
-        entry.capture_catalogue_prices()
-        entry.reindex()
-        entry.runtime.last_refreshed = now
-        if not entry.runtime.auth_rejected:
-            entry.runtime.healthy = True
-            entry.runtime.last_error = None
-        self._persist()
-        return self.get(pid)
 
     def _note_refresh_failure(self, entry: _Entry, now: float, message: str) -> None:
         """Keep the cached list. A refresh failure is not an inference failure.
@@ -2561,7 +2226,6 @@ class ProviderService:
         endpoint: str,
         content: bytes | None = None,
         content_type: str | None = None,
-        tool_names: dict[str, str] | None = None,
     ) -> tuple[_Entry, str, dict[str, str], dict | bytes]:
         """Every admission check, then the URL, headers and payload to send.
 
@@ -2601,19 +2265,6 @@ class ProviderService:
             raise ProviderNotAdmittingError(provider_id, budget_block)
         if entry.spec.chat_wire is ChatWire.RESPONSES:
             return self._prepare_responses(entry, upstream_id, body, endpoint)
-        if entry.spec.chat_wire is ChatWire.ANTHROPIC_MESSAGES:
-            if endpoint.strip("/") != "chat/completions" or content is not None:
-                raise AdapterUnsupportedError(f"provider {provider_id!r}: {_CLAUDE_ONLY}")
-            clean_body = {k: v for k, v in (body or {}).items() if k not in _CLIENT_ROUTING_FIELDS}
-            try:
-                translated, names = chat_to_messages(clean_body, upstream_id)
-            except ValueError as exc:
-                raise self._upstream_error(provider_id, 400, str(exc)) from None
-            if tool_names is not None:
-                tool_names.update(names)
-            headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
-            return (entry, join_url(entry.spec.base_url, "messages") + "?beta=true",
-                    headers, claude.subscription_request(translated))
         key = self.resolve_key(provider_id)
         headers = auth_headers(entry.spec, key)
         if content is not None:
@@ -2713,35 +2364,29 @@ class ProviderService:
         headers, so a provider's log names the same request the ``requests``
         row does -- never the client's own id (finding K10).
         """
-        tool_names: dict[str, str] = {}
         entry, url, headers, payload = await asyncio.to_thread(
             self._prepare, provider_id, upstream_id, body, stream, endpoint,
-            content, content_type, tool_names,
+            content, content_type,
         )
         if request_id:
             headers["X-Request-Id"] = request_id
         send = {"content": payload} if isinstance(payload, bytes) else {"json": payload}
         responses_wire = entry.spec.chat_wire is ChatWire.RESPONSES
-        messages_wire = entry.spec.chat_wire is ChatWire.ANTHROPIC_MESSAGES
-        adapted_wire = responses_wire or messages_wire
         client = self._client()
         timeout = httpx.Timeout(
             connect=CONNECT_TIMEOUT_S,
-            read=STREAM_READ_TIMEOUT_S if stream or adapted_wire else READ_TIMEOUT_S,
+            read=STREAM_READ_TIMEOUT_S if stream or responses_wire else READ_TIMEOUT_S,
             write=WRITE_TIMEOUT_S,
             pool=CONNECT_TIMEOUT_S,
         )
         runtime = entry.runtime
         runtime.outstanding[upstream_id] += 1
         sniffer = UsageSniffer(stream=stream, metered=entry.spec.meters_cost)
-        converter: ResponsesToChat | MessagesToChat | None = None
+        converter: ResponsesToChat | None = None
         try:
             if entry.spec.sign_in:
                 token = await self._access_token(entry)
-                if messages_wire:
-                    headers.update(claude.inference_headers(token))
-                else:
-                    headers["Authorization"] = "Bearer " + token
+                headers["Authorization"] = "Bearer " + token
             attempt = 0
             reauthorized = False
             while True:
@@ -2768,7 +2413,7 @@ class ProviderService:
                 status = response.status_code
                 retry_after = response.headers.get("retry-after")
 
-                if status == 401 and adapted_wire and not reauthorized:
+                if status == 401 and responses_wire and not reauthorized:
                     # The token can be revoked or rotated out from under its
                     # expiry time. One forced refresh, then the answer stands.
                     reauthorized = True
@@ -2777,13 +2422,6 @@ class ProviderService:
                     )
                     headers["Authorization"] = "Bearer " + token
                     continue
-                if messages_wire:
-                    error = _json_object(raw).get("error")
-                    code = error.get("type") if isinstance(error, dict) else None
-                    raw = self._upstream_error(
-                        provider_id, status, message,
-                        code=self.redactor.scrub(code) if isinstance(code, str) else None,
-                    ).body.encode()
                 if status == 429:
                     seconds = runtime.note_rate_limit(now, upstream_id, retry_after, message)
                     raise UpstreamError(
@@ -2811,12 +2449,7 @@ class ProviderService:
                     retry_after_s=parse_retry_after(retry_after, now),
                 )
 
-            if messages_wire:
-                converter = MessagesToChat(
-                    stream=stream, model=upstream_id, now=self._now(),
-                    tool_names=tool_names, scrub=self.redactor.scrub,
-                )
-            elif responses_wire:
+            if responses_wire:
                 converter = ResponsesToChat(stream=stream, model=upstream_id, now=self._now())
 
             # Whether anybody started reading the body, and how many SSE frames
@@ -2859,13 +2492,6 @@ class ProviderService:
                             sniffer.feed(frame)
                             progress["frames"] += frame.count(b"data:")
                             yield frame
-                    if isinstance(converter, MessagesToChat):
-                        final = converter.finish()
-                        note_failure()
-                        if final:
-                            sniffer.feed(final)
-                            progress["frames"] += final.count(b"data:")
-                            yield final
 
             if converter is None:
                 out_headers = self._safe_headers(response.headers, request_id)
@@ -2919,7 +2545,7 @@ class ProviderService:
 
     async def _drain_adapted_stream(
         self, entry: _Entry, upstream_id: str, response: httpx.Response,
-        converter: ResponsesToChat | MessagesToChat,
+        converter: ResponsesToChat,
     ) -> None:
         """Read a whole translated stream for a client that asked for one body.
 
@@ -2935,8 +2561,6 @@ class ProviderService:
             raise UpstreamError(
                 provider_id, 502, f"could not reach upstream: {type(exc).__name__}"
             ) from None
-        if isinstance(converter, MessagesToChat):
-            converter.finish()
         failure = converter.error
         if failure is None and not converter.finished:
             failure = (502, "", f"the {entry.spec.display_name} stream ended before the response completed")

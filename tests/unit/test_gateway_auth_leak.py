@@ -107,8 +107,6 @@ def test_a_raw_key_is_written_nowhere_and_listed_nowhere(isolated):
             if path == "/v1/audio/transcriptions":
                 kwargs["files"] = {"file": ("a.wav", b"RIFF0000", "audio/wav")}
                 kwargs["data"] = {"model": "local-m"}
-            elif path == "/v1/audio/voices":
-                kwargs["params"] = {"model": "local-m"}
             elif method == "POST":
                 kwargs["json"] = {
                     "model": "local-m",

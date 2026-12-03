@@ -47,9 +47,9 @@ Rules that keep it that way:
    regexes -- all three exist in this repo. A path segment spelled as a Python string
    (`/ "core" / "backend" /`) is a fourth, and a `../`-relative import or link from either
    side of the move is a fifth.
-7. **A module name another artifact runs is an interface, not a path.** The tts image runs
-   `python3 -m control_plane.runtimes.tts` and every image already built on a Spark answers
+7. **A module name another artifact runs is an interface, not a path.** The tts image ran
+   `python3 -m control_plane.runtimes.tts` and every image already built on a Spark answered
    to that name, so the regroup moved the source to `models/runtimes/` and left the image's
-   name alone (`docker/tts.Dockerfile` copies it back to the old place). Before moving
+   name alone (the runtime is removed since; issue #61 renames it on the way back). Before moving
    anything, grep for it in `docker/`, rendered command templates and `adopt.py` markers.
    The unit suite checks rendered text, not a container, so it cannot catch this.

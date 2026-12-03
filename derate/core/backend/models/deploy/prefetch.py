@@ -29,7 +29,7 @@ from collections import deque
 from pathlib import Path
 
 from backend.models.deploy.prefetch_worker import ERROR_PREFIX
-from backend.models.deploy.sparkrun import sparkrun_env
+from backend.models.deploy.sparkrun import HUB_DOWNLOAD_DEFAULTS, sparkrun_env
 from backend.cluster.registry import modelcache
 
 log = logging.getLogger(__name__)
@@ -189,6 +189,9 @@ class Prefetcher:
         for p in job["patterns"]:
             argv += ["--pattern", p]
         env = dict(self._env) if self._env is not None else sparkrun_env()
+        # An injected env is a test's or a caller's; the xet default still
+        # applies unless it says otherwise (sparkrun.py, HUB_DOWNLOAD_DEFAULTS).
+        env = {**HUB_DOWNLOAD_DEFAULTS, **env}
         # The worker imports backend, so it needs the source root (derate/core/) on its path.
         root = str(Path(__file__).resolve().parents[3])
         env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")

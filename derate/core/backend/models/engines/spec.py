@@ -73,15 +73,15 @@ class EngineSpec:
     #: matter and the mechanism does: `RUNTIME_CACHE_DIR` is the only writable
     #: path a launched container has, so anything that must outlive one launch
     #: is pointed there whether the runtime writes it (a compile cache) or only
-    #: reads it (the tts voice library).
+    #: reads it.
     #:
     #: Empty is still a decision rather than an omission: pointing an unread
     #: variable at a directory would suggest a saving that is not there.
     cache_env: tuple[tuple[str, str], ...] = ()
     #: Whether this runtime can split one model across ranks at all. False is
-    #: not "prefers not to": the tts server is a single process holding a
-    #: single checkpoint, and a plan with TP=2 against it would commit two
-    #: machines to a launch that starts one server and wastes the other. The
+    #: not "prefers not to": a single process holding a single checkpoint
+    #: handed a plan with TP=2 would commit two machines to a launch that
+    #: starts one server and wastes the other. The
     #: refusal is in `sharding_refusal` below so the launch path and the
     #: runtime itself cannot disagree about which degrees are legal.
     shards: bool = True

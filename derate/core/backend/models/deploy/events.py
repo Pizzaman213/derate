@@ -33,9 +33,11 @@ BACKEND_LOST = "backend_lost"
 FIT_MISS = "fit_miss"
 STOP_ESCALATED = "stop_escalated"
 RECONCILED = "reconciled"
-#: A container derate never recorded a launch for, adopted into the same
-#: state machine as anything reconcile() rehydrates. See
-#: DeploymentManager.adopt and deploy/autoadopt.py.
+#: A container derate never recorded a launch for, adopted into the state
+#: machine. Nothing emits it any more -- auto-adopt (deploy/autoadopt.py) and
+#: DeploymentManager.adopt were removed 2026-12-02 so a coordinator never
+#: claims a container somebody else launched -- but rows already in the
+#: journal carry it, so the name stays readable.
 ADOPTED = "adopted"
 #: The image reference a launch ran, resolved to its local image id once the
 #: launch pulled it. The gateway writes it into the audit chain (SC-05a): the

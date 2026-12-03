@@ -20,7 +20,7 @@ email it is signed in as.
 | File | Lines | What it owns |
 |---|---|---|
 | `ProvidersCard.tsx` | 552 | one row per provider: key state and source, spend, the served/published count, Set key / Sign in again |
-| `ProviderSignIn.tsx` | — | shared ChatGPT / unofficial Claude subscription start, paste and done controller/view |
+| `ProviderSignIn.tsx` | — | ChatGPT plan sign-in: start, paste and done controller/view |
 | `AddNodeCard.tsx` | 332 | where a node's join token comes from, and there is nowhere else to look |
 | `ProviderBackupPanel.tsx` | 213 | the alias map — which local name a provider's model answers to |
 | `keyfield.check.mjs` | 203 | the verifier that computes its expectations by running the server's own Python |
@@ -31,7 +31,7 @@ email it is signed in as.
 | `allowlist.check.mjs` | 138 | the verifier that proves only switched-on provider models reach a screen |
 | `KeyField.tsx` | 137 | the two-mode credential field, shared by the add form and the per-row editor |
 | `keyfield.ts` | 131 | the pure half: shape warnings, minted names, predicted ids, key-state prose |
-| `ScopeCards.tsx` | 101 | three read-only cards — planned, reversed, and never |
+| `ScopeCards.tsx` | 103 | three read-only cards — planned, reversed, and never (`scope.check.mjs`: no shipped feature listed as not built, no citation of a deleted doc) |
 | `InstanceCard.tsx` | — | pick a node and, optionally, a deployment on it; renders NodeInspector's own panels plus `NodeLogFiles` |
 | `ReliabilityCard.tsx` | 61 | one toggle, `auto_restart_crashed_deployments`, with its source |
 | `ClusterCard.tsx` | 42 | five read-only cluster facts, and two rows deliberately absent |
@@ -331,7 +331,7 @@ import.
 
 ## `ScopeCards.tsx`
 
-Three read-only cards: six rows under "Not built yet", five under "Scope
+Three read-only cards: four rows under "Not built yet", six under "Scope
 changed", four under "Deliberately out of scope". Nothing here is a setting,
 which is why the sub-tab holding them is called About and not Policy — the
 mutable card that used to lead this file is `ContainmentCard.tsx` now.

@@ -239,9 +239,10 @@ const row = (over) => ({
 console.log('\n--- support classification (from /api/models/quant-table) ---')
 // GGUF used to be marked unsupported here for being GGUF at all, with a
 // sentence citing the missing llama.cpp runtime. That stopped being true when
-// the `llamacpp` runtime landed -- exactly as the text-to-speech case below
-// stopped being true when `tts` did, and it is worth noticing that this file
-// has now recorded the same shape of change twice.
+// the `llamacpp` runtime landed. The text-to-speech case below went the other
+// way when the local `tts` runtime was removed (issue #61), and it is worth
+// noticing that this file has recorded the same shape of change in both
+// directions.
 //
 // Read off the live `/api/models/quant-table`, which is the point: nothing in
 // `support.ts` knows what a GGUF is any more, so this passes or fails on what
@@ -257,14 +258,13 @@ check(ggufPullable.status === 'ok' && ggufPullable.reason === null,
   'and a configured provider does not turn a servable scheme back into a refusal')
 check(S.classifySupport(row({ quantHint: 'gptq_int4' }), table).status === 'ok', 'a GPTQ-Int4 repo is not marked unsupported')
 check(S.classifySupport(row({ quantHint: 'bf16' }), table).status === 'ok', 'plain bf16 is not marked unsupported')
-// text-to-speech used to be marked here for being TTS at all. That stopped
-// being true when the `tts` runtime landed: the task IS served, on
-// /v1/audio/speech, so the dot has to come from whether this checkpoint's
-// architecture is one that runtime loads -- which is the support table's
-// question, not the pipeline tag's. A red dot on every TTS repository would
-// now be a refusal the cluster does not make.
+// text-to-speech is marked for its task again. It was servable while derate
+// shipped its own `tts` runtime; that runtime is removed (issue #61 tracks
+// bringing it back), so nothing here serves /v1/audio/speech and a TTS
+// repository without a dot would be a promise the cluster cannot keep.
 const tts = S.classifySupport(row({ pipelineTag: 'text-to-speech', quantHint: 'bf16' }), table)
-check(tts.status === 'ok', 'a text-to-speech model is no longer refused for being one: the tts runtime serves that task')
+check(tts.status === 'unsupported' && /text-to-speech/.test(tts.reason),
+  'a text-to-speech model is marked with its task named: no runtime here serves it')
 // A task nothing here serves still says so, and still names itself.
 const diffusion = S.classifySupport(row({ pipelineTag: 'text-to-image' }), table)
 check(diffusion.status === 'unsupported' && /text-to-image/.test(diffusion.reason), 'a task no runtime serves is marked with its task named')

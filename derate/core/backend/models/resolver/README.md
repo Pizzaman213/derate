@@ -102,7 +102,7 @@ most misleading answer this resolver can give about a quantization catalogue.
 
 `evaluate_runtime(runtime, architectures, dtype)` answers per runtime and
 `build_verdict` answers for all three at once. `RUNTIMES` holds `vllm`,
-`sglang` and `tts`; `contracts/derived.py` records it as a copy of
+`sglang` and `llamacpp`; `contracts/derived.py` records it as a copy of
 `deploy/flags.py::SUPPORTED_RUNTIMES`, so `tests/unit/test_single_source.py` fails if
 the two stop naming the same set.
 
@@ -125,12 +125,10 @@ capture handing FlashInfer's prefill `plan()` a tensor-shaped causal mask —
 'ffi.Tensor'`, on 4 consecutive launches of `google/diffusiongemma-26B-A4B-it`,
 2026-09-07.
 
-`TTS_ARCHITECTURES` is a claim about `derate/core/backend/models/runtimes/tts.py`, not about
-the world. That server calls exactly `processor(...)`, `generate() -> codes`
-and `decode_audio(codes)`, so a name belongs here once somebody has run that
-checkpoint through that server — never because the model card says TTS. It
-holds `ArkttsModel`, verified on a GB10 against
-`Audio8/Audio8-TTS-Preview-0.6b`.
+`TTS_ARCHITECTURES` went with the local `tts` runtime (issue #61 tracks
+bringing both back). `ArkttsModel` stays in `AUDIO_ARCHITECTURES` as `speech`:
+a fact about the checkpoint that keeps it off the chat route, while every
+runtime here refuses to load it.
 
 `AUDIO_ARCHITECTURES` decides the route rather than the loading. Loadable and
 answerable on `/v1/chat/completions` are separate claims, and keeping them
@@ -142,7 +140,8 @@ model off it is the louder failure.
 
 `_elsewhere` is why a refusal here is worth reading. "Not in vllm's list" is
 true and leaves the reader nowhere to go; this module is the only place that
-knows the tts runtime loads that same checkpoint on `/v1/audio/speech`, so it
+knows another runtime here loads that same checkpoint (Whisper on sglang is
+refused with "the vllm runtime loads it, on /v1/audio/transcriptions"), so it
 says so in the same sentence.
 
 ## `config_map.py`
@@ -663,7 +662,11 @@ take a repository path, and no runtime here claims to load llama.cpp's format.
   (never 1), tied word embeddings, 2 experts per token, a 4096 window.
 - **No docker, or the runtime image is not on this machine.** The probe returns
   `None`, the static tables answer, and `log.info` says which runtime kept its
-  static table. Nothing fails a startup or a resolve.
+  static table. Nothing fails a startup or a resolve. `runtime_probe.py` asks
+  again from the next verdict read once `REPROBE_AFTER_S` has passed, on its own
+  thread, so an image pulled by the first launch on a fresh node replaces the
+  table within ten minutes. The shape cache never stores a verdict (schema 9):
+  it is rebuilt on every read, so a sha-pinned entry cannot keep the table's.
 - **An unwritable or corrupt cache.** A miss. `put` swallows `OSError`, `get`
   swallows a bad JSON or a schema mismatch, and either way the model resolves
   again.

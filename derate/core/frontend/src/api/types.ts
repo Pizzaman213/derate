@@ -45,7 +45,6 @@ export type ProviderKind =
   | 'ollama'
   | 'custom'
   | 'chatgpt'
-  | 'claude_code'
 
 // ── GET /api/topology ────────────────────────────────────────────────────────
 
@@ -248,13 +247,14 @@ export interface ProviderKindSpec {
   sign_in: ProviderSignInFlow | null
 }
 
-export type ProviderSignInFlow = 'chatgpt' | 'claude'
+/** One flow since the Claude subscription sign-in was removed (2026-12-02). */
+export type ProviderSignInFlow = 'chatgpt'
 
 /** `POST /api/sign-in/{flow}`. No token or PKCE verifier reaches the browser. */
 export interface ProviderSignInStart {
   attempt_id: string
   authorize_url: string
-  /** ChatGPT uses the coordinator's loopback; Claude uses its hosted callback. */
+  /** The coordinator's loopback, which can finish the attempt without a paste. */
   redirect_uri: string
   /** Unix seconds after which `complete` answers `sign_in_attempt_unknown`. */
   expires_at: number
@@ -1727,12 +1727,11 @@ export interface ServedModel {
 
 /** The containers `POST /v1/audio/speech` will encode into.
  *
- *  libsndfile's list, which is the tts runtime's whole encoder
- *  (`derate/core/backend/models/runtimes/tts.py::FORMATS`). `aac` is deliberately absent
- *  rather than offered and refused: libsndfile cannot write it, and a client
- *  that asked for AAC and got MP3 under `Content-Type: audio/aac` fails
- *  somewhere much further away than here. A provider that accepts `aac` will
- *  say so in its own words if somebody sends one by hand. */
+ *  libsndfile's list, which was the whole encoder of derate's own local `tts`
+ *  runtime (removed; issue #61 tracks bringing it back), and a subset of what
+ *  OpenAI-shaped providers accept. `aac` is deliberately absent rather than
+ *  offered and refused: libsndfile cannot write it. A provider that accepts
+ *  `aac` will say so in its own words if somebody sends one by hand. */
 export type SpeechFormat = 'mp3' | 'wav' | 'flac' | 'opus' | 'pcm'
 
 export const SPEECH_FORMATS: readonly SpeechFormat[] = [
@@ -1745,12 +1744,8 @@ export const SPEECH_FORMATS: readonly SpeechFormat[] = [
 
 /** One `POST /v1/audio/speech`.
  *
- *  `voice` absent is a real request and the default one: the model speaks in
- *  its own voice. A named voice is a reference clip plus that clip's exact
- *  transcript, installed on the node, and an unknown name is refused with the
- *  list of what is there -- which is why `voices()` exists rather than a free
- *  text field. There is no `speed` and no `stream`: the server refuses the
- *  first (a resample moves the pitch) and has never had the second. */
+ *  `voice` absent is a real request and the one the Chat composer sends: the
+ *  model speaks in its own voice. There is no `speed` and no `stream`. */
 export interface SpeechRequest {
   model: string
   input: string
@@ -1772,17 +1767,6 @@ export interface SpeechResult {
   sampleRate: number | null
   /** The trace id the gateway minted, the same one the chat readout shows. */
   requestId: string | null
-}
-
-/** `GET /v1/audio/voices?model=`.
- *
- *  `skipped` is the server naming clips it declined and why -- a `.wav` with
- *  no `.txt` transcript beside it, or one over the reference limit. It is
- *  rendered verbatim, because it is the only thing that tells somebody how to
- *  make the voice they installed actually appear. */
-export interface VoiceLibrary {
-  voices: string[]
-  skipped: string[]
 }
 
 /** One `POST /v1/audio/transcriptions`. Audio file in, text out.

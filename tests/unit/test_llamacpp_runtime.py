@@ -1,6 +1,6 @@
 """The CPU runtime: what reaches llama-server, and what comes back.
 
-Sibling to `test_tts_runtime.py`, and here for the same reason that file gives:
+Here for the same reason the removed `test_tts_runtime.py` gave (issue #61):
 a runtime is a set of seams between this control plane and somebody else's
 program, every seam is a string, and nothing type-checks a string. What is
 different about this one is that the program on the other side runs on a
@@ -98,9 +98,9 @@ def test_the_runtime_is_registered_under_one_name():
 
 
 def test_it_names_a_sparkrun_plugin_that_exists_rather_than_borrowing_one():
-    """`tts` sets `sparkrun_runtime="vllm"` because sparkrun has no plugin for
-    it and we cannot add one to somebody else's binary. This one does not have
-    to: sparkrun ships `runtimes/llama_cpp.py` with `runtime_name =
+    """The removed `tts` runtime set `sparkrun_runtime="vllm"` because sparkrun
+    has no plugin for it and we cannot add one to somebody else's binary. This
+    one does not have to: sparkrun ships `runtimes/llama_cpp.py` with `runtime_name =
     "llama-cpp"`, which renders the recipe's own `command:` verbatim and
     additionally resolves the GGUF into the container cache before exec.
 

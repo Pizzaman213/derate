@@ -20,6 +20,8 @@ from backend.contracts import DeviceClass, NodeProfile
 from backend.cluster.registry.agent import NodeAgent, create_agent_app
 
 GIB = 1024**3
+TOKEN = "agent-token-for-spark-01"
+AUTH = {"X-Derate-Token": TOKEN}
 
 
 def profile(node_id="spark-01"):
@@ -47,8 +49,8 @@ def test_the_agent_route_serves_a_tail_of_the_named_file(tmp_path, monkeypatch):
     monkeypatch.setenv("DERATE_LOG_DIR", str(tmp_path))
     (tmp_path / logfiles.NODE_LOG).write_text("a\nb\nc\n", encoding="utf-8")
 
-    client = TestClient(create_agent_app(NodeAgent(profile())))
-    body = client.get("/agent/logs", params={"which": "node"}).json()
+    client = TestClient(create_agent_app(NodeAgent(profile(), token=TOKEN)))
+    body = client.get("/agent/logs", params={"which": "node"}, headers=AUTH).json()
 
     assert body["available"] is True
     assert body["lines"] == ["a", "b", "c"]
@@ -59,8 +61,8 @@ def test_the_agent_route_serves_a_tail_of_the_named_file(tmp_path, monkeypatch):
 def test_the_agent_route_reports_a_file_that_does_not_exist_yet(tmp_path, monkeypatch):
     monkeypatch.setenv("DERATE_LOG_DIR", str(tmp_path))
 
-    client = TestClient(create_agent_app(NodeAgent(profile())))
-    body = client.get("/agent/logs", params={"which": "proxy"}).json()
+    client = TestClient(create_agent_app(NodeAgent(profile(), token=TOKEN)))
+    body = client.get("/agent/logs", params={"which": "proxy"}, headers=AUTH).json()
 
     assert body["available"] is False
     assert body["lines"] == []
@@ -69,9 +71,21 @@ def test_the_agent_route_reports_a_file_that_does_not_exist_yet(tmp_path, monkey
 def test_the_agent_route_422s_a_which_it_does_not_recognise(tmp_path, monkeypatch):
     monkeypatch.setenv("DERATE_LOG_DIR", str(tmp_path))
 
-    client = TestClient(create_agent_app(NodeAgent(profile())))
-    res = client.get("/agent/logs", params={"which": "bogus"})
+    client = TestClient(create_agent_app(NodeAgent(profile(), token=TOKEN)))
+    res = client.get("/agent/logs", params={"which": "bogus"}, headers=AUTH)
     assert res.status_code == 422
+
+
+def test_the_agent_route_needs_this_nodes_agent_token(tmp_path, monkeypatch):
+    """The log file is this node's whole operating record; the redactor only
+    scrubs the shapes it knows. Nobody on the LAN but the coordinator reads it."""
+    monkeypatch.setenv("DERATE_LOG_DIR", str(tmp_path))
+    (tmp_path / logfiles.NODE_LOG).write_text("a\n", encoding="utf-8")
+    client = TestClient(create_agent_app(NodeAgent(profile(), token=TOKEN)))
+    assert client.get("/agent/logs").status_code == 403
+    assert client.get("/agent/logs", headers={"X-Derate-Token": "wrong"}).status_code == 403
+    tokenless = TestClient(create_agent_app(NodeAgent(profile())))
+    assert tokenless.get("/agent/logs", headers=AUTH).status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -86,6 +100,7 @@ class FakeAgent:
         self.lines = lines
         self.status = status
         self.requested = []
+        self.tokens = []
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -94,6 +109,7 @@ class FakeAgent:
 
             def do_GET(self):
                 outer.requested.append(self.path)
+                outer.tokens.append(self.headers.get("X-Derate-Token"))
                 if self.path.startswith("/agent/logs"):
                     raw = json.dumps(
                         {
@@ -137,6 +153,9 @@ def _gateway(agent_url):
         def agent_url(self, node_id):
             return agent_url if node_id == "spark-01" else None
 
+        def agent_token(self, node_id):
+            return TOKEN if node_id == "spark-01" else None
+
     return create_app(build_deps(registry=Reg(), deployments=FakeDeployments([])))
 
 
@@ -148,6 +167,8 @@ def test_route_passes_which_and_tail_through_to_the_agent():
     assert res.json()["lines"] == ["a", "b", "c"]
     assert "which=proxy" in agent.requested[0]
     assert "tail=10" in agent.requested[0]
+    # The agent gates /agent/logs; the coordinator presents that node's token.
+    assert agent.tokens == [TOKEN]
 
 
 def test_a_node_with_no_agent_url_is_a_404_not_an_empty_log():

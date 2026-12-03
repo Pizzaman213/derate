@@ -577,7 +577,7 @@ fi
 if command -v cosign >/dev/null 2>&1; then
     info "verifying the signature on $IMAGE"
     cosign verify "$IMAGE" \
-        --certificate-identity-regexp 'https://github.com/Pizzaman213/derate/' \
+        --certificate-identity-regexp '^https://github\.com/Pizzaman213/derate/\.github/workflows/publish-image\.yml@refs/(heads/(main|dev)|tags/v.*)$' \
         --certificate-oidc-issuer https://token.actions.githubusercontent.com \
         >/dev/null || die "$IMAGE is not signed by derate's publish workflow. Not running it."
 else

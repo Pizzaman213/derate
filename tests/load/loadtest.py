@@ -443,8 +443,8 @@ def synth_wav(seconds: float, rate: int, nonce: str) -> bytes:
     this file is: it imports nothing from backend and nothing from PyPI
     but httpx, and a load harness that needs libsndfile installed before it
     can measure a transcription server is one nobody runs. The header layout
-    is the same one tests/unit/test_tts_runtime.py::wav writes; restated, not
-    imported, on the same rule as ENDPOINT_FOR_MODALITY.
+    is the same one the removed tests/unit/test_tts_runtime.py::wav wrote;
+    restated, not imported, on the same rule as ENDPOINT_FOR_MODALITY.
 
     The samples are not silence -- the nonce is expanded into them -- but it
     is the *run* that gets a nonce, not the request. That is the one place

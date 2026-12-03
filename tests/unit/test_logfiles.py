@@ -181,6 +181,52 @@ class TestNothingLeaks:
         assert "after: ***" in wide
         assert wide.count(opaque) == 1  # the "before" line, and only it
 
+    def test_a_secret_in_a_traceback_is_scrubbed_from_the_file(self, tmp_path):
+        """``log.exception`` carries the exception in exc_info, not the message:
+        an httpx error prints the URL, a KeyError the key. The filter used to
+        scrub only getMessage(), so the traceback reached the file verbatim."""
+        opaque = "cluster-token-without-a-vendor-prefix-55aa"
+        enrollment = "ej_0a1b2c3d_" + "Z" * 32
+        redactor = Redactor()
+        redactor.remember(opaque)
+        logfiles.install(directory=tmp_path, level="DEBUG", redactor=redactor)
+        try:
+            raise RuntimeError(f"join refused for {opaque} via {enrollment} and {REAL_KEY}")
+        except RuntimeError:
+            logging.getLogger("gateway.proxy").exception("join failed")
+        try:
+            raise KeyError(opaque)
+        except KeyError:
+            logging.getLogger("backend.node").error("lookup", exc_info=True, stack_info=True)
+        for name in (logfiles.NODE_LOG, logfiles.PROXY_LOG):
+            body = _read(tmp_path, name)
+            assert "Traceback" in body
+            assert opaque not in body and enrollment not in body and REAL_KEY not in body
+        assert "RuntimeError: join refused for *** via *** and ***" in _read(
+            tmp_path, logfiles.NODE_LOG
+        )
+
+    def test_the_filter_leaves_exc_info_for_handlers_that_render_it_themselves(self):
+        """The telemetry journal handler formats exc_info itself and scrubs it
+        with its own redactor; a filter on another handler must not strip it."""
+        from backend.core.redaction import SecretRedactingFilter
+
+        opaque = "agent-token-opaque-value-1234567890"
+        redactor = Redactor()
+        redactor.remember(opaque)
+        try:
+            raise ValueError(opaque)
+        except ValueError:
+            import sys
+
+            record = logging.LogRecord(
+                "x", logging.ERROR, __file__, 1, "failed", (), sys.exc_info()
+            )
+        assert SecretRedactingFilter(redactor).filter(record) is True
+        assert record.exc_info is not None
+        assert opaque not in record.exc_text and "ValueError: ***" in record.exc_text
+        assert opaque not in logging.Formatter().format(record)
+
     def test_adopting_does_not_stack_filters(self, tmp_path):
         logfiles.install(directory=tmp_path, level="DEBUG")
         for _ in range(3):

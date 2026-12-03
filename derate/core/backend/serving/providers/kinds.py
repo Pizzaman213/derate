@@ -28,14 +28,15 @@ class PricingUnit(str, Enum):
 class ChatWire(str, Enum):
     """What the upstream's chat endpoint speaks.
 
-    Clients always send Chat Completions to derate. Adapted kinds translate
-    to Responses (``responses_adapter.py``) or native Messages
-    (``anthropic_adapter.py``), then translate the stream back.
+    Clients always send Chat Completions to derate. An adapted kind
+    translates to Responses (``adapters/responses.py``) and translates the
+    stream back. ``adapters/anthropic.py`` translates to native Messages too,
+    but no kind in this build speaks that wire: the one that did, the
+    unofficial Claude subscription sign-in, was removed.
     """
 
     CHAT_COMPLETIONS = "chat_completions"
     RESPONSES = "responses"
-    ANTHROPIC_MESSAGES = "anthropic_messages"
 
 
 @dataclass(frozen=True)
@@ -133,7 +134,7 @@ _SPECS: dict[ProviderKind, KindSpec] = {
         forwardable=False,
         unsupported_reason=(
             "the Anthropic Messages API is not OpenAI-compatible and this build "
-            "has no adapter for it; add Anthropic models through an OpenRouter "
+            "does not forward to it; add Anthropic models through an OpenRouter "
             "provider instead"
         ),
     ),
@@ -204,17 +205,6 @@ _SPECS: dict[ProviderKind, KindSpec] = {
         supports_stream_usage=False,
         chat_wire=ChatWire.RESPONSES,
         sign_in="chatgpt",
-    ),
-    ProviderKind.CLAUDE_CODE: KindSpec(
-        kind=ProviderKind.CLAUDE_CODE,
-        display_name="Anthropic plan (unofficial)",
-        base_url="https://api.anthropic.com/v1",
-        models_path="models",
-        auth=AuthStyle.BEARER,
-        pricing=PricingUnit.NONE,
-        supports_stream_usage=False,
-        chat_wire=ChatWire.ANTHROPIC_MESSAGES,
-        sign_in="claude",
     ),
 }
 

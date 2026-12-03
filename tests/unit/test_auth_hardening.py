@@ -262,3 +262,21 @@ def test_an_unopenable_store_does_not_name_its_path(tmp_path, monkeypatch):
         assert r.status_code == 503, path
         assert r.json()["error"]["message"] == "The authentication store is unavailable."
         assert "secret-data-dir" not in r.text
+
+
+@pytest.mark.parametrize(
+    ("host", "origin", "warned"),
+    [
+        ("0.0.0.0", "", True),  # the default bind, no TLS in front
+        ("192.168.1.20", "http://spark.lan:8088", True),
+        ("0.0.0.0", "https://derate.example", False),  # a TLS terminator says so
+        ("127.0.0.1", "", False),
+        ("::1", "", False),
+        ("localhost", "", False),
+    ],
+)
+def test_startup_warns_when_the_session_cookie_will_cross_the_network_in_clear(host, origin, warned):
+    said = auth_api.plain_http_warning(host, origin)
+    assert (said is not None) is warned
+    if warned:
+        assert host in said and "Secure" in said and "DERATE_PUBLIC_ORIGIN" in said
