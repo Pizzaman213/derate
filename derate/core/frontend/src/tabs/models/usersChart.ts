@@ -40,6 +40,13 @@ export const ctxLabel = (n: number) => {
   return n % size === 0 ? `${n / size}${unit}` : `${(n / size).toFixed(1)}${unit}`
 }
 
+/** What the screen says where a tok/s figure would be, when the server sent
+ *  none. The server's tok/s is null exactly when the plan's bandwidth is 0
+ *  (fit/calculator.py: `if bandwidth > 0 else None`), and the plan takes the
+ *  slowest node's, so one card the probe could not read nulls every rate.
+ *  One constant for the Verdict card and the users chart, so they agree. */
+export const NO_TPS_ESTIMATE = 'No tok/s estimate: a node in this plan has no known memory bandwidth.'
+
 /** The one sentence under the chart, from the response's numbers only.
  *  `ceiling_tps_each` is null when the node's bandwidth is unknown, and then
  *  the sentence says so instead of quoting a rate it does not have. */
@@ -51,7 +58,7 @@ export function ceilingSentence(resp: ConcurrencyResponse, label: string, seqs: 
   const fits = `At ${ctxLabel(s.context)}, ${label} fits ${s.wall_users} users before the KV cache is full. `
   const each = at.ceiling_tps_each
   if (each == null) {
-    return fits + "No tok/s estimate: this node's memory bandwidth is not known."
+    return fits + NO_TPS_ESTIMATE
   }
   return fits + `Up to ${each < 10 ? each.toFixed(1) : each.toFixed(0)} tok/s each at your ${seqs} sequences, by bandwidth.`
 }

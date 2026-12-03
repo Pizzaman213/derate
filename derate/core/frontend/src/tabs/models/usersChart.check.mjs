@@ -59,10 +59,13 @@ const noBw = { ...resp, bandwidth_gbps: 0, series: [{ context: 8192, wall_users:
 let unknownSaid = null
 try { unknownSaid = M.ceilingSentence(noBw, 'BF16', 1) } catch (e) { unknownSaid = `threw ${e}` }
 check(
-  unknownSaid === "At 8k, BF16 fits 12 users before the KV cache is full. No tok/s estimate: this node's memory bandwidth is not known.",
+  unknownSaid === `At 8k, BF16 fits 12 users before the KV cache is full. ${M.NO_TPS_ESTIMATE}`,
   `an unknown bandwidth says so instead of throwing (got ${unknownSaid})`,
 )
 check(M.toChartRows(noBw, ['BF16'], null).rows.every((r) => r.y === null), 'an unknown ceiling stays null in the rows, never 0')
+// The Verdict card shows the same constant where its Decode line would be;
+// it names the cause, so it must not drift into a bare "unavailable".
+check(/memory bandwidth/.test(M.NO_TPS_ESTIMATE) && !/\d/.test(M.NO_TPS_ESTIMATE), 'the no-estimate sentence names the cause and quotes no number')
 
 const ttftResp = {
   ...resp,

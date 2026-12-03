@@ -14,6 +14,7 @@ import { TERMINAL } from './rows'
 import type { ModelSession } from './useModelSession'
 import { degreeText } from './ladder'
 import { gib, planWord } from './verdictView'
+import { NO_TPS_ESTIMATE } from './usersChart'
 
 /** One decimal below ten, none above: "4.2" and "41", never "41.3". */
 function rate(n: number): string {
@@ -211,7 +212,7 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
       ? `Decode ${rate(full)}–${rate(empty)} tok/s per sequence`
       : full != null || empty != null
         ? `Decode ${rate((full ?? empty)!)} tok/s per sequence`
-        : null
+        : NO_TPS_ESTIMATE
   const specFloor = shown?.speculative_decode_tps_floor ?? null
   const specCeiling = shown?.speculative_decode_tps_ceiling ?? null
   const measured = result?.measured_decode ?? null
