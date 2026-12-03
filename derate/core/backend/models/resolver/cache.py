@@ -69,7 +69,13 @@ from .types import (
 #: rank, which is exactly the over-count the field was added to end. Unlike
 #: the three above this one errs toward refusing rather than inviting, but a
 #: cached MoE checkpoint would still be told it needs nodes it does not.
-SCHEMA_VERSION = 7
+#:
+#: 8 changes no field and every number on one family. An entry written by 7
+#: holds `RadixArk/Qwen3.8-Flash-Next-NVFP4` at 67.2 GB and 2.3B active --
+#: half its weights uncounted and its 51B n-gram table missing -- and would be
+#: served for a day after the fix that corrects both. A cached under-charge is
+#: the one stale value that can OOM a launch, so it is invalidated, not aged.
+SCHEMA_VERSION = 8
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 

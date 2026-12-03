@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field as dataclass_field
 from typing import Any
 from urllib.parse import quote
@@ -77,16 +78,9 @@ class ModelInfo:
         Repos carry duplicate copies of the same weights: GPT-OSS ships an
         ``original/`` tree, Mistral ships ``consolidated.safetensors`` beside
         the sharded files. Counting either doubles the weight footprint, so
-        only root-level files following the ``model*.safetensors`` convention
-        count, with everything in the root as the fallback.
+        see :func:`loaded_shards` for which files count.
         """
-        root = {
-            name: size
-            for name, size in self.file_sizes.items()
-            if name.endswith(".safetensors") and "/" not in name
-        }
-        canonical = {n: s for n, s in root.items() if n.startswith("model")}
-        total = sum((canonical or root).values())
+        total = sum(self.file_sizes[name] for name in loaded_shards(self.file_sizes))
         return total or None
 
     def gguf_files(self) -> list[str]:
@@ -104,6 +98,40 @@ class ModelInfo:
             summed = sum(v for v in params.values() if isinstance(v, int))
             return summed or None
         return None
+
+
+def loaded_shards(names: Iterable[str]) -> list[str]:
+    """The ``.safetensors`` files a runtime loads, sorted, judged by name alone.
+
+    The fallback for when the repo's ``model.safetensors.index.json`` cannot be
+    read; the resolver prefers that index, which names every file a runtime
+    opens. Root level only: a subdirectory is a second copy (GPT-OSS's
+    ``original/``). Beside a ``model*`` set, another root file counts only when
+    it is itself a numbered shard series: RadixArk's
+    ``layer-00000-experts-0000-0127.safetensors`` is (202 files, 68 GB of
+    routed experts the old ``model*``-only rule dropped), while
+    ``gemma-2-2b-it.safetensors`` (a whole duplicate) and
+    ``adapter_model.safetensors`` are not. ``consolidated*`` is Mistral's
+    duplicate and counts only when it is all there is.
+    """
+    root = sorted(
+        name for name in names if name.endswith(".safetensors") and "/" not in name
+    )
+    canonical = [n for n in root if n.startswith("model")]
+    if canonical:
+        series = [
+            n for n in root
+            if not n.startswith(("model", "consolidated")) and _SHARD_SERIES.search(n)
+        ]
+        return sorted(canonical + series)
+    sharded = [n for n in root if not n.startswith("consolidated")]
+    return sharded or root
+
+
+#: A run of four or more digits: the numbering of a shard series
+#: (``-00001-of-00004``, ``layer-00012-experts-0128-0255``), which a model's
+#: own name (``gemma-2-2b-it``, ``Llama-3.1-8B``) never has.
+_SHARD_SERIES = re.compile(r"\d{4,}")
 
 
 def hub_stats_from(data: dict[str, Any]) -> dict[str, Any]:

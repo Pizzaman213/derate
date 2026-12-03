@@ -39,8 +39,10 @@ from .hf import (
     ModelInfo,
     count_safetensors_params,
     is_hub_id,
+    loaded_shards,
     safetensors_header,
 )
+from . import weight_index
 from .params import ParamBreakdown, analytic_breakdown, reconcile
 from .types import (
     QuantVariant,
@@ -352,6 +354,9 @@ class ModelResolver:
             ) from exc
         warnings.extend(mapped.warnings)
 
+        weight_map = weight_index.read_weight_map(self.client, info, revision)
+        warnings.extend(weight_index.drop_absent_mtp(mapped, weight_map))
+
         remote_code = _remote_code_sources(config, info, files)
         if remote_code:
             warnings.append(
@@ -380,7 +385,7 @@ class ModelResolver:
         warnings.extend(accounting.warnings)
 
         if weight_bytes is None and info is not None:
-            weight_bytes = _shard_bytes(info)
+            weight_bytes = weight_index.indexed_bytes(info, weight_map) or _shard_bytes(info)
         if weight_bytes and breakdown.mtp and accounting.total_params:
             # The shards on disk include the MTP module we just excluded from
             # the parameter count. Charge bytes for what a runtime loads.
@@ -1075,13 +1080,7 @@ class ModelResolver:
             # set of files, so the count travels with it. Without this a row
             # reports 123.6 GiB beside a shard count of 1 and the two disagree
             # about what is being described.
-            shards = sorted(
-                name
-                for name in info.file_sizes
-                if name.endswith(".safetensors") and "/" not in name
-            )
-            canonical = [n for n in shards if n.startswith("model")]
-            shards = canonical or shards
+            shards = loaded_shards(info.file_sizes)
             variants[index] = dataclasses.replace(
                 variants[index],
                 file_bytes=total,
@@ -1257,7 +1256,7 @@ def _count_local_shards(path: Path) -> tuple[int | None, int | None]:
     layer and hidden size is a formula, and formulas are what this component
     exists to replace.
     """
-    shards = sorted(path.glob("*.safetensors"))
+    shards = [path / name for name in loaded_shards(p.name for p in path.glob("*.safetensors"))]
     if not shards:
         return None, None
     params = 0

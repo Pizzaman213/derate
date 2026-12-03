@@ -36,6 +36,9 @@ class ParamBreakdown:
     mtp: int = 0
     #: Vision tower. Replicated on every node when sharding, never split.
     vision: int = 0
+    #: A hashed n-gram embedding table (Qwen3.8). Loaded, so in ``total``; a
+    #: lookup, so out of the active split, exactly like ``embedding``.
+    ngram_embedding: int = 0
 
     @property
     def total(self) -> int:
@@ -50,6 +53,7 @@ class ParamBreakdown:
             + self.router
             + self.norms
             + self.vision
+            + self.ngram_embedding
         )
 
     @property
@@ -96,6 +100,25 @@ def attention_params_per_layer(m: Mapped) -> int:
     if m.attention_bias:
         total += heads * head_dim + 2 * m.num_kv_heads * head_dim + hidden
     return total
+
+
+def linear_attention_params_per_layer(m: Mapped) -> int:
+    """Projection weights for one Gated DeltaNet block.
+
+    Qwen3-Next's layout: one fused input projection for q, k, v and the
+    output gate z, a small one for the beta and decay gates, a depthwise
+    convolution over q/k/v, and the output projection. Checked against
+    `nvidia/Qwen3.8-Flash-Next-NVFP4`'s headers, where 36 such layers hold
+    2,087M parameters; this gives 2,085M.
+    """
+    hidden = m.hidden_size
+    qk = 2 * m.linear_num_key_heads * m.linear_key_head_dim
+    v = m.linear_num_value_heads * m.linear_value_head_dim
+    in_proj = hidden * (qk + 2 * v) + hidden * 2 * m.linear_num_value_heads
+    conv = (qk + v) * m.linear_conv_kernel_dim
+    out = v * hidden
+    per_head = 2 * m.linear_num_value_heads + m.linear_value_head_dim  # A, dt, norm
+    return in_proj + conv + out + per_head
 
 
 def _mlp_params(hidden: int, intermediate: int, gated: bool) -> int:
@@ -172,7 +195,11 @@ def analytic_breakdown(m: Mapped, vision_cfg: dict[str, Any] | None = None) -> P
     else:
         b.embedding = m.vocab_size * hidden
         b.lm_head = 0 if m.tie_word_embeddings else m.vocab_size * hidden
-    b.attention = layers * attention_params_per_layer(m)
+    linear = min(m.linear_attention_layers, layers)
+    b.attention = (layers - linear) * attention_params_per_layer(m)
+    if linear:
+        b.attention += linear * linear_attention_params_per_layer(m)
+    b.ngram_embedding = m.ngram_embedding_params
     b.norms = layers * 2 * hidden + hidden
 
     moe_layers = set(m.moe_layer_indices) if m.is_moe else set()
@@ -205,8 +232,9 @@ def analytic_breakdown(m: Mapped, vision_cfg: dict[str, Any] | None = None) -> P
             + per_layer_mlp
             + (hidden * m.num_experts if m.is_moe else 0)
             + 2 * hidden * hidden  # eh_proj
-            + 2 * m.vocab_size * hidden  # its own embedding and head
         )
+        if m.mtp_dedicated_embeddings:
+            one += 2 * m.vocab_size * hidden  # its own embedding and head
         b.mtp = m.num_nextn_predict_layers * one
 
     b.vision = vision_tower_params(vision_cfg, hidden)
@@ -289,8 +317,10 @@ def reconcile(
             fraction = m.num_experts_per_token / m.num_experts
             # Read per token: everything except the experts the router skipped.
             # The input embedding is a lookup of one row, not a matrix read, so
-            # it does not stream; the output head does and stays counted.
-            active = total - breakdown.embedding - int(routed * (1.0 - fraction))
+            # it does not stream; the output head does and stays counted. An
+            # n-gram table is the same kind of lookup.
+            lookups = breakdown.embedding + breakdown.ngram_embedding
+            active = total - lookups - int(routed * (1.0 - fraction))
             active = max(active, int(total * 0.01))
 
     return ParamAccounting(
