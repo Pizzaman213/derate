@@ -1,5 +1,8 @@
 {
   "budget": {
+    "tests/unit/test_deploy.py": {"max": 6034, "reason": "the image-binaries test also pins rsync and netcat-openbsd, with why: sparkrun runs its weight sync and its master-port probe (`nc -z localhost 25000`) locally when the head is the coordinator's own machine (+5)"},
+    "derate/core/backend/cluster/registry/telemetry.py": {"max": 1069, "reason": "per-node OOM floor: TelemetrySample.oom_floor_bytes (+1), filled by both sample builders from oomfloor.floor_bytes (+2), its import (+1), and allocatable_bytes keeping back config.host_reserve_for(reserve, floor) instead of the flat reserve (+2). The reading itself lives in the new oomfloor.py"},
+    "derate/core/backend/cluster/registry/registry.py": {"max": 1790, "reason": "per-node OOM floor: read oom_floor_bytes off the agent payload (+1), import host_reserve_for (+1), and memory_report's host_reserve made this node's effective reserve so capacity_api's host headroom equals the gate's, plus the oom_floor field and why (+5)"},
     "tests/unit/test_gateway.py": {
       "max": 7544,
       "reason": "CI-flake fix for test_memory_pressure_never_kills_in_flight_work (wait for the held request, try/finally): record 7536 + 8 lines of this change"

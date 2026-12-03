@@ -3246,7 +3246,12 @@ def test_the_image_installs_the_binaries_sparkrun_shells_out_to():
     """
     directives = _uncommented((REPO / "Dockerfile").read_text())
     installed = {line.strip().rstrip("\\").strip() for line in directives.splitlines()}
-    for package in ("git", "openssh-client", "iproute2", "curl", "ca-certificates"):
+    # rsync and nc: on a cluster launch whose head is this machine sparkrun
+    # runs its weight sync and its master-port probe (`nc -z localhost 25000`)
+    # locally. Without nc the launch failed "Head node failed to become ready"
+    # with vLLM listening on the port (d-22aba66e, 2026-12-02).
+    for package in ("git", "openssh-client", "iproute2", "curl", "ca-certificates",
+                    "rsync", "netcat-openbsd"):
         assert package in installed, package
 
     # The docker CLI is the other one sparkrun execs, and it is NOT apt's

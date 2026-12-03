@@ -80,6 +80,14 @@ FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb
 # curl: the container healthcheck, and sparkrun's own model_sync.sh and
 #       nv_monitor_wrapper.sh, which it runs locally rather than over SSH when
 #       the target host is this one.
+# rsync, netcat-openbsd: the same local-instead-of-SSH rule, on a multi-node
+#       launch whose head is this machine. sparkrun distributes weights with
+#       rsync, and waits for the head's torch-distributed master port with
+#       `nc -z localhost 25000` -- run HERE, not on the host, so without `nc`
+#       the wait fails for 120 s while vLLM is listening on 25000, and the
+#       launch reports "Head node failed to become ready". Found on a
+#       containerized coordinator; a coordinator run from a checkout uses the
+#       host's own binaries and never sees either gap.
 #
 # `apt-get upgrade` first: the base image is rebuilt on its own schedule, and
 # a Debian security fix published since then (zlib1g, apt) otherwise waits for
@@ -104,6 +112,8 @@ RUN : "apt refresh ${APT_REFRESH}" \
       git \
       iproute2 \
       curl \
+      rsync \
+      netcat-openbsd \
       ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && python -m pip uninstall -y pip

@@ -35,6 +35,7 @@ from .config import (
     ROLE_COORDINATOR,
     RegistryConfig,
     TELEMETRY_INTERVAL_S,
+    host_reserve_for,
 )
 from .enrollment import (
     DEFAULT_TTL_S,
@@ -1512,6 +1513,7 @@ class Registry:
                 swap_out_bps=_opt_float(payload.get("swap_out_bps")),
                 major_faults_per_s=_opt_float(payload.get("major_faults_per_s")),
                 memory_pressure_pct=_opt_float(payload.get("memory_pressure_pct")),
+                oom_floor_bytes=_opt_int(payload.get("oom_floor_bytes")),
             ),
         )
 
@@ -1599,7 +1601,12 @@ class Registry:
             "gpu_used": sample.gpu_memory_used if sample else 0,
             "host_used": sample.host_memory_used if sample else 0,
             "host_available": sample.host_memory_available if sample else 0,
-            "host_reserve": self.config.host_memory_reserve,
+            # The reserve THIS node's budget keeps back (its OOM-kill line plus
+            # MIN_HEADROOM when that is larger), so a screen subtracting it
+            # from host_available lands on the gate's own figure.
+            "host_reserve": host_reserve_for(
+                self.config.host_memory_reserve, sample.oom_floor_bytes if sample else None),
+            "oom_floor": sample.oom_floor_bytes if sample else None,
             "swap_used": sample.swap_used if sample else 0,
             "allocatable": self.available_memory(node_id),
             "stale": not state.healthy,

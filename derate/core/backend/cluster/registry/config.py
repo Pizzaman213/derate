@@ -86,6 +86,23 @@ DISCRETE_MEMORY_RESERVE = _const("DISCRETE_MEMORY_RESERVE", 1 * 1024**3)
 # between the fit check and the load. 8 GiB is ~6% of the pool.
 HOST_MEMORY_RESERVE = _const("HOST_MEMORY_RESERVE", 8 * 1024**3)
 
+# The margin a launch keeps above THIS node's OOM-kill line
+# (`oomfloor.py`), when that line is high enough that the reserve above would
+# leave less: on spark-26af earlyoom fires at 6.03 GiB, so an 8 GiB reserve
+# was 1.97 GiB of real margin, and launches planned to 0.1-0.3 GiB of
+# headroom died on it. 4 GiB is about two and a half times the swing an idle
+# Spark's MemAvailable shows between two samples a few seconds apart.
+MIN_HEADROOM = _const("MIN_HEADROOM", 4 * 1024**3)
+
+
+def host_reserve_for(host_reserve: int, oom_floor: int | None) -> int:
+    """What a GB10 budget keeps back: the reserve, or the node's own kill line
+    plus ``MIN_HEADROOM``, whichever is larger. No floor reported (an older
+    agent, an unreadable /proc) keeps the reserve as it was."""
+    if oom_floor is None:
+        return host_reserve
+    return max(host_reserve, int(oom_floor) + int(MIN_HEADROOM))
+
 # The same margin, for a machine one or two orders of magnitude smaller.
 #
 # 8 GiB is ~6% of a Spark's pool and 100% of a Raspberry Pi 4's. Applying the
