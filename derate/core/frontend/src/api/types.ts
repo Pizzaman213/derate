@@ -3531,8 +3531,11 @@ export interface ConcurrencyRequest extends PlanRequest {
 
 export interface ConcurrencyPoint {
   users: number
-  ceiling_tps_each: number
-  ceiling_tps_total: number
+  /** Null when the serving node's memory bandwidth is unknown (a card not in
+   *  the probe's table reports 0): a ceiling from 0 GB/s is no ceiling, so
+   *  the server sends none rather than a number. */
+  ceiling_tps_each: number | null
+  ceiling_tps_total: number | null
   /** Past the KV wall: these users wait for a slot. */
   queued: boolean
   /** Seconds before the first token, as a FLOOR: every user sends a prompt of

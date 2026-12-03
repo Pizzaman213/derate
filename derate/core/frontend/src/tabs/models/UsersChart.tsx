@@ -9,7 +9,7 @@ import { servesOnCluster } from '../../state/runtime'
 import { launchId, variantKey } from './ollamaTarget'
 import { recommendedPicks } from './quantPicks'
 import type { ModelSession } from './useModelSession'
-import { MEASURED_SERIES, comparedContexts, contextChips, ctxLabel as k, toChartRows, toTtftRows } from './usersChart'
+import { MEASURED_SERIES, ceilingSentence, comparedContexts, contextChips, ctxLabel as k, toChartRows, toTtftRows } from './usersChart'
 
 type Mode = 'quant' | 'context' | 'ttft'
 
@@ -20,18 +20,6 @@ const MODES: { value: Mode; label: string }[] = [
 ]
 
 const secs = (n: number) => (n < 10 ? n.toFixed(2) : n.toFixed(0))
-
-/** The one sentence under the chart, from the response's numbers only. */
-function say(resp: ConcurrencyResponse, label: string, seqs: number): string | null {
-  const s = resp.series[0]
-  if (!s) return null
-  const at = s.points.find((p) => p.users === seqs) ?? s.points[0]
-  if (!at) return null
-  return (
-    `At ${k(s.context)}, ${label} fits ${s.wall_users} users before the KV cache is full. ` +
-    `Up to ${at.ceiling_tps_each < 10 ? at.ceiling_tps_each.toFixed(1) : at.ceiling_tps_each.toFixed(0)} tok/s each at your ${seqs} sequences, by bandwidth.`
-  )
-}
 
 /** The First token sentence, for the series at the plan's own context. */
 function sayTtft(resp: ConcurrencyResponse, ctx: number | null): string | null {
@@ -165,7 +153,7 @@ export function UsersChart({ s }: { s: ModelSession }) {
     : toChartRows(merged, names, measured, picked ? { x: seqs, series: picked } : null)
   const sentence = ttft
     ? sayTtft(first.resp, ctx)
-    : say(first.resp, mode === 'quant' ? first.name : variant?.label ?? s.subjectId, seqs)
+    : ceilingSentence(first.resp, mode === 'quant' ? first.name : variant?.label ?? s.subjectId, seqs)
   const noCompute = ttft && first.resp.compute == null
 
   const onPoint = (datum: Record<string, unknown>) => {

@@ -40,6 +40,22 @@ export const ctxLabel = (n: number) => {
   return n % size === 0 ? `${n / size}${unit}` : `${(n / size).toFixed(1)}${unit}`
 }
 
+/** The one sentence under the chart, from the response's numbers only.
+ *  `ceiling_tps_each` is null when the node's bandwidth is unknown, and then
+ *  the sentence says so instead of quoting a rate it does not have. */
+export function ceilingSentence(resp: ConcurrencyResponse, label: string, seqs: number): string | null {
+  const s = resp.series[0]
+  if (!s) return null
+  const at = s.points.find((p) => p.users === seqs) ?? s.points[0]
+  if (!at) return null
+  const fits = `At ${ctxLabel(s.context)}, ${label} fits ${s.wall_users} users before the KV cache is full. `
+  const each = at.ceiling_tps_each
+  if (each == null) {
+    return fits + "No tok/s estimate: this node's memory bandwidth is not known."
+  }
+  return fits + `Up to ${each < 10 ? each.toFixed(1) : each.toFixed(0)} tok/s each at your ${seqs} sequences, by bandwidth.`
+}
+
 /** Markers drawn at one x are drawn on top of each other, so their labels
  *  are joined into the first one there instead. */
 function addMarker(markers: UsersChartData['verticalMarkers'], m: UsersChartData['verticalMarkers'][number]) {
