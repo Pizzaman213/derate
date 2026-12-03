@@ -42,7 +42,7 @@ def _synth(tmp_path, **kw):
 # -- R2: --trust-remote-code is opt-in -------------------------------------
 
 
-@pytest.mark.parametrize("runtime", ["vllm", "sglang", "tts"])
+@pytest.mark.parametrize("runtime", ["vllm", "sglang"])
 def test_serve_command_has_no_remote_code_flag_unless_set(tmp_path, runtime):
     plan = fx.single_node_plan()
     off = synthesize(

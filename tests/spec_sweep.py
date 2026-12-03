@@ -46,10 +46,11 @@ from pathlib import Path
 from urllib import error, parse, request
 
 from backend.models.bench import head_scan, measurements, metrics_scrape
+from tests import live
 from backend.models.fit.calculator import speculative_best_k, speculative_overhead
 
 DATA = Path(__file__).resolve().parents[1] / "derate" / "core" / "backend" / "models" / "bench" / "bench_data"
-DEFAULT_BASE = "http://localhost:8088"
+DEFAULT_BASE = live.configured_origin() or live.DEFAULT_ORIGIN
 
 #: A launch that is still coming up is normal for minutes -- image pull, weight
 #: load, then CUDA graph capture, which CLAUDE.md measures at 40s+ on its own.
@@ -108,11 +109,9 @@ class SweepError(RuntimeError):
 def _call(base: str, path: str, *, body: dict | None = None, method: str = "GET",
           timeout: float = 300.0) -> dict | list:
     data = None if body is None else json.dumps(body).encode()
-    req = request.Request(
-        base.rstrip("/") + path, data=data, method=method,
-        headers={"content-type": "application/json"} if data else {},
-    )
-    try:
+    try:  # signed in (tests/live.py): the gateway answers /api only to a session
+        req = request.Request(base.rstrip("/") + path, data=data, method=method, headers={
+            **live.auth_headers(base, path), **({"content-type": "application/json"} if data else {})})
         with request.urlopen(req, timeout=timeout) as response:
             raw = response.read().decode("utf-8", "replace")
     except error.HTTPError as exc:
@@ -126,7 +125,7 @@ def _call(base: str, path: str, *, body: dict | None = None, method: str = "GET"
         # project treats as the product; summarising one here would lose the
         # part that says what to change.
         raise SweepError(message, parsed) from exc
-    except (error.URLError, OSError) as exc:
+    except (error.URLError, OSError, live.LiveError) as exc:
         raise SweepError(f"{method} {path}: {exc}") from exc
     return json.loads(raw) if raw else {}
 

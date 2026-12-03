@@ -118,6 +118,14 @@ class Docker:
     def pull(self, image: str) -> None:
         self._ok(["pull", image], timeout=PULL_TIMEOUT_S)
 
+    def has_image(self, image: str) -> bool:
+        """Whether *image* is already in this machine's image store. A key
+        renewal or a password reset recreates from it rather than pulling: a
+        registry outage must not take a working app down for a key change,
+        and a tag that moved upstream must not upgrade it behind the
+        operator's back."""
+        return self._run(["image", "inspect", "--format", "{{.Id}}", image]).ok
+
     def image_arches(self, image: str) -> tuple[list[str] | None, str | None]:
         """Architectures the registry lists for *image*, or ``(None, why)``.
 

@@ -91,7 +91,7 @@ The `Runtime` picker has exactly four entries:
 ```
 vllm
 sglang
-tts (speech)
+llamacpp (CPU)
 ollama (CPU)
 ```
 
@@ -100,11 +100,13 @@ through the launcher:
 
 - **`vllm` and `sglang`** plan a shape, put it through the fit gate, and hand
   it to `sparkrun` to launch onto machines this cluster owns and has measured.
-- **`tts`** launches here too, on derate's own speech server, because neither
-  vLLM nor SGLang answers `/v1/audio/speech` at all. It is one process holding
-  one checkpoint, so it cannot shard: the TP and PP fields are not drawn under
-  it rather than drawn and then refused. A model whose modality is `speech`
-  opens with `tts` already picked.
+- **`llamacpp`** launches here too, onto a machine with no GPU, serving a GGUF
+  build from host memory. It is one process holding one checkpoint, so it
+  cannot shard: the TP and PP fields are not drawn under it rather than drawn
+  and then refused. A cluster with no GPU memory opens with `llamacpp` already
+  picked. (A `tts` runtime for speech synthesis existed until 2026-12-02;
+  [issue #61](https://github.com/Pizzaman213/derate/issues/61) tracks its
+  return. Today speech comes from a provider.)
 - **`ollama` does not go through the launcher.** Nothing is planned and nothing
   is launched. The panel replaces the machine board with a provider picker and
   says so:
@@ -522,17 +524,16 @@ retry succeeds once the memory comes back.
 machines that are not alike. The message says what to resend, and repeats that
 the gate still budgets against the smallest of them.
 
-**`400`, `"code": "runtime_cannot_shard"`.** You picked `tts` and a plan with
-degrees above 1. The message reads:
+**`400`, `"code": "runtime_cannot_shard"`.** You picked `llamacpp` and a plan
+with degrees above 1. The message reads:
 
 ```
-the tts runtime is one process holding one checkpoint and cannot shard a
+the llamacpp runtime is one process holding one checkpoint and cannot shard a
 model, so tensor parallel 2 is not a plan it can run. Serve this on a single
-node, or on a runtime that shards -- and note that the architectures tts
-loads are the ones no other runtime here can load at all.
+node, or on a runtime that shards.
 ```
 
-Serve it on one node. The UI hides the degree fields under `tts` so you should
+Serve it on one node. The UI hides the degree fields under `llamacpp` so you should
 not reach this from the screen, but the API will tell you plainly if you do.
 
 **The launch goes red partway through `Starting the engine`.** The runtime

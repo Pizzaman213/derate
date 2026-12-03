@@ -33,7 +33,7 @@ Every value that crosses the wire as a string.
 | `Modality` | `text`, `embedding`, `speech`, `transcription` | `backend.contracts.modality` |
 | `ParallelismKind` | `single_node`, `tensor`, `pipeline`, `expert`, `hybrid` | `backend.contracts.plan` |
 | `PrincipalVia` | `api_key`, `session` | `backend.contracts.auth` |
-| `ProviderKind` | `openrouter`, `openai`, `anthropic`, `together`, `groq`, `nvidia_nim`, `ollama`, `custom`, `chatgpt`, `claude_code` | `backend.contracts.providers` |
+| `ProviderKind` | `openrouter`, `openai`, `anthropic`, `together`, `groq`, `nvidia_nim`, `ollama`, `custom`, `chatgpt` | `backend.contracts.providers` |
 | `RoutingPolicy` | `least_outstanding`, `round_robin`, `weighted_capacity`, `cache_affinity`, `failover`, `local_first`, `cost_aware` | `backend.contracts.routing` |
 | `SpeculativeMethod` | `mtp`, `dspark`, `ngram`, `eagle`, `eagle3`, `medusa`, `dflash` | `backend.contracts.plan` |
 | `TargetKind` | `local`, `remote` | `backend.contracts.routing` |
@@ -689,13 +689,13 @@ the canonical value.
 
 ### `runtime_names`
 
-- **Canonical**: `backend.models.deploy.flags:SUPPORTED_RUNTIMES` = `vllm`, `sglang`, `tts`, `llamacpp`
+- **Canonical**: `backend.models.deploy.flags:SUPPORTED_RUNTIMES` = `vllm`, `sglang`, `llamacpp`
 - **Why not in `contracts/`**: the launcher owns which runtimes exist, because a runtime without a RuntimeSpec cannot be launched whatever else claims to know it
 - **Checked copies**: `backend.models.resolver.support:RUNTIMES`
 
 ## HTTP surface
 
-### Coordinator gateway (184 routes)
+### Coordinator gateway (179 routes)
 
 | Method | Path |
 |---|---|
@@ -750,7 +750,6 @@ the canonical value.
 | GET | `/api/chat/models` |
 | POST | `/api/chat/speech` |
 | POST | `/api/chat/transcriptions` |
-| GET | `/api/chat/voices` |
 | GET | `/api/cluster` |
 | POST | `/api/cluster/token/rotate` |
 | GET | `/api/compute` |
@@ -860,9 +859,6 @@ the canonical value.
 | POST | `/api/sign-in/chatgpt` |
 | GET | `/api/sign-in/chatgpt/{attempt_id}` |
 | POST | `/api/sign-in/chatgpt/{attempt_id}/complete` |
-| POST | `/api/sign-in/claude` |
-| GET | `/api/sign-in/claude/{attempt_id}` |
-| POST | `/api/sign-in/claude/{attempt_id}/complete` |
 | GET | `/api/storage` |
 | DELETE | `/api/storage/cache/resolver` |
 | DELETE | `/api/storage/nodes/{node_id}/models/{folder}` |
@@ -876,7 +872,6 @@ the canonical value.
 | GET | `/install.sh` |
 | POST | `/v1/audio/speech` |
 | POST | `/v1/audio/transcriptions` |
-| GET | `/v1/audio/voices` |
 | POST | `/v1/chat/completions` |
 | POST | `/v1/completions` |
 | POST | `/v1/embeddings` |
@@ -909,7 +904,7 @@ default. A blank default means absence is itself the answer.
 
 | Variable | Default | Owner |
 |---|---|---|
-| `DERATE_AGENT_PORT` | `8081` | `derate/core/backend/cluster/registry/agent.py` — the node agent's port; docker/placeholder_app.py defaults it to DERATE_PORT instead, which is a fork only reachable by running that file directly |
+| `DERATE_AGENT_PORT` | `8081` | `derate/core/backend/cluster/registry/agent.py` — the node agent's port |
 | `DERATE_ALLOWED_ORIGINS` | `` | `derate/core/backend/serving/gateway/settings.py` |
 | `DERATE_ALLOW_BRIDGE` |  | `derate/core/backend/cluster/registry/config.py` — the container refuses bridge networking unless this is set |
 | `DERATE_API_KEY` | `` | `tests/load/loadtest.py` |
@@ -918,8 +913,6 @@ default. A blank default means absence is itself the answer.
 | `DERATE_AUDIT_LOG_DAYS` | `400` | `derate/core/backend/access/auditlog.py` — days of logs/audit/*.jsonl kept on disk |
 | `DERATE_AUDIT_SINK` | `` | `derate/core/backend/access/auditlog.py` — remote copy of every audit row: udp://host:port or tcp://host:port (RFC 5424 syslog), http(s)://... (NDJSON POST); empty = no remote copy |
 | `DERATE_AUDIT_SINK_TOKEN` | `` | `derate/core/backend/access/auditlog.py` — bearer token sent to an http(s) audit sink; never rendered |
-| `DERATE_AUTO_ADOPT_CONTAINERS` | `1` | `derate/core/backend/serving/gateway/settings.py` — 0 disables the background scan that reconstructs a deployment record for a derate-launched sparkrun container running with no matching entry in the deployment store |
-| `DERATE_AUTO_ADOPT_RUNTIMES` | `1` | `derate/core/backend/serving/gateway/settings.py` — 0 disables the background scan that registers a detected external runtime (e.g. Ollama) as a provider without a human clicking Adopt; the manual POST /api/nodes/{id}/runtime route is unaffected either way |
 | `DERATE_BASE_URL` | `http://localhost:8088` | `tests/load/loadtest.py` |
 | `DERATE_BUILD` |  | `derate/core/backend/core/version.py` — stamped into the image; absent means a source checkout |
 | `DERATE_CACHE_DIR` |  | `derate/core/backend/models/resolver/cache.py` — also read by registry/storage.py |
@@ -932,13 +925,13 @@ default. A blank default means absence is itself the answer.
 | `DERATE_CLUSTER_ID` |  | `derate/core/backend/cluster/registry/config.py` |
 | `DERATE_DATA` | `/data` | `docker/entrypoint.sh` — SHELL ONLY. The entrypoint bridges it onto DERATE_DATA_DIR; no Python reads it. Overriding this alone moves nothing (audit defect M-17) |
 | `DERATE_DATA_DIR` |  | `derate/core/backend/core/paths.py` — unset: /data when writable, else the platform application-state dir |
-| `DERATE_E2E_ORIGIN` | `http://localhost:8088` | `tests/unit/test_gateway.py` — which coordinator the audio round trip launches real models on |
+| `DERATE_E2E_MODELS` | `Qwen/Qwen3-0.6B` | `tests/unit/test_e2e_launch.py` — comma-separated model ids the launch matrix serves end to end |
+| `DERATE_E2E_ORIGIN` |  | `tests/live.py` — alias of DERATE_CHECK_ORIGIN for the Python live tests; a test that launches never defaults to a port, it must be named |
 | `DERATE_EDGE_CLIENT_HEADER` | `cf-connecting-ip` | `derate/core/backend/serving/gateway/settings.py` — header naming the real client on an edge connection; a request without a valid IP in it is refused 400 |
 | `DERATE_EDGE_HOST` | `127.0.0.1` | `derate/core/backend/serving/gateway/settings.py` — address the edge socket binds; loopback when cloudflared runs on this host, the docker bridge address when it is a container |
 | `DERATE_EDGE_PORT` | `` | `derate/core/backend/serving/gateway/settings.py` — second listener for a WAN edge (cloudflared): answers /v1/** only, takes the client address from DERATE_EDGE_CLIENT_HEADER, forces https; unset = no edge socket |
 | `DERATE_ELECTRICITY_RATE` | `0` | `derate/core/backend/serving/gateway/main.py` — currency per kWh; 0 means the spend screen shows no power cost |
 | `DERATE_ENTRYPOINT` |  | `docker/entrypoint.sh` |
-| `DERATE_GALLERY_ONLY` |  | `.omp/tests/ui/layout.check.mjs` — comma-separated component names; run.mjs sets it to scope the gallery layout matrix to the components a ui:check path names |
 | `DERATE_GATEWAY` |  | `derate/core/frontend/vite.config.ts` — dev server only: which coordinator `npm run dev` proxies to |
 | `DERATE_HF_CACHE` |  | `derate/core/backend/cluster/registry/modelcache.py` |
 | `DERATE_HF_TIMEOUT` | `8.0` | `derate/core/backend/models/resolver/hf.py` |
@@ -986,14 +979,10 @@ default. A blank default means absence is itself the answer.
 | `DERATE_TELEMETRY_QUIET_LOGGERS` |  | `derate/core/backend/cluster/telemetry/config.py` |
 | `DERATE_TELEMETRY_RETENTION_DAYS` | `30` | `derate/core/backend/cluster/telemetry/config.py` |
 | `DERATE_TELEMETRY_SHIP_INTERVAL_S` | `5` | `derate/core/backend/cluster/telemetry/config.py` |
-| `DERATE_TEST_AUDIO` |  | `tests/unit/test_gateway.py` — cache the tts runtime's reference clip here, so rerunning the transcription half does not launch the speech model again |
+| `DERATE_TEST_AUDIO` | `tests/fixtures/spoken.wav` | `tests/unit/test_gateway.py` — a WAV that says the Whisper test's sentence, overriding the checked-in clip |
 | `DERATE_TEST_NETWORK` |  | `tests/unit/test_resolver.py` — opt in to tests that reach HuggingFace |
 | `DERATE_TOKEN` |  | `derate/core/backend/cluster/registry/config.py` — unset: the coordinator generates one and persists it |
 | `DERATE_TRUSTED_PROXIES` | `` | `derate/core/backend/serving/gateway/settings.py` — comma-separated IPs/CIDRs allowed to set X-Forwarded-For/-Proto; empty = proxy headers ignored and the peer address is the client |
-| `DERATE_TTS_API_KEY` |  | `derate/core/backend/models/runtimes/tts.py` — set by the recipe: the bearer the tts runtime requires on /v1; unset means the runtime answers unauthenticated |
-| `DERATE_TTS_DEFAULT_VOICES` | `1` | `derate/core/backend/models/runtimes/tts.py` — 0 leaves an empty voice directory empty instead of fetching a starter library |
-| `DERATE_TTS_IMAGE` |  | `derate/core/backend/models/deploy/flags.py` |
-| `DERATE_TTS_VOICE_DIR` |  | `derate/core/backend/models/runtimes/tts.py` — read inside the model container, not on the node |
 | `DERATE_UI_DIR` |  | `derate/core/backend/serving/gateway/settings.py` — the built UI to serve; absent means the API answers and no screen does |
 | `DERATE_VLLM_IMAGE` |  | `derate/core/backend/models/deploy/flags.py` |
 | `DERATE_VLLM_IMAGE_AMD64` |  | `derate/core/backend/models/deploy/flags.py` — the vllm image for an x86 (amd64) machine; DERATE_VLLM_IMAGE is the arm64 one the DGX Sparks run |

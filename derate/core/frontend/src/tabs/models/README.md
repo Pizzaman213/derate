@@ -505,11 +505,9 @@ file that would never have loaded.
 `SupportVerdict` — `ok` / `unsupported` / `unknown`, with the sentence that goes
 with it. Every judgement is read off `GET /api/models/quant-table`, so a scheme
 gaining vLLM support server-side lights up here with no edit.
-`SERVABLE_PIPELINES` is the one local list, and `text-to-speech` is in it
-because the `tts` runtime serves `/v1/audio/speech`; whether a *particular* TTS
-checkpoint loads is the narrower
-question the runtime rows answer, so such a model still gets its red dot with the
-architecture named. A `gguf` family is refused outright, mirroring
+`SERVABLE_PIPELINES` is the one local list. `text-to-speech` left it with the
+local `tts` runtime (issue #61 tracks bringing it back), so a TTS repository is
+marked for its task. A `gguf` family is refused outright, mirroring
 `gateway/serialize.py:_launchable`, and with a pullable provider configured the
 route out is *appended* rather than replacing the sentence.
 
@@ -630,7 +628,7 @@ label`, because `Q8_0`, `Q6_K` and `Q5_K_M` all live in one repository.
 
 `partitionForRuntime` splits on `runnableOnOllama` under ollama and, on the
 cluster, on `launchable` AND the runtime's file format (llamacpp: GGUF only;
-vllm, sglang, tts: no GGUF), preserving the gateway's rank order in every
+vllm, sglang: no GGUF), preserving the gateway's rank order in every
 branch. The format half is needed because the gateway's `launchable` became
 runtime-blind when llamacpp arrived, and a GGUF default opened every model on a
 vllm refusal. It is not a second answer to the gateway's question: `launchable`
@@ -690,7 +688,7 @@ It takes no props and calls `useQuantTable()` itself rather than being handed th
 tab's copy — the one exception to the hand-it-down rule above, and affordable
 because that hook polls at 3,600,000 ms, once for the life of the tab.
 The runtime columns are read off the payload's first row, never typed here. There
-were two columns and three runtimes the day `tts` landed, and a hardcoded pair
+were two columns and three runtimes the day a third landed, and a hardcoded pair
 does not render as a missing column: it renders as a complete table that quietly
 omits one of the answers the caption promises.
 

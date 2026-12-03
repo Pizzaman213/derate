@@ -190,64 +190,20 @@ the kind, and only `complete_chatgpt_sign_in` can register one.
   revokes the refresh token at OpenAI; `revoked: false` on the answer means the
   grant may outlive the provider there.
 
-## Signed-in credentials: Anthropic plan (unofficial Claude subscription)
+## Removed: Anthropic plan (unofficial Claude subscription)
 
-`claude_code` is a separate OAuth kind, not API-key `anthropic`. This is an
-**unofficial connection**: [Anthropic's policy](https://code.claude.com/docs/en/legal-and-compliance)
-does not permit third-party routing with subscription credentials and the account
-may be restricted. Account-level extra usage may still be billed by Anthropic.
-There is no API-key fallback, CLI credential import, or promise of entitlement
-to every model returned by discovery.
-
-In **Settings → Providers**, select **Anthropic plan (unofficial)**,
-continue in the browser, then paste `code#state` or the complete callback URL
-into the masked input. There is no loopback listener. Only `user:profile
-user:inference` scopes are requested; refused consent is not silently broadened.
-Management routes are admin-session gated:
-`POST /api/sign-in/claude`, `GET /api/sign-in/claude/{attempt_id}`, and
-`POST /api/sign-in/claude/{attempt_id}/complete`.
-
-The service verifies the authenticated account and organization before storing
-tokens atomically in `oauth.json` (0600). Reconnect must match both; only email
-is public. Rotating refresh is single-flight, and credential commits check the
-entry and token generation so removal or a newer reconnect cannot be undone by
-a late response. Definitive refresh rejection requires reauthorization;
-transient errors retain the last credential.
-
-Discovery uses the fixed Anthropic model endpoint and commits all pages together.
-A failed page keeps the cached catalogue; a genuinely empty response clears it.
-Connecting enables **no** models. Open the existing Models catalogue and use
-**Serve on the API** for each desired model. Enabled models appear in ordinary
-routing, `/v1/models`, `/api/chat/models` and Chat.
-
-`anthropic_adapter.py` translates `/v1/chat/completions` to a native Messages
-stream, including images, reversible function tool names, tool results,
-reasoning and cached-token usage. The coordinator never executes tools.
-Buffered clients get the equivalent completion, with a non-200 status for
-in-band failure or premature EOF. Unsupported semantic parameters are rejected
-by field name, not ignored. Other inference endpoints refuse.
-Token-limited tool calls preserve partial JSON and finish as `length`; complete
-tool calls still require JSON-object arguments. Streaming failures reach Chat's
-existing error display, including after partial text, rather than producing a
-blank success. Cancellation closes upstream connections in either client mode,
-and a client closing on an error cannot discard provider rate-limit state.
-
-`claude_sign_in.py` adds pinned unofficial compatibility headers and billing/
-agent-identity system prefixes without rewriting caller text; derate is not
-Anthropic's CLI. Tokens never follow a redirect or a user-selected origin.
-Removing deletes the local provider and tokens, **not** remote Claude
-authorization; no remote revocation endpoint is guessed.
-
-Deterministic service, gateway and browser checks use a scripted HTTP boundary.
-Live acceptance additionally requires an operator-created authorization and real
-discovery, streaming/buffered inference, tools and refresh. Fixture success alone
-does not establish that Anthropic accepts this unofficial protocol.
+The `claude_code` kind -- a Claude subscription signed in over an unofficial
+OAuth flow, with its `/api/sign-in/claude*` routes -- was removed on
+2026-12-02 before production. A `providers.json` record of it still loads, as
+a disabled provider whose row says why (`state/store.py::REMOVED_KINDS`), so no
+list fails on it; removing that provider also deletes the tokens an older
+build stored for it in `oauth.json`. `adapters/anthropic.py` (Chat Completions
+to native Messages and back) is kept and tested on its own, and no kind uses it.
 
 ## Deliberately not built
 
-**API-key Anthropic forwarding.** The separate `anthropic` kind remains
-discovery-only and refuses forwarding. The Messages adapter is currently wired
-only to the explicitly unofficial `claude_code` subscription connection.
+**API-key Anthropic forwarding.** The `anthropic` kind remains discovery-only
+and refuses forwarding. `adapters/anthropic.py` exists but is wired to no kind.
 
 **Invented pricing.** Only OpenRouter and Together publish costs in their model
 lists. Everyone else leaves `input_cost_per_mtok` and `output_cost_per_mtok`
@@ -314,8 +270,7 @@ per-file map of the provider subsystem and the failures that shaped it.
 | `service.py` | — | `ProviderService`: registry, discovery, forwarding, health, spend, route targets, provider-specific OAuth lifecycle |
 | `logos.py` | 439 | a provider's own mark, fetched coordinator-side and cached with negative entries |
 | `responses_adapter.py` | 429 | Chat Completions to the Responses API and its SSE back, for the `chatgpt` kind |
-| `anthropic_adapter.py` | — | native Messages request/SSE translation, tools, reasoning, usage and terminal errors |
-| `claude_sign_in.py` | — | Claude PKCE/callback helpers and pinned unofficial request compatibility |
+| `anthropic_adapter.py` | — | native Messages request/SSE translation, tools, reasoning, usage and terminal errors; wired to no kind |
 | `runtime.py` | 353 | per-provider live state: health, the two backoffs, spend, in-flight, the allowlist |
 | `discovery.py` | 290 | an upstream model list turned into `ProviderModel`, filling in nothing unpublished |
 | `stub.py` | 226 | the day-0 service — the real one, over `httpx.MockTransport` |
@@ -567,7 +522,7 @@ rather than lookups in the table. Each `KindSpec`
 carries the base URL, the endpoint paths, an `AuthStyle`, a `PricingUnit` and
 the per-kind claims that keep this table honest — `forwardable=False` plus an
 `unsupported_reason` naming OpenRouter, on Anthropic alone; `supports_stream_usage`
-false for Anthropic, ChatGPT, Claude subscription, Ollama and Custom, because an unknown field is a 400 on a
+false for Anthropic, ChatGPT, Ollama and Custom, because an unknown field is a 400 on a
 strict server; `meters_cost` true only for OpenRouter; `pull_path` non-empty
 only for a server the operator runs, since "pull" on a hosted API is a control
 that does nothing. `native_base` strips the `/v1` shim segment so one address
@@ -793,8 +748,8 @@ provider. Discovery proposes; a person accepts.
   to upstream-model state in `runtime.py` and `service.py`. A rate-limited
   Fable request must not block Opus or Haiku on the same connection. Provider
   authentication, transport failures and daily budgets remain provider-wide.
-  Regression coverage: `test_providers.py`, `test_chatgpt_sign_in.py` and
-  `test_claude_sign_in.py`.
+  Regression coverage: `test_providers.py` and `test_chatgpt_sign_in.py`
+  (`test_claude_sign_in.py` went with the Claude subscription kind).
 - 2026-11-18: Exposed per-model admission, remaining retry delay and upstream
   rate-limit errors in public provider/model responses. Settings now attributes
   each error to the affected model instead of labelling the whole connection

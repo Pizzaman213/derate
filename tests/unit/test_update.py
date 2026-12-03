@@ -120,3 +120,103 @@ def test_apply_runs_bare_docker_inside_the_helper(monkeypatch):
     ok, _ = update.apply()
     script = next(a for a in calls if a[:2] == ("run", "-d"))[-1]
     assert ok and "/opt/host/bin/docker" not in script and "docker run -d --name derate" in script
+
+
+# --- the swap, run for real against a fake docker --------------------------
+
+
+def _run_swap(tmp_path, *, run_rc, healthy):
+    """Execute swap_script under sh with docker, curl and sleep faked on PATH;
+    return (exit code, the docker calls in order)."""
+    import os
+    import subprocess
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "docker.log"
+    (bin_dir / "docker").write_text(
+        "#!/bin/sh\n"
+        f'echo "$*" >> {log}\n'
+        f'if [ "$1" = run ]; then exit {run_rc}; fi\n'
+        "exit 0\n"
+    )
+    (bin_dir / "curl").write_text(f"#!/bin/sh\nexit {0 if healthy else 7}\n")
+    (bin_dir / "sleep").write_text("#!/bin/sh\nexit 0\n")
+    for tool in ("docker", "curl", "sleep"):
+        (bin_dir / tool).chmod(0o755)
+    script = update.swap_script(
+        "derate", ["docker", "run", "-d", "--name", "derate", "img:new"],
+        ["http://127.0.0.1:8081/agent/health"], wait_s=4, poll_s=1,
+    )
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    proc = subprocess.run(["sh", "-c", script], env=env, capture_output=True, timeout=30)
+    return proc.returncode, log.read_text().splitlines()
+
+
+def test_a_failed_run_removes_the_new_container_before_renaming_the_old_back(tmp_path):
+    """`docker run -d` can fail after creating the container. Left in place it
+    holds the name, the rename back fails, and the broken one restarts."""
+    rc, calls = _run_swap(tmp_path, run_rc=125, healthy=True)
+    assert rc == 1
+    assert calls[-3:] == ["rm -f derate", "rename derate-old derate", "start derate"]
+
+
+def test_a_new_container_that_never_answers_health_is_rolled_back(tmp_path):
+    """`run -d` succeeding only means the container was created; an image that
+    dies on boot must not replace a working node."""
+    rc, calls = _run_swap(tmp_path, run_rc=0, healthy=False)
+    assert rc == 1
+    assert "rm derate-old" not in calls
+    assert calls[-3:] == ["rm -f derate", "rename derate-old derate", "start derate"]
+
+
+def test_a_healthy_new_container_retires_the_old_one(tmp_path):
+    rc, calls = _run_swap(tmp_path, run_rc=0, healthy=True)
+    assert rc == 0
+    assert calls[-1] == "rm derate-old"
+    assert "rename derate-old derate" not in calls
+
+
+def test_the_health_poll_uses_the_nodes_own_agent_port():
+    inspect = {"Config": {"Env": ["DERATE_AGENT_PORT=19081", "DERATE_PORT=19080"]}}
+    assert update.health_urls(inspect) == [
+        "http://127.0.0.1:19081/agent/health",
+        "http://127.0.0.1:19080/agent/health",
+    ]
+
+
+# --- what the update keeps -------------------------------------------------
+
+
+def test_a_digest_pinned_install_is_reported_and_not_moved_to_latest(monkeypatch):
+    """`install.sh --digest` is a decision; following :latest silently undid it."""
+    pin = "sha256:" + "a" * 64
+    monkeypatch.setenv("DERATE_IMAGE", f"ghcr.io/pizzaman213/derate/node@{pin}")
+    monkeypatch.setattr(
+        update, "_docker",
+        lambda *a, **k: ("sha256:" + "b" * 64) if "imagetools" in a else "27.0",
+    )
+    st = update.status()
+    assert st.pinned == pin and st.installed_digest == pin
+    assert st.update_available is True
+    assert not st.can_apply and pin in st.reason and "--digest" in st.reason
+    ok, msg = update.apply()
+    assert not ok and msg == st.reason
+
+
+def test_a_tag_install_is_not_pinned():
+    assert update.pinned_digest("ghcr.io/pizzaman213/derate/node:latest") == ""
+    assert update.pinned_digest("ghcr.io/pizzaman213/derate/node@sha256:abc") == "sha256:abc"
+
+
+def test_recreate_carries_the_hub_token_proxies_and_nvidia_env():
+    env = [
+        "HF_TOKEN=hf_x", "HTTP_PROXY=http://p:3128", "https_proxy=http://p:3128",
+        "NO_PROXY=localhost", "no_proxy=localhost", "HTTPS_PROXY=http://p:3128",
+        "http_proxy=http://p:3128", "NVIDIA_VISIBLE_DEVICES=all",
+        "NVIDIA_DRIVER_CAPABILITIES=compute,utility", "PATH=/usr/bin", "LANG=C",
+    ]
+    argv = update.recreate_argv({"Config": {"Env": env}}, "img:latest")
+    for kept in env[:9]:
+        assert kept in argv
+    assert "PATH=/usr/bin" not in argv and "LANG=C" not in argv

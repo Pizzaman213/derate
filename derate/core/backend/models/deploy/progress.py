@@ -270,19 +270,7 @@ _RUNTIME_MARKERS: tuple[tuple[str | re.Pattern[str], str], ...] = (
 #: the first three ever fired and the launch waited out the full timeout
 #: watching a container that was never going to answer.
 #:
-#: The fifth is ours, and it is here for the same reason the other four are
-#: rather than by analogy with them. `derate/core/backend/models/runtimes/tts.py` does the
-#: whole of its parse-load-build before `uvicorn.run`, so a checkpoint whose
-#: remote code does not answer the three calls, a config with no codec, or a
-#: `--tp 2` the server refuses all exit the process with no port ever bound --
-#: the exact shape of failure this tuple exists to catch, in the one runtime
-#: this repository writes and therefore the one that had no marker. It is a
-#: verbatim copy of `runtimes.tts.FATAL_MARKER`; a copy rather than an import
-#: because nothing outside a model container may import that module (torch and
-#: transformers are its dependencies), and `tests/unit/test_tts_runtime.py` asserts
-#: the two strings match so the copy cannot drift.
-#:
-#: The sixth and seventh are sglang's, and until 2026-09-10 this tuple had
+#: The fifth and sixth are sglang's, and until 2026-09-10 this tuple had
 #: none: no sglang container had ever been launched on a box that could watch
 #: one die. A solo launch of Qwen/Qwen3-0.6B against
 #: scitrera/dgx-spark-sglang:0.5.9-t5 found the gap directly -- the engine
@@ -308,7 +296,6 @@ _RUNTIME_FATAL: tuple[str, ...] = (
     "EngineCore encountered a fatal error.",
     "Engine core initialization failed.",
     'File "/usr/local/bin/vllm"',
-    "fatal: the speech server failed to start.",
     "Received sigquit from a child process",
     "Scheduler hit an exception:",
     # llama.cpp's, and produced rather than predicted: running the pinned
@@ -337,7 +324,7 @@ DOCKER_UNREACHABLE = (
 IMAGE_MISSING = (
     "The runtime image is not in any registry this node can reach (manifest unknown). "
     "Pull or build it on this node, or point DERATE_VLLM_IMAGE / DERATE_SGLANG_IMAGE / "
-    "DERATE_TTS_IMAGE at one that exists.")
+    "DERATE_LLAMACPP_IMAGE at one that exists.")
 _FAILURE_EXPLANATIONS: tuple[tuple[str, str], ...] = (
     ("dial unix /var/run/docker.sock", DOCKER_UNREACHABLE),
     ("failed to connect to the docker API", DOCKER_UNREACHABLE),

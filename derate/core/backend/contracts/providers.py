@@ -28,8 +28,9 @@ class ProviderKind(str, Enum):
     CUSTOM = "custom"  # any OpenAI-compatible base_url
     # ChatGPT Plus/Pro allowance via Sign in with ChatGPT; credential is OAuth, never a key
     CHATGPT = "chatgpt"
-    # Unofficial Claude subscription OAuth; separate from API-key Anthropic.
-    CLAUDE_CODE = "claude_code"
+    # "claude_code" (an unofficial Claude subscription sign-in) was a member
+    # until 2026-12-02. A stored record of it still loads, disabled, with the
+    # reason on its row: providers/state/store.py::REMOVED_KINDS.
 
 
 @dataclass

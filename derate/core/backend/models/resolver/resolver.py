@@ -12,7 +12,6 @@ from __future__ import annotations
 import dataclasses
 import logging
 import re
-import threading
 
 import os
 import time
@@ -30,7 +29,8 @@ from backend.contracts.quant import (
 )
 
 from . import gguf as gguf_mod
-from . import gguf_names, imageprobe, quant_detect, support
+from . import gguf_names, quant_detect, support
+from .runtime_probe import RuntimeProbe
 from . import speculators as spec_detect
 from .cache import ShapeCache
 from .config_map import Mapped, map_config, vision_config
@@ -143,6 +143,9 @@ class ModelResolver:
         # from its static lists, which is the state on any machine without
         # docker -- see `start` and `imageprobe`.
         self.runtime_images = dict(runtime_images or {})
+        self.probe = RuntimeProbe(
+            self.runtime_images, self.cache.directory.parent / "runtimes"
+        )
 
     # ---- startup -------------------------------------------------------
 
@@ -158,34 +161,12 @@ class ModelResolver:
         Until it lands, the static tables answer. That is the same result as
         a machine with no docker, which is why nothing here waits on it.
         """
-        if not self.runtime_images:
-            return
-        threading.Thread(
-            target=self._probe_runtime_images, name="derate-imageprobe", daemon=True
-        ).start()
+        self.probe.start()
 
-    def _probe_runtime_images(self) -> None:
-        cache_dir = self.cache.directory.parent / "runtimes"
-        for runtime, image in self.runtime_images.items():
-            try:
-                found = imageprobe.probe(runtime, image, cache_dir=cache_dir)
-            except Exception:  # pragma: no cover - probe is best effort
-                found = None
-            if found is None:
-                log.info(
-                    "runtime probe: %s (%s) not readable here, keeping the "
-                    "static architecture table",
-                    runtime,
-                    image,
-                )
-                continue
-            support.record_probe(found)
-            log.info(
-                "runtime probe: %s loads %d architectures, per %s",
-                runtime,
-                len(found.architectures),
-                found.provenance,
-            )
+    def _maybe_reprobe(self) -> None:
+        """Ask again about a runtime whose image was not here last time
+        (`runtime_probe.py`): bounded, and never on the caller's thread."""
+        self.probe.maybe_reprobe()
 
     # ---- ResolverPort --------------------------------------------------
 
@@ -204,6 +185,7 @@ class ModelResolver:
     ) -> Resolution:
         """Resolve a model id, a local directory, or a local ``.gguf`` file."""
         started = time.perf_counter()
+        self._maybe_reprobe()
 
         is_remote_gguf = model_id.startswith("hf://")
         if not is_remote_gguf:
@@ -401,9 +383,7 @@ class ModelResolver:
 
         shape = _shape_from(model_id, mapped, accounting, dtype)
         verdict = support.build_verdict(mapped.architectures, dtype)
-        for entry in verdict.runtimes:
-            if not entry.ok:
-                warnings.append(f"{entry.runtime}: {entry.reason}")
+        warnings.extend(support.verdict_warnings(verdict))
 
         # After the weight-byte adjustment above, never before: the MTP option's
         # cost is the exact inverse of the subtraction on line 299, so it has to
@@ -665,6 +645,7 @@ class ModelResolver:
         return support.modality_for(self._architectures_for(shape))
 
     def support_verdict(self, shape: ModelShape) -> SupportVerdict:
+        self._maybe_reprobe()
         return support.build_verdict(self._architectures_for(shape), shape.dtype)
 
     def _architectures_for(self, shape: ModelShape) -> tuple[str, ...]:
@@ -1443,6 +1424,7 @@ def _resolution_from_gguf(
         quant_source=quant_source,
         support=verdict,
         warnings=warnings,
+        support_in_warnings=False,
         weight_bytes=weight_bytes,
         architectures=(architecture,) if architecture else (),
         model_type=architecture,

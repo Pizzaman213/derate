@@ -19,28 +19,22 @@ plain HTTPS `curl` of the same file ran at 96 MB/s, and
 fetched both files in 80 s; the sha256 matched the blob name. The
 coordinator's own Python has hub 1.32 / hf_xet 1.6.0.
 
-**Why derate cannot just set the variable.** `derate/core/backend/models/deploy/sparkrun.py`
-`sparkrun_env` (the `SPARKRUN_ENV_NAMES` allowlist) passes sparkrun
-only an allowlist (`HF_HOME`, `HF_TOKEN`, `SPARKRUN_*`, `DERATE_*_IMAGE`, a
-few system variables). `HF_HUB_DISABLE_XET` set on the coordinator never
-reaches sparkrun.
+**Fixed 2026-12-02.** `HF_HUB_DISABLE_XET` is on the `SPARKRUN_ENV_NAMES`
+allowlist in `derate/core/backend/models/deploy/sparkrun.py`, and
+`HUB_DOWNLOAD_DEFAULTS` sets it to `1` for every sparkrun subprocess and for
+the Models tab's Download worker (`prefetch.py`) unless the operator set it
+themselves. `HF_HUB_DISABLE_XET=0` on the coordinator turns xet back on.
+Before this the allowlist stripped the variable, so setting it on the
+coordinator never reached sparkrun or the prefetch worker.
 
-**Workarounds.**
-- Pre-download with `HF_HUB_DISABLE_XET=1 hf download ...` into the same hub
-  cache. sparkrun's `snapshot_download` skips complete blobs, so the launch's
-  own download becomes a no-op.
-- The Models tab's Download (`derate/core/backend/models/deploy/prefetch.py`) is NOT a way
-  around it: its worker is started with the same `sparkrun_env()` allowlist
-  (`prefetch.py:191`), so the variable is stripped there too.
+**Caution.** A partial blob left by xet before the fix may not have been
+written front to back. Delete the `.incomplete` file rather than resuming it
+over plain HTTP.
 
-**Caution.** A partial blob left by xet may not have been written front to
-back. Delete the `.incomplete` file rather than resuming it over plain HTTP.
-
-**Proposed fix (not done).** Allowlist `HF_HUB_DISABLE_XET` in `sparkrun_env`
-(and default it to 1), which covers both sparkrun and the prefetch worker.
-Upgrading sparkrun's hub violates its exact pin.
-Bumping hf_xet with `uv tool install sparkrun --with 'hf_xet>=1.6' --reinstall`
-is untested and reverts on the next sparkrun upgrade.
+**Not done.** Upgrading sparkrun's hub would violate its exact pin, and
+bumping hf_xet with `uv tool install sparkrun --with 'hf_xet>=1.6' --reinstall`
+is untested and reverts on the next sparkrun upgrade. Neither is needed while
+the default holds.
 
 ## 2. sparkrun's memory estimate is blind for GGUF
 
@@ -55,8 +49,8 @@ itself (e.g. 0.14 = 15.6 GiB; `derate/core/backend/models/deploy/utilization.py`
 **Symptom.** `Failed to pull updated image: ghcr.io/pizzaman213/derate/vllm-audio:latest`.
 
 **Explanation.** That image is unpublished and exists only as a local tag, so
-the pull fails and sparkrun uses the local copy. The tts image is the same
-story (CLAUDE.md, "This box"). Publishing the images is the real fix.
+the pull fails and sparkrun uses the local copy. Publishing the image is the
+real fix.
 
 ## 4. Stopping a launch mid-flight
 
@@ -71,10 +65,11 @@ story (CLAUDE.md, "This box"). Publishing the images is the real fix.
 loopback `127.0.0.1:18301`) is never adopted or routed; it shows only as
 resident GPU memory in the node inspector.
 
-**Evidence.** `derate/core/backend/models/deploy/adopt.py:39` matches
-`^(sparkrun_[0-9a-f]{6,})_[a-z0-9]+$`, and `derate/core/backend/models/deploy/autoadopt.py`
-probes the node address at the in-container port, which a loopback-only
-publish never answers.
+**Evidence.** `derate/core/backend/models/deploy/adopt.py` `_CONTAINER_NAME_RE` matches
+only sparkrun's own names (`<cluster id>_solo|_head|_worker|_node_<rank>`). Since
+2026-12-02 nothing adopts on a timer at all: the background container scan
+(`deploy/autoadopt.py`) was removed so a coordinator never claims another's
+launches.
 
 **Workaround.** Launch through derate (`POST /api/deployments` or the Serve
 panel) so sparkrun names the container.
@@ -89,8 +84,8 @@ neither the sparkrun cluster id nor the port, so `derate/core/backend/serving/ga
 reports derate's own engine as unattributed and killable from the node sheet.
 
 **Possible fix (not done).** Match through container lineage from
-`/agent/containers` (container name and ancestor command lines, which
-`deploy/autoadopt.py` already reads). Let only a cluster id cross from lineage
+`/agent/containers` (container name and ancestor command lines, which the
+removed `deploy/autoadopt.py` used to read). Let only a cluster id cross from lineage
 (a stray container can use the same port on its own network), and try live
 records first: sparkrun's cluster id is deterministic (model, hosts, port,
 name) and a stopped record's port is reused, so a relaunch shares its old

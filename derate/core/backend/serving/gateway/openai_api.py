@@ -347,6 +347,43 @@ def _rewrite_multipart_field(
     return raw[:start] + value.encode("utf-8") + raw[end:]
 
 
+#: The vocabulary of every English-only Whisper checkpoint (tiny.en through
+#: medium.en, distil-*.en); multilingual ones carry 51865 or 51866. Read off
+#: each checkpoint's config.json, which is all the shape keeps of it.
+WHISPER_ENGLISH_ONLY_VOCAB = 51864
+
+
+def _english_only_language(raw: bytes, content_type: str, shape: object) -> bytes | None:
+    """The upload with ``language=en`` added, or None to send it unchanged.
+
+    Asked no language, the pinned vLLM detects one, and on an English-only
+    checkpoint that is an ``AssertionError`` in
+    ``whisper.parse_language_detection_output`` -- a 500 on every request an
+    OpenAI client sends, since the field is optional there. Such a model can
+    only answer in English, so naming it changes no transcript. A language
+    the caller sent is left alone, and so is everything that is not one of
+    these checkpoints.
+    """
+    if not getattr(shape, "is_encoder_decoder", False):
+        return None
+    if getattr(shape, "vocab_size", None) != WHISPER_ENGLISH_ONLY_VOCAB:
+        return None
+    try:
+        if _field_span(raw, content_type, "language") is not None:
+            return None
+    except (_DuplicateField, _TooManyParts):
+        return None  # the engine answers a malformed form, not this helper
+    boundary = _boundary_of(content_type)
+    closing = raw.rfind(b"\r\n--" + boundary + b"--") if boundary else -1
+    if closing < 0:
+        return None
+    part = (
+        b"\r\n--" + boundary
+        + b'\r\nContent-Disposition: form-data; name="language"\r\n\r\nen'
+    )
+    return raw[:closing] + part + raw[closing:]
+
+
 class _EngineSlot:
     """One request's stay on one local engine."""
 
@@ -1318,6 +1355,16 @@ def create_router(ctx: GatewayContext) -> APIRouter:
 
                 if target.kind is TargetKind.LOCAL:
                     deployment = selection.deployment
+                    if (
+                        deployment is not None
+                        and content is not None
+                        and content_type is not None
+                        and path == "/audio/transcriptions"
+                    ):
+                        upstream_content = (
+                            _english_only_language(content, content_type, deployment.shape)
+                            or content
+                        )
                     # Admission is KV-cache arithmetic end to end, and a KV
                     # cache is not what a speech or transcription server has.
                     # Charging one a budget that does not describe it would
@@ -1807,200 +1854,6 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         id -- is the same code path as every other route.
         """
         return await _proxy_multipart(request, "/audio/transcriptions")
-
-    @router.get("/v1/audio/voices")
-    @router.get("/api/chat/voices")
-    async def audio_voices(request: Request) -> Response:
-        """Which reference voices this deployment has installed.
-
-        Not an OpenAI route. It exists because `runtimes/tts.py` serves one and
-        nothing outside the container could ask it: a voice is a `<name>.wav`
-        beside a `<name>.txt` transcript, an unknown name is refused by design,
-        and a caller that cannot enumerate them has to guess at the one thing
-        the server will not let them guess at.
-
-        Three ways it differs from every route above, each for a reason:
-
-        *   The model is a **query parameter**. This is a GET with no body, and
-            the name still has to be here -- voices are a property of one
-            deployment's filesystem, not of the cluster.
-        *   It does not go through `_serve`. Streaming, admission, the parking
-            lot, cache affinity, spend and the retry budget are all about a
-            generation request; this is a directory listing. What it does keep
-            is the model lookup and the modality guard, so a wrong name fails
-            here exactly as it would on /v1/audio/speech.
-        *   It answers from a **local** target only. No provider implements
-            this route, and a speech model that exists only behind one is
-            refused with the reason rather than handed a 404 from somebody
-            else's API.
-
-        A key still answers to its allowlist and limits here (finding K2):
-        the listing is one request against `rpm`, `requests_cycle` and
-        `max_concurrent`, unpriced, and it leaves a `requests` row like any
-        other /v1 call. The session route (`/api/chat/voices`) carries no key.
-        """
-        model = request.query_params.get("model")
-        if not model:
-            return errors.error_response(
-                400,
-                "You must provide a 'model' query parameter, naming the "
-                "deployment whose voices you want: "
-                "GET /v1/audio/voices?model=<served name>.",
-                "invalid_request_error",
-                "missing_model",
-            )
-
-        principal: Principal | None = getattr(request.state, "principal", None)
-        trace = RequestTrace(
-            request_id=getattr(request.state, "request_id", None) or authz.new_request_id(),
-            served_name=model,
-            node_id=ctx.settings.coordinator_node_id or "",
-            streaming=False,
-        )
-        trace.model_requested = model
-        if principal is not None:
-            trace.key_id = principal.key.key_id
-            trace.key_name = principal.key.name
-            trace.org_id = principal.org.org_id
-            trace.client_ip = principal.ip
-            trace.user_agent = principal.user_agent
-        started = time.monotonic()
-        reservation = None
-        reached = False
-
-        def _done(response: Response, code: str | None = None) -> Response:
-            """Settle what was reserved and write the row, then answer."""
-            if reservation is not None:
-                try:
-                    ctx.auth_stores.limits.settle(
-                        reservation,
-                        UsageActuals(
-                            prompt_tokens=0,
-                            completion_tokens=0,
-                            cost_usd=None,
-                            cost_basis=CostBasis.UNPRICED,
-                            target_kind=TargetKind.LOCAL.value,
-                            model_served=model,
-                        )
-                        if reached
-                        else None,
-                    )
-                except Exception:
-                    log.exception("could not settle voices reservation %s", trace.request_id)
-            if code:
-                trace.error_code = code
-            try:
-                ctx.sink.request(
-                    trace.record(
-                        status=response.status_code,
-                        duration_s=time.monotonic() - started if reached else None,
-                    )
-                )
-            except Exception:
-                log.debug("could not record voices telemetry", exc_info=True)
-            response.headers["X-Request-Id"] = trace.request_id
-            return response
-
-        if principal is not None:
-            try:
-                allowed = authz.model_allowed(ctx.auth_stores, principal, model)
-            except AuthUnavailable as exc:
-                return _done(authz.unavailable(exc), exc.code.value)
-            if not allowed:
-                code = AuthErrorCode.MODEL_NOT_ALLOWED.value
-                return _done(_model_not_allowed(model), code)
-
-        index = ctx.router.index()
-        if model not in index.targets:
-            pending = index.pending.get(model)
-            if pending:
-                return _done(
-                    errors.model_not_ready(model, sorted({d.state.value for d in pending})),
-                    "model_not_ready",
-                )
-            return _done(
-                errors.unknown_model(model, _visible_names(request, index.served_names())),
-                "model_not_found",
-            )
-
-        has = index.modality.get(model)
-        if has is not None and _modality_conflict(has, Modality.SPEECH):
-            return _done(
-                errors.wrong_modality(model, has, Modality.SPEECH, "/v1/audio/voices"),
-                "wrong_modality",
-            )
-
-        local = next(
-            (
-                t
-                for t in index.targets[model]
-                if t.kind is TargetKind.LOCAL and t.backend_url
-            ),
-            None,
-        )
-        if local is None:
-            return _done(
-                errors.error_response(
-                    400,
-                    f"'{model}' is served by a provider, and a voice library is a "
-                    f"property of a deployment this cluster runs: the reference "
-                    f"clips live on the node, in the directory the tts runtime was "
-                    f"pointed at. Deploy it here to choose a voice, or send "
-                    f"/v1/audio/speech without one and the model speaks in its own.",
-                    "invalid_request_error",
-                    "no_local_target",
-                ),
-                "no_local_target",
-            )
-
-        if principal is not None:
-            try:
-                decision, reservation = ctx.auth_stores.limits.check_and_reserve(
-                    principal, model=model, target_kind=TargetKind.LOCAL.value, body={},
-                    route_limits=ctx.router.limits_for(model),
-                )
-            except AuthUnavailable as exc:
-                return _done(authz.unavailable(exc), exc.code.value)
-            if not decision.allowed:
-                trace.limit_source = decision.limit_source
-                return _done(_limit_refusal(decision), decision.code)
-
-        url = local.backend_url.rstrip("/") + "/audio/voices"
-        try:
-            # The engine requires its per-deployment key on /v1 (H3).
-            headers = (
-                {"authorization": f"Bearer {local.runtime_api_key}"}
-                if local.runtime_api_key
-                else {}
-            )
-            headers["x-request-id"] = trace.request_id
-            upstream = await ctx.proxy.client_for(url).get(url, headers=headers)
-        except Exception as exc:  # httpx raises a family, not one class
-            return _done(
-                errors.error_response(
-                    502,
-                    f"Could not reach '{model}' to list its voices: "
-                    # The shared provider redactor, reached the way internal_api's
-                    # _redactor does: a fresh one knows no secrets to scrub, and a
-                    # local backend_url is not a secret but the exception chain
-                    # under it may have come from anywhere.
-                    f"{errors.detail(exc, getattr(ctx.deps.providers, 'redactor', None))}.",
-                    "server_error",
-                    "upstream_unreachable",
-                ),
-                "upstream_unreachable",
-            )
-        reached = True
-        # The runtime's own envelope, unaltered -- including `skipped`, which
-        # is it explaining which clips it declined and why. Re-shaping that
-        # would throw away the only sentence a person can act on.
-        return _done(
-            Response(
-                content=upstream.content,
-                status_code=upstream.status_code,
-                media_type=upstream.headers.get("content-type", "application/json"),
-            )
-        )
 
     @router.websocket("/v1/realtime")
     async def realtime_session(websocket: WebSocket) -> None:

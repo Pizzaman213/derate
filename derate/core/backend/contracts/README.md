@@ -194,9 +194,9 @@ authorized it, plus `served_name`, `backend_url`, `context_length`,
 which of them mean "it is over" is deliberately not answered here — see
 `derived.py`.
 
-`runtime` is a plain `str`, and its annotation named two runtimes long after the
-third shipped. `deploy/flags.py::SUPPORTED_RUNTIMES` is the list that decides
-(`vllm`, `sglang`, `tts`), and `tests/unit/test_single_source.py` holds
+`runtime` is a plain `str`. `deploy/flags.py::SUPPORTED_RUNTIMES` is the list
+that decides (`vllm`, `sglang`, `llamacpp`), a stored record naming a runtime
+no longer in it (`tts`, removed for issue #61) still decodes, and `tests/unit/test_single_source.py` holds
 `resolver/support.py`'s table to the same names.
 
 Five fields are trailing and defaulted so every record written before they

@@ -115,11 +115,13 @@ async def _attempt_relaunch(
         if not ok:
             return "runtime_unsupported", None, reason
 
+    # Off the loop: the first ask is a `sparkrun --version` subprocess.
+    launcher_version = await asyncio.to_thread(_launcher_version, ctx.deps.deployments)
     dp_problem = _data_parallel_refusal(
         out.plan.tensor_parallel,
         out.plan.pipeline_parallel,
         out.plan.data_parallel,
-        _launcher_version(ctx.deps.deployments),
+        launcher_version,
     )
     if dp_problem:
         return "data_parallel_unsupported", None, dp_problem
@@ -130,7 +132,7 @@ async def _attempt_relaunch(
         out.plan.pipeline_parallel,
         out.plan.expert_parallel,
         out.plan.data_parallel,
-        _launcher_version(ctx.deps.deployments),
+        launcher_version,
     )
     if sharding_problem:
         return "sharding_unsupported", None, sharding_problem
@@ -310,8 +312,15 @@ class RestartCoordinator:
                 # cancels this retry rather than letting it fire anyway.
                 if not self._ctx.settings.auto_restart_crashed_deployments:
                     return
-                deployment = self._ctx.deps.deployments.get(deployment_id)
+                deployments = self._ctx.deps.deployments
+                deployment = deployments.get(deployment_id)
                 if deployment is None:
+                    return
+                # Stopped by an operator during the backoff: a DELETE on a
+                # crashed deployment is "leave it down", and a relaunch 0.6 s
+                # later is exactly what it was not (seen live, 2026-12-03).
+                dismissed = getattr(deployments, "dismissed", None)
+                if callable(dismissed) and dismissed(deployment_id):
                     return
                 state.attempts += 1
                 outcome, new_deployment, detail = await _attempt_relaunch(

@@ -49,14 +49,24 @@ SECRET_FIELDS = frozenset({
     "runtime_api_key",
     "VLLM_API_KEY",
     "SGLANG_API_KEY",
+    # The removed tts runtime's key (issue #61). Kept: recipe files and
+    # logs written while it existed can still carry `DERATE_TTS_API_KEY=...`.
     "DERATE_TTS_API_KEY",
     "DERATE_AUDIT_SINK_TOKEN",
 })
+
+#: An enrollment token, ``ej_<8 hex id>_<secret>``: a credential that admits a
+#: machine to the cluster, and the thing pasted into an install command. The
+#: shape ``cluster/registry/enrollment.py::_new_token`` mints (``TOKEN_PREFIX``,
+#: ``token_hex(4)``, ``token_urlsafe(24)``); this module may import nothing from
+#: the cluster package (see the module docstring), so the shape is restated.
+ENROLLMENT_TOKEN_PATTERN = r"\bej_[0-9a-f]{8}_[A-Za-z0-9_\-]{20,}"
 
 # Token shapes common enough to be worth catching even when we never resolved
 # them ourselves. Conservative: a known vendor prefix plus a long opaque tail.
 _KEY_PATTERNS = [
     re.compile(KEY_PATTERN),
+    re.compile(ENROLLMENT_TOKEN_PATTERN),
     re.compile(r"\bsk-or-v1-[A-Za-z0-9_\-]{16,}"),
     re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{16,}"),
     re.compile(r"\bsk-proj-[A-Za-z0-9_\-]{16,}"),
@@ -171,11 +181,29 @@ class Redactor:
             raise SecretsError(f"refusing to emit key material in {where}")
 
 
+#: Formats a traceback exactly as a handler's own formatter would, so the text
+#: scrubbed here is the text that would have been written.
+_TRACEBACK_FORMATTER = logging.Formatter()
+
+
 class SecretRedactingFilter(logging.Filter):
     """Attach to any logger that could touch provider material.
 
     We do not log request bodies at all, but a stray exception message is
-    exactly the sort of thing that carries a key into a log file.
+    exactly the sort of thing that carries a key into a log file -- and the
+    exception rides in ``exc_info``, not in the message. ``log.exception`` on
+    an ``httpx`` error prints the request URL, a ``KeyError`` prints the
+    missing key, a frame's repr prints a header dict. So the traceback is
+    formatted HERE, scrubbed, and handed on as ``exc_text``:
+    ``logging.Formatter.format`` prints a set ``exc_text`` as-is and formats
+    ``exc_info`` only when there is none, so no formatter after this one
+    re-renders the unscrubbed original. ``stack_info`` is scrubbed in place.
+
+    ``exc_info`` itself is left on the record. Clearing it would strip the
+    traceback from ``cluster/telemetry/loghandler.py``, which renders
+    ``exc_info`` itself and scrubs the result with its own redactor -- and a
+    filter only runs for its own handler, so the journal would lose every
+    traceback whenever stderr's filter happened to run first.
     """
 
     def __init__(self, redactor: Redactor) -> None:
@@ -186,11 +214,21 @@ class SecretRedactingFilter(logging.Filter):
         try:
             message = record.getMessage()
         except Exception:  # pragma: no cover - a broken record is not our problem
-            return True
-        scrubbed = self._redactor.scrub(message)
-        if scrubbed != message:
-            record.msg = scrubbed
-            record.args = ()
+            message = None
+        if message is not None:
+            scrubbed = self._redactor.scrub(message)
+            if scrubbed != message:
+                record.msg = scrubbed
+                record.args = ()
+        if record.exc_info and not record.exc_text:
+            try:
+                record.exc_text = _TRACEBACK_FORMATTER.formatException(record.exc_info)
+            except Exception:  # pragma: no cover - an unformattable traceback
+                record.exc_text = "(traceback withheld: it could not be formatted)"
+        if record.exc_text:
+            record.exc_text = self._redactor.scrub(record.exc_text)
+        if record.stack_info:
+            record.stack_info = self._redactor.scrub(record.stack_info)
         return True
 
 

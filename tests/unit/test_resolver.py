@@ -1213,50 +1213,35 @@ class TestSpeechModels:
         # reading: the model stays on the routes it was always offered on.
         assert modality_for(()) == "text"
 
-    def test_a_tts_architecture_is_speech_and_has_a_runtime_that_loads_it(self):
+    def test_a_tts_architecture_is_speech_and_no_runtime_here_loads_it(self):
         """The other direction: text in, audio out.
 
-        Both halves matter. `modality_for` is what puts the deployment on
-        /v1/audio/speech, and the support table is what lets it be launched at
-        all -- before the tts runtime existed, every TTS checkpoint was
-        refused by both runtimes and there was no third to send it to.
+        `modality_for` still says speech -- a fact about the checkpoint, and
+        what keeps it off /v1/chat/completions. But the local `tts` runtime
+        that loaded it was removed (issue #61), so every runtime refuses it
+        and none of them claims another would have worked.
         """
         assert modality_for(("ArkttsModel",)) == "speech"
         verdict = build_verdict(("ArkttsModel",), "bf16")
-        assert verdict.for_runtime("tts").ok
-        assert not verdict.for_runtime("vllm").ok
-        assert not verdict.for_runtime("sglang").ok
-        assert verdict.any_runtime_ok
+        assert not verdict.any_runtime_ok
+        for runtime in ("vllm", "sglang", "llamacpp"):
+            assert not verdict.for_runtime(runtime).ok
+        assert "loads it" not in verdict.for_runtime("vllm").reason
 
     def test_a_refusal_names_the_runtime_that_would_have_worked(self):
         """"Not in vllm's list" is true and unactionable. The model in front of
         the reader is servable one control away, and this is the only place
         that knows it."""
-        reason = build_verdict(("ArkttsModel",), "bf16").for_runtime("vllm").reason
-        assert "the tts runtime loads it" in reason
-        assert "/v1/audio/speech" in reason
+        reason = build_verdict(
+            ("WhisperForConditionalGeneration",), "bf16"
+        ).for_runtime("sglang").reason
+        assert "the vllm runtime loads it" in reason
+        assert "/v1/audio/transcriptions" in reason
         # A text model refused by sglang gets the same courtesy, without an
         # endpoint clause -- it answers on the route it was already on.
         text = build_verdict(("Zamba2ForCausalLM",), "bf16").for_runtime("sglang").reason
         assert "the vllm runtime loads it" in text
         assert "/v1/" not in text
-
-    def test_the_tts_runtime_loads_no_quantized_weights(self):
-        """It is a transformers loader: no GPTQ kernel, no AWQ kernel, no GGUF.
-        Stated so a 4-bit repository is refused here rather than at load."""
-        assert not build_verdict(("ArkttsModel",), "q4_k_m").for_runtime("tts").ok
-        assert not build_verdict(("ArkttsModel",), "awq_int4").for_runtime("tts").ok
-        assert build_verdict(("ArkttsModel",), "fp32").for_runtime("tts").ok
-
-    def test_every_tts_architecture_is_declared_speech(self):
-        """The two tables are kept in step by construction, and this is the
-        assertion that says why it matters: a runtime that serves only
-        /v1/audio/speech must not hold an architecture the router would send
-        to /v1/chat/completions."""
-        from backend.models.resolver.support import TTS_ARCHITECTURES
-
-        for name in TTS_ARCHITECTURES:
-            assert modality_for((name,)) == "speech", name
 
     def test_modality_of_reads_the_cache_and_says_text_when_it_is_cold(self, resolver):
         """`modality_of` reaches back into the shape cache, exactly as

@@ -295,7 +295,7 @@ def test_only_vllm_is_told_about_speculative_decoding():
     assert speculative_refusal("vllm", "ngram") is None
     # Both refusals name the runtime and say what to do instead, rather than
     # letting a launch start and quietly decode one token per step.
-    for runtime in ("sglang", "tts"):
+    for runtime in ("sglang", "llamacpp"):
         refusal = speculative_refusal(runtime, "ngram")
         assert refusal is not None
         assert runtime in refusal

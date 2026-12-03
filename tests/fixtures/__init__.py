@@ -69,8 +69,8 @@ GPT_OSS_120B = ModelShape(
 )
 
 #: A DualAR text-to-speech checkpoint: the shape derate's own tts runtime was
-#: written against, and the reason that runtime exists -- neither vLLM nor
-#: SGLang has a /v1/audio/speech at all. Real figures, from
+#: written against (removed; issue #61), kept as a small real shape that the
+#: deploy tests still launch under sglang. Real figures, from
 #: Audio8/Audio8-TTS-Preview-0.6b, including the 2048-position packed window
 #: that text, reference audio and generated speech all share.
 AUDIO8_TTS_0_6B = ModelShape(

@@ -2,8 +2,10 @@
 
 **Every change to a running app is the same five steps.** Install, a model
 change, a password reset and a key renewal all end in a container made from
-the current definition: pull, a key secret (minted, or rotated in place),
-render, recreate on the same volume, wait for the page to answer. One path
+the current definition: pull (a renewal or a password reset only when the
+image is not already here), a key secret (minted, or rotated in place),
+render, recreate on the same volume, wait for the page to answer -- except a
+renewal of a stopped app, which is recreated and left stopped. One path
 means one place where the secret is handled, and a model change on an app
 that takes its model from ``env`` -- which needs the key again, because both
 ride the same container environment -- needs no special case. The cost is
@@ -27,9 +29,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-import urllib.error
-import urllib.request
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Any, Callable
 
 from backend.cluster.registry.probe import local_arch
@@ -46,6 +46,7 @@ from .fitness import best as best_fit
 from .fitness import check as check_fit
 from .fitness import models_for
 from .importer import fetch, registry_refusal
+from .jobs import Job, http_ready, spawn_thread
 from .login import LOGIN_USER, login_answer, login_for_change, new_login
 from .render import RenderError, Values, build_tar, render
 from . import media as mediamod
@@ -92,43 +93,6 @@ STATE_LABELS = {
 }
 
 
-@dataclass
-class Job:
-    action: str
-    running: bool
-    step: str
-    message: str
-    started_at: float
-    error: str | None = None
-    finished_at: float | None = None
-
-    def payload(self) -> dict:
-        return {
-            "action": self.action,
-            "running": self.running,
-            "step": self.step,
-            "message": self.message,
-            "error": self.error,
-            "started_at": self.started_at,
-            "finished_at": self.finished_at,
-        }
-
-
-def _http_ready(url: str, statuses: tuple[int, ...]) -> bool:
-    try:
-        with urllib.request.urlopen(url, timeout=3) as resp:  # noqa: S310 -- loopback only
-            code = resp.status
-    except urllib.error.HTTPError as exc:
-        code = exc.code
-    except (OSError, ValueError):
-        return False
-    return not statuses or code in statuses
-
-
-def _thread(target: Callable[[], None], name: str) -> None:
-    threading.Thread(target=target, name=name, daemon=True).start()
-
-
 class AppManager:
     def __init__(
         self,
@@ -141,8 +105,8 @@ class AppManager:
         catalog: Callable[[], Catalog] | None = None,
         redact: Callable[[str], str] | None = None,
         port_free: Callable[[int], bool] = port_is_free,
-        ready: Callable[[str, tuple[int, ...]], bool] = _http_ready,
-        spawn: Callable[[Callable[[], None], str], None] = _thread,
+        ready: Callable[[str, tuple[int, ...]], bool] = http_ready,
+        spawn: Callable[[Callable[[], None], str], None] = spawn_thread,
         arch: Callable[[], str | None] = lambda: local_arch() or None,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
@@ -446,7 +410,7 @@ class AppManager:
         self._forget_states()
 
     def _run_job(self, spec: AppSpec, failed: str, body: Callable[[], None],
-                 on_fail: Callable[[], None] | None = None) -> None:
+                 on_fail: Callable[[], None] | None = None, done: str | None = None) -> None:
         """Run *body* as this app's job: success, a sentence, or an undo."""
         try:
             body()
@@ -457,7 +421,7 @@ class AppManager:
                 on_fail()
             self._finish(spec.id, self._redact(str(exc)), failed)
             return
-        self._finish(spec.id, None, f"{spec.title} is running.")
+        self._finish(spec.id, None, done or f"{spec.title} is running.")
 
     def _busy(self, app_id: str) -> bool:
         with self._lock:
@@ -556,13 +520,16 @@ class AppManager:
         return {"started": True, "login": login_answer(login)}
 
     def _deploy(self, spec: AppSpec, model: str, secret: str, login: tuple[str, str] | None,
-                *, all_files: bool = True) -> None:
+                *, all_files: bool = True, start: bool = True) -> None:
         """Recreate the container from *spec* and wait for it to answer.
 
         *all_files* False is a key rotation or a new password: only the files
         that carry the key are rewritten, so whatever the operator changed
         inside the app -- Hermes' own default model in config.yaml -- survives
         the monthly rotation instead of snapping back to derate's first pick.
+        *start* False leaves the new container created and not started: a
+        renewal of an app the operator stopped hands it the new secret and
+        leaves it stopped (docker never auto-starts a never-started one).
         """
         values = Values(self.base_url, secret, model, self._context(model, spec))
         rendered = render(spec, values, login=login)
@@ -574,10 +541,12 @@ class AppManager:
         self._docker.create(spec, rendered.env, rendered.command)
         if files:
             self._docker.copy_in(spec, build_tar(spec.data or "/", files, clock=self._clock))
-        self._docker.start(spec)
+        if start:
+            self._docker.start(spec)
         self._forget_states()
-        self._step(spec.id, "ready", f"Waiting for {spec.title} to answer on port {spec.ui_port}.")
-        self._wait_ready(spec)
+        if start:
+            self._step(spec.id, "ready", f"Waiting for {spec.title} to answer on port {spec.ui_port}.")
+            self._wait_ready(spec)
 
     def _wait_ready(self, spec: AppSpec) -> None:
         url = f"http://127.0.0.1:{spec.ui_port}{spec.ready_path or spec.ui_path}"
@@ -630,12 +599,21 @@ class AppManager:
     def _change(self, app_id: str, action: str, *, actor: str, model: Any = None) -> dict:
         how = CHANGES[action]
         spec, record = self._installed(app_id)
-        self._require_docker()
+        was = self._require_docker().get(app_id, ("absent",))[0]
         self._require_idle(app_id)
         model = self._require_fit(spec, model) if action == "model" else record.model
-        login, new_password = login_for_change(
-            spec, self._current_login(spec, record), new_password=how["new_password"]
-        )
+        # A renewal hands the app its new secret and leaves it as it found it:
+        # one the operator stopped stays stopped.
+        start = action != "rotate" or was in ("running", "restarting")
+        current_login = self._current_login(spec, record) if spec.has_login else None
+        if (spec.has_login and spec.login_reset and current_login is None
+                and not how["new_password"] and actor == ROTATION_ACTOR):
+            # Nobody is there to be shown a new password, so minting one
+            # here would lock the operator out of the app's own dashboard.
+            raise AppError("login_unreadable", f"{spec.title}'s dashboard password could not be "
+                           "read from its container, so a renewal would replace it unseen. Renew "
+                           "the key from the Apps screen, which shows the new password once.", 409)
+        login, new_password = login_for_change(spec, current_login, new_password=how["new_password"])
         messages = {
             "model": f"Switching {spec.title} to {model}.",
             "password": f"Setting a new password for {spec.title}.",
@@ -644,8 +622,9 @@ class AppManager:
         self._begin(app_id, action, messages[action])
 
         def body() -> None:
-            self._step(spec.id, "pull", f"Pulling {spec.image}.")
-            self._docker.pull(spec.image)
+            if action == "model" or not self._docker.has_image(spec.image):
+                self._step(spec.id, "pull", f"Pulling {spec.image}.")
+                self._docker.pull(spec.image)
             self._step(spec.id, "key", "Renewing its key." if how["new_key"] else "Rotating its key.")
             current = self._store.get(app_id)
             if current is None or current.key_id != record.key_id:
@@ -660,10 +639,12 @@ class AppManager:
                 record, model=model, key_id=minted.key.key_id,
                 login_user=login[0] if login else record.login_user,
             ))
-            self._deploy(spec, model, minted.secret_once, login, all_files=action == "model")
+            self._deploy(spec, model, minted.secret_once, login, all_files=action == "model", start=start)
 
+        done = None if start else f"{spec.title}'s key was renewed; it stays stopped until you start it."
         self._spawn(
-            lambda: self._run_job(spec, f"{spec.title} could not be changed.", body), f"derate-app-{app_id}"
+            lambda: self._run_job(spec, f"{spec.title} could not be changed.", body, done=done),
+            f"derate-app-{app_id}",
         )
         return {"started": True, "login": login_answer(login) if new_password else None}
 
@@ -794,6 +775,10 @@ class AppManager:
                 started.append(app_id)
             except AppError as exc:
                 log.warning("app %s: key rotation not started: %s", app_id, exc.detail)
+                with self._lock:  # on the card, not only in the log; retried next pass
+                    if not (self._jobs.get(app_id) and self._jobs[app_id].running):
+                        self._jobs[app_id] = Job("rotate", False, "key", "Its key was not renewed.",
+                                                 now, error=exc.detail, finished_at=now)
         return started
 
     def start_rotation(self) -> None:

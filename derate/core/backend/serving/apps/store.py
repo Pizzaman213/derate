@@ -5,7 +5,8 @@ it would have to protect: which model, which key id, who installed it. The
 key's secret and the dashboard password are never written here -- they exist
 in memory for the length of one request and in the app's own volume, and
 nowhere else. Same file discipline as ``gateway/profiles_store.py``: one lock,
-an atomic 0600 write, a version envelope, a corrupt file read as empty.
+an atomic 0600 write, a version envelope, a corrupt file moved aside and
+read as empty (``core/jsonstore.py``).
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import threading
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from backend.core import fsutil
+from backend.core import fsutil, jsonstore
 from backend.core.paths import data_dir
 
 from .catalog import custom_root as default_custom_root
@@ -56,18 +57,17 @@ class AppStore:
         return self._custom_root or default_custom_root()
 
     def _load(self) -> dict[str, AppRecord]:
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
+        # Unusable: kept as apps.json.corrupt-<ts>, read as empty -- so the next
+        # install cannot erase the record of what is running. From a newer
+        # build: StoreTooNew, rather than empty and then overwritten.
+        raw = jsonstore.load_object(self.path, newest=SCHEMA_VERSION)
+        if raw is None:
             return {}
-        except (OSError, json.JSONDecodeError) as exc:
-            log.warning("apps file unreadable, ignoring it: %s: %s", self.path, exc)
-            return {}
-        if not isinstance(raw, dict) or raw.get("version") != SCHEMA_VERSION:
-            log.warning("apps file has an unknown shape, ignoring it: %s", self.path)
-            return {}
+        rows = raw.get("installed") or []
         out: dict[str, AppRecord] = {}
-        for row in raw.get("installed") or []:
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
             try:
                 rec = AppRecord(**row)
             except TypeError:

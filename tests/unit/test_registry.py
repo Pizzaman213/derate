@@ -1207,6 +1207,28 @@ def test_snapshot_shape(tmp_path):
     assert node["healthy"] is True
 
 
+def test_swap_is_reported_when_it_grows_not_when_it_creeps(tmp_path, caplog):
+    """KiB of swap churn every second said "up 0.0 GiB" 401 times in 430; the
+    sentence is for growth worth reading, measured from the level last said."""
+    from backend.cluster.registry.registry import SWAP_GROWTH_WORTH_SAYING as STEP
+
+    registry = make_registry(tmp_path, local=SPARK_01)
+    swaps = [4 * 2**30 + i * 4096 for i in range(20)]  # creep
+    swaps += [swaps[-1] + STEP]  # real growth: said
+    swaps += [swaps[-1] + 4096, swaps[-1] - STEP]  # creep, then relief
+    swaps += [swaps[-1] + STEP]  # growth again, from the lower level: said
+    with caplog.at_level("WARNING", logger="backend.cluster.registry.registry"):
+        for i, swap in enumerate(swaps):
+            registry.apply_sample("spark-01", TelemetrySample(
+                ts=float(i), memory_used=1, memory_total=2, power_watts=1.0,
+                temperature_c=1.0, utilization_pct=1.0,
+                host_memory_total=128 * 2**30, swap_used=swap,
+            ))
+    said = [r.getMessage() for r in caplog.records if "is swapping" in r.getMessage()]
+    assert len(said) == 2, said
+    assert all("up 0.2 GiB" in m or "up 0.3 GiB" in m for m in said), said
+
+
 def test_snapshots_generator_ticks_and_is_cancellable(tmp_path):
     registry = make_registry(tmp_path, local=SPARK_01)
 
@@ -3080,7 +3102,7 @@ def test_an_unwritable_data_dir_still_yields_an_id(tmp_path, monkeypatch):
     rather than taking the node down."""
     monkeypatch.setattr(nodeident.socket, "gethostname", lambda: "spark-01")
     monkeypatch.setattr(
-        nodeident.os, "open", lambda *a, **k: (_ for _ in ()).throw(OSError("read-only"))
+        nodeident.fsutil, "write_private_atomic", lambda *a, **k: (_ for _ in ()).throw(OSError())
     )
     assert nodeident.load_or_create_node_id(tmp_path) == "spark-01"
 

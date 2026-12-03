@@ -527,9 +527,10 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
       spec.default_image` and nothing else can reach it, so changing it means
       editing the coordinator's environment, restarting, and accepting that every
       deployment of that runtime moves with it. The failure that prevents is
-      already recorded here: the tts image is a locally-faked tag held only by
-      `DERATE_TTS_IMAGE`, that variable was lost to a restart at 22:58 on
-      2026-09-07, and the next launch went straight back to `manifest unknown`.
+      already recorded here: the (since removed, issue #61) tts image was a
+      locally-faked tag held only by `DERATE_TTS_IMAGE`, that variable was lost
+      to a restart at 22:58 on 2026-09-07, and the next launch went straight
+      back to `manifest unknown`.
       An image on the deployment record cannot be lost that way.
       Half-plumbed already -- `recipes.synthesize` takes `image=` and validates
       it, and nothing passes one. What is missing is the thread from
@@ -764,7 +765,7 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       Confirmed on the way past: `VLLM_KV_CACHE_DTYPES` still matches the
       image's `--kv-cache-dtype` choices exactly, 18 for 18, through a
       different surface than the one it was read off.
-      Still to do: probes for sglang, tts and llamacpp (only vllm has one), and
+      Still to do: probes for sglang and llamacpp (only vllm has one), and
       wiring `flag_refusal` into the launch path beside `check_extra_args_safe`.
 - [ ] **`llamacpp` cannot start on its own default image.** The recipe emits a
       bare `llama-server`, `executor_config` clears the image ENTRYPOINT
@@ -805,11 +806,10 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       becomes an `EngineSpec` field: `utilization_denominator`, the existing
       `context_is_shared_pool`, the existing `served_name_arg`, `metric_prefix`.
 - [ ] **Declare what an engine can serve.** `RuntimeSpec` has no modality field,
-      so the link between the `tts` engine and `/v1/audio/speech` exists only
-      because `TTS_ARCHITECTURES` is spliced into `AUDIO_ARCHITECTURES` at
-      `resolver/support.py:275` -- an engine's endpoint family is currently an
-      accident of an architecture table. A `modalities` field replaces that and
-      `autoadopt.py:327`'s `if spec.runtime == "tts"`.
+      so an engine's endpoint family is an accident of an architecture table
+      (`AUDIO_ARCHITECTURES`). The `tts` engine was the case that made it
+      matter; it was removed on 2026-12-02 and issue #61 tracks its return,
+      which is when a `modalities` field should land with it.
 - [ ] **Publish the engine list to the UI.** There is no API that does.
       `derate/core/frontend/src/state/runtime.ts` hardcodes the union AND the picker options AND
       re-derives `memoryPool()` and `shardsAcrossNodes()` from names, mirroring
@@ -824,7 +824,7 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       logs/events), then remote solo. Done when a launch on `spark-26af` runs
       from the coordinator with a PID recorded. This is the stage that removes
       SSH from the launch path.
-- [ ] Stage 3: multi-rank vLLM, then sglang, llamacpp, tts. Done when 2-node TP
+- [ ] Stage 3: multi-rank vLLM, then sglang, llamacpp. Done when 2-node TP
       and PP both launch and the IB assertion passes.
 - [ ] Stage 4: cut the default over, adapter kept behind the flag for a week of
       real launches.
@@ -942,9 +942,14 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       opposite directions -- /audio/speech buffered a megabyte of MP3 looking for
       a usage block, and /audio/transcriptions refused to read the one response
       here that has one.
-      Still not done, and deliberately: `GatewaySettings.daily_spend_cap_usd` is
-      stored, surfaced and never read at request time. The only cap that bites is
-      the per-provider `daily_budget_usd`. That is its own item, not this one.
+      ~~Still not done, and deliberately: `GatewaySettings.daily_spend_cap_usd` is
+      stored, surfaced and never read at request time.~~ Stale (2026-12-02): the
+      global cap IS enforced -- `gateway/router.py::_remote_block` sums every
+      provider's `spend_today` at each index rebuild and stops remotes admitting
+      past it (`test_a_spent_daily_cap_refuses_a_remote_target`). It now also
+      fails closed: a provider whose spend read raises blocks remotes with
+      `daily_spend_cap_unreadable` rather than counting as $0
+      (`tests/unit/test_spend_cap.py`).
 - [ ] **Move the sparkrun pin to 0.3.8.** `SPARKRUN_VERIFIED_VERSION` and the
       Dockerfile's `SPARKRUN_VERSION` both still read 0.2.40, and so do the three
       skip-gated live tests. What upgrading breaks is already established above
@@ -961,3 +966,51 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       Skip the `runtime_cache:` migration deliberately. It would retire the
       `RUNTIME_CACHE_DIR`-inside-the-HF-cache hack, but the Launcher work deletes
       that path anyway; live with the warning rather than paying for it twice.
+
+## Post-launch cleanup (2026-12-02)
+
+Tier 2 of the 2026-12-02 pre-production sweep: recorded, deliberately not
+touched before go-live. Paths are under `derate/core/backend/` unless they
+start with `tests/`, `docs/`, `derate/core/frontend/` or a root file.
+
+**Splits**
+- [ ] `serving/gateway/internal_api.py` -- 6.5k lines, one 4.5k-line closure.
+- [ ] `models/deploy/manager.py` -- 3.1k lines.
+- [ ] `serving/gateway/authz.py` -- 1.6k lines.
+- [ ] `serving/providers/service.py` -- 3.3k lines.
+
+**Duplication**
+- [ ] ~15 hand-rolled atomic writes (most without fsync) -> `core/fsutil.py::write_private_atomic`.
+- [ ] Two engine tables: `models/deploy/flags.py::RUNTIMES` vs `models/engines/ENGINES`.
+- [ ] `models/deploy/restart.py` copies the launch gates, and has drifted from them.
+- [ ] Three KV element-byte tables (`models/fit/kv.py::KV_ELEM_BYTES` is the canonical one).
+- [ ] `models/planner/fit_bridge.py`'s fallback calculator duplicates `models/fit/`.
+- [ ] Six save/load pairs in `models/bench/measurements.py` -> one record store.
+- [ ] Test helpers duplicated across 47 cross-importing modules in `tests/unit/` -> a shared helpers module.
+
+**Dead or stub code that ships**
+- [ ] `models/deploy/stub.py`, `serving/providers/stub.py`, `serving/gateway/main.py` + `stubs.py`.
+- [ ] Five dead UI modules under `derate/core/frontend/src/`: `components/Popover.tsx`, `tabs/chat/RequestParams.tsx`, `tabs/chat/messageBody.tsx`, `tabs/models/dominant.ts`, `tabs/models/support.ts`.
+- [ ] `derate/core/frontend/probe_tabs*.mjs`, `SETUP_LOCAL_ONLY` remnants (`contracts/auth.py`, `serving/gateway/auth_api.py`).
+- [ ] The unused `/api/orgs/{id}/limits` route.
+
+**Stale docs**
+- [ ] `docs/repo-map.md` still says "no auth".
+- [ ] Test / frontend / gateway / resolver README counts and tables.
+- [ ] `CLAUDE.md`'s `charts:check` / `registry.json` / `recommend()` paragraph.
+- [ ] `derate/core/frontend/check.mjs` silently skips the missing `.omp/tests/ui`.
+- [ ] This file: most items above are done; prune them.
+- [ ] `00-architecture.md` citations across `contracts/` (the file was deleted).
+- [ ] Private hostnames in `docs/screenshots/README.md`.
+- [ ] `.github/workflows/publish-image.yml`'s Sign-step comment still shows the old unanchored `--certificate-identity-regexp`; `install.sh` has the anchored one.
+
+**Hygiene**
+- [ ] `.dockerignore` misses `.worktrees/` (2 GB) and others.
+- [ ] `install-local-build.sh` reuses the real `derate` container and volume.
+- [ ] Seven native `<select>`s left in the UI.
+- [ ] `pyproject.toml` lacks `--strict-markers -ra`.
+- [ ] `tests/unit/test_resolver.py` hits the hub at import time.
+- [ ] The full pytest suite and the UI checks do not run on PRs.
+
+**Security follow-up (from Tier 0)**
+- [ ] B5's code fix: a one-time setup token for `POST /api/setup/admin` and a Host allowlist (DNS rebinding), replacing the "claim it over loopback" runbook step in `docs/guide/install.md`.

@@ -652,3 +652,60 @@ def test_uninstall_holds_the_job_slot_so_a_renewal_cannot_slip_in(world):
     assert seen == ["already_running"]
     assert world.store.get("agent") is None
     assert not [k for k in world.keys.list_keys() if k.name.startswith("app:")]
+
+
+def _make_due(world):
+    from backend.serving.apps import manager as mgr
+
+    at = world.keys.get_key(world.store.get("agent").key_id).expires_at - mgr.ROTATE_BEFORE_S + 1
+    world.m._clock = lambda: at
+    world.keys._clock = lambda: at
+    return at
+
+
+def test_a_renewal_leaves_an_app_the_operator_stopped_stopped(world):
+    first = world.m.install("agent", "local-model", actor="admin")
+    key_id = world.store.get("agent").key_id
+    world.m.stop("agent")
+    world.docker.calls.clear()
+    expires = world.keys.get_key(key_id).expires_at
+    _make_due(world)
+    assert world.m.rotate_due() == ["agent"]
+    assert world.keys.get_key(key_id).expires_at > expires, "the key was still renewed"
+    assert world.docker.of("create") and not world.docker.of("start"), "recreated, never started"
+    assert world.docker.state["agent"] == "created"
+    assert world.docker.env["agent"]["DASH_PASSWORD"] == first["login"]["password_once"]
+    job = world.m.one("agent")["job"]
+    assert job["error"] is None and "stays stopped" in job["message"]
+
+
+def test_a_background_renewal_never_mints_a_password_nobody_will_see(world):
+    first = world.m.install("agent", "local-model", actor="admin")
+    key_id = world.store.get("agent").key_id
+    expires = world.keys.get_key(key_id).expires_at
+    world.docker.state.pop("agent")  # `docker rm` by hand: its env went with it
+    world.docker.env.pop("agent")
+    world.docker.calls.clear()
+    _make_due(world)
+    assert world.m.rotate_due() == []
+    assert world.keys.get_key(key_id).expires_at == expires, "nothing was renewed"
+    assert not world.docker.of("create")
+    job = world.m.one("agent")["job"]
+    assert job["running"] is False and "password could not be read" in job["error"]
+    # An operator's "Renew key now" is there to be shown one, so it still works.
+    answer = world.m.renew_key("agent", actor="admin")
+    assert answer["login"]["password_once"] != first["login"]["password_once"]
+
+
+def test_a_renewal_or_password_reset_uses_the_image_already_here(world):
+    world.m.install("agent", "local-model", actor="admin")
+    world.docker.calls.clear()
+    world.m.renew_key("agent", actor="admin")
+    world.m.reset_password("agent", actor="admin")
+    assert not world.docker.of("pull") and len(world.docker.of("image")) == 2
+    world.docker.fail.add("image")  # not on this machine any more
+    world.m.renew_key("agent", actor="admin")
+    assert len(world.docker.of("pull")) == 1
+    world.docker.fail.discard("image")
+    world.m.set_model("agent", "local-model", actor="admin")
+    assert len(world.docker.of("pull")) == 2, "a model change always pulls"

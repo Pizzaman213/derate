@@ -96,7 +96,6 @@ import type {
   UsageQuery,
   UsageResult,
   VariantLadder,
-  VoiceLibrary,
   SpeculativeHeads,
   WiringRequest,
   WiringResponse,
@@ -168,9 +167,6 @@ export interface Backend extends AppsBackend {
   /** `POST /api/chat/speech` (= `/v1/audio/speech`). One request, one audio
    *  file, no stream. */
   speech(req: SpeechRequest, signal?: AbortSignal): Promise<SpeechResult>
-  /** `GET /api/chat/voices?model=` (= `/v1/audio/voices`). The reference clips installed beside this
-   *  deployment, and the ones it declined to offer. */
-  voices(model: string): Promise<VoiceLibrary>
   /** `POST /api/chat/transcriptions` (= `/v1/audio/transcriptions`). An audio file in, its text out. */
   transcribe(req: TranscriptionRequest, signal?: AbortSignal): Promise<TranscriptionResult>
   plan(req: PlanRequest): Promise<PlanResponse>
@@ -459,8 +455,8 @@ export interface Backend extends AppsBackend {
   /** Starts the pull and swap; answers 202 and the status reports progress. */
   applyUpdate(): Promise<{ started: boolean }>
   addProvider(spec: ProviderSpec): Promise<Provider>
-  /** Whether remote authorization was revoked. Claude returns false (local
-   *  removal only); key-based providers return null. */
+  /** Whether remote authorization was revoked at sign-out; key-based
+   *  providers return null. */
   removeProvider(providerId: string): Promise<{ removed: string; revoked: boolean | null }>
   /** Start or reconnect using the selected flow; ordinary redacted responses. */
   startProviderSignIn(flow: ProviderSignInFlow, providerId?: string): Promise<ProviderSignInStart>
@@ -1245,8 +1241,7 @@ export const httpBackend: Backend = {
       noteUnauthenticated(res)
       // A refusal is still JSON, and ApiError unwraps `{error:{message}}` into
       // `.message` -- which the speech screen renders through Verbatim. The
-      // unknown-voice refusal lists what IS installed and the format refusals
-      // name what would have worked; rewording either destroys the only part
+      // format refusals name what would have worked; rewording either destroys the only part
       // a reader can act on.
       throw new ApiError(res.status, await res.text().catch(() => ''), path)
     }
@@ -1301,20 +1296,6 @@ export const httpBackend: Backend = {
     }
   },
 
-  async voices(model: string): Promise<VoiceLibrary> {
-    const wire = await req<{
-      data?: { id?: unknown }[]
-      skipped?: unknown[]
-    }>(`/api/chat/voices?model=${encodeURIComponent(model)}`)
-    return {
-      voices: (wire.data ?? [])
-        .map((v) => v.id)
-        .filter((id): id is string => typeof id === 'string'),
-      skipped: (wire.skipped ?? []).filter(
-        (note): note is string => typeof note === 'string',
-      ),
-    }
-  },
   plan: (body) =>
     req<PlanResponse>('/api/plan', { method: 'POST', body: JSON.stringify(body) }),
   launch: (body) =>

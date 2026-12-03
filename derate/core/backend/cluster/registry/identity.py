@@ -18,13 +18,11 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import secrets
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from backend.core import fsutil
+from backend.core import fsutil, jsonstore
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +62,68 @@ def new_token() -> str:
     return secrets.token_urlsafe(24)
 
 
+class IdentityUnreadable(RuntimeError):
+    """``cluster.json`` exists and cannot be used. Startup stops here.
+
+    Minting in its place -- what this module did until 2026-12 -- hands a
+    coordinator a new cluster token, so every member and every install command
+    already given out stops working, and hands a worker a cluster nobody asked
+    for. Neither is recoverable from the log line that used to be the only
+    trace, so the process refuses to start and says what to do instead.
+    """
+
+
+def _corrupt_copies(path: Path) -> list[Path]:
+    return sorted(path.parent.glob(f"{path.name}{jsonstore.CORRUPT_SUFFIX}*"))
+
+
+def _read_cluster_file(path: Path) -> dict | None:
+    """The stored identity, or None when there is none. Never mints.
+
+    A file that is not a JSON object is moved aside to
+    ``cluster.json.corrupt-<ts>`` and refused. (An object that holds neither
+    token is not refused: there is nothing in it a fresh mint could lose.) One that cannot be
+    read at all is refused where it is: it may be perfectly good and owned by
+    another user. A preserved ``.corrupt-`` copy with no ``cluster.json``
+    beside it is refused too, so a restart policy that brings the process
+    straight back up cannot mint over the copy the first attempt preserved.
+    """
+    try:
+        stored = jsonstore.read_object(path)
+    except jsonstore.CorruptStore as exc:
+        kept = jsonstore.quarantine(path, str(exc))
+        raise IdentityUnreadable(_unreadable_message(path, str(exc), kept)) from None
+    except OSError as exc:
+        raise IdentityUnreadable(
+            f"{path} exists but could not be read ({type(exc).__name__}: "
+            f"{exc.strerror or exc}). It holds this cluster's identity, so derate "
+            "will not start without it: fix its ownership or permissions."
+        ) from None
+    if stored is None:
+        copies = _corrupt_copies(path)
+        if copies:
+            raise IdentityUnreadable(
+                f"{path} is missing and {copies[-1]} holds the copy that could not "
+                "be parsed on an earlier start. Repair it and move it back to "
+                f"{path.name}, or delete every {path.name}{jsonstore.CORRUPT_SUFFIX}* "
+                "file to start a new cluster on purpose (every member then has to "
+                "be added again)."
+            )
+        return None
+    return stored
+
+
+def _unreadable_message(path: Path, reason: str, kept: Path | None) -> str:
+    where = f"it is kept as {kept}" if kept is not None else "it could not be moved aside"
+    return (
+        f"{path} could not be used ({reason}); {where}. derate will not mint a "
+        "new cluster identity over it: that would orphan every member and every "
+        "install command already handed out. Repair the file and move it back "
+        f"to {path.name}, or delete the {path.name}{jsonstore.CORRUPT_SUFFIX}* "
+        "copy to start a new cluster on purpose."
+    )
+
+
 def read_identity(data_dir: Path) -> ClusterIdentity | None:
     """Read a persisted cluster identity without ever creating one.
 
@@ -73,19 +133,13 @@ def read_identity(data_dir: Path) -> ClusterIdentity | None:
     worker needs to recover the agent token it adopted on an earlier run (or,
     on a worker from before per-member tokens, the cluster token it held).
 
-    Returns None when there is no file, when it is unreadable, or when it holds
-    neither token -- all "we have nothing", none of them worth failing over.
+    Returns None when there is no file or it holds neither token. Raises
+    :class:`IdentityUnreadable` for one that exists and cannot be parsed or
+    read -- see ``_read_cluster_file``.
     """
     path = Path(data_dir) / CLUSTER_FILE
-    if not path.exists():
-        return None
-    try:
-        stored = json.loads(path.read_text())
-    except (OSError, ValueError) as exc:
-        log.warning("could not read %s (%s)", path, exc)
-        return None
-    if not isinstance(stored, dict):
-        log.warning("%s did not contain a JSON object", path)
+    stored = _read_cluster_file(path)
+    if stored is None:
         return None
     token = str(stored.get("token") or "")
     agent = str(stored.get("agent_token") or "") or None
@@ -106,24 +160,14 @@ def save_agent_credential(data_dir: Path, cluster_id: str, agent_token: str) -> 
     The cluster token is dropped from the file on purpose: once this member
     holds its own credential it has no further use for the cluster token, and
     a file that kept it would hand a compromised worker every other member's
-    pre-migration token and the power to join new machines. Atomic (mkstemp,
-    fsync, replace) and 0600 from creation, as ``roster.save_roster`` does.
+    pre-migration token and the power to join new machines. Atomic and 0600
+    from creation (``fsutil.write_private_atomic``).
     Returns False -- with a warning -- when the data volume is unwritable.
     """
     path = Path(data_dir) / CLUSTER_FILE
     payload = {"cluster_id": cluster_id, "agent_token": agent_token}
-    tmp_path: str | None = None
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp_path = tempfile.mkstemp(
-            dir=str(path.parent), prefix=".cluster-", suffix=".tmp"
-        )
-        with os.fdopen(fd, "w") as handle:
-            json.dump(payload, handle)
-            handle.flush()
-            os.fsync(handle.fileno())
-        fsutil.harden_path(tmp_path)
-        os.replace(tmp_path, path)
+        fsutil.write_private_atomic(path, json.dumps(payload))
         return True
     except OSError as exc:
         log.warning(
@@ -132,11 +176,6 @@ def save_agent_credential(data_dir: Path, cluster_id: str, agent_token: str) -> 
             path,
             exc,
         )
-        if tmp_path is not None:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
         return False
 
 
@@ -150,16 +189,11 @@ def load_or_create_identity(
     An explicit token from the environment always wins and is persisted, so
     that restarting with DERATE_TOKEN set does not silently keep an old one.
     An unwritable data volume is a warning, not a failure: the cluster still
-    forms, the token just does not survive a restart.
+    forms, the token just does not survive a restart. A file that exists and
+    cannot be used is :class:`IdentityUnreadable`, never a fresh mint.
     """
     path = Path(data_dir) / CLUSTER_FILE
-    stored: dict = {}
-    if path.exists():
-        try:
-            stored = json.loads(path.read_text())
-        except (OSError, ValueError) as exc:
-            log.warning("could not read %s (%s); minting a new identity", path, exc)
-            stored = {}
+    stored: dict = _read_cluster_file(path) or {}
 
     resolved_id = cluster_id or stored.get("cluster_id") or new_cluster_id()
     resolved_token = token or stored.get("token") or new_token()
@@ -173,12 +207,9 @@ def load_or_create_identity(
 
     payload = {"cluster_id": resolved_id, "token": resolved_token}
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # Create at 0600 before writing, so the token is never briefly readable.
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as handle:
-            json.dump(payload, handle)
-        fsutil.harden_path(path)
+        # One rename, 0600 from creation: a crash mid-write leaves the old
+        # identity, never a truncated file the next start cannot read.
+        fsutil.write_private_atomic(path, json.dumps(payload))
         return ClusterIdentity(resolved_id, resolved_token, persisted=True, path=path)
     except OSError as exc:
         log.warning(

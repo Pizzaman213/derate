@@ -376,8 +376,8 @@ refusals carry the headers too.
 (minted with the admin, secret discarded, never expires); `/api/chat/*` run the
 `/v1` handlers with that key as the principal, so a session's requests carry a
 real `key_id`, count against limits and show on the Keys screen, and no key
-ever reaches the browser. `/api/chat/models` and `/api/chat/voices` mirror
-`/v1/models` and `/v1/audio/voices` for the same reason.
+ever reaches the browser. `/api/chat/models` mirrors `/v1/models` for the same
+reason.
 
 `_serve` checks limits before dispatch and settles the reservation exactly
 once: the attempt that answered counts its usage from its telemetry row (in
@@ -651,16 +651,9 @@ and `/v1/embeddings` from the same weights and this gateway has always let it, s
 treating them as exclusive would refuse requests that work today. Audio is the
 axis that is actually new, and it is checked in both directions.
 
-`GET /v1/audio/voices` is not an OpenAI route and does not go through `_serve`.
-It exists because `runtimes/tts.py` refuses an unknown voice name by design and
-nothing outside the container could enumerate them. It keeps the model lookup and
-the modality guard, answers from a **local** target only -- a voice library is a
-property of a deployment's filesystem -- and returns the runtime's own envelope
-unaltered, including its `skipped` list, which is the only sentence saying why a
-clip was declined. A key still answers to its allowlist and limits there
-(`check_and_reserve` with an empty body, settled unpriced, 403
-`model_not_allowed` off the allowlist) and the call writes a `requests` row
-(finding K2).
+`GET /v1/audio/voices` (and its session twin `/api/chat/voices`) is gone with
+the local `tts` runtime, the only server that answered it; issue #61 tracks
+bringing both back.
 
 `/v1/audio/transcriptions` reads its `model` field out of the raw multipart
 body, and two parsers that disagree about that body are an authorization

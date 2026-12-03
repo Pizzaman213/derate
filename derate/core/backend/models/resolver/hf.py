@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 import requests
 
-from .types import MetadataUnavailable, ModelNotFound
+from .types import MetadataUnavailable, ModelNotFound, RepoInaccessible
 
 DEFAULT_ENDPOINT = "https://huggingface.co"
 
@@ -205,7 +205,7 @@ class HubClient:
             # The hub answers 401 for a repo that does not exist as well as for
             # one you may not read, so say both rather than send someone hunting
             # for a token when they have a typo.
-            raise MetadataUnavailable(
+            raise RepoInaccessible(
                 f"cannot read {what} for {model_id!r} (HTTP {resp.status_code}): the "
                 "repo does not exist, or it is gated or private. Check the id; if it "
                 "is right, set HF_TOKEN to a token that has accepted the licence."

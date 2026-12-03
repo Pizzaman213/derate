@@ -14,8 +14,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
-import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
@@ -30,11 +28,24 @@ from ..config import (
 from ..runtime import DaySpend, ProviderRuntime
 from .secrets import Redactor
 
-from backend.core import fsutil
+from backend.core import fsutil, jsonstore
 
 log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
+
+#: Kinds an earlier build could store and this one cannot serve, and the
+#: sentence the provider's row says instead. A record of one still loads -- as
+#: a disabled CUSTOM provider carrying that sentence -- so the list it is in
+#: answers and the operator can see it and remove it; removing it is also what
+#: deletes the sign-in tokens an old build saved for it.
+REMOVED_KINDS = {
+    "claude_code": (
+        "the Anthropic plan (unofficial) sign-in was removed from derate; "
+        "remove this provider, and add Anthropic models through an OpenRouter "
+        "provider instead"
+    ),
+}
 
 
 def _model_to_dict(model: ProviderModel) -> dict:
@@ -155,6 +166,7 @@ def provider_to_dict(provider: Provider, runtime: ProviderRuntime | None = None)
 
 
 def provider_from_dict(raw: dict) -> tuple[Provider, ProviderRuntime]:
+    removed = REMOVED_KINDS.get(str(raw.get("kind", "")))
     try:
         kind = ProviderKind(raw.get("kind", "custom"))
     except ValueError:
@@ -214,6 +226,12 @@ def provider_from_dict(raw: dict) -> tuple[Provider, ProviderRuntime]:
                 # card, which is exactly what a zero here means.
                 metered_requests=int(spend.get("metered_requests") or 0),
             )
+    if removed is not None:
+        # Never routed again: disabled, and unhealthy with the reason, which is
+        # what the providers screen shows on the row.
+        provider.enabled = False
+        provider.healthy = runtime.healthy = False
+        provider.last_error = runtime.last_error = removed
     return provider, runtime
 
 
@@ -225,16 +243,19 @@ class ProviderStore:
         self.redactor = redactor or Redactor()
 
     def load(self) -> list[tuple[Provider, ProviderRuntime]]:
-        """Load persisted providers. A corrupt file is not a reason to fail startup."""
-        if not self.path.exists():
+        """Load persisted providers. A corrupt file is not a reason to fail startup.
+
+        It is kept as ``providers.json.corrupt-<ts>`` and the gateway starts with
+        none, so the next save cannot overwrite the only copy. A file from a
+        newer build is :class:`~backend.core.jsonstore.StoreTooNew`.
+        """
+        raw = jsonstore.load_object(self.path, newest=SCHEMA_VERSION, allow_list=True)
+        if raw is None:
             return []
-        try:
-            raw = json.loads(self.path.read_text("utf-8") or "{}")
-        except (OSError, json.JSONDecodeError) as exc:
-            log.error("could not read %s (%s); starting with no providers", self.path, exc)
-            return []
-        records = raw.get("providers") if isinstance(raw, dict) else raw
+        # The first format was a bare list of records; it still reads.
+        records = raw if isinstance(raw, list) else (raw.get("providers") or [])
         if not isinstance(records, list):
+            jsonstore.quarantine(self.path, "its providers field is not a list")
             return []
         loaded: list[tuple[Provider, ProviderRuntime]] = []
         for record in records:
@@ -254,16 +275,4 @@ class ProviderStore:
         text = json.dumps(payload, indent=2, sort_keys=True)
         # The guarantee, enforced rather than assumed.
         self.redactor.assert_clean(text, f"persisted record {self.path}")
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(self.path.parent), prefix=".providers-")
-        try:
-            fsutil.harden_fd(fd, self.path)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(text)
-            os.replace(tmp, self.path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        fsutil.write_private_atomic(self.path, text)

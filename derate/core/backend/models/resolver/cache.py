@@ -20,21 +20,19 @@ import re
 import tempfile
 import time
 from collections import OrderedDict
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
 from backend.contracts import ModelShape
 from backend.core.paths import data_dir
 
+from . import support
 from .speculators import SpeculativeOption
 from .types import (
     ParamSource,
-    QuantRequirement,
     QuantSource,
     Resolution,
-    RuntimeSupport,
-    SupportLevel,
     SupportVerdict,
 )
 
@@ -75,7 +73,16 @@ from .types import (
 #: half its weights uncounted and its 51B n-gram table missing -- and would be
 #: served for a day after the fix that corrects both. A cached under-charge is
 #: the one stale value that can OOM a launch, so it is invalidated, not aged.
-SCHEMA_VERSION = 8
+#:
+#: 9 stops storing the support verdict at all -- the cure for 4 rather than
+#: another dose of it. The verdict is this build's opinion against whichever
+#: image registry it has probed, and on a fresh node with no image pulled yet
+#: that is the hand-kept table, so a sha-pinned entry (which never expires)
+#: kept the table's answer for ever. Now the verdict, and the per-runtime
+#: warning lines derived from it, are rebuilt on every read with
+#: `support.build_verdict`; an entry under 8 still carries those lines baked
+#: into `warnings` and is expired so they cannot be shown twice.
+SCHEMA_VERSION = 9
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 
@@ -117,28 +124,45 @@ def cache_key(model_id: str, revision: str, dtype: str | None) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
+def _base_warnings(res: Resolution) -> list[str]:
+    """``res.warnings`` without the lines its support verdict put there."""
+    if not res.support_in_warnings:
+        return list(res.warnings)
+    derived = set(support.verdict_warnings(res.support))
+    return [w for w in res.warnings if w not in derived]
+
+
+def _with_current_support(res: Resolution, *, from_cache: bool) -> Resolution:
+    """*res* (whose warnings are the base ones) with the verdict this build
+    and its probed images give NOW, and the warning lines that verdict makes."""
+    verdict = support.build_verdict(tuple(res.architectures), res.shape.dtype)
+    warnings = list(res.warnings)
+    if res.support_in_warnings:
+        warnings.extend(support.verdict_warnings(verdict))
+    return replace(
+        res,
+        support=verdict,
+        warnings=warnings,
+        weight_groups=dict(res.weight_groups),
+        param_breakdown=dict(res.param_breakdown),
+        speculators=tuple(res.speculators),
+        from_cache=from_cache,
+    )
+
+
 def to_dict(res: Resolution) -> dict[str, Any]:
+    """The facts about the model. Never the support verdict: that is an
+    opinion about the runtime images, rebuilt on every read (SCHEMA_VERSION 9)."""
     return {
         "schema": SCHEMA_VERSION,
         "shape": asdict(res.shape),
         "revision": res.revision,
         "param_source": res.param_source.value,
         "quant_source": res.quant_source.value,
-        "support": {
-            "architectures": list(res.support.architectures),
-            "runtimes": [
-                {
-                    "runtime": r.runtime,
-                    "level": r.level.value,
-                    "reason": r.reason,
-                    "version": r.version,
-                }
-                for r in res.support.runtimes
-            ],
-            "quant": asdict(res.support.quant),
-        },
-        "warnings": list(res.warnings),
+        "warnings": _base_warnings(res),
+        "support_in_warnings": res.support_in_warnings,
         "weight_bytes": res.weight_bytes,
+        "weight_groups": dict(res.weight_groups),
         "architectures": list(res.architectures),
         "model_type": res.model_type,
         "target_model_type": res.target_model_type,
@@ -151,28 +175,19 @@ def to_dict(res: Resolution) -> dict[str, Any]:
 
 
 def from_dict(data: dict[str, Any]) -> Resolution:
-    support = data.get("support", {})
-    return Resolution(
-        shape=ModelShape(**data["shape"]),
+    shape = ModelShape(**data["shape"])
+    architectures = tuple(data.get("architectures", ()))
+    base = Resolution(
+        shape=shape,
         revision=data.get("revision", "main"),
         param_source=ParamSource(data["param_source"]),
         quant_source=QuantSource(data["quant_source"]),
-        support=SupportVerdict(
-            architectures=tuple(support.get("architectures", ())),
-            runtimes=tuple(
-                RuntimeSupport(
-                    runtime=r["runtime"],
-                    level=SupportLevel(r["level"]),
-                    reason=r["reason"],
-                    version=r.get("version"),
-                )
-                for r in support.get("runtimes", [])
-            ),
-            quant=QuantRequirement(**support["quant"]),
-        ),
+        # Placeholder, replaced below: the verdict is never read off disk.
+        support=SupportVerdict(architectures, (), support.quant_requirement(shape.dtype)),
         warnings=list(data.get("warnings", [])),
         weight_bytes=data.get("weight_bytes"),
-        architectures=tuple(data.get("architectures", ())),
+        weight_groups={str(k): int(v) for k, v in (data.get("weight_groups") or {}).items()},
+        architectures=architectures,
         model_type=data.get("model_type", ""),
         target_model_type=data.get("target_model_type", ""),
         max_position_embeddings=data.get("max_position_embeddings"),
@@ -186,7 +201,9 @@ def from_dict(data: dict[str, Any]) -> Resolution:
         ),
         resolved_at=data.get("resolved_at", 0.0),
         remote_code=bool(data.get("remote_code", False)),
+        support_in_warnings=bool(data.get("support_in_warnings", True)),
     )
+    return _with_current_support(base, from_cache=False)
 
 
 class ShapeCache:
@@ -256,6 +273,8 @@ class ShapeCache:
             pass  # a cache that cannot be written is not a resolution failure
 
     def _remember(self, key: str, res: Resolution) -> None:
+        # Kept without its verdict's warning lines; `_as_hit` re-derives them.
+        res = replace(res, warnings=_base_warnings(res))
         self._memory[key] = res
         self._memory.move_to_end(key)
         while len(self._memory) > self._memory_entries:
@@ -271,22 +290,6 @@ class ShapeCache:
 
 
 def _as_hit(res: Resolution) -> Resolution:
-    """A copy marked as served from cache, so callers can tell."""
-    return Resolution(
-        shape=res.shape,
-        revision=res.revision,
-        param_source=res.param_source,
-        quant_source=res.quant_source,
-        support=res.support,
-        warnings=list(res.warnings),
-        weight_bytes=res.weight_bytes,
-        architectures=res.architectures,
-        model_type=res.model_type,
-        target_model_type=res.target_model_type,
-        max_position_embeddings=res.max_position_embeddings,
-        param_breakdown=dict(res.param_breakdown),
-        speculators=tuple(res.speculators),
-        resolved_at=res.resolved_at,
-        from_cache=True,
-        remote_code=res.remote_code,
-    )
+    """A copy marked as served from cache, so callers can tell, with the
+    support verdict as it stands now rather than as it stood when stored."""
+    return _with_current_support(res, from_cache=True)

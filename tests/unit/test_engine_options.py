@@ -26,6 +26,7 @@ from backend.contracts import (
 from backend.models.deploy import recipes
 from backend.models.deploy.flags import (
     HF_ROPE_KEY,
+    encoder_decoder_options,
     engine_options_refusal,
     render_engine_options,
 )
@@ -320,3 +321,27 @@ def test_a_record_without_the_fields_decodes_to_defaults():
     assert back.lifecycle == Lifecycle()
     assert back.original_window is None
     assert isinstance(back, Deployment) and back.state is DeploymentState.STOPPED
+
+
+def test_an_encoder_decoder_launch_names_the_batched_tokens_the_gate_charges():
+    """Whisper died at load on the pinned image: vLLM defaulted the batched
+    budget to --max-model-len (448) under one 30 s clip's 1500 encoder
+    positions. derate names the chunk the fit gate already charges."""
+    import dataclasses
+
+    from backend.models.fit.constants import ACTIVATION_CHUNK_TOKENS
+    from tests.fixtures import LLAMA_3_3_70B
+
+    whisper = dataclasses.replace(LLAMA_3_3_70B, is_encoder_decoder=True)
+    named = encoder_decoder_options(EngineOptions(), whisper, "vllm")
+    assert named.max_num_batched_tokens == ACTIVATION_CHUNK_TOKENS >= 1500
+    tokens = render_engine_options(named, original_window=None)
+    at = tokens.index("--max-num-batched-tokens")
+    assert tokens[at + 1] == str(ACTIVATION_CHUNK_TOKENS)
+    # A decoder-only shape, an operator's own value and a runtime that cannot
+    # be told the flag are all left exactly as they came.
+    assert encoder_decoder_options(EngineOptions(), LLAMA_3_3_70B, "vllm") == EngineOptions()
+    own = EngineOptions(max_num_batched_tokens=4096)
+    assert encoder_decoder_options(own, whisper, "vllm") is own
+    assert encoder_decoder_options(EngineOptions(), whisper, "llamacpp") == EngineOptions()
+

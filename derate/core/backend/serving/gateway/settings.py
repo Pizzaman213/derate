@@ -9,13 +9,6 @@ import os
 from dataclasses import dataclass, field
 
 
-def _env_flag(name: str, default: bool) -> bool:
-    raw = os.environ.get(name)
-    if raw is None or raw == "":
-        return default
-    return raw.strip().lower() not in {"0", "false", "no", "off"}
-
-
 def _env_int_or_none(name: str) -> int | None:
     """A TCP port from the environment: ``None`` when unset or empty, else the
     integer. Anything that is not an integer in ``1..65535`` raises, the way
@@ -106,27 +99,6 @@ class GatewaySettings:
     # /api without a token today keeps working unchanged.
     api_token: str | None = field(
         default_factory=lambda: os.environ.get("DERATE_API_TOKEN") or None
-    )
-
-    # --- auto-adopt ---
-    # Both reverse a stance this codebase otherwise holds deliberately --
-    # providers/detect.py and deploy/manager.py both document that discovery
-    # proposes and a human accepts. Defaulting these on is a considered
-    # override of that stance, not an oversight, so both are individually
-    # switchable back to the manual-only behavior.
-    #
-    # Registers a runtime detect_runtime() finds on a roster node (e.g.
-    # Ollama) as a provider on a timer, instead of only when a human opens
-    # that node's sheet and clicks Adopt (derate/core/backend/serving/providers/local/autoadopt.py).
-    auto_adopt_runtimes: bool = field(
-        default_factory=lambda: _env_flag("DERATE_AUTO_ADOPT_RUNTIMES", True)
-    )
-    # Reconstructs a deployment record for a sparkrun-launched container that
-    # is running but has no matching entry in the deployment store -- e.g. a
-    # lost store file, or a launch that raced a coordinator restart
-    # (derate/core/backend/models/deploy/manager.py, DeploymentManager._scan_for_orphans).
-    auto_adopt_containers: bool = field(
-        default_factory=lambda: _env_flag("DERATE_AUTO_ADOPT_CONTAINERS", True)
     )
 
     # --- upstream proxying ---

@@ -24,6 +24,25 @@ export interface TurnFigures {
   stopped: boolean
 }
 
+/** Below this, every token arrived together.
+ *
+ *  The rate divides by the window AFTER the first token, so an upstream that
+ *  ships a whole completion in one frame -- or in two, a few hundred
+ *  microseconds apart -- divides a real token count by a window that measures
+ *  nothing, and prints five figures of tok/s for a request nobody decoded
+ *  quickly. That is not a fast number to be smoothed; it is the absence of a
+ *  decode window, and it is no rate at all rather than a fast one. */
+export const MIN_DECODE_MS = 5
+
+/** `completionTokens / (elapsed - ttft)`: the SAME arithmetic
+ *  `gateway/stats.py::TargetStats.complete` folds into `decode_tps`, so this
+ *  line and the deployment inspector's "tok/s per stream" are two readouts of
+ *  one number. Null with no decode window (see MIN_DECODE_MS) or no tokens. */
+function decodeRate(completionTokens: number | null, genMs: number | null): number | null {
+  if (completionTokens === null || completionTokens <= 0 || genMs === null) return null
+  return genMs >= MIN_DECODE_MS ? completionTokens / (genMs / 1000) : null
+}
+
 export function turnFigures(m: ChatTurnMeta): TurnFigures {
   const thinkMs =
     m.reasoningSource === null || m.ttftMs === null
@@ -34,10 +53,7 @@ export function turnFigures(m: ChatTurnMeta): TurnFigures {
           ? m.elapsedMs - m.ttftMs
           : null
   const genMs = m.elapsedMs !== null && m.ttftMs !== null ? m.elapsedMs - m.ttftMs : null
-  const tokPerS =
-    m.completionTokens !== null && genMs !== null && genMs > 0
-      ? m.completionTokens / (genMs / 1000)
-      : null
+  const tokPerS = decodeRate(m.completionTokens, genMs)
   return {
     ttftMs: m.ttftMs,
     thinkMs,
@@ -85,7 +101,9 @@ export function sessionFigures(turns: Turn[]): SessionFigures {
   let rateSeconds = 0
   for (const m of metas) {
     const f = turnFigures(m)
-    if (f.completionTokens !== null && f.genMs !== null && f.genMs > 0) {
+    // The same floor as the turn's own rate: a one-frame turn adds its tokens
+    // and no time, which would inflate the session's rate the same way.
+    if (f.tokPerS !== null && f.completionTokens !== null && f.genMs !== null) {
       rateTokens += f.completionTokens
       rateSeconds += f.genMs / 1000
     }

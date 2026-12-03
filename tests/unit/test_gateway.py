@@ -597,9 +597,6 @@ class FakeBackend:
         # Raw JSON bodies, kept unparsed alongside the parsed `requests` list,
         # so a test can tell a re-serialization from a verbatim forward.
         self.raw_bodies: list[bytes] = []
-        # Full URLs of GETs to /v1/audio/voices, so a test can prove the
-        # gateway asked the backend rather than answering from a guess.
-        self.voice_requests: list[str] = []
         # Set to a threading.Event to block responses. Only requests whose
         # body carries HOLD_MARKER wait on it, so a test can hold one request
         # open while still probing the gateway with others.
@@ -610,7 +607,6 @@ class FakeBackend:
                 Route("/v1/completions", self._chat, methods=["POST"]),
                 Route("/v1/embeddings", self._embeddings, methods=["POST"]),
                 Route("/v1/audio/speech", self._speech, methods=["POST"]),
-                Route("/v1/audio/voices", self._voices, methods=["GET"]),
                 Route(
                     "/v1/audio/transcriptions", self._transcriptions, methods=["POST"]
                 ),
@@ -693,22 +689,6 @@ class FakeBackend:
             SPEECH_BYTES,
             media_type="audio/mpeg",
             headers={"content-disposition": 'attachment; filename="speech.mp3"'},
-        )
-
-    async def _voices(self, request):
-        """The tts runtime's own envelope, `skipped` included.
-
-        `skipped` is the server saying which clips it declined and why -- a
-        clip with no transcript beside it, or one over the reference limit --
-        and the gateway forwarding it unaltered is what this exists to pin.
-        """
-        self.voice_requests.append(str(request.url))
-        return JSONResponse(
-            {
-                "object": "list",
-                "data": [{"id": "af"}, {"id": "narrator"}],
-                "skipped": ["ambient.wav: no ambient.txt beside it"],
-            }
         )
 
     async def _sse(self):
@@ -1814,111 +1794,6 @@ def test_speech_requests_carry_no_stream_field():
     assert "stream" not in backend.requests[0]
 
 
-def test_voices_are_listed_from_the_deployment_that_has_them():
-    """The one question a caller cannot guess the answer to.
-
-    A voice is a `<name>.wav` beside a `<name>.txt`, an unknown name is
-    refused by design, and until this route existed nothing outside the
-    container could enumerate them -- so the refusal was unanswerable. The
-    runtime's envelope comes back whole, `skipped` included, because that
-    array is the server explaining which clips it declined.
-    """
-    backend = FakeBackend()
-    with RunningBackend(backend) as running:
-        deps = build_deps(
-            deployments=FakeDeployments(
-                [
-                    make_deployment(
-                        "d-1",
-                        "kokoro",
-                        backend_url=running.base_url,
-                        modality=Modality.SPEECH,
-                    )
-                ]
-            )
-        )
-        with TestClient(create_app(deps)) as client:
-            reply = client.get("/v1/audio/voices", params={"model": "kokoro"})
-    assert reply.status_code == 200
-    body = reply.json()
-    assert [v["id"] for v in body["data"]] == ["af", "narrator"]
-    # Not summarised, not dropped: the reason a clip was declined is the only
-    # thing that tells somebody how to fix it.
-    assert body["skipped"] == ["ambient.wav: no ambient.txt beside it"]
-    assert backend.voice_requests and backend.voice_requests[0].endswith(
-        "/v1/audio/voices"
-    )
-
-
-def test_voices_needs_a_model_and_refuses_a_text_one():
-    """Both halves of "which deployment", asked before anything is sent.
-
-    The name is a query parameter here rather than a body field, which is the
-    one thing about this route that is not like the others -- so the missing
-    case has to be its own refusal rather than falling out of JSON parsing.
-    And a text model gets the same `wrong_modality` it would get on
-    /v1/audio/speech: the guard is the endpoint's, not the body's.
-    """
-    backend = FakeBackend()
-    with RunningBackend(backend) as running:
-        deps = build_deps(
-            deployments=FakeDeployments(
-                [
-                    make_deployment("d-1", "qwen", backend_url=running.base_url),
-                    make_deployment(
-                        "d-2",
-                        "kokoro",
-                        backend_url=running.base_url,
-                        modality=Modality.SPEECH,
-                    ),
-                ]
-            )
-        )
-        with TestClient(create_app(deps)) as client:
-            missing = client.get("/v1/audio/voices")
-            wrong = client.get("/v1/audio/voices", params={"model": "qwen"})
-            unknown = client.get("/v1/audio/voices", params={"model": "nope"})
-
-    assert missing.status_code == 400
-    assert missing.json()["error"]["code"] == "missing_model"
-
-    assert wrong.status_code == 400
-    err = wrong.json()["error"]
-    assert err["code"] == "wrong_modality"
-    # It names the endpoint that would have worked, which is the whole point
-    # of this refusal existing rather than a bare 400.
-    assert err["correct_endpoint"] == "/v1/chat/completions"
-
-    # A name nothing serves is still a 404 that lists what does, exactly as it
-    # is on every other route. Nothing was reached to find that out.
-    assert unknown.status_code == 404
-    assert unknown.json()["error"]["code"] == "model_not_found"
-    assert not backend.voice_requests
-
-
-def test_a_providers_speech_model_has_no_voice_library_to_list():
-    """Refused with the mechanism, not with somebody else's 404.
-
-    No provider implements this route. Forwarding to one would return whatever
-    their API says about an unknown path, which tells the reader nothing about
-    why derate could not answer -- and the answer is a real one: the clips
-    live on a node, so a model served only from a provider has none here.
-    """
-    provider = make_provider(
-        served_name="tts-1", upstream_id="tts-1", modality=Modality.SPEECH
-    )
-    deps = build_deps(providers=FakeProviders([provider]))
-    with TestClient(create_app(deps)) as client:
-        reply = client.get("/v1/audio/voices", params={"model": "tts-1"})
-
-    assert reply.status_code == 400
-    err = reply.json()["error"]
-    assert err["code"] == "no_local_target"
-    # It says what to do instead, both ways: deploy it here, or send no voice
-    # at all -- which is a real request, and the model speaks in its own.
-    assert "without one" in err["message"]
-
-
 def test_a_speech_model_is_refused_on_the_chat_endpoint():
     """Naming a TTS model in a chat request is a mistake worth explaining.
 
@@ -2244,11 +2119,14 @@ def test_a_remote_transcription_gets_the_provider_name_for_the_model():
 # the other end could not decode audio at all -- which, until
 # docker/audio.Dockerfile, is exactly what the pinned vLLM image could not do.
 #
-# So this one uses no fixture. derate's own tts runtime says a sentence,
-# Whisper reads it back, and both are launched through the ordinary API by the
-# ordinary planner and fit gate. The reference clip is generated rather than
-# committed, which is why there is no .wav in this repository: the two audio
-# endpoints are each other's test data.
+# So these use no fixture backend. Whisper is launched through the ordinary
+# API by the ordinary planner and fit gate, signed in the way an operator is
+# (tests/live.py), and handed a clip of a real voice. The clip is checked in:
+# tests/fixtures/spoken.wav is SPOKEN below, synthesized offline with
+# ffmpeg's flite filter (voice slt, 16 kHz mono s16, padded with silence) and
+# read back as exactly these words by whisper-small.en before it was
+# committed. It used to be synthesized afresh on every run by a second
+# launched model; a committed clip makes this a test of one model, not two.
 # ---------------------------------------------------------------------------
 
 #: Common words, and the project's own line. A rarer sentence would test the
@@ -2256,14 +2134,11 @@ def test_a_remote_transcription_gets_the_provider_name_for_the_model():
 #: the gateway.
 SPOKEN = "the link is measured, not assumed"
 
-#: Where a coordinator is, if one is running. Same convention as the UI
-#: verifiers' DERATE_CHECK_ORIGIN: this test drives the real HTTP API the way
-#: an operator would, rather than assembling a control plane in-process.
-E2E_ORIGIN = os.environ.get("DERATE_E2E_ORIGIN", "http://localhost:8088")
-
-#: A clip kept between runs, so a reroll of the Whisper half does not pay for
-#: the tts launch again. Delete it to re-record.
-E2E_AUDIO = os.environ.get("DERATE_TEST_AUDIO", "")
+#: SPOKEN, said. DERATE_TEST_AUDIO points somewhere else to try another clip;
+#: it must then say SPOKEN too, or the assertion below is about the wrong words.
+SPOKEN_WAV = os.environ.get("DERATE_TEST_AUDIO") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixtures", "spoken.wav"
+)
 
 
 def _words(text: str) -> set[str]:
@@ -2277,119 +2152,18 @@ def _words(text: str) -> set[str]:
     return {w.strip(".,!?;:\"'").casefold() for w in text.split()} - {""}
 
 
-def _deployments(origin: str) -> list[dict]:
-    reply = httpx.get(origin + "/api/deployments", timeout=30)
-    reply.raise_for_status()
-    return reply.json()
-
-
-#: A launch that died because the cluster could not get the image. Narrow on
-#: purpose: this is the one launch failure that is a fact about the machines
-#: rather than about the code, and everything else must stay a failure. Both
-#: model images derate publishes itself are pinned by tag and neither is on a
-#: node until somebody pushes them -- see docker/README.md -- so on a cluster
-#: where that has not happened yet, this test has nothing to say.
-_IMAGE_MISSING = ("manifest unknown", "image distribution failed",
-                  "failed to ensure local image", "pull access denied")
-
-
-def _wait_ready(origin: str, deployment_id: str, timeout: float) -> dict:
-    """Poll until READY, or fail with the record's own last_error.
-
-    A launch is minutes and the interesting failures all happen inside it, so
-    the refusal a person needs is the one the deployment recorded -- not
-    "timed out".
-    """
-    deadline = time.monotonic() + timeout
-    last = {}
-    while time.monotonic() < deadline:
-        rows = [d for d in _deployments(origin) if d["deployment_id"] == deployment_id]
-        if rows:
-            last = rows[0]
-            if last["state"] == "ready":
-                return last
-            if last["state"] in ("failed", "stopped"):
-                why = last.get("last_error") or ""
-                if any(m in why.lower() for m in _IMAGE_MISSING):
-                    pytest.skip("this cluster cannot get the image for %s: %s"
-                                % (deployment_id, why.strip()[:400]))
-                pytest.fail("%s went %s: %s" % (deployment_id, last["state"], why))
-        time.sleep(5)
-    pytest.fail("%s never became ready in %.0fs; last state %r"
-                % (deployment_id, timeout, last.get("state")))
-
-
-def _launch(origin: str, model_id: str, runtime: str) -> dict:
-    """Launch, or skip saying why. A refusal here is not a failing test.
-
-    The fit gate refusing for want of memory on a machine somebody else is
-    using is the expected answer, not a defect: this is one GB10 and the
-    launch is competing with whatever else is on it.
-    """
-    reply = httpx.post(origin + "/api/deployments", timeout=300, json={
-        "model_id": model_id, "runtime": runtime, "concurrency": 1,
-    })
-    if reply.status_code >= 400:
-        error = reply.json().get("error", {})
-        code = error.get("code", reply.status_code)
-        if code in ("live_memory_insufficient", "wont_fit", "launch_failed"):
-            pytest.skip("cannot launch %s here: %s" % (model_id, error.get("message")))
-        pytest.fail("launching %s: %s" % (model_id, reply.text[:2000]))
-    return reply.json()
-
-
-def _stop(origin: str, deployment_id: str) -> None:
-    try:
-        httpx.delete(origin + "/api/deployments/" + deployment_id, timeout=120)
-    except Exception:  # teardown must not mask the reason the test failed
-        pass
-
-
-def _require_coordinator() -> str:
-    origin = E2E_ORIGIN.rstrip("/")
-    try:
-        httpx.get(origin + "/v1/models", timeout=5).raise_for_status()
-    except Exception as exc:
-        pytest.skip("no coordinator on %s (%s); set DERATE_E2E_ORIGIN"
-                    % (origin, type(exc).__name__))
-    return origin
-
-
-def _speak(origin: str, sentence: str) -> bytes:
-    """The reference clip: derate's own tts runtime, through the gateway.
-
-    wav rather than the default mp3 -- both ends read it natively and an
-    encoder in the middle is a second thing that can fail.
-    """
-    if E2E_AUDIO and os.path.exists(E2E_AUDIO):
-        return open(E2E_AUDIO, "rb").read()
-
-    launched = _launch(origin, "Audio8/Audio8-TTS-Preview-0.6b", "tts")
-    dep = launched["deployment_id"]
-    try:
-        record = _wait_ready(origin, dep, timeout=1800)
-        reply = httpx.post(origin + "/v1/audio/speech", timeout=300, json={
-            "model": record["served_name"], "input": sentence,
-            "response_format": "wav",
-        })
-        reply.raise_for_status()
-        clip = reply.content
-    finally:
-        # Sequentially, not side by side. This is one machine, and holding two
-        # checkpoints resident to save a few minutes is how the second launch
-        # gets refused by the fit gate for memory the first one is holding.
-        _stop(origin, dep)
-
-    assert clip.startswith(b"RIFF"), "the speech endpoint did not return a WAV"
-    if E2E_AUDIO:
-        open(E2E_AUDIO, "wb").write(clip)
-    return clip
+def test_the_reference_clip_is_a_wav_and_is_there():
+    """Hermetic half of the round trip: a missing or truncated fixture fails
+    here, in the ordinary suite, rather than an hour into a slow run."""
+    with open(SPOKEN_WAV, "rb") as f:
+        head = f.read(12)
+    assert head[:4] == b"RIFF" and head[8:12] == b"WAVE", SPOKEN_WAV
 
 
 @pytest.mark.slow
-def test_whisper_transcribes_what_the_tts_runtime_just_said():
-    """The words go out through one audio endpoint and come back through the
-    other, and nothing in between is a fixture.
+def test_whisper_transcribes_a_real_voice():
+    """A real voice goes in through the transcription endpoint and the words
+    come back, and nothing in between is a fixture.
 
     This is the test that would have caught an image with no audio decoder.
     Every gate in this project passed that image: the architecture is in
@@ -2397,24 +2171,26 @@ def test_whisper_transcribes_what_the_tts_runtime_just_said():
     server was serving and `/v1/models` said it answered transcription. The
     only thing that fails is asking it to transcribe.
     """
-    origin = _require_coordinator()
-    clip = _speak(origin, SPOKEN)
+    from tests import live
 
-    launched = _launch(origin, "openai/whisper-base.en", "vllm")
-    dep = launched["deployment_id"]
+    session = live.require(launches=True)
+    with open(SPOKEN_WAV, "rb") as f:
+        clip = f.read()
+
+    dep = live.launch(session, "openai/whisper-small.en", "vllm")["deployment_id"]
     try:
-        record = _wait_ready(origin, dep, timeout=1800)
+        record = live.wait_ready(session, dep, timeout=1800)
         assert record["modality"] == "transcription", (
             "launched as %r, so the gateway would keep it off the transcription "
             "route entirely" % record["modality"]
         )
-        reply = httpx.post(
-            origin + "/v1/audio/transcriptions", timeout=300,
+        reply = session.post(
+            "/v1/audio/transcriptions", timeout=300,
             data={"model": record["served_name"]},
             files={"file": ("spoken.wav", clip, "audio/wav")},
         )
     finally:
-        _stop(origin, dep)
+        live.stop(session, dep)
 
     assert reply.status_code == 200, reply.text[:2000]
     text = reply.json()["text"]
@@ -2437,21 +2213,21 @@ def test_a_real_tiny_model_launches_and_answers():
     chat template, so this goes through ``/v1/completions`` (a bare prompt
     string) rather than ``/v1/chat/completions`` -- the point is to prove the
     launch and the runtime work, not to depend on this checkpoint having been
-    instruction-tuned.
+    instruction-tuned. tests/unit/test_e2e_launch.py is the chat-shaped one.
     """
-    origin = _require_coordinator()
+    from tests import live
 
-    launched = _launch(origin, "EleutherAI/pythia-70m", "vllm")
-    dep = launched["deployment_id"]
+    session = live.require(launches=True)
+    dep = live.launch(session, "EleutherAI/pythia-70m", "vllm")["deployment_id"]
     try:
-        record = _wait_ready(origin, dep, timeout=600)
-        reply = httpx.post(origin + "/v1/completions", timeout=120, json={
+        record = live.wait_ready(session, dep, timeout=600)
+        reply = session.post("/v1/completions", timeout=120, json={
             "model": record["served_name"],
             "prompt": "The capital of France is",
             "max_tokens": 16,
         })
     finally:
-        _stop(origin, dep)
+        live.stop(session, dep)
 
     assert reply.status_code == 200, reply.text[:2000]
     text = reply.json()["choices"][0]["text"]
@@ -3880,7 +3656,7 @@ def test_an_unreachable_backend_drops_its_baseline_rather_than_bridging_it(
 
 
 def test_only_a_ready_vllm_is_scraped_for_a_prefix_cache(monkeypatch):
-    """sglang and tts export no such series, and a LAUNCHING backend is not
+    """sglang and llamacpp export no such series, and a LAUNCHING backend is not
     listening. Both would cost a connection attempt every round for nothing."""
     from backend.models.bench.metrics_scrape import PrefixCache
 
@@ -5310,7 +5086,7 @@ def test_plan_reflects_an_unsupported_runtime_before_any_launch_is_attempted():
 
 
 def test_create_deployment_refuses_a_sharded_plan_on_a_runtime_that_cannot_shard():
-    """The tts runtime is one process holding one checkpoint.
+    """llamacpp is one process holding one checkpoint (`shards=False`).
 
     A plan carrying TP or PP passes the fit gate -- per-rank arithmetic makes
     a sharded model fit MORE easily -- so nothing before this point objects.
@@ -5328,7 +5104,7 @@ def test_create_deployment_refuses_a_sharded_plan_on_a_runtime_that_cannot_shard
             # wrong -- the runtime simply cannot run what was planned.
             json={
                 "model_id": "meta-llama/Llama-3.3-70B-Instruct",
-                "runtime": "tts",
+                "runtime": "llamacpp",
             },
         )
     assert reply.status_code == 400, reply.text

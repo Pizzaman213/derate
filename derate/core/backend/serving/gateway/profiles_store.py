@@ -16,15 +16,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import secrets
-import tempfile
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from backend.core import fsutil
+from backend.core import fsutil, jsonstore
 from backend.core.paths import data_dir
 
 log = logging.getLogger("gateway.profiles_store")
@@ -126,15 +124,10 @@ class ProfileStore:
 
     def _load(self) -> dict[str, list]:
         empty: dict[str, list] = {"profiles": [], "pins": []}
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return empty
-        except (OSError, json.JSONDecodeError) as exc:
-            log.warning("profiles file unreadable, ignoring it: %s: %s", self.path, exc)
-            return empty
-        if not isinstance(raw, dict) or raw.get("version") != SCHEMA_VERSION:
-            log.warning("profiles file has an unknown shape, ignoring it: %s", self.path)
+        # Unusable: kept as profiles.json.corrupt-<ts>, read as empty. From a
+        # newer build: StoreTooNew, rather than empty and then overwritten.
+        raw = jsonstore.load_object(self.path, newest=SCHEMA_VERSION)
+        if raw is None:
             return empty
         profiles = [_with_defaults(p) for p in raw.get("profiles") or [] if isinstance(p, dict)
                     and isinstance(p.get("profile_id"), str)]
@@ -143,20 +136,7 @@ class ProfileStore:
 
     def _save(self, body: dict[str, list]) -> None:
         text = json.dumps({"version": SCHEMA_VERSION, **body}, indent=2, sort_keys=True)
-        path = self.path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".profiles-")
-        try:
-            fsutil.harden_fd(fd, path)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(text)
-            os.replace(tmp, path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        fsutil.write_private_atomic(self.path, text)
 
     # -- profiles -----------------------------------------------------------
 

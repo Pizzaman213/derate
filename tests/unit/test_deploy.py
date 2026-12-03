@@ -536,51 +536,6 @@ def test_synthesized_recipe_templates_every_knob_we_override(tmp_path):
     assert "min_nodes: 2" in body
 
 
-def test_the_tts_recipe_runs_derates_own_server_and_templates_every_knob(tmp_path):
-    """The third runtime, and the only command template that is ours.
-
-    Two separate claims, and the second is the one that bites. `runtime: vllm`
-    in a tts recipe is deliberate -- sparkrun's runtime field selects its
-    orchestration plugin, and every plugin renders an explicit `command:`
-    verbatim, so this borrows the one whose solo path is "run this container
-    with this command" and brings its own command. And because
-    `render_command` emits every knob for every runtime, a key the template
-    does not mention is accepted by sparkrun, exits zero, and never reaches
-    the server.
-    """
-    recipe = synthesize(
-        fx.AUDIO8_TTS_0_6B,
-        fx.single_node_plan(),
-        "tts",
-        2048,
-        1,
-        "audio8-tts",
-        port=8100,
-        gpu_memory_utilization=0.90,
-        recipe_dir=tmp_path,
-    )
-    body = recipe.content
-    assert "python3 -m control_plane.runtimes.tts" in body
-    assert "vllm serve" not in body and "sglang" not in body
-    for key in (
-        "tensor_parallel",
-        "pipeline_parallel",
-        "max_model_len",
-        "max_num_seqs",
-        "port",
-        "served_model_name",
-        "gpu_memory_utilization",
-    ):
-        assert "{%s}" % key in body, "recipe command drops %s" % key
-        assert "\n  %s:" % key in body, "recipe defaults omit %s" % key
-    # The remote code is the model: these checkpoints ship their own
-    # architecture. Still opt-in (R2): the flag is the deployment's field,
-    # never part of the template.
-    assert "--trust-remote-code" not in body
-    assert "runtime: vllm" in body
-    assert "min_nodes: 1" in body
-
-
 def test_the_vllm_image_is_the_one_that_can_read_an_audio_file():
     """Not the upstream image, and reverting this to it breaks transcription
     in a way no gate in this project can see.
@@ -648,8 +603,7 @@ def test_the_audio_dockerfile_builds_on_the_image_it_is_a_layer_over():
     assert "ARG BASE=ghcr.io/spark-arena/dgx-vllm-eugr-nightly:latest" in body
     # Both packages, because soundfile alone is not enough: it opens the file
     # and then hands every rate conversion to PyAV, so without PyAV a 16 kHz
-    # clip decodes and a 44.1 kHz one -- which is what this project's own tts
-    # runtime writes -- raises ImportError.
+    # clip decodes and a 44.1 kHz one raises ImportError.
     assert '"${AV}"' in body and '"${SOUNDFILE}"' in body
     # The build proves the resample rather than proving the import.
     assert "load_audio" in body and "44100" in body
@@ -663,9 +617,9 @@ def test_a_runtime_that_cannot_shard_refuses_the_degrees_before_the_launch():
     knows."""
     from backend.models.deploy.flags import sharding_refusal
 
-    assert sharding_refusal("tts", 1, 1) is None
+    assert sharding_refusal("llamacpp", 1, 1) is None
     for degrees in ((2, 1, 1, 1), (1, 2, 1, 1), (1, 1, 2, 1), (1, 1, 1, 2)):
-        reason = sharding_refusal("tts", *degrees)
+        reason = sharding_refusal("llamacpp", *degrees)
         assert reason and "cannot shard" in reason
     # And it is a property of the runtime, not of the number: vllm shards.
     assert sharding_refusal("vllm", 4, 2, 2, 2) is None
@@ -712,13 +666,13 @@ def test_only_vllm_is_told_about_graph_capture_trim():
     assert graph_capture_refusal("vllm", False, None) is None
     # Both refusals name the runtime, same shape as speculative_refusal, and
     # are checked independently -- either lever alone is enough to refuse.
-    for runtime in ("sglang", "tts"):
+    for runtime in ("sglang", "llamacpp"):
         eager_refusal = graph_capture_refusal(runtime, True, None)
         assert eager_refusal is not None and runtime in eager_refusal
         sizes_refusal = graph_capture_refusal(runtime, False, (1, 2, 4))
         assert sizes_refusal is not None and runtime in sizes_refusal
     # Asking for neither is never refused, on any runtime.
-    for runtime in ("vllm", "sglang", "tts"):
+    for runtime in ("vllm", "sglang", "llamacpp"):
         assert graph_capture_refusal(runtime, False, None) is None
 
 
@@ -1361,9 +1315,9 @@ def test_launch_refuses_graph_capture_options_alongside_custom_command(tmp_path,
 ])
 def test_launch_refuses_graph_capture_options_on_a_runtime_that_cannot_take_them(tmp_path, kwargs):
     manager = make_manager(tmp_path)
-    with pytest.raises(ValueError, match="tts"):
+    with pytest.raises(ValueError, match="sglang"):
         manager.launch(
-            fx.GPT_OSS_120B, fx.pp2_plan(), fx.fits(), "tts", 65536, 256,
+            fx.GPT_OSS_120B, fx.pp2_plan(), fx.fits(), "sglang", 65536, 256,
             **kwargs,
         )
     assert manager.list() == []
@@ -3047,12 +3001,8 @@ def test_synthesized_recipes_validate_for_every_runtime(tmp_path):
         adapter = SparkrunAdapter(
             FakeRegistry(fx.SPARK_01, fx.SPARK_02), recipe_dir=tmp_path / runtime
         )
-        # tts is a single process; a two-rank plan is not something it would
-        # ever be launched with (deploy/flags.py::sharding_refusal).
-        plan = fx.single_node_plan() if runtime == "tts" else fx.pp2_plan()
-        shape = fx.AUDIO8_TTS_0_6B if runtime == "tts" else fx.GPT_OSS_120B
         recipe = adapter.recipe_for(
-            plan, shape, runtime, 32768, 256,
+            fx.pp2_plan(), fx.GPT_OSS_120B, runtime, 32768, 256,
             runtime_api_key="f" * 64, revision="0123456789abcdef0123456789abcdef01234567",
         )
         assert "executor_config:" in recipe.content
@@ -3306,11 +3256,11 @@ def test_no_budget_renders_exactly_what_it_always_did(tmp_path):
 
 
 def test_a_runtime_that_cannot_be_told_its_kv_size_is_not_told(tmp_path):
-    """sglang has no such flag, and the tts server is derate's own. A knob
-    invented for one runtime must not appear in another's command line."""
+    """sglang has no such flag. A knob invented for one runtime must not
+    appear in another's command line."""
     from backend.models.deploy.recipes import synthesize
 
-    for runtime in ("sglang", "tts"):
+    for runtime in ("sglang",):
         spec = synthesize(
             fx.QWEN3_30B_A3B, fx.single_node_plan(), runtime, 8192, 64, "m",
             port=8100, gpu_memory_utilization=0.42,
@@ -3344,6 +3294,22 @@ def test_a_model_with_no_kv_cache_asks_for_nothing(tmp_path):
     record = type("R", (), {"deployment": type("D", (), {"fit": fit})()})()
 
     assert manager._launch_kv_cache_bytes(record) is None
+
+
+def test_an_encoder_decoder_is_not_capped_at_a_floor(tmp_path):
+    """The gate's KV figure for Whisper prices decoder self-attention only and
+    says it is a floor; handed over as --kv-cache-memory-bytes, vLLM refused
+    to start (needed 0.09 GiB, given 0.064). No cap: the runtime sizes it."""
+    import dataclasses
+
+    fit = fx.fits()
+    fit.breakdown.kv_cache = 16 * 2**20
+    manager = make_manager(tmp_path, probe=FakeProbe())
+    whisper = dataclasses.replace(fx.LLAMA_3_3_70B, is_encoder_decoder=True)
+    record = type("R", (), {"deployment": type("D", (), {"fit": fit, "shape": whisper})()})()
+    assert manager._launch_kv_cache_bytes(record) is None
+    decoder_only = type("R", (), {"deployment": type("D", (), {"fit": fit, "shape": fx.LLAMA_3_3_70B})()})()
+    assert manager._launch_kv_cache_bytes(decoder_only) == 16 * 2**20 + DeploymentManager.KV_CACHE_LAUNCH_MARGIN_BYTES
 
 
 def _terminal_dep(i: int) -> Deployment:
@@ -3894,7 +3860,7 @@ def test_the_refusal_names_what_a_runtime_cannot_be_told(tmp_path):
     assert kv_cache_dtype_refusal("vllm", "fp16") is None
     assert kv_cache_dtype_refusal("vllm", None) is None
     # A runtime with no flag for it refuses rather than dropping it.
-    for runtime in ("sglang", "tts"):
+    for runtime in ("sglang", "llamacpp"):
         why = kv_cache_dtype_refusal(runtime, "fp8")
         assert why and "half the context" in why, (runtime, why)
     # And an unserveable width refuses on every runtime.
@@ -5048,50 +5014,6 @@ def test_a_runtime_that_dies_inside_a_live_container_fails_the_launch_now():
         assert reading is None or not reading.fatal, line
 
 
-def test_the_tts_server_announces_its_own_death_and_the_marker_is_one_string():
-    """The same thirty-minute failure, in the runtime this repository writes.
-
-    `runtimes/tts.py` does its whole parse-load-build before `uvicorn.run`, so
-    a checkpoint that does not answer the three calls, a config with no codec,
-    or a `--tp 2` the server refuses all exit with no port ever bound -- and
-    none of the vLLM markers above are printed by a process that is not vLLM.
-    The container goes on sleeping either way.
-
-    The marker is spelled twice on purpose: `progress.py` may not import
-    `runtimes.tts` (torch and transformers are its dependencies and it runs
-    inside a model container), so the copy is checked here instead of trusted.
-    """
-    from backend.models.deploy import progress
-    from backend.models.runtimes import tts
-
-    assert tts.FATAL_MARKER in progress._RUNTIME_FATAL
-
-    died = progress.from_runtime_log(
-        "2026-09-07 21:38:43,001 ERROR derate.tts "
-        + tts.FATAL_MARKER
-        + "\nTraceback (most recent call last):"
-    )
-    assert died.fatal is True
-    assert tts.FATAL_MARKER in died.status
-
-    # The refusal this server makes on purpose reaches the same place: a
-    # single-process runtime handed TP=2 exits with a sentence, and without
-    # the marker that sentence sat in a log nobody read for 1800 seconds.
-    refused = progress.from_runtime_log(
-        "2026-09-07 21:38:43,001 ERROR derate.tts %s --tensor-parallel-size 2: "
-        "this runtime runs one process on one GPU and cannot shard a "
-        "checkpoint." % tts.FATAL_MARKER
-    )
-    assert refused.fatal is True
-
-    # An ordinary line from the same server is not a death. `Uvicorn running
-    # on` is the opposite of one, and it is already a `starting` marker.
-    alive = progress.from_runtime_log(
-        "2026-09-07 21:38:43,001 INFO derate.tts loaded ArkttsModel on cuda:0"
-    )
-    assert alive is None or not alive.fatal
-
-
 def test_sglang_announces_its_own_death_too():
     """Until 2026-09-10 this tuple had no sglang markers at all -- no sglang
     container had ever been launched on a box that could watch one die.
@@ -5128,36 +5050,6 @@ def test_sglang_announces_its_own_death_too():
         "[2026-09-10 21:18:31] Init torch distributed ends. elapsed=0.29 s"
     )
     assert alive is None or not alive.fatal
-
-
-def test_the_tts_server_prints_the_marker_before_it_gives_up(caplog, monkeypatch):
-    """Printed by `main`, not merely defined beside it.
-
-    The constant existing is worth nothing if the failure path does not reach
-    it, and the failure path is an except block around three calls -- exactly
-    the kind of thing that survives a refactor by being deleted.
-    """
-    import logging
-
-    from backend.models.runtimes import tts
-
-    def _explode(self):
-        raise RuntimeError("a model without a codec is not one")
-
-    monkeypatch.setattr(tts.SpeechEngine, "load", _explode)
-
-    argv = ["--model", "Audio8/Audio8-TTS-Preview-0.6b", "--trust-remote-code"]
-    with caplog.at_level(logging.ERROR, logger="derate.tts"):
-        with pytest.raises(RuntimeError):
-            tts.main(argv)
-    assert any(tts.FATAL_MARKER in r.getMessage() for r in caplog.records)
-
-    # And the argv refusal, which leaves by SystemExit rather than by raising.
-    caplog.clear()
-    with caplog.at_level(logging.ERROR, logger="derate.tts"):
-        with pytest.raises(SystemExit):
-            tts.main(argv + ["--tensor-parallel-size", "2"])
-    assert any(tts.FATAL_MARKER in r.getMessage() for r in caplog.records)
 
 
 def test_a_config_error_before_enginecore_forks_is_also_fatal():
@@ -5210,7 +5102,11 @@ def test_the_manager_stops_waiting_when_the_runtime_says_it_died(tmp_path):
 
     # Seconds, against a 600s readiness budget that is still running.
     assert wait_for(lambda: manager.get(dep.deployment_id).state is S.FAILED, timeout=10.0)
-    assert manager.adapter.is_running(manager.handles()[dep.deployment_id]["cluster_id"])
+    cluster_id = manager.handles()[dep.deployment_id]["cluster_id"]
+    # The engine is dead but its container sleeps on, holding the pool; the
+    # failure removes it, after reading the logs out of it.
+    assert wait_for(lambda: cluster_id in manager.adapter.stops, timeout=10.0)
+    assert not manager.adapter.is_running(cluster_id)
 
     # The runtime's own sentence, not "backend did not answer within 600s".
     failure = manager.get(dep.deployment_id).last_error
@@ -5274,31 +5170,6 @@ def test_the_compile_cache_is_pointed_somewhere_that_survives_the_container(tmp_
     # and compiled kernels are not weights.
     assert RUNTIME_CACHE_DIR.startswith("/cache/huggingface/")
     assert not RUNTIME_CACHE_DIR.startswith("/cache/huggingface/hub")
-
-    # The tts runtime compiles nothing, so it carries no compile-cache
-    # variable -- an unread one pointed at a directory suggests a saving that
-    # is not there. What it does carry is the voice library, which is the same
-    # mechanism used in the other direction: `env:` is the only channel into a
-    # launched container (the recipe format has no `volumes:` key), so a
-    # directory that must outlive one launch is pointed at RUNTIME_CACHE_DIR
-    # whether the runtime writes it or only reads it. The image's own default,
-    # /voices, is a path nothing mounts.
-    tts_env = dict(runtime_spec("tts").cache_env)
-    assert tts_env == {"DERATE_TTS_VOICE_DIR": RUNTIME_CACHE_DIR + "/voices"}
-    assert not any("CACHE_ROOT" in name for name in tts_env)
-    tts = recipes.synthesize(
-        fx.AUDIO8_TTS_0_6B,
-        fx.single_node_plan(),
-        "tts",
-        4096,
-        8,
-        "tts",
-        port=8100,
-        gpu_memory_utilization=0.90,
-        recipe_dir=tmp_path / "recipes",
-    ).content
-    assert "env:\n" in tts
-    assert "DERATE_TTS_VOICE_DIR: %s/voices" % RUNTIME_CACHE_DIR in tts
 
     # sglang compiles too (Inductor and Triton both), and the same unwritable
     # HOME applies -- this is the one runtime's cache_env the audit that found
@@ -5780,18 +5651,15 @@ _SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
 def _recipe(tmp_path, runtime="vllm", **kw):
-    shape = fx.AUDIO8_TTS_0_6B if runtime == "tts" else fx.GPT_OSS_120B
-    plan = fx.single_node_plan()
     return recipes.synthesize(
-        shape, plan, runtime, 4096, 8, "m",
+        fx.GPT_OSS_120B, fx.single_node_plan(), runtime, 4096, 8, "m",
         port=8100, gpu_memory_utilization=0.5, recipe_dir=tmp_path / "recipes", **kw,
     )
 
 
 @pytest.mark.parametrize(
     "runtime, env_name, flag",
-    [("vllm", "VLLM_API_KEY", None), ("sglang", "SGLANG_API_KEY", "--api-key {api_key}"),
-     ("tts", "DERATE_TTS_API_KEY", None)],
+    [("vllm", "VLLM_API_KEY", None), ("sglang", "SGLANG_API_KEY", "--api-key {api_key}")],
 )
 def test_the_recipe_carries_the_runtime_key_and_is_written_0600(tmp_path, runtime, env_name, flag):
     key = "ab" * 32
@@ -5822,7 +5690,6 @@ def test_the_revision_is_pinned_for_a_sha_and_omitted_otherwise(tmp_path):
         content = _recipe(tmp_path, revision=unpinned).content
         assert "--revision" not in content and "revision:" not in content
     assert "--revision {revision}" in _recipe(tmp_path, "sglang", revision=_SHA).content
-    assert "--revision {revision}" in _recipe(tmp_path, "tts", revision=_SHA).content
 
 
 def test_containers_are_unprivileged(tmp_path):
@@ -5839,9 +5706,6 @@ def test_the_compile_cache_is_one_per_model():
         b = dict(cache_env_for(spec, "org/model-b"))
         assert a.keys() == b.keys()
         assert all(a[k] != b[k] for k in a)
-    # The voice library is read-only and shared on purpose.
-    tts = runtime_spec("tts")
-    assert cache_env_for(tts, "a/b") == cache_env_for(tts, "c/d") == tts.cache_env
 
 
 def test_the_manager_mints_a_key_the_payload_never_shows(tmp_path):
@@ -5860,7 +5724,7 @@ def test_the_manager_mints_a_key_the_payload_never_shows(tmp_path):
     assert key not in repr(deployment)
     # Two deployments, two keys.
     other = manager.launch(
-        fx.AUDIO8_TTS_0_6B, fx.single_node_plan(), fx.fits(), "tts", 4096, 8,
+        fx.QWEN3_30B_A3B, fx.single_node_plan(), fx.fits(), "sglang", 4096, 8,
     )
     assert manager.runtime_api_key(other.deployment_id) not in (None, key)
     manager.close()
@@ -5913,6 +5777,7 @@ def test_sparkrun_inherits_only_allowlisted_environment(monkeypatch):
     assert sparkrun_env(environ) == {
         "PATH": "/usr/bin", "HOME": "/home/x", "SSH_AUTH_SOCK": "/tmp/a",
         "HF_TOKEN": "hf", "DERATE_VLLM_IMAGE": "img", "SPARKRUN_ADVANCED": "1",
+        "HF_HUB_DISABLE_XET": "1",  # the download default, not an inherited value
     }
     seen = {}
 
@@ -6025,7 +5890,9 @@ def test_remote_code_launch_withholds_the_hub_token_for_an_ungated_repo():
     from backend.models.deploy.sparkrun import sparkrun_env
 
     environ = {"PATH": "/usr/bin", "HF_TOKEN": "hf", "HUGGING_FACE_HUB_TOKEN": "hf2"}
-    assert sparkrun_env(environ, hub_token=False) == {"PATH": "/usr/bin"}
+    assert sparkrun_env(environ, hub_token=False) == {
+        "PATH": "/usr/bin", "HF_HUB_DISABLE_XET": "1",
+    }
     adapter = SparkrunAdapter(env=dict(environ), gated_probe=lambda model_id: False)
     env = adapter._launch_env("org/remote", trust_remote_code=True)
     assert "HF_TOKEN" not in env and "HUGGING_FACE_HUB_TOKEN" not in env

@@ -74,9 +74,16 @@ def _docker_binary() -> str:
 #: recorded FAILED with the workload still running. A handle this cannot read
 #: is a workload nothing can stop, so the shape is kept deliberately loose:
 #: any number of underscore-joined hex runs.
+#:
+#: The bare shape is shared with `adopt.py`, which reads the same id out of a
+#: container NAME (`<id>_solo`, `<id>_node_1`) rather than out of this line.
+CLUSTER_ID_PATTERN = r"sparkrun_[0-9a-f]{6,}(?:_[0-9a-f]{6,})*"
 CLUSTER_ID_RE = re.compile(
-    r"^\s*Cluster:\s+(sparkrun_[0-9a-f]{6,}(?:_[0-9a-f]{6,})*)\s*$", re.MULTILINE
+    r"^\s*Cluster:\s+(%s)\s*$" % CLUSTER_ID_PATTERN, re.MULTILINE
 )
+#: A stop of a workload that no longer exists. sparkrun 0.2.40 runs `docker rm
+#: -f ... || true` and exits 0 anyway; this covers a launcher that does not.
+_ALREADY_GONE = re.compile(r"no such container|no sparkrun containers", re.I)
 #: `  Head:    10.0.0.1`
 HEAD_HOST_RE = re.compile(r"^\s*Head:\s+(\S+)\s*$", re.MULTILINE)
 #: Solo launches print no Head line, only the target.
@@ -192,10 +199,18 @@ class LaunchError(RuntimeError):
     (bar frames collapsed, nothing else edited); a failure's evidence is kept.
     """
 
-    def __init__(self, message: str, *, raw: str = "", oom: bool = False) -> None:
+    def __init__(self, message: str, *, raw: str = "", oom: bool = False,
+                 cluster_id: str = "", hosts: list[str] | None = None) -> None:
         super().__init__(message)
-        self.raw = raw
-        self.oom = oom
+        self.raw, self.oom = raw, oom
+        # The `Cluster:` id a run printed before exiting non-zero ("Head node
+        # failed to become ready" with both ranks up), so teardown can stop it.
+        self.cluster_id, self.hosts = cluster_id, list(hosts or [])
+
+
+def _printed_handle(raw: str, hosts: list[str]) -> dict:
+    match = CLUSTER_ID_RE.search(raw)
+    return {"cluster_id": match.group(1), "hosts": hosts} if match else {}
 
 
 @dataclass(frozen=True)
@@ -230,8 +245,15 @@ SPARKRUN_ENV_NAMES = frozenset({
     "TERM", "TZ", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
     "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST", "DOCKER_CONFIG",
     "HF_HOME", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "DERATE_HF_TOKEN",
-    "DERATE_SPARKRUN_BIN",
+    "DERATE_SPARKRUN_BIN", "HF_HUB_DISABLE_XET",
 })
+
+#: Set for every sparkrun and prefetch download unless the operator set it.
+#: sparkrun pins huggingface-hub 1.8.0 with hf_xet 1.5.2, and that xet path
+#: measured 4.5 MB/s and then stalled on a 6.73 GB GGUF that plain HTTPS
+#: fetched at 96 MB/s from the same box (SPARKRUN-LIMITATIONS.md section 1).
+#: An operator who wants xet back sets HF_HUB_DISABLE_XET=0.
+HUB_DOWNLOAD_DEFAULTS: Mapping[str, str] = {"HF_HUB_DISABLE_XET": "1"}
 _SPARKRUN_ENV_PATTERN = re.compile(r"\A(SPARKRUN_[A-Z0-9_]+|DERATE_[A-Z0-9_]+_IMAGE)\Z")
 
 
@@ -243,17 +265,30 @@ HUB_TOKEN_NAMES = frozenset({"HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "DERATE_HF_TO
 def sparkrun_env(
     environ: Mapping[str, str] | None = None, *, hub_token: bool = True
 ) -> dict[str, str]:
-    """The allowlisted slice of *environ* (default: this process's).
+    """The allowlisted slice of *environ* (default: this process's), over
+    `HUB_DOWNLOAD_DEFAULTS`.
 
     ``hub_token=False`` drops the HuggingFace credentials as well.
     """
     source = os.environ if environ is None else environ
-    return {
+    picked = {
         k: v
         for k, v in source.items()
         if (k in SPARKRUN_ENV_NAMES or _SPARKRUN_ENV_PATTERN.match(k))
         and (hub_token or k not in HUB_TOKEN_NAMES)
     }
+    return {**HUB_DOWNLOAD_DEFAULTS, **picked}
+
+
+def _binary_fingerprint(path: str) -> tuple[str, int, int] | None:
+    """What identifies the installed launcher without running it: the resolved
+    file's path, size and mtime. None when it cannot be read -- uncacheable."""
+    try:
+        real = os.path.realpath(path)
+        st = os.stat(real)
+    except OSError:
+        return None
+    return real, st.st_size, st.st_mtime_ns
 
 
 def _hub_gated(model_id: str) -> bool:
@@ -338,11 +373,27 @@ class SparkrunAdapter:
             raise DockerUnreachable(progress.DOCKER_UNREACHABLE)
 
     def version(self) -> str | None:
+        """The installed sparkrun's version, asked once per binary.
+
+        `sparkrun --version` is a Python CLI's cold start -- seconds, up to the
+        15 s leash -- and the launch and plan routes ask on every request, so
+        an answer is kept, keyed on the resolved binary's path, size and
+        mtime: an upgrade in place rewrites the file and is asked again. A
+        failure or an empty answer is never kept (the next call retries).
+        """
         if not self.available():
             return None
+        resolved = shutil.which(self.binary)
+        key = _binary_fingerprint(resolved) if resolved else None
+        cached = getattr(self, "_version_cache", None)
+        if key is not None and cached is not None and cached[0] == key:
+            return cached[1]
         proc = self._run([self.binary, "--version"], timeout=15.0)
         match = re.search(r"version\s+(\S+)", proc.stdout)
-        return match.group(1) if match else proc.stdout.strip() or None
+        answer = match.group(1) if match else proc.stdout.strip() or None
+        if answer and proc.returncode == 0 and key is not None:
+            self._version_cache = (key, answer)
+        return answer
 
     # -- host resolution --------------------------------------------------
 
@@ -892,7 +943,9 @@ class SparkrunAdapter:
                 self.stop_timeout_s,
                 _decode(exc.stdout) + _decode(exc.stderr),
             )
-        return proc.returncode == 0, proc.stdout + proc.stderr
+        out = proc.stdout + proc.stderr
+        # A workload already gone is the outcome a stop asks for.
+        return proc.returncode == 0 or bool(_ALREADY_GONE.search(out)), out
 
     # -- plumbing ---------------------------------------------------------
 

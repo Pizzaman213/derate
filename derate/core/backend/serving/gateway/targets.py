@@ -129,8 +129,9 @@ def build_index(
     deployment launched before keys existed, means no header is sent.
 
     *remote_block* names a containment switch that holds (``local_only``,
-    ``daily_spend_cap``): every remote target is listed but not admitting,
-    so /v1 refuses a remote-only name rather than letting a prompt leave."""
+    ``daily_spend_cap``, ``daily_spend_cap_unreadable``): every remote target
+    is listed but not admitting, so /v1 refuses a remote-only name rather than
+    letting a prompt leave."""
     index = TargetIndex()
     profiles: dict[str, NodeProfile] = {n.profile.node_id: n.profile for n in nodes}
     power: dict[str, float] = {n.profile.node_id: n.power_watts for n in nodes}

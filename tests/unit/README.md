@@ -72,7 +72,6 @@ test are readable, and it is the one convention a new file must keep.
 | `test_storage.py` | 372 | disk capacity end to end, and not counting one device twice |
 | `test_telemetry.py` | 1246 | journal, collection, archive, rollups, retention -- and never blocking |
 | `test_topology_remotes.py` | 210 | provider-served models reaching the cluster screen |
-| `test_tts_runtime.py` | 471 | everything about the speech runtime that does not need a GPU |
 
 ## `test_avatars.py`
 
@@ -563,7 +562,8 @@ them disagree. `_ENV_NAME` walks every `.py`, `.sh`, `.ts`, `.tsx`, `.mjs`,
 variable that no longer exists is a documentation bug, and failing this test on it
 would put the two problems in one place.
 `test_no_two_readers_of_a_variable_disagree_about_its_default` exists because
-`docker/placeholder_app.py` defaulted `DERATE_AGENT_PORT` to whatever
+the image's old stand-in server (`docker/placeholder_app.py`, since deleted)
+defaulted `DERATE_AGENT_PORT` to whatever
 `DERATE_PORT` was while the Dockerfile and `registry/config.py` both said 8081, so
 an operator who named only the coordinator port got an agent on top of it and no
 error either way.
@@ -602,20 +602,6 @@ on the roster.** The Pi enrols as a GPU-less node and is also registered as an
 Ollama provider, and a model pulled onto it runs on a box already drawn on the
 screen. It is in its own file rather than more of `test_gateway.py`, which several
 sessions edit at once.
-
-## `test_tts_runtime.py`
-
-33 tests covering everything about the speech runtime that does not need a GPU.
-`derate/core/backend/models/runtimes/tts.py` runs inside the model container where torch,
-transformers, soundfile and scipy live; none are in `requirements.txt`, so the
-module keeps them behind function-local imports and this file holds on a machine
-that has none of them. That is the point: **the refusals this server writes are
-the part a person reads, and they must be testable without hardware.** `wav_bytes`
-builds a real minimal mono 16-bit WAV by hand, because the runtime reads clip
-durations with libsndfile and the fixture has to be something libsndfile will
-open. What is not covered, and cannot be: that the checkpoint loads and speaks --
-that was verified by running the server against `Audio8/Audio8-TTS-Preview-0.6b`
-on a GB10 and playing the result.
 
 ## The seam between test modules
 

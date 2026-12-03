@@ -18,13 +18,16 @@
 #         --platform linux/arm64 \
 #         -t ghcr.io/pizzaman213/derate/vllm-audio:latest --push .
 #
-# arm64 only, for the reason docker/tts.Dockerfile gives: a DGX Spark is a
-# GB10. Publish it before this default reaches a node, or the pull fails and
+# arm64 only: a DGX Spark is a GB10, and there is no reason to build amd64
+# unless somebody is serving transcription off a workstation. Publish it before this default reaches a node, or the pull fails and
 # every vLLM launch fails with it; DERATE_VLLM_IMAGE points back at the
 # upstream image for anyone who wants exactly it.
 
-# Bump this together with the tts image's BASE, which is the same one.
-# Pinned by digest 2026-11-18: see the note on BASE in tts.Dockerfile.
+# Pinned by digest 2026-11-18: the nightly's registry digest as of that date
+# (built 2026-11-07: vLLM 0.33.0rc1, torch 2.14), which is exactly what
+# `:latest` resolved to, now immutable. The tts image (removed with its
+# runtime; issue #61) was built over the same base -- keep them equal if it
+# comes back.
 ARG BASE=ghcr.io/spark-arena/dgx-vllm-eugr-nightly:latest@sha256:b62b958b2aa7d60ae71c5f30be1d83b855532cd115907f9c8cca7a3881829bed
 FROM ${BASE}
 
@@ -36,7 +39,7 @@ FROM ${BASE}
 # `resample_audio_pyav` unconditionally (multimodal/media/audio.py), and
 # Whisper wants 16 kHz. So a 16 kHz clip decodes with soundfile alone and
 # every other rate raises ImportError("Please install vllm[audio]") -- which
-# includes the 44.1 kHz this project's own tts runtime writes. PyAV is what
+# includes 44.1 kHz, the commonest rate a speech model writes. PyAV is what
 # makes the resample work, and it brings its own ffmpeg, so it also covers
 # the container formats libsndfile will not open (m4a, webm).
 ARG AV="av>=13"
@@ -62,8 +65,8 @@ y, sr = load_audio(io.BytesIO(head + data), sr=16000, mono=True); \
 sys.exit('resampled to %s at %s, wanted 16000 samples at 16000' % (y.shape, sr)) \
     if (y.shape != (16000,) or sr != 16000) else None"
 
-# No ENTRYPOINT and no CMD, deliberately, and unlike docker/tts.Dockerfile
-# there is not even a --help default: the base image already has whatever it
+# No ENTRYPOINT and no CMD, deliberately, not even a --help default: the
+# base image already has whatever it
 # has, and sparkrun runs the recipe's `command` -- `vllm serve ...` with the
 # knobs the planner and the fit gate decided on. Overriding either here would
 # be a second opinion about how to start a server this file did not write.

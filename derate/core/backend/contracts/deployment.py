@@ -32,7 +32,7 @@ class DeploymentOrigin(str, Enum):
     against live evidence before anything started. ADOPTED means the
     container was already running and unrecorded -- store.py lost its file,
     or it was started outside the normal launch path entirely
-    (``DeploymentManager.adopt``, deploy/autoadopt.py) -- so ``plan``/``fit``
+    (``DeploymentManager.adopt``) -- so ``plan``/``fit``
     here are reconstructed from the running process's own flags rather than
     decided in advance, and must be shown as such: CLAUDE.md's rule that
     planner/fit strings are the product applies double to a figure that was
@@ -87,10 +87,10 @@ class Deployment:
     shape: ModelShape
     plan: ParallelismPlan
     fit: FitResult
-    # "vllm" | "sglang" | "tts". The third is derate's own, and the annotation
-    # here named two long after it shipped -- deploy/flags.py::SUPPORTED_RUNTIMES
+    # "vllm" | "sglang" | "llamacpp" -- deploy/flags.py::SUPPORTED_RUNTIMES
     # is the list that decides, and tests/unit/test_single_source.py holds
-    # resolver/support.py's table to the same names.
+    # resolver/support.py's table to the same names. A stored "tts" record
+    # (the runtime removed for issue #61) still decodes: a plain str on purpose.
     runtime: str
     state: DeploymentState
     backend_url: str | None  # OpenAI-compatible base URL of the runtime
@@ -181,8 +181,8 @@ class Deployment:
     #
     # Stored rather than re-derived, for the reason `fit` and `kv_dtype` are
     # stored: an environment variable is one restart away from being lost, and
-    # when `DERATE_TTS_IMAGE` was lost at 22:58 on 2026-09-07 the next launch
-    # went straight back to `manifest unknown`. A record that names its own
+    # when the then-tts runtime's image variable was lost at 22:58 on
+    # 2026-09-07 the next launch went straight back to `manifest unknown`. A record that names its own
     # image cannot be moved by somebody else's restart.
     #
     # An ADOPTED record leaves this `None` on purpose. `deploy/adopt.py`

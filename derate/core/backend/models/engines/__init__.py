@@ -7,10 +7,10 @@ and it is the shape ``providers/kinds.py`` already has for upstreams: *"Adding
 OpenRouter should be a display name and a key reference. Everything else in
 this table is the reason it can be."*
 
-**Two senses of one word.** ``derate/core/backend/models/runtimes/`` is the inference server
-derate *ships* (the tts server, which runs inside a model container). This
-package is the engines derate *launches*, which includes that one. The wire
-keeps saying ``runtime`` -- ``Deployment.runtime``, the API payloads, the UI
+**Two senses of one word.** derate used to *ship* an inference server of its
+own (``models/runtimes/``, the tts server, removed for the first production
+install -- issue #61 tracks bringing it back). This package is the engines
+derate *launches*. The wire keeps saying ``runtime`` -- ``Deployment.runtime``, the API payloads, the UI
 and ``docs/CONTRACTS.md`` are unchanged, because ``contracts/`` is frozen and a
 cosmetic rename would cost a record migration for nothing.
 
@@ -34,7 +34,7 @@ one rather than trusting it.
 
 from __future__ import annotations
 
-from . import llamacpp, sglang, tts, vllm
+from . import llamacpp, sglang, vllm
 from .spec import RUNTIME_CACHE_DIR, EngineSpec
 
 #: Every engine derate can launch, keyed by the name that travels on the wire
@@ -42,7 +42,6 @@ from .spec import RUNTIME_CACHE_DIR, EngineSpec
 ENGINES: dict[str, EngineSpec] = {
     "vllm": vllm.SPEC,
     "sglang": sglang.SPEC,
-    "tts": tts.SPEC,
     "llamacpp": llamacpp.SPEC,
 }
 

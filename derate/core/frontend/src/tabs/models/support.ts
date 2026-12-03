@@ -27,19 +27,15 @@ const UNKNOWN: SupportVerdict = { status: 'unknown', reason: null }
 /** Tasks a runtime here serves. Generation is what vLLM and SGLang do; a
  *  diffusion or classification checkpoint is a different program entirely.
  *
- *  `text-to-speech` is here because it stopped being true that nothing serves
- *  it: the `tts` runtime does, on `/v1/audio/speech`. Whether this particular
- *  checkpoint loads is a narrower question than its pipeline tag, and the one
- *  the support table answers -- so a TTS model whose architecture is not in
- *  `TTS_ARCHITECTURES` still gets its red dot, from the runtime rows, with the
- *  architecture named. What it must not get is a dot for being TTS at all. */
+ *  `text-to-speech` is not here. It was while derate shipped its own `tts`
+ *  runtime; that runtime is removed (issue #61 tracks bringing it back), so
+ *  nothing here serves the task and a TTS repository is marked for it. */
 const SERVABLE_PIPELINES = new Set([
   'text-generation',
   'text2text-generation',
   'image-text-to-text',
   'any-to-any',
   'conversational',
-  'text-to-speech',
 ])
 
 export function classifySupport(

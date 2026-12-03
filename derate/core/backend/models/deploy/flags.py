@@ -219,15 +219,15 @@ class RuntimeSpec:
     #: matter and the mechanism does: `RUNTIME_CACHE_DIR` is the only writable
     #: path a launched container has, so anything that must outlive one launch
     #: is pointed there whether the runtime writes it (a compile cache) or only
-    #: reads it (the tts voice library).
+    #: reads it.
     #:
     #: Empty is still a decision rather than an omission: pointing an unread
     #: variable at a directory would suggest a saving that is not there.
     cache_env: tuple[tuple[str, str], ...] = ()
     #: Whether this runtime can split one model across ranks at all. False is
-    #: not "prefers not to": the tts server is a single process holding a
-    #: single checkpoint, and a plan with TP=2 against it would commit two
-    #: machines to a launch that starts one server and wastes the other. The
+    #: not "prefers not to": a single process holding a single checkpoint
+    #: handed a plan with TP=2 would commit two machines to a launch that
+    #: starts one server and wastes the other. The
     #: refusal is in `sharding_refusal` below so the launch path and the
     #: runtime itself cannot disagree about which degrees are legal.
     shards: bool = True
@@ -366,8 +366,8 @@ class RuntimeSpec:
     #: on 0.0.0.0 on the host network, so without a key anyone on the LAN --
     #: or any other model container, which shares the host netns -- can call
     #: it with no limits and no record. `api_key_env` is the variable the
-    #: runtime reads it from (vLLM `VLLM_API_KEY`, SGLang `SGLANG_API_KEY`,
-    #: derate's tts `DERATE_TTS_API_KEY`); `api_key_arg` is appended to the
+    #: runtime reads it from (vLLM `VLLM_API_KEY`, SGLang `SGLANG_API_KEY`);
+    #: `api_key_arg` is appended to the
     #: command for a runtime that also wants it as a flag.
     api_key_env: str = ""
     api_key_arg: str | None = None
@@ -882,26 +882,6 @@ vllm serve \\
     --gpu-memory-utilization {gpu_memory_utilization} \\
     --enable-prompt-tokens-details"""
 
-# derate's own server, and the only command template here that does not name
-# somebody else's binary. The flags deliberately mirror `vllm serve` where the
-# concept exists, because render_command emits every knob for every runtime:
-# a knob whose recipe_key is absent from the template is dropped in silence
-# (see the header), so the choice is between a template that names all of them
-# and a runtime that quietly ignores what the planner decided. Every flag
-# below is read by derate/core/backend/models/runtimes/tts.py, and the two parallelism ones
-# are read in order to REFUSE anything but 1 -- consumed, not ignored.
-_TTS_COMMAND = """\
-python3 -m control_plane.runtimes.tts \\
-    --model {model} \\
-    --served-model-name {served_model_name} \\
-    --host {host} \\
-    --port {port} \\
-    --tensor-parallel-size {tensor_parallel} \\
-    --pipeline-parallel-size {pipeline_parallel} \\
-    --max-model-len {max_model_len} \\
-    --max-num-seqs {max_num_seqs} \\
-    --gpu-memory-utilization {gpu_memory_utilization}"""
-
 _SGLANG_COMMAND = """\
 python3 -m sglang.launch_server \\
     --model-path {model} \\
@@ -915,8 +895,8 @@ python3 -m sglang.launch_server \\
     --mem-fraction-static {gpu_memory_utilization}"""
 
 # The CPU runtime, and the only template here that names no parallelism flag
-# at all. That is not an omission of the kind the _TTS_COMMAND note above warns
-# about: `shards=False` means `sharding_refusal` has already refused any degree
+# at all. That is not an omission of the kind the header warns about (a knob
+# whose recipe_key is absent from the template is dropped in silence): `shards=False` means `sharding_refusal` has already refused any degree
 # above 1 before a recipe is synthesized, so there is no decision being dropped
 # in silence -- there is a decision that cannot have been made.
 #
@@ -978,7 +958,6 @@ PATH="/app:$PATH" llama-server \\
 # against each one's own argparse table), which is what lets
 # _custom_serve_command append them generically rather than per runtime.
 _VLLM_CUSTOM_PREFIX = "vllm serve \\\n    {model}"
-_TTS_CUSTOM_PREFIX = "python3 -m control_plane.runtimes.tts \\\n    --model {model}"
 _SGLANG_CUSTOM_PREFIX = "python3 -m sglang.launch_server \\\n    --model-path {model}"
 _LLAMACPP_CUSTOM_PREFIX = 'PATH="/app:$PATH" llama-server \\\n    -hf {model}'
 
@@ -1117,66 +1096,13 @@ RUNTIMES: dict[str, RuntimeSpec] = {
         api_key_arg="--api-key {api_key}",
         revision_arg="--revision {revision}",
     ),
-    # Text-to-speech. `sparkrun_runtime` is "vllm" and the command is not
-    # vLLM's, which needs saying out loud: sparkrun's runtime field selects
-    # its ORCHESTRATION plugin -- pull the image, run the container, watch it
-    # come up -- and every one of those plugins renders an explicit `command:`
-    # from the recipe verbatim (runtimes/vllm_distributed.py::generate_command
-    # returns `recipe.render_command(config)` before it ever builds a vllm
-    # line of its own, verified against 0.2.40). sparkrun has no plugin for a
-    # runtime it has never heard of and we cannot add one to somebody else's
-    # binary, so this borrows the plugin whose solo path is exactly "run this
-    # container with this command" and brings its own everything else. What
-    # comes with it is HF_HUB_OFFLINE=1 and the vLLM tuning mounts, both of
-    # which are correct or inert here: the model is distributed to the node
-    # before launch, exactly as it is for vLLM.
-    "tts": RuntimeSpec(
-        name="tts",
-        sparkrun_runtime="vllm",
-        default_image_env="DERATE_TTS_IMAGE",
-        default_image="ghcr.io/pizzaman213/derate/tts:latest",
-        default_image_arch="arm64",
-        max_seqs_key="max_num_seqs",
-        command_template=_TTS_COMMAND,
-        custom_command_prefix=_TTS_CUSTOM_PREFIX,
-        # No expert parallelism: there are no experts, and appending a flag
-        # the server does not take would fail the launch at argv parsing.
-        expert_parallel_arg=None,
-        # And no speculative decoding, for the same reason plus a stronger one:
-        # derate/core/backend/models/runtimes/tts.py calls `generate() -> codes` on the
-        # checkpoint's own remote code. There is no draft head, no verify step
-        # and no argument for one.
-        speculative_config_arg=None,
-        # Neither concept applies: this server runs the checkpoint's own
-        # eager PyTorch, nothing calls torch.compile, and there is no
-        # captured graph to disable or trim (see the cache_env comment
-        # below, which says the same thing for the same reason).
-        enforce_eager_arg=None,
-        cudagraph_capture_sizes_arg=None,
-        health_path="/health",
-        # Not a compile cache -- this server runs the checkpoint's own eager
-        # PyTorch, nothing calls torch.compile, and there is no compiled
-        # artifact to keep. It is the voice library, and it is here because
-        # `env:` is the only channel that reaches a launched container: the
-        # recipe format has no `volumes:` key, and the HuggingFace cache is
-        # the one writable mount. The image defaults DERATE_TTS_VOICE_DIR to
-        # /voices, which nothing mounts, so without this line the library is
-        # empty on every launch and zero-shot cloning is a feature nobody can
-        # reach. Beside `hub/` and never inside it, for the reason
-        # RUNTIME_CACHE_DIR states: modelcache.py walks `hub/models--*` and
-        # would bill a reference clip as weights.
-        cache_env=(("DERATE_TTS_VOICE_DIR", RUNTIME_CACHE_DIR + "/voices"),),
-        shards=False,
-        api_key_env="DERATE_TTS_API_KEY",
-        revision_arg="--revision {revision}",
-    ),
     # The CPU runtime, and the first entry here whose point is the machine
     # rather than the model. vLLM and SGLang need a CUDA device; a Raspberry
     # Pi, a NAS or a spare x86 box has none, and until this existed such a
     # machine could join the roster and never serve anything -- which is what
     # `addressable_memory == 0` meant when it was written.
     #
-    # Unlike `tts` above, `sparkrun_runtime` is not a borrow: sparkrun ships a
+    # `sparkrun_runtime` is not a borrow: sparkrun ships a
     # real llama-cpp plugin (runtimes/llama_cpp.py, `runtime_name =
     # "llama-cpp"`), which renders this recipe's own `command:` verbatim and
     # additionally resolves the GGUF into the container's cache before exec.
@@ -1743,9 +1669,9 @@ def sharding_refusal(
         # This runtime can hold a sharded model, so the only question left is
         # whether the launcher can start the shape -- a different failure with
         # a different sentence. Asked here rather than above it because a
-        # runtime that cannot shard at all deserves to say so first: for `tts`
-        # every degree above 1 is refused, and "one process holding one
-        # checkpoint" is the useful half of why.
+        # runtime that cannot shard at all deserves to say so first: for
+        # `llamacpp` every degree above 1 is refused, and "one process holding
+        # one checkpoint" is the useful half of why.
         return data_parallel_refusal(
             tensor_parallel, pipeline_parallel, data_parallel, launcher_version
         )
@@ -1765,9 +1691,7 @@ def sharding_refusal(
     return (
         "the %s runtime is one process holding one checkpoint and cannot "
         "shard a model, so %s is not a plan it can run. Serve this on a "
-        "single node, or on a runtime that shards -- and note that the "
-        "architectures %s loads are the ones no other runtime here can load "
-        "at all." % (spec.name, " and ".join(named), spec.name)
+        "single node, or on a runtime that shards." % (spec.name, " and ".join(named))
     )
 
 
@@ -1838,6 +1762,28 @@ def engine_options_set_fields(options: EngineOptions) -> list[str]:
         for f in dataclasses.fields(EngineOptions)
         if getattr(options, f.name) != f.default
     ]
+
+
+def encoder_decoder_options(options: EngineOptions, shape: Any, runtime: str) -> EngineOptions:
+    """Name the batched-token budget for an encoder-decoder shape (Whisper).
+
+    vLLM disables chunked multimodal input for encoder-decoder models and,
+    with `--max-num-seqs 1`, defaults `max_num_batched_tokens` to
+    `--max-model-len` -- 448 for every Whisper -- while one 30 s clip is 1500
+    encoder positions, so the engine refused to start (`max_tokens_per_mm_item
+    (1500) is larger than max_num_batched_tokens (448)`), measured on the pinned
+    vllm-audio image 2026-12-03. The fit gate already charges activations at
+    `ACTIVATION_CHUNK_TOKENS` when nothing is named, so naming exactly that
+    keeps the gate and the engine on one figure. An operator's own value wins.
+    """
+    from backend.models.fit.constants import ACTIVATION_CHUNK_TOKENS
+
+    if not getattr(shape, "is_encoder_decoder", False) or options.max_num_batched_tokens is not None:
+        return options
+    spec = RUNTIMES.get(runtime)
+    if spec is None or "max_num_batched_tokens" not in spec.engine_options_supported:
+        return options
+    return dataclasses.replace(options, max_num_batched_tokens=ACTIVATION_CHUNK_TOKENS)
 
 
 def engine_options_refusal(

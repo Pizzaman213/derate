@@ -42,7 +42,6 @@ from backend.contracts.deployment import (
 )
 from backend.contracts import (
     Deployment,
-    DeploymentOrigin,
     DeploymentState as S,
     FitResult,
     Modality,
@@ -396,6 +395,9 @@ class _Record:
     #: _maybe_snapshot_log takes one, to keep two ticks from both deciding a
     #: snapshot is due and racing the same file.
     log_snapshot_at: float = 0.0
+    #: An operator stopped this one after it failed. FAILED has no edges, so
+    #: the record cannot say it; the restart loop asks `dismissed()` instead.
+    dismissed: bool = False
 
     @property
     def cluster_id(self) -> str | None:
@@ -896,13 +898,18 @@ class DeploymentManager:
             record = self._records.get(deployment_id)
             if record is None:
                 raise KeyError("no such deployment: %s" % deployment_id)
-            if record.deployment.state in TERMINAL:
-                return
-            launching = record.deployment.state is S.LAUNCHING
-            if not launching:
-                self._transition(record, S.STOPPING)
-            cluster_id = record.cluster_id
-            hosts = record.hosts
+            done = record.deployment.state in TERMINAL
+            if not done:
+                launching = record.deployment.state is S.LAUNCHING
+                if not launching:
+                    self._transition(record, S.STOPPING)
+                cluster_id = record.cluster_id
+                hosts = record.hosts
+        if done:  # FAILED can still hold containers; STOPPED was confirmed down
+            if record.deployment.state is S.FAILED:
+                record.dismissed = True
+                self._teardown_failed(record)  # `sparkrun stop` is idempotent
+            return
 
         if launching:
             # The lifecycle has no LAUNCHING -> STOPPING edge; a launch is not
@@ -1119,6 +1126,13 @@ class DeploymentManager:
         with self._lock:
             record = self._records.get(deployment_id)
             return record.deployment if record else None
+
+    def dismissed(self, deployment_id: str) -> bool:
+        """An operator stopped this deployment after it failed, so nothing
+        may relaunch it -- the crash restart's backoff included."""
+        with self._lock:
+            record = self._records.get(deployment_id)
+            return bool(record and record.dismissed)
 
     def set_serving(self, deployment_id: str, serving: bool) -> Deployment | None:
         """Offer this deployment on the API, or stop offering it.
@@ -1657,85 +1671,6 @@ class DeploymentManager:
             self.start()
         return adopted
 
-    def adopt(
-        self,
-        *,
-        shape: ModelShape,
-        plan: ParallelismPlan,
-        fit: FitResult,
-        runtime: str,
-        served_name: str,
-        backend_url: str,
-        context_length: int,
-        max_concurrent_seqs: int,
-        cluster_id: str,
-        node_address: str,
-        port: int,
-        modality: Modality = Modality.TEXT,
-    ) -> Deployment | None:
-        """Record a container this manager never launched. None if it is
-        already recorded.
-
-        The other half of :meth:`reconcile`'s exception: that method
-        rehydrates state for a record already on disk, this creates the
-        record in the first place, straight into READY and without an FSM
-        check, for the same reason -- the evidence (a container already
-        running, already identified by ``/v1/models``) is stronger than
-        anything a transition could add. Callers are expected to have made
-        that identification already; this does not re-probe.
-
-        *shape*/*plan*/*fit* are real, not placeholders -- ``plan`` is built
-        from the running process's own flags rather than the planner, and
-        ``fit`` from the fit calculator's ordinary pure arithmetic against
-        the static ceiling (never a live reading: the container's own
-        allocation is already part of what "live" would report, which would
-        make the number this call produces describe memory the process
-        itself is holding). Both are honestly computed, just not decided in
-        advance -- which is exactly what ``Deployment.origin`` exists to say
-        rather than leave the caller to guess from a suspiciously-late
-        ``started_at``.
-        """
-        with self._lock:
-            if any(h.get("cluster_id") == cluster_id for h in self.handles().values()):
-                return None
-            deployment = Deployment(
-                deployment_id=self._id_factory(),
-                served_name=served_name,
-                shape=shape,
-                plan=plan,
-                fit=fit,
-                runtime=runtime,
-                state=S.READY,
-                backend_url=backend_url,
-                context_length=context_length,
-                max_concurrent_seqs=max_concurrent_seqs,
-                started_at=self._clock(),
-                last_error=None,
-                modality=modality,
-                origin=DeploymentOrigin.ADOPTED,
-            )
-            handle = {"cluster_id": cluster_id, "hosts": [node_address], "port": port}
-            record = _Record(deployment=deployment, handle=handle)
-            self._records[deployment.deployment_id] = record
-            self.store.save(deployment, handle)
-        self.bus.emit(
-            ev.ADOPTED,
-            deployment_id=deployment.deployment_id,
-            served_name=deployment.served_name,
-            model_id=shape.model_id,
-            node_ids=list(plan.node_ids),
-            backend_url=backend_url,
-        )
-        logger.info(
-            "adopted %s (%s) on %s as %s, not launched by this coordinator",
-            deployment.served_name,
-            shape.model_id,
-            node_address,
-            deployment.deployment_id,
-        )
-        self.start()
-        return deployment
-
     # -- lifecycle of the manager itself ----------------------------------
 
     def start(self) -> None:
@@ -1858,6 +1793,13 @@ class DeploymentManager:
         runtime that never asked for any is not a safety margin, it is a
         different request.
         """
+        # An encoder-decoder's figure is a FLOOR by the gate's own warning (no
+        # cross-attention), and vLLM sizes cross-attention over the encoder
+        # budget too: whisper-small.en needed 0.09 GiB against 0.064 handed
+        # over and refused to start (2026-12-03). A cap known to be short is
+        # worse than none, so the runtime sizes its own cache here.
+        if getattr(getattr(record.deployment, "shape", None), "is_encoder_decoder", False):
+            return None
         breakdown = getattr(record.deployment.fit, "breakdown", None)
         kv = getattr(breakdown, "kv_cache", 0) if breakdown is not None else 0
         try:
@@ -2035,8 +1977,8 @@ class DeploymentManager:
         refusal rather than a launch into a busy profiler.
 
         Still here after `--kv-cache-memory-bytes` landed, and for a narrower
-        reason: vLLM no longer derives a budget at all, but sglang and the tts
-        server still profile, and vLLM's startup check -- free >= total x
+        reason: vLLM no longer derives a budget at all, but sglang still
+        profiles, and vLLM's startup check -- free >= total x
         utilization -- can still be lost to a neighbour that allocates first.
         That failure is fast and legible where the old one cost two minutes,
         so taking this gate off is now a small change rather than a risky one.
@@ -2077,8 +2019,8 @@ class DeploymentManager:
         # `--kv-cache-memory-bytes`, so vLLM returns the fit gate's own figure
         # ("skipped memory profiling ... does not respect the
         # gpu_memory_utilization config") instead of deriving one from the
-        # device's free-memory delta. What remains for this gate is sglang and
-        # the tts server, which still profile, and vLLM's own startup check.
+        # device's free-memory delta. What remains for this gate is sglang,
+        # which still profiles, and vLLM's own startup check.
         nodes = tuple(sorted(set(deployment.plan.node_ids)))
         if not self._hold_starting(nodes, deadline):
             self._fail_launch(
@@ -2186,6 +2128,10 @@ class DeploymentManager:
                 ),
             )
         except LaunchError as exc:
+            if exc.cluster_id:
+                # So `_teardown_failed` can stop what the failed run left up.
+                with self._lock:
+                    record.handle.update({"cluster_id": exc.cluster_id, "hosts": exc.hosts})
             self._fail_launch(record, exc)
             return
         except Exception as exc:  # sparkrun missing, permissions, anything else
@@ -2433,7 +2379,8 @@ class DeploymentManager:
             detail = f"{why}\n{detail}"
         with self._lock:
             deployment.last_error = detail
-            if deployment.state in (S.LAUNCHING, S.READY, S.DEGRADED):
+            failed_here = deployment.state in (S.LAUNCHING, S.READY, S.DEGRADED)
+            if failed_here:
                 self._transition(record, S.FAILED, reason=str(exc))
         self.bus.emit(
             ev.LAUNCH_FAILED,
@@ -2442,12 +2389,39 @@ class DeploymentManager:
             reason=str(exc),
             oom=exc.oom,
         )
-        if exc.oom:
-            self._emit_fit_miss(record, detail)
-        elif post_mortem:
-            self._post_mortem(record)
-        # Last, so the file carries whatever the post-mortem added.
-        self._archive_log(record)
+        try:
+            if exc.oom:
+                self._emit_fit_miss(record, detail)
+            elif post_mortem:
+                self._post_mortem(record)
+            # Last, so the file carries whatever the post-mortem added.
+            self._archive_log(record)
+        finally:
+            if failed_here:
+                self._teardown_failed(record)
+
+    def _teardown_failed(self, record: _Record) -> None:
+        """Remove a failed launch's containers on every host, after the
+        post-mortem has read its logs out of them. A rank that dies leaves the
+        others up: on 2026-12-02 rank 1 held 77 GiB until removed by hand."""
+        with self._lock:
+            cluster_id = record.cluster_id
+            if not cluster_id or self._cluster_id_live_elsewhere(record, cluster_id):
+                return
+        try:
+            ok, out = self.adapter.stop(cluster_id, hosts=record.hosts)
+        except Exception as exc:
+            ok, out = False, str(exc)
+        if not ok:
+            logger.warning("failed launch %s: sparkrun stop %s did not succeed, "
+                           "containers may remain on %s: %s", record.deployment.deployment_id,
+                           cluster_id, ", ".join(record.hosts), out.strip()[-500:])
+
+    def _cluster_id_live_elsewhere(self, record: _Record, cluster_id: str) -> bool:
+        """sparkrun hashes runtime, model, hosts, port and name into the id, so
+        a relaunch can carry the dead one's: never tear that down. Lock held."""
+        return any(o is not record and o.cluster_id == cluster_id
+                   and o.deployment.state not in TERMINAL for o in self._records.values())
 
     def _post_mortem(self, record: _Record) -> None:
         """Pull the container log tail and look for an OOM signature.
@@ -2479,17 +2453,22 @@ class DeploymentManager:
         if is_oom(tail):
             self._emit_fit_miss(record, tail)
 
-    def _post_mortem_and_keep(self, record: _Record) -> None:
+    def _post_mortem_and_keep(self, record: _Record, *, teardown: bool = False) -> None:
         """The post-mortem, then the log. One thread, in that order.
 
         `finally`, because a post-mortem that raises -- an SSH to a host that
         has gone away -- is exactly when the lines already in the buffer are
-        the only account of what happened.
+        the only account of what happened. *teardown* then removes the
+        containers, which a dead engine leaves up holding the pool.
         """
         try:
             self._post_mortem(record)
         finally:
-            self._archive_log(record)
+            try:
+                self._archive_log(record)
+            finally:
+                if teardown:
+                    self._teardown_failed(record)
 
     def _emit_fit_miss(self, record: _Record, detail: str) -> None:
         """The most valuable telemetry this system produces.
@@ -2832,6 +2811,7 @@ class DeploymentManager:
         threading.Thread(
             target=self._post_mortem_and_keep,
             args=(record,),
+            kwargs={"teardown": True},
             name="derate-postmortem-%s" % deployment.deployment_id,
             daemon=True,
         ).start()

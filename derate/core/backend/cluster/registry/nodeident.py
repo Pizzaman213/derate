@@ -38,12 +38,11 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import socket
 import time
 from pathlib import Path
 
-from backend.core import fsutil
+from backend.core import fsutil, jsonstore
 
 from .probe import slugify_hostname
 
@@ -75,16 +74,9 @@ def load_or_create_node_id(data_dir: Path, override: str | None = None) -> str:
     next restart, which is exactly the old behaviour and no worse than it.
     """
     path = Path(data_dir) / NODE_FILE
-    stored: dict = {}
-    if path.exists():
-        try:
-            loaded = json.loads(path.read_text())
-            if isinstance(loaded, dict):
-                stored = loaded
-            else:
-                log.warning("%s did not contain a JSON object; re-seeding", path)
-        except (OSError, ValueError) as exc:
-            log.warning("could not read %s (%s); re-seeding this node's id", path, exc)
+    # A file that cannot be used is kept as node.json.corrupt-<ts> and the id
+    # re-seeded from the hostname -- which is the value it most likely held.
+    stored: dict = jsonstore.load_object(path) or {}
 
     stored_id = str(stored.get("node_id") or "").strip()
     resolved = (override or "").strip() or stored_id or seed_node_id()
@@ -103,11 +95,7 @@ def load_or_create_node_id(data_dir: Path, override: str | None = None) -> str:
         "created": stored.get("created") or time.time(),
     }
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as handle:
-            json.dump(payload, handle)
-        fsutil.harden_path(path)
+        fsutil.write_private_atomic(path, json.dumps(payload))
     except OSError as exc:
         log.warning(
             "could not persist this node's id to %s (%s); it will be derived "

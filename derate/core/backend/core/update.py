@@ -69,13 +69,26 @@ def channel(image: str | None = None) -> str:
 
 
 def tracking_image(image: str | None = None) -> str:
-    """The moving tag this node follows: its repo at ``:latest``.
+    """The moving tag this node's branch publishes: its repo at ``:latest``.
 
-    A digest-pinned install (``--digest``) is pinned on purpose; following
-    ``:latest`` from there is the update, and the UI says so.
+    For a digest-pinned install this is what the pin is compared AGAINST, never
+    what it is moved to -- see :func:`pinned_digest`.
     """
     image = (os.environ.get(IMAGE_ENV_VAR, "") if image is None else image).strip()
     return f"{_repo(image).lower()}:latest" if image else ""
+
+
+def pinned_digest(image: str | None = None) -> str:
+    """The ``sha256:...`` an install was pinned to (``install.sh --digest``),
+    or ``""`` for one that follows a tag.
+
+    A pin is a decision somebody made -- a fleet held on a known build, a
+    rollback -- so the updater reports it and refuses, rather than quietly
+    moving the node onto whatever ``:latest`` names today.
+    """
+    image = (os.environ.get(IMAGE_ENV_VAR, "") if image is None else image).strip()
+    _, at, digest = image.partition("@")
+    return digest if at and digest.startswith("sha256:") else ""
 
 
 def _docker(*args: str, timeout: float = _DOCKER_TIMEOUT_S) -> str | None:
@@ -121,25 +134,34 @@ class UpdateStatus:
     update_available: bool | None
     can_apply: bool
     reason: str
+    #: The digest this install is held on, ``""`` when it follows a tag.
+    pinned: str = ""
 
 
 def status() -> UpdateStatus:
     image = os.environ.get(IMAGE_ENV_VAR, "").strip()
     ch = channel(image)
+    pin = pinned_digest(image)
     tracking = tracking_image(image) if ch != CHANNEL_UNKNOWN else ""
-    installed = _local_digest(tracking) if tracking else ""
+    # A pinned install IS its digest; the local copy of :latest says nothing
+    # about what this node runs.
+    installed = pin or (_local_digest(tracking) if tracking else "")
     latest = _remote_digest(tracking) if tracking else ""
     available = (installed != latest) if installed and latest else None
     if ch == CHANNEL_UNKNOWN:
         reason = ("This node does not know which image it came from. Re-run "
                   "install.sh once (it now records it); until then update by "
                   "re-running the installer.")
+    elif pin:
+        reason = (f"This node is pinned to {pin} (installed with --digest), so it "
+                  "does not follow :latest on its own. Re-run install.sh with the "
+                  "new --digest, or without --digest to follow its branch.")
     elif _docker("version", "--format", "{{.Server.Version}}") is None:
         reason = "No docker daemon is reachable from this node, so it cannot update itself."
     else:
         reason = ""
     return UpdateStatus(ch, image, tracking, version.build_id(), installed,
-                        latest, available, not reason, reason)
+                        latest, available, not reason, reason, pin)
 
 
 #: Env the IMAGE owns or that this update replaces. Carrying the old values
@@ -151,7 +173,22 @@ def status() -> UpdateStatus:
 #: 2026-11-30 move of the UI to /opt/derate/derate/core/frontend/dist turned that into a
 #: node with no UI after every update. install.sh never sets it.
 _IMAGE_OWNED_ENV = ("DERATE_BUILD=", "DERATE_IMAGE=", "DERATE_IMAGE_DIGEST=", "DERATE_UI_DIR=")
+#: Env an operator may have handed the node besides derate's own, carried over
+#: so an update does not silently drop it: the hub token gated models are pulled
+#: with, the proxy a node behind one needs to reach the registry and the hub
+#: (both spellings -- tools disagree on which they read), and the NVIDIA
+#: container runtime's own switches.
+_CARRIED_ENV = (
+    "DERATE_", "HF_HOME=", "HF_TOKEN=",
+    "HTTP_PROXY=", "HTTPS_PROXY=", "NO_PROXY=", "http_proxy=", "https_proxy=", "no_proxy=",
+    "NVIDIA_",
+)
 DOCKER_SOCKET = "/var/run/docker.sock"
+#: How long the swap waits for the new container's /agent/health before it
+#: gives up and puts the old one back. A node probes its hardware and opens
+#: its stores before the agent listens; a few minutes covers a slow disk.
+HEALTH_WAIT_S = 180
+HEALTH_POLL_S = 3
 
 
 def recreate_argv(inspect: dict, new_image: str) -> list[str]:
@@ -159,7 +196,8 @@ def recreate_argv(inspect: dict, new_image: str) -> list[str]:
 
     Preserves exactly what install.sh sets: host network, ``--pid``, restart
     policy, ``--gpus all``, bind mounts, the node label, and its ``DERATE_*`` /
-    ``HF_HOME`` env. A flag install.sh does not set (``--cap-add``, ``--device``,
+    ``HF_HOME`` env -- plus ``HF_TOKEN``, the proxy variables and ``NVIDIA_*``
+    (``_CARRIED_ENV``), which an operator may have added by hand. A flag install.sh does not set (``--cap-add``, ``--device``,
     ``--shm-size``, ``-p``...) is NOT carried, so a hand-started node that uses
     one must be re-installed rather than updated. Keep this in step with
     install.sh's ``docker run`` assembly.
@@ -186,7 +224,7 @@ def recreate_argv(inspect: dict, new_image: str) -> list[str]:
     for env in cfg.get("Env") or []:
         if not isinstance(env, str) or env.startswith(_IMAGE_OWNED_ENV):
             continue
-        if env.startswith("DERATE_") or env.startswith("HF_HOME="):
+        if env.startswith(_CARRIED_ENV):
             argv += ["-e", env]
     return argv + ["-e", f"{IMAGE_ENV_VAR}={new_image}", new_image]
 
@@ -201,17 +239,64 @@ def docker_socket_source(inspect: dict) -> str:
     return DOCKER_SOCKET
 
 
-def swap_script(name: str, run: list[str]) -> str:
+def health_urls(inspect: dict) -> list[str]:
+    """Where the recreated container answers ``/agent/health``.
+
+    Read off the old container's env, which the new one inherits, through the
+    same parser the node itself uses -- so a non-default ``DERATE_AGENT_PORT``
+    is the port polled. The gateway port is the fallback the image's own
+    HEALTHCHECK tries too.
+    """
+    from backend.cluster.registry.config import RegistryConfig
+
+    env = dict(
+        item.split("=", 1)
+        for item in (inspect.get("Config") or {}).get("Env") or []
+        if isinstance(item, str) and "=" in item
+    )
+    cfg = RegistryConfig.from_env({**env, "DERATE_ROLE": "auto"})
+    return [
+        f"http://127.0.0.1:{cfg.agent_port}/agent/health",
+        f"http://127.0.0.1:{cfg.coordinator_port}/agent/health",
+    ]
+
+
+def swap_script(
+    name: str,
+    run: list[str],
+    health: list[str] | None = None,
+    wait_s: int = HEALTH_WAIT_S,
+    poll_s: int = HEALTH_POLL_S,
+) -> str:
     """Stop the old container, start the new one, and put the old one back if
-    the new one does not start. Host-network ports mean both cannot run at once,
-    so the old one is stopped and renamed (not removed) until the new one is up."""
+    the new one does not come up. Host-network ports mean both cannot run at
+    once, so the old one is stopped and renamed (not removed) until the new one
+    answers ``/agent/health`` -- a ``docker run -d`` that succeeds only says the
+    container was created, and an image that dies on boot (a bad entrypoint, a
+    store it refuses to open) would otherwise replace a working node.
+
+    Rollback removes the NEW container first. ``docker run`` that failed after
+    creating it, or one that started and never got healthy, leaves a container
+    holding the name, so the rename back would fail and the broken one -- with
+    the restart policy it was given -- would keep coming back in its place.
+    """
     n, old = shlex.quote(name), shlex.quote(name + "-old")
     cmd = " ".join(shlex.quote(a) for a in run)
+    tries = max(1, int(wait_s) // max(1, int(poll_s)))
+    probe = " || ".join(
+        f"curl -fsS -m 5 -o /dev/null {shlex.quote(u)}" for u in (health or [])
+    ) or "true"
     return (
         f"sleep 3; docker rm -f {old} >/dev/null 2>&1; "
         f"docker stop {n} && docker rename {n} {old} || exit 1; "
-        f"if {cmd}; then docker rm {old}; "
-        f"else docker rename {old} {n}; docker start {n}; exit 1; fi"
+        f"if {cmd}; then "
+        f"i=0; while [ $i -lt {tries} ]; do "
+        f"if {probe}; then docker rm {old}; exit 0; fi; "
+        f"i=$((i+1)); sleep {int(poll_s)}; done; "
+        f"echo 'derate update: new container never answered /agent/health; rolling back' >&2; "
+        f"fi; "
+        f"docker rm -f {n} >/dev/null 2>&1; "
+        f"docker rename {old} {n}; docker start {n}; exit 1"
     )
 
 
@@ -230,7 +315,8 @@ def _own_container() -> dict | None:
 def apply() -> tuple[bool, str]:
     """Pull the channel's image and hand the swap to a helper. Returns
     (started, message). The helper outlives this process: it stops the old
-    container, runs the new one, rolls back if that fails, and removes itself."""
+    container, runs the new one, waits for it to answer ``/agent/health``,
+    rolls back if it never does, and removes itself."""
     st = status()
     if not st.can_apply:
         return False, st.reason
@@ -247,7 +333,8 @@ def apply() -> tuple[bool, str]:
     helper = _docker(
         "run", "-d", "--rm", "--network", "host",
         "-v", f"{sock}:{DOCKER_SOCKET}",
-        "--entrypoint", "sh", st.tracking, "-c", swap_script(name, run),
+        "--entrypoint", "sh", st.tracking, "-c",
+        swap_script(name, run, health_urls(me)),
     )
     if helper is None:
         return False, "Pulled the image but could not start the helper that swaps the container."

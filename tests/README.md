@@ -38,7 +38,6 @@ fixture package.
 | `__init__.py` | 0 | makes `tests` a package so `tests.fixtures` and `tests.load` import |
 | `doc_sweep.py` | 175 | a script, not a test: checks every README against the folder it describes |
 | `model_sweep.py` | 723 | a script, not a test: the model tester -- corpus, live catalogue, architecture diff |
-| `tts_diagnose.py` | 483 | a script, not a test: instruments a real TTS checkpoint run |
 | [`unit/`](./unit/README.md) | 36,414 | the suite: 40 modules, 1,838 tests |
 | [`fixtures/`](#fixtures) | 376 | the frozen day-0 shapes, profiles and link measurements |
 | [`load/`](./load/README.md) | — | the load harness: finds where the gateway breaks and derates it |
@@ -95,25 +94,6 @@ job. `_HUB_FAULT` is the literal-substring list that separates a gated repo, a
 404 and a network wobble from a genuine miss, kept as literals because the
 resolver's sentences are the product and are not getting error codes just for
 this.
-
-## `tts_diagnose.py`
-
-Instruments a real run of the speech runtime's checkpoint, to characterise why
-the voice-cloned path occasionally collapses -- ending after a couple of frames
-instead of speaking the sentence. Phase 0 needs only the tokenizer and runs in
-under a second; phases 1-5 load the full checkpoint through the same
-`AutoProcessor`/`AutoModel.from_pretrained(..., trust_remote_code=True)` call
-`backend.models.runtimes.tts.SpeechEngine.load()` makes, and never touch this
-project's HTTP surface. Phase 6 (`--phase 6 --trials 30`, opt-in and slow) calls
-the real `SpeechEngine.synthesize()`.
-
-It ruled out a codec bug, a reference-length-accounting bug and a
-prompt-position bug; found and fixed a separate real defect -- an unregistered
-`<|speaker:0|>` tag fragmenting into garbage tokens on every conditioned prompt,
-now `_patch_reference_text_tag` in `derate/core/backend/models/runtimes/tts.py`; and via a
-39-trial sweep established that the collapse is rare and sentence-dependent
-rather than a broken prompt. The default `--max-new-tokens 32` is a sanity
-budget, not a reproduction: pass 512 for numbers comparable to a deployment.
 
 ## `fixtures/`
 

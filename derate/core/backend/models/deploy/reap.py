@@ -1,16 +1,16 @@
 """Clear what derate left running and lost track of. Dry run by default.
 
-The mirror image of :mod:`backend.models.deploy.autoadopt`, and deliberately
-built to be its complement rather than its competitor. Adopt and reap are
-opposite verdicts on ONE population -- sparkrun-named containers this
-coordinator has no live record for -- and one probe separates them:
+Its population is sparkrun-named containers this coordinator has no live
+record for, and one probe sorts them:
 
-    probe() says the backend is ours          -> the adopter takes it
-    probe() says a DIFFERENT model is there   -> neither touches it
+    probe() says the backend is ours          -> left alone (somebody's model)
+    probe() says a DIFFERENT model is there   -> left alone
     probe() says nothing answers              -> a reap candidate
 
-So the sets are disjoint by construction, on the same call, with no shared
-state and no lock between the two.
+It was written as the complement of a background auto-adopter
+(``deploy/autoadopt.py``, since removed), which took the first row; the probe
+still vetoes it, because a live backend is somebody's model whoever launched
+it.
 
 **A live backend is never reaped, and that is what makes peer coordinators a
 non-problem.** Measured on the development box while this was being written:
@@ -29,10 +29,8 @@ so polling it stranded one `tail -f` per minute per deployment, and those
 containers held 1195 and 2994 of them. The leak itself is fixed at source in
 ``SparkrunAdapter.log_snapshot``; this clears what it already left behind.
 
-**Nothing here runs on a timer.** ``settings.py`` explains why the auto-adopt
-flags are on by default -- a spurious adoption is a record to delete -- and
-that argument does not transfer to a destructive verb. This is a command an
-operator runs, it surveys unless told otherwise, and it prints the evidence
+**Nothing here runs on a timer.** A destructive verb is an operator's
+decision: this is a command an operator runs, it surveys unless told otherwise, and it prints the evidence
 for every verdict including the refusals.
 """
 
@@ -170,9 +168,9 @@ def classify(
 
     spec = parse_serve_command(facts.command)
     if spec is None:
-        # An unrecognised serve command is left exactly as found, the same
-        # stance autoadopt.py takes. A future sparkrun runtime this cannot
-        # parse must not be garbage by default.
+        # An unrecognised serve command is left exactly as found. A future
+        # sparkrun runtime this cannot parse -- or a past one, like the
+        # removed `tts` (issue #61) -- must not be garbage by default.
         return Verdict(
             facts.name, cluster_id, False,
             "no record, and its command is not one this build recognises",
@@ -188,10 +186,9 @@ def classify(
         # record this coordinator marked finished.
         #
         # A terminal record beside a backend that still answers as itself is
-        # not an orphan, it is a coordinator that lost track: exactly what
-        # `autoadopt.py` exists to repair, and it repairs it by ADOPTING this
-        # container. Reaping instead would kill a model somebody is using, and
-        # a restart is the very moment the two verbs are most likely to
+        # not an orphan, it is a coordinator that lost track (the removed
+        # `autoadopt.py` used to repair that by ADOPTING it). Reaping instead
+        # would kill a model somebody is using, and a restart is the very moment the two verbs are most likely to
         # disagree.
         #
         # Caught on the live box, by this module, in dry run: a peer restarted

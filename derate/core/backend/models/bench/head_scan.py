@@ -28,8 +28,12 @@ from __future__ import annotations
 
 import concurrent.futures as cf
 import json
+import logging
 import os
 import re
+import time
+
+log = logging.getLogger(__name__)
 
 # --------------------------------------------------------------------------
 # the scan: find every published head for a model, without launching one
@@ -95,12 +99,19 @@ def query_stems(model_id: str) -> list[str]:
     return [short] if stem == short else [short, stem]
 
 
-def candidates(resolver, model_id: str, *, limit: int = 20) -> list[dict]:
+def candidates(
+    resolver, model_id: str, *, limit: int = 20, failures: list[str] | None = None
+) -> list[dict]:
     """Every hub repository that might be a draft head for *model_id*.
 
     Unresolved and unfiltered except by name -- this is the cheap half. One
     search per suffix, deduplicated, with the model itself and anything the
     name rules out removed.
+
+    A search that fails is logged and, when *failures* is given, recorded
+    there: an empty list from a hub that did not answer is not the same
+    answer as an empty list from a hub that found nothing, and only the
+    second may be written down (`save_scan`).
     """
     seen: set[str] = set()
     out: list[dict] = []
@@ -110,8 +121,13 @@ def candidates(resolver, model_id: str, *, limit: int = 20) -> list[dict]:
     for query in queries:
         try:
             rows = resolver.search_models(query, limit=limit)
-        except Exception:
-            continue  # one query failing is not the scan failing
+        except Exception as exc:
+            # One query failing is not the scan failing -- but it is a scan
+            # that did not look everywhere, and the caller must know.
+            log.warning("head scan for %s: hub search %r failed: %s", model_id, query, exc)
+            if failures is not None:
+                failures.append(f"search {query!r}: {exc}")
+            continue
         for row in rows:
             candidate = row.get("model_id") or ""
             if not candidate or candidate in seen or candidate == model_id:
@@ -130,9 +146,28 @@ def candidates(resolver, model_id: str, *, limit: int = 20) -> list[dict]:
     return out
 
 
+def transient(exc: BaseException) -> bool:
+    """Whether a failed resolve says nothing about the head itself.
+
+    The network, a 429, a 5xx: asking again may well answer. A 404, a 401/403
+    (gated or private: `RepoInaccessible`) or a config this build cannot
+    describe is a settled answer about the repository and stays a rejection.
+    """
+    from backend.models.resolver.types import MetadataUnavailable, RepoInaccessible
+
+    if isinstance(exc, RepoInaccessible):
+        return False
+    return isinstance(exc, (MetadataUnavailable, OSError, TimeoutError))
+
+
 def price(resolver, base_shape, rows: list[dict], specs, *, workers: int = 8,
-          target_model_type: str = ""):
+          target_model_type: str = "", failures: list[str] | None = None):
     """Resolve and price each candidate. Returns (usable, rejected).
+
+    A resolve that failed for a reason that says nothing about the head
+    (`transient`) is neither usable nor rejected: it is logged and recorded in
+    *failures* when that is given. Recording it as a rejection is how one hub
+    outage used to become a stored "no heads" that never re-scanned.
 
     `head_option` does the deciding: it applies every gate and returns a
     sentence for each failure, so nothing here re-implements compatibility.
@@ -146,27 +181,38 @@ def price(resolver, base_shape, rows: list[dict], specs, *, workers: int = 8,
 
     def one(row: dict):
         if row.get("skipped"):
-            return row, None, row["skipped"]
+            return row, None, row["skipped"], None
         try:
             head = resolver.resolve_full(row["model_id"])
         except Exception as exc:
-            return row, None, type(exc).__name__
+            if transient(exc):
+                return row, None, _TRANSIENT, exc
+            return row, None, type(exc).__name__, None
         try:
             return row, spec_detect.head_option(
                 head, base_shape, image_speculators=specs,
                 target_model_type=target_model_type,
-            ), None
+            ), None, None
         except Exception as exc:
-            return row, None, str(exc)[:100]
+            return row, None, str(exc)[:100], None
 
     usable, rejected = [], []
     with cf.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        for row, option, why in pool.map(one, rows):
+        for row, option, why, exc in pool.map(one, rows):
+            if why is _TRANSIENT:
+                log.warning("head scan: resolving %s failed: %s", row.get("model_id"), exc)
+                if failures is not None:
+                    failures.append(f"resolve {row.get('model_id')}: {exc}")
+                continue
             if option is not None and option.launchable:
                 usable.append((row, option))
             else:
                 rejected.append((row, why or (option.note if option else "unknown")))
     return usable, rejected
+
+
+#: `price`'s marker for a resolve `transient` says to ask again.
+_TRANSIENT = object()
 
 
 def rank(usable: list, base_shape, bandwidth: float) -> list:
@@ -348,6 +394,32 @@ def save_scan(
         os.replace(tmp, path)
     except OSError:
         pass
+
+
+def scan(resolver, model_id: str, base, specs, runtime_version: str, *,
+         refresh: bool = False, directory=None):
+    """The stored scan, or a fresh one. `(usable, rejected, scanned_at,
+    from_cache, failures)`.
+
+    Only a scan that looked everywhere is written down: the record never
+    expires for this image, so a hub outage saved here would read as "no
+    heads" for good. A partial one is still returned, with *failures* saying
+    what was not looked at, and the next ask scans again.
+    """
+    hit = None if refresh else cached_scan(model_id, runtime_version, directory=directory)
+    if hit is not None:
+        return (*hit, True, [])
+    failures: list[str] = []
+    rows = candidates(resolver, model_id, failures=failures)
+    usable, rejected = price(
+        resolver, base.shape, rows, frozenset(specs) if specs else None,
+        target_model_type=getattr(base, "model_type", "") or "", failures=failures,
+    )
+    scanned_at = time.time()
+    if not failures:
+        save_scan(model_id, runtime_version, usable, rejected, scanned_at,
+                  directory=directory)
+    return usable, rejected, scanned_at, False, failures
 
 
 def cached_scan(model_id: str, runtime_version: str, *, directory=None):

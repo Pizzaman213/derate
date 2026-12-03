@@ -411,6 +411,26 @@ def test_toggling_the_setting_off_cancels_a_pending_retry(monkeypatch):
     run(_run_coordinator(ctx, body))
 
 
+def test_an_operator_stop_during_the_backoff_cancels_the_relaunch(monkeypatch):
+    """DELETE on a crashed deployment means leave it down. Seen live on
+    2026-12-03: the stop landed 0.6 s before the backoff ran out and a
+    replacement launched anyway."""
+    monkeypatch.setattr(restart_module, "RESTART_BACKOFF_S", (0.15, 0.15, 0.15))
+    ctx, deployments = build_ctx()
+    deployment = crashed_deployment()
+    deployments.deployments.append(deployment)
+
+    async def body(coordinator):
+        deployments.bus.emit(**crash_event(deployment))
+        await asyncio.sleep(0.02)  # scheduled, still sleeping out the backoff
+        deployments.dismissed = lambda deployment_id: deployment_id == deployment.deployment_id
+        await asyncio.sleep(0.4)
+        assert deployments.launched == [], "a stopped crash must not be relaunched"
+        assert attempted_events(ctx) == []
+
+    run(_run_coordinator(ctx, body))
+
+
 def test_auto_restart_disabled_never_schedules_anything(monkeypatch):
     monkeypatch.setattr(restart_module, "RESTART_BACKOFF_S", FAST_BACKOFF)
     ctx, deployments = build_ctx(auto_restart=False)

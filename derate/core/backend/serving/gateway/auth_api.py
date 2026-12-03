@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import logging
 import threading
 import math
@@ -79,6 +80,26 @@ def _secure(request: Request) -> bool:
     if public:
         return urlsplit(public).scheme == "https"
     return request.url.scheme == "https"
+
+
+def plain_http_warning(host: str, public_origin: str) -> str | None:
+    """The startup warning for a gateway other machines reach over plain
+    http, or None. :func:`_secure` then leaves the session cookie without
+    ``Secure``, so an admin's session crosses the LAN in clear text."""
+    if urlsplit(public_origin or "").scheme == "https":
+        return None
+    try:
+        if ipaddress.ip_address(host).is_loopback:
+            return None
+    except ValueError:
+        if host == "localhost":
+            return None
+    return (
+        f"the gateway is bound to {host}, not loopback, and DERATE_PUBLIC_ORIGIN is not https: "
+        "the session cookie is sent without Secure, so a sign-in crosses the network in clear "
+        "text. Put a TLS terminator in front and set DERATE_PUBLIC_ORIGIN=https://..., or "
+        "reach the UI over an SSH tunnel"
+    )
 
 
 class _VerifySlots:

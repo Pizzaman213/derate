@@ -1604,6 +1604,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     # fit and the decode prediction all see the smaller shape.
     if engine_options.language_model_only:
         shape, weight_bytes = _without_vision(shape, weight_bytes)
+    from backend.models.deploy.flags import encoder_decoder_options
+    engine_options = encoder_decoder_options(engine_options, shape, runtime)
 
     native_window = (
         getattr(resolution, "max_position_embeddings", None)
@@ -2424,6 +2426,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 res = await client.get(
                     f"{agent_url.rstrip('/')}/agent/logs",
                     params={"which": which, "tail": limit},
+                    headers=_agent_headers(node_id),
                 )
                 res.raise_for_status()
                 payload = res.json()
@@ -3821,98 +3824,6 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             status_code=200 if provider.provider_id in before else 201,
         )
 
-    @router.post("/api/sign-in/claude")
-    async def start_claude_sign_in(request: Request) -> Response:
-        """Begin an unofficial Claude subscription connection or reconnect."""
-        start = getattr(ctx.deps.providers, "start_claude_sign_in", None)
-        if not callable(start):
-            return _not_implemented("Sign in with Claude", "provider store")
-        try:
-            body = await optional_json_object(request)
-        except BodyTooLarge:
-            return payload_too_large()
-        except Exception:
-            body = None
-        if not isinstance(body, dict) or not isinstance(body.get("provider_id", ""), (str, type(None))):
-            return errors.error_response(
-                400, "Body must be a JSON object, with an optional string provider_id.",
-                "invalid_request_error", "invalid_json",
-            )
-        provider_id = body.get("provider_id") or None
-        try:
-            started = start(provider_id)
-        except UnknownProviderError:
-            return errors.error_response(
-                404, f"No provider '{provider_id}'.",
-                "invalid_request_error", "provider_not_found",
-            )
-        except ValueError as exc:
-            return errors.error_response(
-                400, f"Could not start sign-in. {errors.detail(exc, _redactor())}",
-                "invalid_request_error", "sign_in_failed",
-            )
-        if isinstance(started, dict) and isinstance(started.get("attempt_id"), str):
-            _note_sign_in_start(started["attempt_id"], request)
-        return JSONResponse(started)
-
-    @router.get("/api/sign-in/claude/{attempt_id}")
-    async def claude_sign_in_status(attempt_id: str) -> Response:
-        """Return pending/done/failed without exposing authorization material."""
-        status = getattr(ctx.deps.providers, "claude_sign_in_status", None)
-        if not callable(status):
-            return _not_implemented("Sign in with Claude", "provider store")
-        try:
-            return JSONResponse(status(attempt_id))
-        except SignInError as exc:
-            redactor = _redactor()
-            message = redactor.scrub(exc.message) if redactor is not None else exc.message
-            return errors.error_response(404, message, "invalid_request_error", exc.code)
-
-    @router.post("/api/sign-in/claude/{attempt_id}/complete")
-    async def complete_claude_sign_in(attempt_id: str, request: Request) -> Response:
-        """Finish pasted Claude authorization: 201 for new, 200 for reconnect."""
-        complete = getattr(ctx.deps.providers, "complete_claude_sign_in", None)
-        if not callable(complete):
-            return _not_implemented("Sign in with Claude", "provider store")
-        try:
-            body = await read_json_object(request)
-        except BodyTooLarge:
-            return payload_too_large()
-        except Exception:
-            body = None
-        callback_url = body.get("callback_url") if isinstance(body, dict) else None
-        if not isinstance(callback_url, str):
-            return errors.error_response(
-                400, "Body must be JSON with a string callback_url.",
-                "invalid_request_error", "invalid_json",
-            )
-        before = {p.provider_id for p in ctx.deps.providers.list()}
-        try:
-            provider = await complete(attempt_id, callback_url)
-        except SignInError as exc:
-            redactor = _redactor()
-            message = redactor.scrub(exc.message) if redactor is not None else exc.message
-            return errors.error_response(400, message, "invalid_request_error", exc.code)
-        except UpstreamError as exc:
-            log.warning("Claude sign-in failed: %s", exc)
-            return errors.error_response(
-                502, f"Could not finish sign-in. {errors.detail(exc, _redactor())}",
-                "server_error", "sign_in_failed",
-            )
-        await _audit_signed_in(attempt_id, provider.provider_id, provider.provider_id in before, request)
-        ctx.router.rebuild(force_scores=True)
-        spend = ui_detail.provider_spend(ctx.deps.providers)
-        return JSONResponse(
-            serialize.provider_payload(
-                _served_view(ctx.deps.providers, provider),
-                spend.get(provider.provider_id),
-                _key_state(provider.provider_id),
-                sign_in_account=_sign_in_account(provider.provider_id),
-                pins=_backend_pins(provider.provider_id),
-            ),
-            status_code=200 if provider.provider_id in before else 201,
-        )
-
     @router.post("/api/providers/{provider_id}/refresh")
     async def refresh_provider(provider_id: str) -> Response:
         refresh_async = getattr(ctx.deps.providers, "refresh_async", None)
@@ -4976,11 +4887,14 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         # sparkrun's cluster path refusing to bring up a pure data-parallel
         # job. Its own code, because "the runtime cannot shard" would send a
         # caller looking at the wrong thing.
+        # Off the loop: the first ask is a `sparkrun --version` subprocess
+        # (the adapter keeps the answer after that).
+        launcher_version = await asyncio.to_thread(_launcher_version, ctx.deps.deployments)
         dp_problem = _data_parallel_refusal(
             plan.tensor_parallel,
             plan.pipeline_parallel,
             plan.data_parallel,
-            _launcher_version(ctx.deps.deployments),
+            launcher_version,
         )
         if dp_problem:
             return errors.error_response(
@@ -5000,7 +4914,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             plan.pipeline_parallel,
             plan.expert_parallel,
             plan.data_parallel,
-            _launcher_version(ctx.deps.deployments),
+            launcher_version,
         )
         if sharding_problem:
             return errors.error_response(

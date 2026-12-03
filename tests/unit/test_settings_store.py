@@ -167,7 +167,6 @@ def test_a_missing_file_is_not_an_error(store):
     [
         "{ not json",
         "[]",
-        '{"version": 999, "settings": {"local_only": true}}',
         '{"version": 1}',
     ],
 )
@@ -176,6 +175,28 @@ def test_an_unusable_file_degrades_to_empty_rather_than_raising(store, text):
     off than one whose last preference was forgotten."""
     store.path.write_text(text)
     assert store.load() == {}
+
+
+def test_an_unparsable_file_is_moved_aside_before_the_next_save(store):
+    """Read as empty and then saved over, the only copy of the operator's
+    settings would be gone; it is kept as settings.json.corrupt-<ts> instead."""
+    store.path.write_text("{ not json")
+    assert store.load() == {}
+    store.save({"local_only": True})
+    [kept] = store.path.parent.glob(store.path.name + ".corrupt-*")
+    assert kept.read_text() == "{ not json"
+    assert store.load() == {"local_only": True}
+
+
+def test_a_file_from_a_newer_build_is_refused_not_overwritten(store):
+    from backend.core.jsonstore import StoreTooNew
+
+    text = '{"version": 999, "settings": {"local_only": true}}'
+    store.path.write_text(text)
+    with pytest.raises(StoreTooNew, match="version 999"):
+        store.load()
+    assert store.path.read_text() == text
+    assert not list(store.path.parent.glob(store.path.name + ".corrupt-*"))
 
 
 def test_one_bad_field_does_not_discard_the_others(store):

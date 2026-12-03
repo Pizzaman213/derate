@@ -33,6 +33,13 @@ class MetadataUnavailable(ResolverError):
     """The repo exists but the metadata we need could not be fetched."""
 
 
+class RepoInaccessible(MetadataUnavailable):
+    """The hub answered 401 or 403: the repo does not exist, or it is gated or
+    private. A settled answer for this token, where the rest of
+    MetadataUnavailable (network, 429, 5xx) is worth asking again -- which is
+    the line the head scan draws between "rejected" and "not looked at"."""
+
+
 class UnsupportedArchitecture(ResolverError):
     """The config is readable but not a shape we can describe honestly."""
 
@@ -217,6 +224,11 @@ class Resolution:
     #: file) that ``--trust-remote-code`` would execute inside the container.
     remote_code: bool = False
     elapsed_ms: float = 0.0
+    #: Whether ``warnings`` carries `support.verdict_warnings(support)`. True
+    #: for a hub or local resolution; False for GGUF, which states one line of
+    #: its own instead. The shape cache needs it to re-derive those lines
+    #: against the CURRENT verdict, since it never stores one (cache.py).
+    support_in_warnings: bool = True
 
     @property
     def model_id(self) -> str:

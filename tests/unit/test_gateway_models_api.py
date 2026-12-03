@@ -113,7 +113,7 @@ def test_quant_table_carries_a_verdict_per_runtime(client):
 
     rows = client.get("/api/models/quant-table").json()["schemes"]
     levels = {"supported", "unverified", "unsupported"}
-    assert set(RUNTIMES) >= {"vllm", "sglang", "tts"}
+    assert set(RUNTIMES) >= {"vllm", "sglang", "llamacpp"}
     for row in rows:
         assert set(row["runtimes"]) == set(RUNTIMES), row["key"]
         assert set(row["runtimes"].values()) <= levels, row

@@ -8,7 +8,7 @@ from .spec import RUNTIME_CACHE_DIR, EngineSpec
 
 
 # The CPU runtime, and the only template here that names no parallelism flag
-# at all. That is not an omission of the kind the note in `tts.py` warns
+# at all. That is not an omission of the kind the vLLM template's note warns
 # about: `shards=False` means `sharding_refusal` has already refused any degree
 # above 1 before a recipe is synthesized, so there is no decision being dropped
 # in silence -- there is a decision that cannot have been made.
@@ -73,7 +73,7 @@ _LLAMACPP_CUSTOM_PREFIX = 'PATH="/app:$PATH" llama-server \\\n    -hf {model}'
 # machine could join the roster and never serve anything -- which is what
 # `addressable_memory == 0` meant when it was written.
 #
-# Unlike `tts.py`, `sparkrun_runtime` is not a borrow: sparkrun ships a
+# `sparkrun_runtime` is not a borrow: sparkrun ships a
 # real llama-cpp plugin (runtimes/llama_cpp.py, `runtime_name =
 # "llama-cpp"`), which renders this recipe's own `command:` verbatim and
 # additionally resolves the GGUF into the container's cache before exec.

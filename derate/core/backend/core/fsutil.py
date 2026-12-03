@@ -141,9 +141,11 @@ def write_private_atomic(path: Path | str, text: str | bytes) -> None:
     """Write *text* (or bytes) to *path* as one rename, restricted to this user.
 
     A temporary file in the same folder, hardened before a byte is written,
-    then ``os.replace``: a reader sees the old file or the new one, never half
-    of either. The folder is created if missing. Several stores still carry
-    their own copy of this; new code calls this one.
+    flushed to disk, then ``os.replace``: a reader sees the old file or the new
+    one, never half of either, and a power cut leaves one of the two rather
+    than an empty file under the real name (a rename can reach the disk before
+    the data it points at unless the data is synced first). The folder is
+    created if missing, and synced after the rename where the platform allows.
     """
     import tempfile
 
@@ -152,12 +154,11 @@ def write_private_atomic(path: Path | str, text: str | bytes) -> None:
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}-")
     try:
         harden_fd(fd, path)
-        if isinstance(text, bytes):
-            with os.fdopen(fd, "wb") as fh:
-                fh.write(text)
-        else:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(text)
+        data = text if isinstance(text, bytes) else text.encode("utf-8")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -165,3 +166,19 @@ def write_private_atomic(path: Path | str, text: str | bytes) -> None:
         except OSError:
             pass
         raise
+    _sync_dir(path.parent)
+
+
+def _sync_dir(folder: Path) -> None:
+    """Make a rename in *folder* durable. Best effort: Windows cannot open a
+    directory, and some filesystems refuse to fsync one."""
+    try:
+        dfd = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(dfd)
+    except OSError:
+        pass
+    finally:
+        os.close(dfd)

@@ -81,13 +81,21 @@ key an operator DELETED or DISABLED is left alone by the background pass --
 that is how an app is cut off, and rotation never routes around it; only
 "Renew key now" replaces a deleted one. Every key change is audited
 (`appkeys.py`: KEY_CREATED, KEY_ROTATED, KEY_DELETED). A rotation rewrites only the files that carry `{{api_key}}`, so a
-default model the operator changed inside the app survives it. Install needs
+default model the operator changed inside the app survives it. A renewal
+leaves the app as it found it: a stopped app is recreated with the new secret
+and NOT started (docker never auto-starts a never-started container), and a
+background renewal that cannot read the app's dashboard password back from
+its container (the container was removed by hand) fails on the card rather
+than minting a new password nobody is there to see. Install needs
 no model: `fitness.best` seeds the first default (a local model before a
 provider's, then the longest context) and the app itself is where it changes.
 
 **Every change is a recreate.** Install, a model change, a password reset and
-a key renewal all pull, set a key secret, render, recreate on the same volume
-and wait for the page. One path means one place the secret is handled. A model
+a key renewal all set a key secret, render, recreate on the same volume and
+wait for the page. Install and a model change pull first; a renewal or a
+password reset pulls only when the image is not already on the machine, so a
+registry outage or a moved tag never reaches a running app through a key
+change. One path means one place the secret is handled. A model
 change therefore rotates the key's secret (id, history and limits stay); a
 renewal mints a new key, because rotation cannot move an expiry.
 

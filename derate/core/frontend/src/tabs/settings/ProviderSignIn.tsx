@@ -31,7 +31,6 @@ export type ProviderSignInViewProps = {
 }
 
 const USAGE_URL = 'https://chatgpt.com/settings/usage'
-const CLAUDE_POLICY_URL = 'https://code.claude.com/docs/en/legal-and-compliance'
 
 /** Pure render shared by the application and the design gallery. */
 export function ProviderSignInView({
@@ -39,8 +38,9 @@ export function ProviderSignInView({
   onContinue, onFinish, onDone, onCancel,
 }: ProviderSignInViewProps) {
   const inputId = useId()
-  const claude = flow === 'claude'
-  const name = claude ? 'Claude' : 'ChatGPT'
+  // One flow today: the Claude subscription sign-in was removed. `flow` still
+  // names it so the routes, the keying and the registry variant stay generic.
+  const name = flow === 'chatgpt' ? 'ChatGPT' : flow
   const row = { display: 'flex', gap: 'var(--space-8)', alignItems: 'center', flexWrap: 'wrap' } as const
   const link = {
     display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)',
@@ -52,28 +52,12 @@ export function ProviderSignInView({
       aria-label={reauth ? `Sign in to ${name} again` : `Sign in with ${name}`}
       style={{ display: 'grid', gap: 'var(--space-8)' }}
     >
-      {claude && (step === 'start' || step === 'done') ? (
-        <>
-          <div className="unit">
-            Unofficial connection. Anthropic does not permit third-party routing with Claude subscription credentials and may restrict your account.
-            {' '}<a href={CLAUDE_POLICY_URL} target="_blank" rel="noopener noreferrer" style={link}>
-              Anthropic policy<Icon name="external-link" size={12} decorative />
-            </a>
-          </div>
-          <div className="unit">
-            derate will not fall back to an API key. Account-level extra usage may still be billed by Anthropic.
-            This unofficial connection uses compatibility headers and an agent identity prefix; derate is not Anthropic’s CLI.
-          </div>
-        </>
-      ) : null}
       {step === 'start' ? (
         <>
           <div className="unit">
             {reauth
               ? `Sign in with the same ${name} account this provider uses.`
-              : claude
-                ? 'Sign in with your Claude subscription. Tokens stay on the coordinator, not in this browser.'
-                : 'Sign in with your ChatGPT account and this provider serves your plan’s models. No key is pasted or stored.'}
+              : 'Sign in with your ChatGPT account and this provider serves your plan’s models. No key is pasted or stored.'}
           </div>
           <div style={row}>
             <button type="button" onClick={onContinue} disabled={busy}>
@@ -85,9 +69,7 @@ export function ProviderSignInView({
       ) : step === 'paste' ? (
         <>
           <div className="unit">
-            {claude
-              ? 'Approve the connection in the tab that opened. Paste the authorization code (code#state) or the full callback URL here. No loopback port is needed.'
-              : 'Approve derate in the tab that opened. If that tab then shows a page that does not load — that is expected — copy its address (it starts 127.0.0.1:1455) and paste it here.'}
+            Approve derate in the tab that opened. If that tab then shows a page that does not load — that is expected — copy its address (it starts 127.0.0.1:1455) and paste it here.
           </div>
           {authorizeUrl ? (
             <div className="unit">
@@ -98,15 +80,15 @@ export function ProviderSignInView({
             </div>
           ) : null}
           <div className="fld">
-            <label htmlFor={inputId}>{claude ? 'Authorization code or callback URL' : 'Address your browser landed on'}</label>
+            <label htmlFor={inputId}>Address your browser landed on</label>
             <input
               id={inputId}
-              type={claude ? 'password' : 'url'}
+              type="url"
               autoComplete="off"
               spellCheck={false}
               value={callbackUrl}
               onChange={(e) => onCallbackUrl(e.target.value)}
-              placeholder={claude ? 'code#state or https://…' : 'http://127.0.0.1:1455/auth/callback?code=…'}
+              placeholder="http://127.0.0.1:1455/auth/callback?code=…"
             />
           </div>
           <div style={row}>
@@ -120,16 +102,12 @@ export function ProviderSignInView({
       ) : (
         <>
           <div className="unit">
-            {claude
-              ? 'Connected with your Claude subscription. Enable the models you want to serve in the existing Models catalogue; connecting does not enable any models.'
-              : 'You’re using your ChatGPT plan. Requests derate routes to this provider use your ChatGPT plan allowance.'}
+            You’re using your ChatGPT plan. Requests derate routes to this provider use your ChatGPT plan allowance.
           </div>
           <div style={row}>
-            {!claude ? (
-              <a href={USAGE_URL} target="_blank" rel="noopener noreferrer" style={link}>
-                Manage usage<Icon name="external-link" size={12} decorative />
-              </a>
-            ) : null}
+            <a href={USAGE_URL} target="_blank" rel="noopener noreferrer" style={link}>
+              Manage usage<Icon name="external-link" size={12} decorative />
+            </a>
             <button type="button" onClick={onDone}>Got it</button>
             <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
           </div>

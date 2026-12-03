@@ -127,9 +127,11 @@ have their own, so one compromised worker holds a credential for itself and no
 other machine. A member from before per-member tokens still accepts
 `identity.agent_token(cluster_token, node_id)` until its first re-join hands it
 its own; that derived value opens nothing afterwards.
-`/agent/telemetry`, `/agent/storage` and `/agent/models/cache` are an inventory of
-the machine (capacity, what this product wrote, which models are cached) that no
-other LAN host needs. `GET /agent/journal` is the node's whole log stream, and
+`/agent/telemetry`, `/agent/storage`, `/agent/containers` and `/agent/models/cache`
+are an inventory of the machine (capacity, what this product wrote, every
+container's name and image, which models are cached) that no other LAN host needs.
+`GET /agent/logs` is `node.log`/`proxy.log`: the redactor scrubs the key shapes it
+knows, and the rest is still this node's whole operating record. `GET /agent/journal` is the node's whole log stream, and
 reading after `since` is the ack that lets the node trim below it, so a bare
 caller could both tail the logs and erase every row the coordinator has not
 collected; `Journal.read` clamps `since` to the last sequence number ever written
@@ -796,14 +798,26 @@ placed under one of them would be counted as weights and deleted with them.
 - **The coordinator is gone.** Workers keep serving and keep journalling; the
   announce loop backs off from `REANNOUNCE_RETRY_S` (15 s) to
   `REANNOUNCE_MAX_RETRY_S` (120 s) and resets the moment somebody answers. No
-  worker ever promotes itself.
+  worker ever promotes itself -- and that includes one that RESTARTS while the
+  coordinator is away: a node whose `cluster.json` holds an agent token is a
+  member, so `resolve_role` keeps it a worker under `auto` rather than minting a
+  second cluster over its credential. `DERATE_ROLE=coordinator` is the way to make
+  a former member coordinate.
 - **A wrong token.** `JoinRejected` with no detail. `resolve_role` stays a worker
   because a coordinator demonstrably exists; `rejoin_until_admitted` retries at 60 s
   forever, and its only exit is a coordinator saying "member".
 - **An unwritable data volume.** `roster.save_roster`, `identity.load_or_create_identity`,
   `nodeident.load_or_create_node_id`, `enrollment._save` and `shell_config.ensure_key`
   each warn and carry on; the state simply does not survive a restart, and each
-  says so. A corrupt `registry.json` warns and starts empty.
+  says so. Every write is one rename (`fsutil.write_private_atomic`), so a crash
+  leaves the old file, never a truncated one.
+- **A corrupt state file.** `registry.json`, `enrollments.json` and `node.json` are
+  moved aside to `<name>.corrupt-<ts>` and start empty (`core/jsonstore.py`), so
+  the next save cannot overwrite the only copy. `cluster.json` is moved aside too,
+  and then startup is REFUSED (`identity.IdentityUnreadable`) rather than minting a
+  new token that would orphan every member -- and keeps being refused while the
+  `.corrupt-` copy is there without a `cluster.json`, so a restart policy cannot
+  mint on the second attempt.
 - **Storage, processes or the model cache unreadable.** `available: false` with a
   sentence, never an empty list presented as an answer — "0 bytes free" for an
   unreachable node is how somebody concludes a disk is full when it is fine.

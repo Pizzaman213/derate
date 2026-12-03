@@ -331,8 +331,7 @@
       ],
       "variants": {
         "flow": [
-          "chatgpt",
-          "claude"
+          "chatgpt"
         ]
       },
       "states": [

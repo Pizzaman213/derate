@@ -126,6 +126,22 @@ def test_the_inventory_reads_need_the_agent_token(path, tmp_path, monkeypatch):
     assert client.get(path, headers={"X-Derate-Token": AGENT}).status_code == 200
 
 
+@pytest.mark.parametrize("path", ["/agent/containers", "/agent/logs?which=node"])
+def test_the_container_list_and_the_log_files_need_the_agent_token(path, tmp_path, monkeypatch):
+    """Both were served to anyone on the LAN while every other inventory read
+    asked for the token: every container's name and image, and this node's
+    whole log file."""
+    async def no_containers(*a, **k):
+        return []
+
+    monkeypatch.setattr("backend.cluster.registry.agent.read_container_membership", no_containers)
+    monkeypatch.setenv("DERATE_LOG_DIR", str(tmp_path))
+    client = TestClient(create_agent_app(NodeAgent(profile(), token=AGENT, data_root=tmp_path)))
+    assert client.get(path).status_code == 403
+    assert client.get(path, headers={"X-Derate-Token": CLUSTER}).status_code == 403
+    assert client.get(path, headers={"X-Derate-Token": AGENT}).status_code == 200
+
+
 def test_health_and_profile_stay_open_but_say_no_build_without_the_token():
     client = _client()
     health = client.get("/agent/health")

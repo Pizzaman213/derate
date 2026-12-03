@@ -34,8 +34,9 @@ export function Clip({ clip }: { clip: SpeechResult }) {
     }
   }, [clip])
 
-  // `audio/pcm` is what the runtime sends for `response_format: "pcm"`
-  // (runtimes/tts.py::FORMATS). Matched as a prefix so a charset parameter or
+  // `audio/pcm` is what an OpenAI-shaped server sends for
+  // `response_format: "pcm"`: headerless, so no player can decode it. Matched
+  // as a prefix so a charset parameter or
   // a provider's own spelling of the same thing does not slip past it into a
   // player that cannot decode it.
   const playable = !clip.contentType.startsWith('audio/pcm')

@@ -201,16 +201,12 @@ field, never computed here. There is no fraction and no ETA for the image pull,
 the compile or the graph capture, because none of them reports a total, and a bar
 filling at a rate this file made up gets planned around.
 
-`_RUNTIME_FATAL` is read *before* any progress marker and is deliberately five
-literals long. Four are vLLM's -- two from `run_engine_core`'s except block, the
+`_RUNTIME_FATAL` is read *before* any progress marker. Four of its literals are vLLM's -- two from `run_engine_core`'s except block, the
 `RuntimeError` the API server raises when the core is gone, and the frame
 `File "/usr/local/bin/vllm"`, which is what a config error that no handler caught
 prints on its way out (that is the marker that catches a `max_model_len` past the
 model's `max_position_embeddings`, rejected inside `create_engine_config` before
-`EngineCore` ever forked). The fifth is a verbatim copy of
-`runtimes.tts.FATAL_MARKER`, a copy rather than an import because nothing outside
-a model container may import that module, and `tests/unit/test_tts_runtime.py` asserts
-the two strings match. "Looks like an error" is not the bar; "this line means the
+`EngineCore` ever forked); the rest are sglang's and llama.cpp's. "Looks like an error" is not the bar; "this line means the
 process is on its way out" is.
 
 The marker tables come from two sources that disagree: sparkrun's own format
@@ -259,16 +255,16 @@ values are module constants from `flags.py` plus, for a runtime with
 `cache_per_model` (vLLM, SGLang), a slug of the already-checked `model_id`
 (`flags.cache_env_for`): one compile cache per model, because a shared writable
 Inductor/Triton tree is somewhere code in one model's container can plant a
-`.py`/`.so` the next trusted launch loads. The tts voice library stays shared.
+`.py`/`.so` the next trusted launch loads.
 
 **Every engine requires a per-deployment key.** The engine listens on `0.0.0.0`
 on the host network, so `DeploymentManager.launch` mints `secrets.token_hex(32)`,
 keeps it in the record's persisted handle (never on `Deployment`, so no
 serializer can reach it) and `synthesize(..., runtime_api_key=)` puts it in the
-recipe's `env:` as `VLLM_API_KEY` / `SGLANG_API_KEY` (plus `--api-key`) /
-`DERATE_TTS_API_KEY`. The recipe file is written 0600. The gateway is the only
-holder: `gateway/targets.py` puts it on the LOCAL `RouteTarget`, `proxy.py` and
-the voices listing send it, and `health.probe(api_key=)` sends it to
+recipe's `env:` as `VLLM_API_KEY` / `SGLANG_API_KEY` (plus `--api-key`). The
+recipe file is written 0600. The gateway is the only
+holder: `gateway/targets.py` puts it on the LOCAL `RouteTarget`, `proxy.py`
+sends it, and `health.probe(api_key=)` sends it to
 `/v1/models`. vLLM's middleware guards `/v1`, `/v2`, `/inference` and `/cohere`
 only (`vllm/entrypoints/serve/middleware/authenticate.py::GUARDED_PREFIX`, read
 out of the pinned image), so `/health` and `/metrics` stay open. A deployment
@@ -278,7 +274,7 @@ output is scrubbed of the key before it is kept, because sparkrun echoes
 
 **The approved revision is the one that runs.** `synthesize(..., revision=)`
 appends `--revision --code-revision --tokenizer-revision` (vLLM) or `--revision`
-(SGLang, tts) for a 40-hex sha and nothing otherwise (logged as unpinned), so
+(SGLang) for a 40-hex sha and nothing otherwise (logged as unpinned), so
 remote code, when it is trusted, is the code the resolver read, not whatever
 `main` is at launch. The value is YAML-quoted: an all-digit sha is an integer to YAML.
 
@@ -290,10 +286,7 @@ the flag as an `extra_args`/`custom_command` token, so the only way to set it is
 the field the `deployment_launched` audit row records. The resolver says which
 repos need it: `Resolution.remote_code` and a warning naming `auto_map` or the
 repo's `.py` files. A model that needs it and was launched without it fails at
-load. The Serve panel's "Trust remote code" box defaults to unchecked, except on
-the `tts` runtime, where it defaults to checked: every architecture in
-`TTS_ARCHITECTURES` (`ArkttsModel`) is remote code that transformers does not
-ship, so that server cannot load a single supported checkpoint without it.
+load. The Serve panel's "Trust remote code" box defaults to unchecked.
 Every launch also records `image` (the reference run, env override included)
 and `image_id` (`docker image inspect {{.Id}}` on the coordinator after the
 launch, `""` when the image is not local there).
@@ -365,7 +358,7 @@ in `RUNTIMES` and nowhere else.
 `RUNTIMES` holds three `RuntimeSpec`s, and `recipes.container_image(spec)` is
 how one becomes an image: each spec names its own override variable in
 `default_image_env` (`DERATE_VLLM_IMAGE`, `DERATE_SGLANG_IMAGE`,
-`DERATE_TTS_IMAGE`), consulted before `default_image`. vLLM defaults to
+`DERATE_LLAMACPP_IMAGE`), consulted before `default_image`. vLLM defaults to
 `ghcr.io/pizzaman213/derate/vllm-audio:latest`, one pip layer over the upstream
 image, because the upstream image cannot decode an audio file and a Whisper
 deployment launched from it reaches READY, passes the identity check, and refuses
@@ -377,17 +370,15 @@ model recompiled from cold. SGLang gets `TORCHINDUCTOR_CACHE_DIR` and
 side of the bind mount: `TRITON_CACHE_DIR` holds real compiled kernels that
 survive the container, and `TORCHINDUCTOR_CACHE_DIR` stays empty because this
 recipe never passes `--enable-torch-compile`, so Inductor is never invoked at
-all. `tts` sets `sparkrun_runtime="vllm"` on
-purpose: sparkrun's runtime field selects an *orchestration* plugin, every plugin
-renders the recipe's explicit `command:` verbatim, and there is no plugin for a
-runtime sparkrun has never heard of. Its `cache_env` is the voice library, not a
-compile cache, and `shards=False`.
+all. (The removed `tts` runtime set `sparkrun_runtime="vllm"` on purpose:
+sparkrun's runtime field selects an *orchestration* plugin and every plugin
+renders the recipe's explicit `command:` verbatim. Issue #61 tracks its return.)
 
 `sharding_refusal()` answers before a launch what a single-process runtime would
 otherwise discover during one. It refuses on any of four degrees above 1 --
 tensor, pipeline, expert and data parallel -- because none of them can reach
 that runtime's command template at all, so the decision would evaporate between
-the plan on screen and the process on the machine. A `tts` deployment handed
+the plan on screen and the process on the machine. A `llamacpp` deployment handed
 TP=2 passes the fit gate
 -- the arithmetic is per-rank and a sharded model fits more easily, not less --
 commits two machines, starts one server, and sits in `LAUNCHING` until the health
@@ -664,6 +655,21 @@ across a long launch, to catch a case the runtime's own words already cover ever
 pass. What is left for it is the rarer one, the container itself going away. The
 first pass always checks, so a launch into a container that is already gone still
 fails at once.
+
+**A failed launch is torn down on every host.** The same sleeping container
+outlives a failure, and on a cluster launch one rank dying leaves the others
+loaded: on 2026-12-02 rank 1 of a TP=2 launch held 77 GiB on spark-4d38 after
+rank 0 died on spark-26af, and the next plan priced that memory as taken.
+`_fail_launch` therefore ends with `_teardown_failed` -- `sparkrun stop` across
+the plan's hosts -- AFTER the post-mortem, which reads the rank logs out of those
+containers. A stop that does not succeed is a warning naming the hosts; the
+failure record is unchanged either way. A backend that stops answering while
+serving takes the same path from its post-mortem thread (until 2026-12-02 it
+went to FAILED and its containers stayed up), and `stop()` on a FAILED record --
+DELETE -- runs it again rather than returning early: `sparkrun stop` is
+idempotent and a workload already gone counts as stopped. Neither tears down a
+cluster id another live record holds, because sparkrun hashes runtime, model,
+hosts, port and name into the id and a relaunch onto the same port gets it.
 
 **The four slow things are not slow in the order you would guess.** Measured on
 a 0.5B launch with image and weights already local: CUDA graph capture 40s+,

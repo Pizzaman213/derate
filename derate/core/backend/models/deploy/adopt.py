@@ -3,7 +3,7 @@
 The mirror image of ``recipes.py``'s command templates: where that module
 turns a plan into flags, this turns flags back into the pieces a
 ``Deployment`` needs. Written against the *same* flag vocabulary
-(``flags.py``'s ``_VLLM_COMMAND`` / ``_TTS_COMMAND`` / ``_SGLANG_COMMAND``) so
+(``flags.py``'s ``_VLLM_COMMAND`` / ``_SGLANG_COMMAND`` / ``_LLAMACPP_COMMAND``) so
 the two cannot silently drift apart -- a flag renamed there and not here is a
 container this stops recognising, not one it misreads.
 
@@ -18,28 +18,31 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .sparkrun import CLUSTER_ID_PATTERN
+
 #: Matches the binary by its last path segment, since the command line
 #: carries whatever absolute path resolved it (``/usr/local/bin/vllm``) and a
 #: bare word-start anchor would refuse to match "vllm" preceded by "/".
 _VLLM_MODEL_RE = re.compile(r"(?:^|/)vllm\s+serve\s+(\S+)")
 _SGLANG_MARKER = "sglang.launch_server"
-#: The first is the module the tts IMAGE ships (docker/tts.Dockerfile says why it
-#: is not the source tree's path); the second is the same server run from a
-#: checkout. Either one on a container's command line is ours.
-_TTS_MARKERS = ("control_plane.runtimes.tts", "backend.models.runtimes.tts")
-#: The binary, not a python module path like the two above. Anchored the way
+#: The binary, not a python module path like the one above. Anchored the way
 #: `_VLLM_MODEL_RE` is, so a `--chat-template` value that happens to contain
 #: the word cannot be mistaken for the invocation.
 _LLAMACPP_RE = re.compile(r"(?:^|/|\s)llama-server(?:\s|$)")
 
-#: sparkrun's own container-naming convention, confirmed live: a solo launch
-#: is named ``sparkrun_<hex>_solo``; a multi-host one is presumably
-#: ``_head``/``_target`` (sparkrun.py's launch() already parses those roles
-#: out of `sparkrun run`'s stdout). Distinct from sparkrun.py's own
-#: CLUSTER_ID_RE, which parses a labelled *log line* ("Cluster: sparkrun_xxx"),
-#: not a bare container name -- a different string shape, not the same fact
-#: read twice.
-_CONTAINER_NAME_RE = re.compile(r"^(sparkrun_[0-9a-f]{6,})_[a-z0-9]+$")
+#: sparkrun's own container names, read off its source rather than guessed
+#: (sparkrun 0.2.40, ``orchestration/docker.py``): ``<id>_solo``, ``<id>_head``
+#: and ``<id>_worker`` from ``generate_container_name``, and
+#: ``<id>_node_<rank>`` from ``generate_node_container_name``, which the
+#: native-cluster runtimes (SGLang, vllm-distributed) use for every rank. The
+#: id part is sparkrun.py's CLUSTER_ID_PATTERN -- one hex run on 0.2.40, two on
+#: 0.3.x -- so the launch line and the container name cannot disagree about
+#: what an id looks like. This read only ``<one hex run>_<word>`` until
+#: 2026-12-02, so a multi-node launch's ``_node_1`` and every 0.3.x container
+#: were invisible to the stray survey in reap.py.
+_CONTAINER_NAME_RE = re.compile(
+    r"^(%s)_(?:solo|head|worker|node_\d+)$" % CLUSTER_ID_PATTERN
+)
 
 
 def cluster_id_from_container_name(name: str | None) -> str | None:
@@ -56,7 +59,7 @@ class AdoptedSpec:
     """What a running serve command says it is, in the vocabulary ``Deployment``
     itself uses -- not a raw flag dump."""
 
-    runtime: str  # "vllm" | "sglang" | "tts"
+    runtime: str  # "vllm" | "sglang" | "llamacpp"
     model_id: str
     served_name: str
     port: int
@@ -119,7 +122,7 @@ def _float_flag(command: str, name: str, default: float) -> float:
 
 def parse_serve_command(command: str | None) -> AdoptedSpec | None:
     """None when *command* is not a recognized serve invocation for one of the
-    four runtimes, or is missing a flag routing needs (port, served name,
+    three runtimes, or is missing a flag routing needs (port, served name,
     context)."""
     if not command:
         return None
@@ -133,15 +136,6 @@ def parse_serve_command(command: str | None) -> AdoptedSpec | None:
         max_concurrent_seqs = _int_flag(command, "max-running-requests", 1)
         gpu_memory_utilization = _float_flag(command, "mem-fraction-static", 0.0)
         expert_parallel = "--enable-ep-moe" in command
-    elif any(marker in command for marker in _TTS_MARKERS):
-        runtime = "tts"
-        model_id = _flag(command, "model")
-        tensor_parallel = _int_flag(command, "tensor-parallel-size", 1)
-        pipeline_parallel = _int_flag(command, "pipeline-parallel-size", 1)
-        context_length = _int_flag(command, "max-model-len", 0)
-        max_concurrent_seqs = _int_flag(command, "max-num-seqs", 1)
-        gpu_memory_utilization = _float_flag(command, "gpu-memory-utilization", 0.0)
-        expert_parallel = False  # _TTS_COMMAND has no expert_parallel_arg
     elif _LLAMACPP_RE.search(command):
         runtime = "llamacpp"
         # `-hf` here and not `--model`: llama-server's own spelling, and the

@@ -39,14 +39,6 @@ CHATGPT_AGENT_NAME = "derate"
 # signed somebody in and authorised nothing derate can use.
 CHATGPT_PLAN_SCOPE = "chatgpt.tokens.use.direct"
 
-# Unofficial subscription OAuth protocol, pinned rather than destination-configurable.
-CLAUDE_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
-CLAUDE_AUTHORIZE_URL = "https://claude.ai/oauth/authorize"
-CLAUDE_REDIRECT_URI = "https://platform.claude.com/oauth/code/callback"
-CLAUDE_TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
-CLAUDE_PROFILE_URL = "https://api.anthropic.com/api/oauth/profile"
-CLAUDE_SCOPES = "user:profile user:inference"
-CLAUDE_CODE_VERSION = "2.1.326"
 # Refresh an access token this long before it expires rather than on the 401.
 TOKEN_REFRESH_SKEW_S = 300
 # How long a started sign-in waits for its pasted callback. In memory only.
@@ -77,14 +69,6 @@ KEY_EXPIRY_WARN_DAYS_MAX = 365
 # The startup key check waits this long so a coordinator that is opened and
 # closed again (every gateway test) sends nothing upstream.
 KEY_CHECK_STARTUP_DELAY_S = 30.0
-
-# How often the background scan re-probes the roster for a runtime nobody
-# has adopted yet (derate/core/backend/serving/providers/local/autoadopt.py). Short enough that
-# "auto" feels immediate -- detect_runtime's own timeout is 1.5s per probe
-# kind and there is currently one kind, so a full-roster round is cheap --
-# and independent of PROVIDER_REFRESH_S above, which is about refreshing an
-# ALREADY-adopted provider's model list, not finding a new one.
-RUNTIME_AUTOADOPT_INTERVAL_S = 30.0
 
 # 429 backoff, exponential between these bounds, when the upstream sends no
 # Retry-After of its own. A rate-limited provider is temporarily unavailable,

@@ -6,7 +6,7 @@ alone. The platform is `derate/core/`; this folder is data, and **adding an app
 is adding a folder** -- no code, no UI change.
 
 There is a second catalog for apps you add yourself: `<data dir>/apps/<id>/`
-(on this box `/home/connor/derate-data/apps/`), the same format, kept across
+(`DERATE_DATA_DIR`; `/data/apps/` inside the node container), the same format, kept across
 upgrades, and written for you by **Apps -> Add app**. A custom app with the
 same `id` as a built-in one replaces it, and the card says so.
 

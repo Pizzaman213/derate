@@ -63,11 +63,6 @@ export function UpdateCard() {
             {state === 'unchecked' ? 'Could not compare against the registry.' : null}
             {state === 'applying' ? s.message || 'Updating…' : null}
           </div>
-          {s.image.includes('@') ? (
-            <div className="unit">
-              Installed pinned to a digest. Updating moves it to the latest build of its branch.
-            </div>
-          ) : null}
           {s.reason ? <Verbatim text={s.reason} size="label" /> : null}
           <button
             type="button"

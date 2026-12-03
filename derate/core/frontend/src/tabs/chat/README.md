@@ -9,10 +9,10 @@ unselectable in the console shipped to talk to it.
 
 Everything here is entered through `../ChatTab.tsx`, which owns the turns, the
 abort controller and the send. This folder owns the picker, the composer, the
-transcript, and three verifiers: `rows.check.mjs` and `voices.check.mjs` hold
-the picker and the voice controls to a live gateway, and `tags.check.mjs` needs
-no coordinator -- it holds the transcript's colours to `.omp/design/tokens/tokens.flat.json`,
-which is generated (`npm --prefix .omp run tokens:build`).
+transcript, and its verifiers: `rows.check.mjs` holds the picker to a live
+gateway, and `tags.check.mjs` needs no coordinator -- it holds the transcript's
+colours to `.omp/design/tokens/tokens.flat.json`, which is generated
+(`npm --prefix .omp run tokens:build`).
 
 ## Layout
 
@@ -21,20 +21,18 @@ which is generated (`npm --prefix .omp run tokens:build`).
 | `ModelList.tsx` | 228 | `buildRows`, `sections`, `emptyNote` -- every served name, cut into one section per endpoint family |
 | `Transcript.tsx` | 270 | the turn list, the Thinking disclosure, the meta block (`TurnMeta`), scroll anchoring |
 | `turn.ts` | 36 | the `Turn` type: both halves of an exchange, with `reasoning`, `requested` and `setup` beside `content` |
-| `Composer.tsx` | 199 | the send box, the thinking chips, and `SendExtra` -- one value picks the controls drawn and the URL posted to |
+| `Composer.tsx` | 181 | the send box, the thinking chips, and `SendExtra` -- one value picks the controls drawn and the URL posted to |
 | `reasoning.ts` | 151 | how the picked model thinks: family table, `--reasoning-parser` off the launch flags, the chips it gets and what each sends |
-| `stats.ts` | 133 | `turnFigures`, `sessionFigures`, `reasoningVerdict`: every derived figure and the verdict sentence under an answer |
+| `stats.ts` | 157 | `turnFigures`, `sessionFigures`, `reasoningVerdict`: every derived figure and the verdict sentence under an answer |
 | `SessionStats.tsx` | 59 | the session strip above the transcript, absent until an answer has finished |
 | `tags.ts` | 114 | `tagsFor`, `tagStyle`, `tagInk`: which model a turn went to, drawn as a colour |
-| `VoiceFields.tsx` | 104 | voice and container format for a speech model; `OWN_VOICE`, `resolveVoice` |
+| `VoiceFields.tsx` | 40 | the container format for a speech model |
 | `UploadFields.tsx` | 87 | file and language for `/v1/audio/transcriptions`; `DEFAULT_LANGUAGE` |
 | `Clip.tsx` | 71 | one synthesised clip: a player, and what only the response headers know |
-| `useVoices.ts` | 55 | `GET /v1/audio/voices` for one model, fetched rather than polled |
 | `tags.check.mjs` | 296 | hermetic: no two models drawn the same, no colour that moves, no hue nobody can separate |
 | `rows.check.mjs` | 241 | requires a coordinator: `buildRows` against the live `/v1/models` |
-| `voices.check.mjs` | 110 | requires a coordinator: `SPEECH_FORMATS` against the runtime's own table, and the voices route's refusals |
 | `reasoning.check.mjs` | 58 | hermetic: family rows, parser read from both flag forms, the options each chip sends, never a template switch to a provider |
-| `stats.check.mjs` | 75 | hermetic: think/gen time, tok/s over decode time, session sums, every verdict sentence |
+| `stats.check.mjs` | 120 | hermetic: think/gen time, tok/s over decode time and no rate under `MIN_DECODE_MS`, session sums, every verdict sentence |
 | `chat.check.mjs` | 182 | requires browser + coordinator: the tab with the model side scripted by `page.route`; writes `screens/chat-thinking.png` |
 
 ## `ModelList.tsx`
@@ -180,19 +178,12 @@ body text where it was measured.
 
 ## `VoiceFields.tsx`
 
-Voice and container format, drawn in the composer whenever the picked model
-answers in audio. `OWN_VOICE` is the empty string rather than a sentinel word,
-because that is what an unset `<select>` carries and because the field it maps
-to is *absent* from the request body, not set to something -- naming no voice
-is a real request and the default one, since a cloned voice needs a reference
-clip and that clip's exact transcript installed on the node. `resolveVoice`
-drops a name the current library does not carry, so a voice that was installed
-when the page loaded and is not there now falls back rather than being sent and
-refused. The format list is `SPEECH_FORMATS` from `api/types.ts`, not a local
-copy. `voicesError` goes through `Verbatim` and `library.skipped` through
-`VerbatimList`, because the first is one sentence the server wrote and the
-second is a list of them; `skipped` is the only thing that tells somebody why a
-clip they installed is not in the list.
+The container format, drawn in the composer whenever the picked model answers
+in audio; the list is `SPEECH_FORMATS` from `api/types.ts`, not a local copy.
+It used to carry a voice picker fed by `GET /v1/audio/voices`, which only
+derate's own local `tts` runtime answered. That runtime is removed (issue #61
+tracks bringing it back), so a speech request names no voice and the model
+speaks in its own.
 
 ## `UploadFields.tsx`
 
@@ -216,7 +207,7 @@ One synthesised clip: an `<audio>` element and a row of what only the response
 headers know -- content type, size, duration, sample rate, request id. **The
 object URL is state, not a `useMemo`.** It is a resource rather than a
 derivation and has to be revoked; a memo has nowhere to do that, and without
-the revoke a session spent trying voices holds every clip it ever produced
+the revoke a session spent sending speech holds every clip it ever produced
 until the tab closes. **`pcm` gets a readout instead of a player.** Raw samples
 carry no container and no header, so nothing in the file says what rate or
 width to play them at and every browser refuses -- an `<audio>` there is a
@@ -225,20 +216,6 @@ a prefix so a charset parameter or a provider's own spelling cannot slip into a
 player that cannot decode it. Missing duration and rate print an em dash: a
 provider sends neither header, and nobody reporting a figure is not the same as
 reporting zero.
-
-## `useVoices.ts`
-
-`GET /v1/audio/voices` for one model, fetched on change rather than polled: a
-voice library is a directory on the node the deployment runs on, nothing
-changes it but somebody copying a file there, and the runtime only reads that
-directory at startup. `enabled` is what stops it being asked for a text model
--- the gateway would answer `wrong_modality`, correctly, and the tab would then
-show a refusal about a control it is not drawing. The effect keeps a
-`cancelled` flag so a fast switch between two models cannot let the slower
-answer overwrite the newer one, which here would offer one deployment's voices
-for another's. A failure is returned, not thrown: naming no voice works
-whatever this said, so the caller renders the sentence beside a form that still
-functions.
 
 ## `tags.check.mjs`
 
@@ -285,25 +262,9 @@ it, and a click fell through to `defaultDep()` and silently selected the local
 deployment instead. The file closes on `emptyNote`, which is the whole answer
 when nothing serves and so has to say which of its two reasons applies.
 
-## `voices.check.mjs`
-
-`// requires: coordinator`. Two classes of bug, neither visible to `tsc`.
-`SPEECH_FORMATS` in `api/types.ts` is a copy of a Python dict: the file reads
-`FORMATS: dict[str, AudioFormat]` out of `derate/core/backend/models/runtimes/tts.py` by
-regex and compares the sorted key lists, because an option the server refuses
-is a dropdown entry that always 400s. It also asserts `aac` is absent --
-libsndfile cannot write it, and a client that asked for AAC and got MP3 under
-`Content-Type: audio/aac` fails somewhere much further away than here. The
-other half is the voices route's refusals, which are the argument for it having
-its own rather than proxying somebody else's 404: no `?model=` is a 400
-`missing_model`, a text model is a 400 `wrong_modality` whose body names
-`/v1/chat/completions` as the endpoint that would have worked, and an unknown
-name is a 404 `model_not_found`. It absorbed the useful half of the deleted
-`tabs/speech/speech.check.mjs`.
-
 ## The seam with `ChatTab.tsx`
 
-`../ChatTab.tsx` (343 lines) is the only importer:
+`../ChatTab.tsx` (340 lines) is the only importer:
 
 ```tsx
 import { ModelList, buildRows, emptyNote } from './chat/ModelList'
@@ -312,7 +273,6 @@ import type { Turn } from './chat/turn'
 import { Composer, type SendExtra } from './chat/Composer'
 import { SessionStats } from './chat/SessionStats'
 import { choicesFor, describeSetup, reasoningSetup, requestOptions } from './chat/reasoning'
-import { useVoices } from './chat/useVoices'
 ```
 
 It builds the rows from `useModels()`, the empty note from the cluster's
@@ -321,7 +281,6 @@ deployments, and then reads one field twice:
 ```tsx
 const speaking = activeRow?.modality === 'speech'
 const transcribing = activeRow?.modality === 'transcription'
-const { library, error: voicesError } = useVoices(active, speaking)
 ```
 
 `speaking` and `transcribing` decide which fields `Composer` draws; the
@@ -332,11 +291,10 @@ the URL the send takes.
 
 Outside the tab, this folder reaches `api/types.ts` for `Modality`,
 `ServedModel`, `DeploymentDTO`, `TargetKind`, `ChatRole`, `SpeechFormat`,
-`SPEECH_FORMATS`, `SpeechResult`, `VoiceLibrary`, `ChatTurnMeta` and
+`SPEECH_FORMATS`, `SpeechResult`, `ChatTurnMeta` and
 `ENDPOINT_FOR_MODALITY` (which mirrors `derate/core/backend/contracts/modality.py`),
-`components/Verbatim` for anything the server wrote -- `Verbatim` for a
-sentence, `VerbatimList` for `library.skipped` -- `format` for `fmt`, which is
-what puts an em dash rather than a zero in every figure `metaLine` prints,
+`components/Verbatim` for anything the server wrote, `format` for `fmt`, which is
+what puts an em dash rather than a zero in every figure `TurnMeta` prints,
 `state/backend` for the client, and `.omp/design/tokens/tokens.json` for `--tag-1`..`--tag-4`
 and `--ink-muted`. `styles/derate.css` owns `.chatlist`, `.chatgroup`,
 `.chatgrouphead`, `.chattop`, `.chathead`, `.chatstats`, `.chatlog`, `.turn`,
@@ -378,7 +336,8 @@ because a model coloured `--fault` is a model that looks broken. This is not
 the amber and green families, and is raw `hsl()` with no dark variant.
 
 **An unmeasured figure is an em dash and never a zero.** It holds in
-`metaLine`, in `Clip`'s duration and sample rate, and in `describe()`'s context
+`TurnMeta` (from `stats.ts::turnFigures`, whose tok/s is null under a
+`MIN_DECODE_MS` decode window rather than five figures), in `Clip`'s duration and sample rate, and in `describe()`'s context
 length. A figure that does not exist for this kind of request is not printed as
 a row at all.
 
@@ -394,11 +353,6 @@ in flight is reported by `emptyNote` and the dashboard.
   nothing is pending.
 - **`/v1/models` fails.** `ModelList` renders `error.message` in `--fault` with
   `pre-wrap`, above the list rather than instead of the screen.
-- **The voices fetch fails.** `useVoices` returns the server's own sentence and
-  `VoiceFields` renders it through `Verbatim` beside a working form -- a
-  request naming no voice still succeeds.
-- **A selected voice disappears from the library.** `resolveVoice` falls back
-  to `OWN_VOICE` rather than sending a name that would be refused.
 - **A ninth model in one transcript.** No slot, no rule, no tint, muted label.
   The name is still printed.
 - **A turn with no destination.** Skipped by `tagsFor` rather than given a slot
@@ -418,8 +372,7 @@ in flight is reported by `emptyNote` and the dashboard.
 **A `/speech` screen.** It existed briefly as the only way in the product to
 send `POST /v1/audio/speech`, on the argument that the chat picker filtered
 audio models out. The filter was removed instead, and the screen was retired on
-2026-09-08 once it had nothing `/chat` did not already do. `voices.check.mjs`
-is what survived of its verifier.
+2026-09-08 once it had nothing `/chat` did not already do.
 
 **A hash from model name to colour.** Rejected in `tags.ts` and in
 `tags.check.mjs`: stability across transcripts is not worth a collision inside

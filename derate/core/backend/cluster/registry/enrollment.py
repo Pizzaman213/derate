@@ -30,7 +30,6 @@ from __future__ import annotations
 import hmac
 import json
 import logging
-import os
 import secrets
 import time
 from dataclasses import dataclass
@@ -39,7 +38,7 @@ from typing import Callable
 
 from backend.core.paths import data_dir as _data_dir
 
-from backend.core import fsutil
+from backend.core import fsutil, jsonstore
 
 log = logging.getLogger(__name__)
 
@@ -125,14 +124,15 @@ class EnrollmentStore:
     # ------------------------------------------------------------------
 
     def _load(self) -> None:
-        if not self._path.exists():
+        # Unusable: kept as enrollments.json.corrupt-<ts>, start with none.
+        raw = jsonstore.load_object(self._path)
+        if raw is None:
             return
-        try:
-            raw = json.loads(self._path.read_text())
-        except (OSError, ValueError) as exc:
-            log.warning("could not read %s (%s); starting with no tokens", self._path, exc)
-            return
-        for row in raw.get("tokens", []):
+        rows = raw.get("tokens")
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                log.warning("skipping malformed enrollment record (not an object)")
+                continue
             try:
                 token = EnrollmentToken(
                     token=str(row["token"]),
@@ -166,13 +166,9 @@ class EnrollmentStore:
             ]
         }
         try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            # 0600 at creation, before any byte is written, so the tokens are
-            # never briefly world-readable. Same as identity.py.
-            fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w") as handle:
-                json.dump(payload, handle)
-            fsutil.harden_path(self._path)
+            # 0600 before any byte is written, and one rename: a crash leaves
+            # the previous set of tokens, never a truncated file.
+            fsutil.write_private_atomic(self._path, json.dumps(payload))
         except OSError as exc:
             log.warning(
                 "could not persist enrollment tokens to %s (%s); they will not "

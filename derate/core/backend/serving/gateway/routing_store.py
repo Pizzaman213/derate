@@ -4,19 +4,18 @@ and traffic shares.
 All three used to live only in the router's memory, so a restart quietly put every
 served name back on ``auto`` and dropped its limits. This file is the one
 place they survive. A missing or malformed file is an empty state, never a
-failed startup -- the same rule ``providers.json`` follows.
+failed startup -- the same rule ``providers.json`` follows, and like it a
+malformed file is moved aside rather than overwritten (``core/jsonstore.py``).
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import os
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from backend.core import fsutil
+from backend.core import fsutil, jsonstore
 from backend.contracts import RoutingPolicy
 
 log = logging.getLogger(__name__)
@@ -43,17 +42,14 @@ class RoutingStore:
         self.path = Path(path)
 
     def load(self) -> RoutingState:
-        try:
-            text = self.path.read_text(encoding="utf-8")
-        except FileNotFoundError:
+        """The persisted state, or empty. A file this build cannot use is kept
+        as ``routing.json.corrupt-<ts>`` first, so the next save writes beside
+        it instead of over every policy, limit and share it held; one from a
+        newer build is :class:`~backend.core.jsonstore.StoreTooNew`."""
+        raw = jsonstore.load_object(self.path, newest=SCHEMA_VERSION)
+        if raw is None:
             return RoutingState.empty()
-        except OSError as exc:
-            log.error("routing.json ignored: %s", exc)
-            return RoutingState.empty()
         try:
-            raw = json.loads(text)
-            if not isinstance(raw, dict):
-                raise ValueError("top level is not an object")
             overrides_raw = raw.get("overrides", {})
             limits_raw = raw.get("limits", {})
             shares_raw = raw.get("shares", {})
@@ -75,7 +71,7 @@ class RoutingStore:
                 if values:
                     shares[str(name)] = values
         except (ValueError, TypeError) as exc:
-            log.error("routing.json ignored: %s", exc)
+            jsonstore.quarantine(self.path, str(exc))
             return RoutingState.empty()
         return RoutingState(overrides=overrides, limits=limits, shares=shares)
 
@@ -86,17 +82,4 @@ class RoutingStore:
             "limits": {k: dict(v) for k, v in state.limits.items() if v},
             "shares": {k: dict(v) for k, v in state.shares.items() if v},
         }
-        text = json.dumps(payload, indent=2, sort_keys=True)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(self.path.parent), prefix=".routing-")
-        try:
-            fsutil.harden_fd(fd, self.path)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(text)
-            os.replace(tmp, self.path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        fsutil.write_private_atomic(self.path, json.dumps(payload, indent=2, sort_keys=True))
