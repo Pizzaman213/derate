@@ -47,7 +47,7 @@ def from_spec(spec: AppSpec) -> dict[str, Any]:
         "env": [_env_row(n, v) for n, v in spec.env.items()],
         "needs": {"tools": spec.needs_tools, "min_context": spec.min_context},
         "login": (
-            {"user_env": spec.login_user_env, "password_env": spec.login_password_env}
+            {"user_env": spec.login_user_env, "password_env": spec.login_password_env, "reset": spec.login_reset}
             if spec.has_login
             else None
         ),
@@ -161,6 +161,8 @@ def to_yaml(draft: Any) -> str:
     login = draft.get("login")
     if isinstance(login, dict) and (login.get("user_env") or login.get("password_env")):
         out["login"] = {"user_env": login.get("user_env"), "password_env": login.get("password_env")}
+        if login.get("reset") is False:
+            out["login"]["reset"] = False
     env_rows = draft.get("env") or []
     if not isinstance(env_rows, list):
         problems.append("`env` must be a list of rows.")

@@ -168,7 +168,9 @@ export function AppActions({
         <RevealModal
           secret={login.password_once}
           title={`${app.title} login`}
-          lead="This is the only time derate shows the password. It is kept in the app container's environment (readable by anyone who can run docker on this machine), never in derate's own data; Reset password makes a new one."
+          lead={`This is the only time derate shows the password. It is kept in the app container's environment (readable by anyone who can run docker on this machine), never in derate's own data; ${
+            app.password_reset ? 'Reset password makes a new one.' : `${app.title} reads it only once, so change it inside ${app.title}.`
+          }`}
           copyLabel="Copy password"
           note={
             <>

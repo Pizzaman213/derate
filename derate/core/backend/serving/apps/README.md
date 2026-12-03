@@ -1,6 +1,6 @@
 # serving/apps
 
-Apps that run **against** `/v1`: Hermes Agent today, anything with an
+Apps that run **against** `/v1`: Hermes Agent and Open WebUI today, anything with an
 OpenAI-compatible client tomorrow. The definitions are data in
 `derate/apps/<id>/app.yaml` (built in) and `data_dir()/apps/<id>/app.yaml` (the
 operator's own); this package reads them, runs them as sibling Docker
@@ -15,6 +15,7 @@ containers on the coordinator host, and gives each one a key of its own.
 | `docker.py` | every docker call, through one injectable runner, and the confinement every container gets |
 | `fitness.py` | whether a served model can run an app, as a sentence |
 | `draft.py` | the form's JSON shape of a definition, the YAML it becomes, and the form's defaults |
+| `login.py` | the generated dashboard login: `LOGIN_USER`, a new one, and whether a recreate may replace it (`login.reset`) |
 | `definitions.py` | the Add app form's work: validate, import, read, save, delete |
 | `store.py` | `apps.json` (installed apps) and the custom definition folder |
 | `importer.py` | fetching a definition from a URL, and checking a registry host, without becoming a proxy into the LAN |

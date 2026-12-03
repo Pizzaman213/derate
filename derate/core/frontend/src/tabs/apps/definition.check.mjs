@@ -29,7 +29,7 @@ const draft = {
     { name: 'OPENAI_API_KEY', kind: 'api_key', value: '' },
   ],
   needs: { tools: true, min_context: 32000 },
-  login: { user_env: 'U', password_env: 'P' },
+  login: { user_env: 'U', password_env: 'P', reset: true },
   files: [{ path: 'config.yaml', content: 'model: "{{model}}"\n' }],
   ready: { path: '/health', status: [200, 401] },
   key: { rpm: 600, max_concurrent: 32, expiry_days: 365 },
@@ -46,6 +46,11 @@ const f = M.fromDraft(draft)
 check(f.port === '3000' && f.minContext === '32000' && f.readyStatus === '200, 401', 'numbers become their text')
 check(f.arm64 && !f.amd64, 'arch ticks follow the draft')
 check(M.fromDraft({ ...draft, arch: [] }).amd64, 'an unstated arch shows both ticked')
+check(
+  M.fromDraft({ ...draft, login: { user_env: 'U', password_env: 'P', reset: false } }).loginReset === false &&
+    M.toDraft({ ...M.fromDraft(draft), loginReset: false }).login.reset === false,
+  'reset: false survives both directions',
+)
 
 const typed = { ...blank, port: '80x', env: [{ name: 'A', kind: 'fixed', value: 'v' }, { name: '  ', kind: 'fixed', value: 'z' }] }
 const d1 = M.toDraft(typed)

@@ -55,7 +55,7 @@ def test_every_shipped_app_loads_clean(tmp_path):
     assert catalog.problems == ()
     folders = sorted(p.name for p in ROOT.iterdir() if p.is_dir() and not p.name.startswith(("_", ".")))
     assert sorted(catalog.specs) == folders
-    assert "hermes" in catalog.specs
+    assert {"hermes", "open-webui"} <= set(catalog.specs)
 
 
 def test_the_template_is_a_valid_definition():
@@ -113,6 +113,7 @@ def test_the_new_keys_load():
         ("version: {tested: 'v1 2'}\n", "`version.tested`"),
         ("screenshots: [{file: ../x.png}]\n", "file name inside screenshots"),
         ("homepage: https://x.example\n", "`homepage` is not a key"),
+        ("login: {user_env: U, password_env: P, reset: maybe}\n", "`login.reset` must be true or false."),
     ],
 )
 def test_the_new_keys_refuse_with_reasons(extra, why):
@@ -134,6 +135,17 @@ def test_hermes_carries_its_model_through_the_config_file():
     assert "{{api_key}}" in spec.files[".env"] and "{{api_key}}" not in spec.files["config.yaml"]
     assert spec.needs_tools and spec.min_context == 64000
     assert spec.has_login and spec.ui_port == 9119
+
+
+def test_open_webui_is_handed_its_key_and_port_through_the_environment():
+    """Its key arrives in env on every start (so a renewal reaches it), the
+    port it listens on is the port derate opens, and its login is read once."""
+    spec = load_catalog(ROOT, Path("/nonexistent")).specs["open-webui"]
+    assert spec.env["OPENAI_API_KEY"] == "{{api_key}}" and not spec.files
+    assert spec.env["ENABLE_PERSISTENT_CONFIG"].lower() == "false"
+    assert spec.env["PORT"] == str(spec.ui_port)
+    assert spec.has_login and spec.login_reset is False
+    assert spec.needs_tools and not spec.min_context
 
 
 # -- the rules ----------------------------------------------------------------
