@@ -176,9 +176,10 @@ check(L.fitLamp({ verdict: 'fits' }, false).signal === 'idle',
 
 // --- the basis names the placement, and says which budget governed
 const on = derived.sized_on
-console.log(`  sized on ${on.nodes.join(', ')} at TP=${on.tensor_parallel}, live budget=${on.budget_is_live}`)
+const world = on.tensor_parallel * (on.pipeline_parallel ?? 1)
+console.log(`  sized on ${on.nodes.join(', ')} at TP=${on.tensor_parallel} PP=${on.pipeline_parallel ?? 1}, live budget=${on.budget_is_live}`)
 check(Array.isArray(on.nodes) && on.nodes.length >= 1, 'the ladder says which machines it was sized on')
-check(on.tensor_parallel === 1 ? on.nodes.length === 1 : on.nodes.length === on.tensor_parallel,
+check(on.nodes.length === world,
   'the basis names exactly the machines the placement used, not everything enrolled')
 
 // --- both budgets travel, and the live one governs

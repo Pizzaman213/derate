@@ -8,6 +8,7 @@ import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf, repoOf } from './owner'
 import { BAND_TITLE, TERMINAL, band, bandSubtitle, isCollapsibleBand, rowFacts } from './rows'
 import type { Band, CapacityIndex, Group, ModelRow } from './rows'
+import { budgetClause } from './ladder'
 import { AUTO_CHECK, machinesPhrase } from './useModelList'
 import type { ListView } from './useModelList'
 import { bandWord, formatParams, gib } from './verdictView'
@@ -73,15 +74,13 @@ export function ListCaption({ capacity, cap, problems, hits }: ListCaptionProps)
                 `${capacity.data.concurrency} ` +
                 `${capacity.data.concurrency === 1 ? 'sequence' : 'sequences'}, `
               : 'each at the largest context it can hold up to its own window, ') +
-            (capacity.data.budget_basis === 'host_memory'
-              ? capacity.data.local_serving === false
-                ? 'against host memory — no GPU was found, so nothing here can be ' +
-                  'served from this machine. '
-                : 'against host memory — no GPU was found, so these are sized ' +
-                  'for the CPU runtime. '
-              : cap.basis === 'live'
-                ? 'against what the nodes can hand out right now. '
-                : 'against the idle-hardware ceiling — there is no live memory reading. ') +
+            budgetClause({
+              hostMemory: capacity.data.budget_basis === 'host_memory',
+              localServing: capacity.data.local_serving !== false,
+              live: cap.basis === 'live',
+              oneNode: false,
+            }) +
+            '. ' +
             `The first ${AUTO_CHECK} rows with no verdict are checked as the ` +
             'list settles; the rest say “not checked” rather than guessing.'
           : 'No capacity answer yet, so nothing here is banded by fit.'}

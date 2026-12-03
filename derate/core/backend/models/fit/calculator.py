@@ -469,6 +469,9 @@ def min_nodes_required(
     weight_bytes: int | None = None,
     *,
     usable: int | None = None,
+    speculative: SpeculativeSpec | None = None,
+    extra_replicated_bytes: int = 0,
+    chunk_tokens: int | None = None,
 ) -> int:
     """Fewest nodes of this kind that hold the model at this context and
     concurrency, under the most memory-efficient shard available at each size.
@@ -491,6 +494,11 @@ def min_nodes_required(
     node count comes back computed against memory that is not available, and
     "spread it over 5 nodes" names a number that would still OOM.
 
+    ``speculative``, ``extra_replicated_bytes`` and ``chunk_tokens`` are the
+    rest of what the gate charges (the draft head's weights and cache, the
+    multimodal processor cache, the prefill chunk); a count that left them out
+    kept a plan on one node the gate then refused for want of a second.
+
     Exported for the planner.
     """
     if usable is None:
@@ -498,7 +506,10 @@ def min_nodes_required(
     for n in range(1, MAX_SEARCH_NODES + 1):
         for plan in _candidate_shards(n, shape):
             breakdown, _ = memory_breakdown(
-                shape, plan, context, max_seqs, kv_dtype, weight_bytes=weight_bytes
+                shape, plan, context, max_seqs, kv_dtype,
+                chunk_tokens=chunk_tokens or ACTIVATION_CHUNK_TOKENS,
+                weight_bytes=weight_bytes, speculative=speculative,
+                extra_replicated_bytes=extra_replicated_bytes,
             )
             if breakdown.total <= usable:
                 return n
@@ -1466,6 +1477,9 @@ class FitCalculator:
             self.guardrail,
             req.weight_bytes,
             usable=usable,
+            speculative=req.speculative,
+            extra_replicated_bytes=req.extra_replicated_bytes,
+            chunk_tokens=req.chunk_tokens or self.chunk_tokens,
         )
         if n < 0:
             # -1 does not mean "more of these". `min_nodes_required`'s own

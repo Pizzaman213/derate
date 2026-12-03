@@ -24,7 +24,6 @@ Two honesty rules are structural here:
 from __future__ import annotations
 
 import dataclasses
-import inspect
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -38,6 +37,7 @@ from backend.contracts import (
     ParallelismPlan,
     Verdict,
 )
+from backend.core.sigprobe import accepts_kwarg
 
 from .calculator import FitCalculator
 from .constants import CONTEXT_ROUNDING, QUANT_SUGGESTION_ORDER
@@ -293,12 +293,7 @@ def concurrency_for(
         return 1
 
     kwargs: dict[str, Any] = {}
-    try:
-        params = inspect.signature(solve).parameters
-    except (TypeError, ValueError):  # builtins, C callables, exotic proxies
-        params = {}
-    varkw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
-    if allocatable is not None and ("allocatable" in params or varkw):
+    if allocatable is not None and accepts_kwarg(solve, "allocatable"):
         kwargs["allocatable"] = allocatable
 
     try:
@@ -365,20 +360,15 @@ def context_for(
         # fit gate at all; that refusal is not this function's to pre-empt.
         return _clamp_context(0, native_window)
 
-    kwargs: dict[str, Any] = {}
-    try:
-        params = inspect.signature(solve).parameters
-    except (TypeError, ValueError):  # builtins, C callables, exotic proxies
-        params = {}
-    varkw = any(
-        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
-    )
-    if weight_bytes is not None and ("weight_bytes" in params or varkw):
-        kwargs["weight_bytes"] = weight_bytes
-    if allocatable is not None and ("allocatable" in params or varkw):
-        kwargs["allocatable"] = allocatable
-    if speculative is not None and ("speculative" in params or varkw):
-        kwargs["speculative"] = speculative
+    kwargs: dict[str, Any] = {
+        name: value
+        for name, value in (
+            ("weight_bytes", weight_bytes),
+            ("allocatable", allocatable),
+            ("speculative", speculative),
+        )
+        if value is not None and accepts_kwarg(solve, name)
+    }
 
     try:
         largest = solve(shape, plan, nodes, max_seqs, kv_dtype, **kwargs)

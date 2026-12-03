@@ -43,6 +43,8 @@ class StubPlanner:
         *,
         context_length: int | None = None,
         kv_dtype: str = "auto",
+        speculative_window: int = 1,
+        memory: object | None = None,
     ) -> ParallelismPlan:
         # The keyword-only extras mirror the real Planner (accepted, unused
         # here): the gateway passes them, and a stub that rejects them would

@@ -73,7 +73,7 @@ class FixedFit:
     def __init__(self, min_nodes: int) -> None:
         self._n = min_nodes
 
-    def min_nodes_required(self, shape, profile, context, max_seqs, kv_dtype="auto") -> int:
+    def min_nodes_required(self, shape, profile, context, max_seqs, kv_dtype="auto", **measured) -> int:
         return self._n
 
     def kv_bytes_per_token(self, shape, kv_dtype) -> float:

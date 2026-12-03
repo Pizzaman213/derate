@@ -2375,6 +2375,10 @@ export interface LadderBasis {
   /** What the model legally admits over those machines, not how many were
    *  ticked. Tensor parallelism has to divide the KV heads. */
   tensor_parallel: number
+  /** The planner's split, beside the tensor degree: over a slow or unmeasured
+   *  link it pipelines, and two machines in a pipeline are a different answer
+   *  from two sharded. Absent from a server that predates it, meaning 1. */
+  pipeline_parallel?: number
   budget_basis: 'gpu' | 'host_memory'
   local_serving: boolean
   /** Whether the governing verdicts were taken against a live reading or

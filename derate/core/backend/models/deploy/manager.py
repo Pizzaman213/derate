@@ -21,7 +21,6 @@ Four rules this file exists to enforce:
 
 from __future__ import annotations
 
-import inspect
 import logging
 import os
 import re
@@ -55,6 +54,7 @@ from backend.contracts import (
     Verdict,
 )
 from backend.core.netports import port_is_free
+from backend.core.sigprobe import accepts_kwarg
 from backend.core.procmatch import matches_deployment
 
 from . import events as ev
@@ -419,26 +419,6 @@ class _Record:
         return "critical" not in self.node_severity.values()
 
 
-def _accepts_kwarg(fn: Callable[..., Any], name: str) -> bool:
-    """Whether *fn* takes keyword *name* -- a signature probe, not a try/except.
-
-    Mirrors `gateway/livefit.py::_accepts_allocatable` exactly, for the same
-    reason: `try/except TypeError` around the call would also swallow a
-    genuine TypeError raised *inside* the probe, turning a real bug into a
-    silent fallback.
-    """
-    try:
-        sig = inspect.signature(fn)
-    except (TypeError, ValueError):  # builtins, C callables, exotic proxies
-        return False
-    for param in sig.parameters.values():
-        if param.name == name:
-            return True
-        if param.kind is inspect.Parameter.VAR_KEYWORD:
-            return True
-    return False
-
-
 class DeploymentManager:
     """DeploymentPort over sparkrun."""
 
@@ -485,16 +465,15 @@ class DeploymentManager:
         self._id_factory = id_factory or (lambda: "d-%s" % uuid.uuid4().hex[:8])
         self._probe = probe_fn
         # `health_path` is an additive deviation from the pre-existing
-        # `probe_fn` signature, exactly the situation
-        # `gateway/livefit.py::_accepts_allocatable` already solves for a
-        # registry port: checked once here rather than at every call, since
+        # `probe_fn` signature, so it is offered through the signature probe
+        # (`backend/core/sigprobe.py`): checked once here rather than at every call, since
         # `probe_fn` is fixed for the manager's lifetime, so a test double
         # that predates this kwarg keeps working unchanged instead of raising
         # a TypeError the first time a launch reaches it.
-        self._probe_accepts_health_path = _accepts_kwarg(probe_fn, "health_path")
+        self._probe_accepts_health_path = accepts_kwarg(probe_fn, "health_path")
         # Same rule for the runtime key (H3): a probe double that predates it
         # is probed without one rather than raising TypeError on every call.
-        self._probe_accepts_api_key = _accepts_kwarg(probe_fn, "api_key")
+        self._probe_accepts_api_key = accepts_kwarg(probe_fn, "api_key")
         self._port_free = port_free_fn
 
         self._lock = threading.RLock()
