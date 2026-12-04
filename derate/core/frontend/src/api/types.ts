@@ -215,6 +215,29 @@ export interface NodeProfile {
   memory_bandwidth_gbps: number
   compute_capability: string
   driver_version: string
+  /** Each card as it reported itself, by nvidia-smi index. Empty (or absent)
+   *  from an agent older than per-GPU reports -- never filled in here. */
+  gpus?: GpuDeviceDTO[]
+}
+
+export interface GpuDeviceDTO {
+  index: number
+  name: string
+  total_memory: number
+  addressable_memory: number
+  memory_bandwidth_gbps: number
+}
+
+/** One card in `/api/memory`. `used` and `allocatable` are null where there is
+ *  no per-card reading: GB10 is one pool, reported at node level. */
+export interface GpuMemoryDTO {
+  index: number
+  name: string
+  total: number
+  addressable: number
+  memory_bandwidth_gbps: number
+  used: number | null
+  allocatable: number | null
 }
 
 /** What one provider kind needs before anyone configures it. `GET
@@ -766,6 +789,7 @@ export interface MemoryReport {
   host_reserve?: number | null
   swap_used?: number | null
   stale?: boolean
+  gpus?: GpuMemoryDTO[]
 }
 
 /** What the machine looked like at the moment the gate ran. Every figure is
@@ -843,6 +867,9 @@ export interface PlacementBlock {
   unused_node_ids: string[]
   mixed_hardware: boolean
   warnings: string[]
+  /** The one GPU set the launch renders, or null for every GPU. */
+  gpu_ids?: number[] | null
+  requested_gpu_ids?: Record<string, number[]> | null
 }
 
 /** One legal shape on this node set: degrees and hosts, no prose.
@@ -937,6 +964,7 @@ export interface LaunchRequest {
    *  implies the other, and both must be sent when both gates apply. */
   allow_mixed_hardware?: boolean
   node_ids?: string[]
+  gpu_ids?: Record<string, number[]>
   parallelism?: ParallelismRequest
   /** Raw CLI text, e.g. `--quantization modelopt_fp4 --kv-cache-dtype fp8`,
    *  for a model the standard recipe doesn't cover. Launch-only, like this
@@ -1060,6 +1088,10 @@ export interface PlanRequest {
    *  empty selection is a 400, because silently reading it as "the planner
    *  picks" would substitute a placement nobody asked for. */
   node_ids?: string[]
+  /** Which GPUs of each named node may be used, by index. Absent means every
+   *  GPU. The coordinator requires one set across the nodes it names, because
+   *  sparkrun applies one `--gpus` to every host. */
+  gpu_ids?: Record<string, number[]>
   /** Absent means the planner picks the degrees. */
   parallelism?: ParallelismRequest
   /** Absent means one token per step, which is what every request sent before

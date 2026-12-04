@@ -80,6 +80,7 @@ from .hardware import (
     DeviceClass,
     GpuProcess,
     LinkMeasurement,
+    GpuDevice,
     NodeProfile,
     NodeState,
 )
@@ -202,6 +203,7 @@ __all__ = [
     "MemoryBreakdown",
     "Modality",
     "ModelShape",
+    "GpuDevice",
     "NodeProfile",
     "NodeState",
     "ParallelismKind",

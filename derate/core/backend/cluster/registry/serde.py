@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from backend.contracts import DeviceClass, GpuProcess, NodeProfile, NodeState
+from backend.contracts import DeviceClass, GpuDevice, GpuProcess, NodeProfile, NodeState
 
 from .net import valid_host
 from .probe import slugify_hostname
@@ -19,6 +19,8 @@ from .telemetry import TelemetrySample
 def profile_to_dict(profile: NodeProfile) -> dict:
     data = asdict(profile)
     data["device_class"] = profile.device_class.value
+    # A list, as JSON will make it anyway; asdict leaves the tuple a tuple.
+    data["gpus"] = [asdict(g) for g in profile.gpus]
     return data
 
 
@@ -62,7 +64,47 @@ def profile_from_dict(data: dict) -> NodeProfile:
         # the two names an image platform can be; anything else from a peer is
         # unknown too, because it ends up choosing which image a launch runs.
         arch=a if (a := str(data.get("arch", "") or "")) in ("amd64", "arm64") else "",
+        gpus=gpus_from_list(data.get("gpus")),
     )
+
+
+#: More GPUs than any one machine has. A peer's list is cut there, because each
+#: entry becomes a tile on screen and a launch option.
+MAX_GPUS = 64
+
+
+def gpus_from_list(raw: object) -> tuple[GpuDevice, ...]:
+    """A peer's per-GPU list, or ``()`` when it sent none or sent nonsense.
+
+    ``()`` is what an agent older than the field produces, and it means "this
+    node did not describe its cards" -- the aggregate fields still stand. A
+    malformed entry empties the whole list rather than leaving a gap, because
+    a GPU index that silently went missing would renumber every card after it.
+    """
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    gpus: list[GpuDevice] = []
+    try:
+        for entry in raw[:MAX_GPUS]:
+            gpus.append(
+                GpuDevice(
+                    index=int(entry["index"]),
+                    uuid=str(entry.get("uuid", ""))[:128],
+                    name=str(entry.get("name", ""))[:128],
+                    total_memory=max(0, int(entry.get("total_memory", 0))),
+                    addressable_memory=max(0, int(entry.get("addressable_memory", 0))),
+                    memory_bandwidth_gbps=max(0.0, float(entry.get("memory_bandwidth_gbps", 0.0))),
+                )
+            )
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return ()
+    if len({g.index for g in gpus}) != len(gpus):
+        return ()
+    # An index addresses the per-card used list; a negative one would read
+    # another card's figure from the end of it.
+    if any(not 0 <= g.index < MAX_GPUS for g in gpus):
+        return ()
+    return tuple(gpus)
 
 
 def power_reading(state: NodeState) -> float | None:
@@ -155,6 +197,9 @@ def telemetry_to_dict(node_id: str, sample: TelemetrySample | None) -> dict:
     # rides the live payload the coordinator budgets with and stays out of
     # `as_dict`, which is also the history sample every chart reads.
     payload["oom_floor_bytes"] = sample.oom_floor_bytes
+    # Same reason: each card's used memory is what the coordinator budgets a
+    # rank with, and no chart reads it, so the history sample stays as it was.
+    payload["memory_used_per_gpu"] = list(sample.memory_used_per_gpu)
     return payload
 
 

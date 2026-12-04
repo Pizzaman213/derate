@@ -1,9 +1,10 @@
 import { useId, useState } from 'react'
 import type { FitResult, ParallelismRequest, PlanAlternative } from '../../api/types'
+import { SegmentBar, type Segment } from '../../components/Bars'
 import { Lamp } from '../../components/Lamp'
 import { Select, type SelectOption } from '../../components/Select'
 import { Verbatim, VerbatimList } from '../../components/Verbatim'
-import { toggle, type BoardRow } from './board'
+import { toggle, toggleGpu, type BoardRow, type GpuTile } from './board'
 import type { ModelSession } from './useModelSession'
 import { gib } from './verdictView'
 
@@ -126,6 +127,13 @@ export function NodeBars({ s }: { s: ModelSession }) {
           checked={r.ticked || (s.nodeIds == null && r.inPlan)}
           onlyTicked={r.ticked && board.effective.length === 1}
           perNode={perNode}
+          rankTerms={shown ? rankSegments(shown) : null}
+          onToggleGpu={(index, on) => {
+            // A card choice is sent only for machines the operator named, so
+            // choosing a card takes the machine set over from the planner.
+            if (s.nodeIds == null) s.setNodeIds([...board.effective])
+            s.setGpuIds(toggleGpu(board, r.nodeId, index, on))
+          }}
           onToggle={(on) => {
             // Unticking the last machine would mean "plan on nothing", which
             // the gateway can only answer with a 400; the box is disabled for
@@ -188,18 +196,32 @@ export function NodeBars({ s }: { s: ModelSession }) {
   )
 }
 
+/** One rank's breakdown as bar segments, the limiting term marked. */
+function rankSegments(fit: FitResult): Segment[] {
+  return TERMS.filter((t) => fit.breakdown[t.key] > 0).map((t) => ({
+    key: t.key,
+    label: t.label,
+    bytes: fit.breakdown[t.key],
+    limiting: t.key === fit.limiting_term,
+  }))
+}
+
 function NodeBar({
   row,
   checked,
   onlyTicked,
   perNode,
+  rankTerms,
   onToggle,
+  onToggleGpu,
 }: {
   row: BoardRow
   checked: boolean
   onlyTicked: boolean
   perNode: number | null
+  rankTerms: Segment[] | null
   onToggle: (on: boolean) => void
+  onToggleGpu: (index: number, on: boolean) => void
 }) {
   const id = `${useId()}-node`
   const over = row.allocatable != null && perNode != null && perNode > row.allocatable
@@ -236,6 +258,20 @@ function NodeBar({
         </span>
       </label>
       {note}
+      <span className="unit mdl-node-vram">{row.vram}</span>
+      {row.gpus.length ? (
+        <div className="mdl-gpus">
+          {row.gpus.map((g) => (
+            <GpuRow
+              key={g.index}
+              tile={g}
+              rank={row.inPlan && g.ticked ? rankTerms : null}
+              perRank={perNode}
+              onToggle={(on) => onToggleGpu(g.index, on)}
+            />
+          ))}
+        </div>
+      ) : null}
       {/* The registry's own sentence for why it cannot vouch for this machine,
           and the board's for why it cannot carry a rank. Shown, never hidden:
           "why isn't my other box being used" deserves an answer here. */}
@@ -249,6 +285,60 @@ function NodeBar({
           <Verbatim text={row.ineligibleReason} size="unit" />
         </div>
       ) : null}
+    </div>
+  )
+}
+
+/** One card: the box that chooses it, what it is, and its own bar.
+ *
+ *  A card carrying a rank draws the rank's breakdown against what is free on
+ *  that card -- the same comparison the fit gate makes, now that a rank is
+ *  budgeted per card -- with the card's whole memory as the dashed context
+ *  line. A card not carrying one draws what is in use on it. */
+function GpuRow({
+  tile,
+  rank,
+  perRank,
+  onToggle,
+}: {
+  tile: GpuTile
+  rank: Segment[] | null
+  perRank: number | null
+  onToggle: (on: boolean) => void
+}) {
+  const id = `${useId()}-gpu`
+  const free = tile.allocatable
+  let note: string
+  if (free == null) note = tile.used != null ? `${gib(tile.used)} in use` : 'not read per card'
+  else if (rank && perRank != null)
+    note = perRank > free ? `short ${gib(perRank - free)}` : `${gib(free - perRank)} left`
+  else note = `${gib(free)} free`
+  const short = rank != null && perRank != null && free != null && perRank > free
+  return (
+    <div className="mdl-gpu">
+      <input
+        id={id}
+        type="checkbox"
+        checked={tile.ticked}
+        disabled={tile.disabled}
+        title={tile.disabledReason ?? undefined}
+        onChange={(e) => onToggle(e.target.checked)}
+      />
+      <label htmlFor={id} className="mono" title={tile.disabledReason ?? undefined}>
+        {tile.label}
+      </label>
+      <span className={short ? 'unit mdl-sig-fault' : 'unit'}>{note}</span>
+      <div className="mdl-gpu-bar">
+        {rank ? (
+          <SegmentBar segments={rank} usable={free} ceiling={tile.total} height={8} />
+        ) : (
+          <SegmentBar
+            segments={tile.used != null ? [{ key: 'used', label: 'in use', bytes: tile.used }] : []}
+            usable={tile.total}
+            height={8}
+          />
+        )}
+      </div>
     </div>
   )
 }

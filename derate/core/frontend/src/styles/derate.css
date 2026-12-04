@@ -2391,6 +2391,39 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 .mdl-node-note {
   grid-column: 2 / -1;
 }
+/* What the machine has, under its name, always: "2 × RTX 5090 · 63.7 GiB VRAM". */
+.mdl-node > .mdl-node-vram {
+  grid-column: 2 / -1;
+  margin-top: calc(-1 * var(--space-6));
+  text-align: left;
+}
+/* One tile per GPU, under its machine: a box to choose the card, its own name
+   and memory, and its own bar. Indented to the name column so a tile reads as
+   part of the machine above it. */
+.mdl-gpus {
+  grid-column: 2 / -1;
+  display: grid;
+  gap: var(--space-6);
+}
+.mdl-gpu {
+  display: grid;
+  grid-template-columns: 18px minmax(96px, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+}
+.mdl-gpu > .mono {
+  font-size: var(--size-mono-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mdl-gpu > .unit {
+  text-align: right;
+  white-space: nowrap;
+}
+.mdl-gpu-bar {
+  grid-column: 2 / -1;
+}
 .mdl-why-body {
   display: grid;
   gap: var(--space-8);

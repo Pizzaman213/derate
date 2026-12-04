@@ -65,6 +65,10 @@ export interface RouteFields {
   context: number
   concurrency: number
   nodeIds: string[] | null
+  /** The GPUs chosen per machine, already narrowed to `nodeIds`; absent or
+   *  null is every GPU. Optional so a caller from before cards could be
+   *  chosen keeps meaning what it meant. */
+  gpuIds?: Record<string, number[]> | null
   degrees: ParallelismRequest | null
   speculative: SpeculativeRequest | null
 }
@@ -124,6 +128,7 @@ export function buildLaunchRequest(s: LaunchInputs): LaunchRequest {
     target: s.target,
     runtime: s.runtime,
     ...(s.nodeIds ? { node_ids: s.nodeIds } : {}),
+    ...(s.nodeIds && s.gpuIds && Object.keys(s.gpuIds).length ? { gpu_ids: s.gpuIds } : {}),
     ...(s.degrees ? { parallelism: s.degrees } : {}),
     ...(custom ? { custom_command: s.customCommandText.trim() } : {}),
     ...(extraArgs ? { extra_args: extraArgs } : {}),
@@ -158,7 +163,7 @@ export function buildLaunchRequest(s: LaunchInputs): LaunchRequest {
 /** The URL-owned fields out of a route, by the same rules the session reads
  *  them. `fallback` supplies context/concurrency when the route has none. */
 export function routeFields(
-  route: Pick<Route, 'context' | 'concurrency' | 'on' | 'tp' | 'pp' | 'ep' | 'spec'>,
+  route: Pick<Route, 'context' | 'concurrency' | 'on' | 'tp' | 'pp' | 'ep' | 'spec'> & Partial<Pick<Route, 'gpus'>>,
   fallback: { context: number; concurrency: number },
 ): RouteFields {
   const spec = route.spec
@@ -166,6 +171,7 @@ export function routeFields(
     context: route.context ?? fallback.context,
     concurrency: route.concurrency ?? fallback.concurrency,
     nodeIds: route.on,
+    gpuIds: route.gpus ?? null,
     degrees: degreesFromRoute(route.tp, route.pp, route.ep),
     speculative:
       spec && spec.tokens && spec.model !== ''
@@ -185,7 +191,7 @@ export function knobsFromRequest(
   ladder: { variants: QuantVariant[] } | null,
 ): {
   knobs: SessionKnobs
-  route: Pick<Route, 'context' | 'concurrency' | 'on' | 'tp' | 'pp' | 'ep' | 'spec'>
+  route: Pick<Route, 'context' | 'concurrency' | 'on' | 'gpus' | 'tp' | 'pp' | 'ep' | 'spec'>
   variant: QuantVariant | null
 } {
   const { env, ...typed } = req.engine_options ?? {}
@@ -220,6 +226,7 @@ export function knobsFromRequest(
       context: req.context,
       concurrency: req.concurrency,
       on: req.node_ids && req.node_ids.length ? [...new Set(req.node_ids)].sort() : null,
+      gpus: req.gpu_ids && Object.keys(req.gpu_ids).length ? req.gpu_ids : null,
       tp: p ? (p.tensor_parallel ?? 1) : null,
       pp: p ? (p.pipeline_parallel ?? 1) : null,
       ep: p ? (p.expert_parallel ?? 1) : null,

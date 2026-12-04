@@ -28,7 +28,7 @@ import { useRouter } from '../../state/router'
 import { useCluster, useMemoryReport, useProfiles, useStorage, useTopology } from '../../state/resources'
 import { recordCustomServe } from '../../state/customServes'
 import { DEFAULT_CONCURRENCY, DEFAULT_CONTEXT } from '../../state/routes'
-import { buildBoard, type Board } from './board'
+import { buildBoard, gpuRequest, type Board } from './board'
 import { canServeWith, gatesOf, refusalCode } from './gates'
 import { launchId, ollamaRef, variantKey } from './ollamaTarget'
 import { pullableProviders } from './pullTargets'
@@ -175,6 +175,9 @@ export interface ModelSession {
   degrees: ParallelismRequest | null
   setNodeIds: (next: string[] | null) => void
   setDegrees: (next: ParallelismRequest | null) => void
+  /** The GPUs chosen per machine; null is every GPU. */
+  gpuIds: Record<string, number[]> | null
+  setGpuIds: (next: Record<string, number[]> | null) => void
   cache: CacheIndex
   /** The body `/api/plan` is sent, for companion routes (candidates). */
   planBody: PlanRequest
@@ -227,7 +230,7 @@ export function useModelSession(p: {
   const { modelId, context, concurrency, providers, providerKinds, catalogues } = p
   const { backend, invalidate } = useBackend()
   const { route, navigate } = useRouter()
-  const { nodeIds, degrees, setNodeIds, setDegrees } = usePlacement()
+  const { nodeIds, degrees, setNodeIds, setDegrees, gpuIds, setGpuIds } = usePlacement()
   // The machines ticked on the board, which are part of the question the
   // ladder answers. Joined into a string for the effect's dependency list: the
   // array identity changes on every render even when the ids have not, and a
@@ -271,6 +274,20 @@ export function useModelSession(p: {
   const storage = useStorage(true)
   const clusterRes = useCluster()
   const cluster = clusterRes.data
+  // The GPU choice as the request sends it (`board.ts::gpuRequest`): every
+  // machine the operator named, once any of them has a choice. Keyed on the
+  // named machines' card indexes as a string, because `cluster` is a new
+  // object on every poll and a new body per poll refires the plan forever.
+  const cardKey = (nodeIds ?? [])
+    .map((id) => `${id}:${(cluster?.nodes.find((n) => n.profile.node_id === id)?.profile.gpus ?? []).map((g) => g.index).join(',')}`)
+    .join(';')
+  const sentGpus = useMemo(() => {
+    const cards = new Map(cardKey.split(';').map((p) => {
+      const at = p.lastIndexOf(':')
+      return [p.slice(0, at), p.slice(at + 1).split(',').filter(Boolean).map(Number)] as const
+    }))
+    return gpuRequest(gpuIds, nodeIds, (id) => cards.get(id) ?? [])
+  }, [gpuIds, nodeIds, cardKey])
   const cache = useMemo(() => cacheIndex(storage.data), [storage.data])
   const topology = useTopology()
   const memory = useMemoryReport()
@@ -569,6 +586,7 @@ export function useModelSession(p: {
       ...(context ? { context } : {}),
       ...(concurrency ? { concurrency } : {}),
       ...(nodeIds ? { node_ids: nodeIds } : {}),
+      ...(sentGpus ? { gpu_ids: sentGpus } : {}),
       ...(degrees ? { parallelism: degrees } : {}),
       // Same rule: absent means one token per step. Sent, the fit gate
       // charges the draft's weights and its extra cache.
@@ -582,7 +600,7 @@ export function useModelSession(p: {
       // tokens, the processor cache), so the plan sees what launch sends.
       ...(engine ? { engine_options: engine } : {}),
     }
-  }, [subjectId, target, context, concurrency, nodeIds, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson])
+  }, [subjectId, target, context, concurrency, nodeIds, sentGpus, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson])
 
   const noLocalVerdict = detailError != null && servedBy.length > 0
   const planSeq = useRef(0)
@@ -676,8 +694,10 @@ export function useModelSession(p: {
         placement: result?.placement ?? null,
         chosen: nodeIds,
         runtime,
+        // Planner pick names no machines and sends no choice, so it draws none.
+        gpuChosen: nodeIds ? gpuIds : null,
       }),
-    [nodes, memory.data, topology.data, cluster, cache, repoId, result, nodeIds, runtime],
+    [nodes, memory.data, topology.data, cluster, cache, repoId, result, nodeIds, runtime, gpuIds],
   )
 
   // The permissions this launch needs: the plan's own, then any a refused
@@ -770,6 +790,7 @@ export function useModelSession(p: {
     target,
     runtime,
     nodeIds,
+    gpuIds: sentGpus ?? null,
     degrees,
     customCommand,
     customCommandText,
@@ -1007,6 +1028,8 @@ export function useModelSession(p: {
     degrees,
     setNodeIds,
     setDegrees,
+    gpuIds,
+    setGpuIds,
     planBody,
     cache,
     cluster,

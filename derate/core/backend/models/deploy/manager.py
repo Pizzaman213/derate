@@ -1922,9 +1922,23 @@ class DeploymentManager:
                 state = None
             if state is None or not getattr(state, "memory_total", 0):
                 return None
-            live = self._live_allocatable(node_id)
-            free = live if live is not None else max(0, state.memory_total - (state.memory_used or 0))
-            denominator = free if runtime == "sglang" else state.memory_total
+            device = self._one_device(state, record.deployment.plan.gpu_ids)
+            if device is not None:
+                # Several cards: both flags are a share of ONE device, and the
+                # node's figures are their sum -- dividing by it asked each
+                # card for 1/N of what the rank needs. One card's total, and
+                # the fullest chosen card's live headroom.
+                total, live = device, self._live_rank_allocatable(
+                    node_id, record.deployment.plan.gpu_ids
+                )
+                if live is None:
+                    return None
+                free = live
+            else:
+                total = state.memory_total
+                live = self._live_allocatable(node_id)
+                free = live if live is not None else max(0, total - (state.memory_used or 0))
+            denominator = free if runtime == "sglang" else total
             if denominator <= 0:
                 return None
             share = utilization_for(
@@ -1937,6 +1951,36 @@ class DeploymentManager:
             # others and is refused on that one.
             smallest = share if smallest is None else min(smallest, share)
         return smallest
+
+    @staticmethod
+    def _one_device(state: Any, gpu_ids: "tuple[int, ...] | None") -> int | None:
+        """One card's total on a multi-GPU discrete node, or None on a single
+        pool (GB10, one card, CPU), where the node's own figures are the
+        device's. The smallest chosen card, because one flag covers them all."""
+        profile = getattr(state, "profile", None)
+        if profile is None or getattr(profile, "gpu_count", 0) <= 1:
+            return None
+        if getattr(profile.device_class, "value", "") != "discrete":
+            return None
+        cards = [g for g in profile.gpus if gpu_ids is None or g.index in gpu_ids]
+        if cards:
+            return min(g.total_memory for g in cards)
+        return int(state.memory_total) // profile.gpu_count
+
+    def _live_rank_allocatable(
+        self, node_id: str, gpu_ids: "tuple[int, ...] | None"
+    ) -> int | None:
+        """What one rank on *node_id* can get now: the registry's per-card
+        reading, the same one the fit gate budgeted the rank with."""
+        probe = getattr(self.registry, "rank_allocatable_or_none", None)
+        if not callable(probe):
+            return None
+        try:
+            value = probe(node_id, gpu_ids)
+        except Exception:
+            logger.debug("could not read a rank's allocatable on %s", node_id, exc_info=True)
+            return None
+        return int(value) if value is not None else None
 
     def _live_allocatable(self, node_id: str) -> int | None:
         """*node_id*'s live allocatable bytes, read the one way the fit gate

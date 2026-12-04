@@ -46,6 +46,10 @@ def launch_request_from(dep: Deployment) -> dict:
             "data_parallel": plan.data_parallel,
         },
     }
+    if plan.gpu_ids:
+        # The cards it ran on. Without this a crash-restart or a roll back
+        # replans on every card, including the ones the operator left out.
+        body["gpu_ids"] = {n: list(plan.gpu_ids) for n in plan.node_ids}
     if dep.kv_dtype:
         body["kv_dtype"] = dep.kv_dtype
     if dep.quantization:

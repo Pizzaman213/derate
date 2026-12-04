@@ -776,6 +776,8 @@ interface NodeWire {
   memory_bandwidth_gbps: number
   compute_capability: string
   driver_version: string
+  /** Absent from a coordinator older than per-GPU reports. */
+  gpus?: NodeProfile['gpus']
   healthy: boolean
   last_seen: number
   sample_ts?: number | null
@@ -817,6 +819,10 @@ export function toNodeState(n: NodeWire, coordinator: string | null): NodeStateD
       memory_bandwidth_gbps: n.memory_bandwidth_gbps,
       compute_capability: n.compute_capability,
       driver_version: n.driver_version,
+      // Copied field by field like everything above, so a field missing here
+      // is a field the whole screen cannot see: the GPU tiles were drawn from
+      // nothing until this line existed.
+      gpus: n.gpus ?? [],
     },
     label: n.label ?? null,
     healthy: n.healthy,

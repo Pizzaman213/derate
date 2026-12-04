@@ -53,9 +53,18 @@ def _accepts_allocatable(check: Any) -> bool:
 
 
 def allocatable_map(
-    registry: Any, node_ids: list[str]
+    registry: Any,
+    node_ids: list[str],
+    gpu_ids: "tuple[int, ...] | None" = None,
 ) -> tuple[dict[str, int], list[dict[str, str]], str | None]:
-    """node_id -> live allocatable bytes, plus what we had to exclude.
+    """node_id -> live allocatable bytes FOR ONE RANK, plus what we excluded.
+
+    One rank, because that is what the fit gate compares it with: on a node
+    with several GPUs a rank lives on one card, and the node's sum approved
+    loads no card could hold. ``rank_allocatable_or_none`` answers that, for
+    the selected cards (*gpu_ids*) when there is a selection; a registry
+    without it is asked the node question, which is the same answer on every
+    one-GPU node.
 
     Duck-typed on the registry, exactly as this gateway already duck-types
     resolve_full, supported_by, candidates, handle_join and admit. A registry
@@ -74,7 +83,11 @@ def allocatable_map(
     one entry per node dropped from the budget and why, so a refusal can name
     the exclusion instead of silently refusing everything.
     """
-    available = getattr(registry, "allocatable_or_none", None)
+    rank = getattr(registry, "rank_allocatable_or_none", None)
+    available = (
+        (lambda node_id: rank(node_id, gpu_ids)) if callable(rank)
+        else getattr(registry, "allocatable_or_none", None)
+    )
     if not callable(available):
         available = getattr(registry, "available_memory", None)
     if not callable(available):

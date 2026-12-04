@@ -274,6 +274,9 @@ def encode(d: Deployment) -> dict[str, Any]:
 def decode(raw: dict[str, Any]) -> Deployment:
     plan_raw = dict(raw["plan"])
     plan_raw.pop("world_size", None)
+    if plan_raw.get("gpu_ids") is not None:
+        # JSON has no tuples; the plan's selection is one.
+        plan_raw["gpu_ids"] = tuple(int(i) for i in plan_raw["gpu_ids"])
     fit_raw = dict(raw["fit"])
     fit_raw.pop("ok", None)
     breakdown_raw = dict(fit_raw.pop("breakdown"))

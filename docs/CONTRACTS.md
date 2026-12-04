@@ -204,6 +204,19 @@ Every value that crosses the wire as a string.
 | `speculative_reason` | `str` | yes |
 | `predicted_decode_tps_empty` | `float | None` | yes |
 
+### `GpuDevice`
+
+`backend.contracts.hardware`
+
+| Field | Type | Optional |
+|---|---|---|
+| `index` | `int` | no |
+| `uuid` | `str` | no |
+| `name` | `str` | no |
+| `total_memory` | `int` | no |
+| `addressable_memory` | `int` | no |
+| `memory_bandwidth_gbps` | `float` | no |
+
 ### `GpuProcess`
 
 `backend.contracts.hardware`
@@ -354,6 +367,7 @@ Every value that crosses the wire as a string.
 | `compute_capability` | `str` | no |
 | `driver_version` | `str` | no |
 | `arch` | `str` | yes |
+| `gpus` | `tuple[GpuDevice, ...]` | yes |
 
 ### `NodeState`
 
@@ -405,6 +419,7 @@ Every value that crosses the wire as a string.
 | `reason` | `str` | no |
 | `measured_link_gbps` | `float` | no |
 | `rejected` | `list[str]` | no |
+| `gpu_ids` | `tuple[int, ...] | None` | yes |
 
 ### `Principal`
 

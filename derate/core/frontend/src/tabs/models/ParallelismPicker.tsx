@@ -76,6 +76,9 @@ export function ParallelismPicker({ s, active }: { s: ModelSession; active: bool
             onChange={() => {
               s.setDegrees(null)
               s.setNodeIds(null)
+              // A card choice only means something on machines the operator
+              // named; left in the URL it would come back on the next tick.
+              s.setGpuIds(null)
             }}
           />
           <span className="label">Planner pick</span>

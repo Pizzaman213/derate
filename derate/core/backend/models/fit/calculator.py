@@ -502,9 +502,14 @@ def min_nodes_required(
     Exported for the planner.
     """
     if usable is None:
-        usable = node_profile.usable_memory(guardrail)
-    for n in range(1, MAX_SEARCH_NODES + 1):
-        for plan in _candidate_shards(n, shape):
+        usable = node_profile.rank_memory(guardrail)
+    # ``usable`` is ONE rank's budget -- one card -- so the search counts ranks
+    # and the answer is the machines those ranks need. Counting each machine as
+    # one rank told a two-card box it could not hold what its two cards hold
+    # together, and kept single-machine plans out of a four-card estate.
+    per_node = ranks_per_node(node_profile)
+    for ranks in range(1, MAX_SEARCH_NODES * per_node + 1):
+        for plan in _candidate_shards(ranks, shape):
             breakdown, _ = memory_breakdown(
                 shape, plan, context, max_seqs, kv_dtype,
                 chunk_tokens=chunk_tokens or ACTIVATION_CHUNK_TOKENS,
@@ -512,8 +517,16 @@ def min_nodes_required(
                 extra_replicated_bytes=extra_replicated_bytes,
             )
             if breakdown.total <= usable:
-                return n
+                return -(-ranks // per_node)
     return -1
+
+
+def ranks_per_node(profile: NodeProfile) -> int:
+    """How many ranks one machine of this kind carries: one per card on a
+    multi-GPU discrete box, one for a single pool (GB10, one card, CPU)."""
+    if profile.device_class is DeviceClass.DISCRETE and profile.gpu_count > 1:
+        return len(profile.gpus) or profile.gpu_count
+    return 1
 
 
 # --------------------------------------------------------------------------
@@ -797,10 +810,11 @@ class FitCalculator:
                 f"nodes are not identical; budgeting against the smallest, "
                 f"{node.node_id} at {_gib(node.addressable_memory)} addressable"
             )
-        if any(n.gpu_count > 1 for n in used):
+        if any(n.gpu_count > 1 and not n.gpus for n in used):
             warnings.append(
-                "a node reports more than one GPU; the budget is per rank and "
-                "assumes one rank per GPU with the full addressable pool each"
+                "a node reports more than one GPU but not each card's own "
+                "memory (its agent predates per-GPU reports); each rank is "
+                "budgeted against an equal share of the node's figure"
             )
 
         breakdown, budget_warnings = memory_breakdown(
@@ -1166,12 +1180,12 @@ class FitCalculator:
         """
         notes: list[str] = []
         if not allocatable:
-            node = min(used, key=lambda n: n.usable_memory(self.guardrail))
-            return node, node.usable_memory(self.guardrail), "static", notes
+            node = min(used, key=lambda n: n.rank_memory(self.guardrail))
+            return node, node.rank_memory(self.guardrail), "static", notes
 
         budgets: dict[str, int] = {}
         for n in used:
-            ceiling = n.usable_memory(self.guardrail)
+            ceiling = n.rank_memory(self.guardrail)
             live = allocatable.get(n.node_id)
             if live is None:
                 # Never read an unpolled node as having no capacity.
@@ -1190,7 +1204,7 @@ class FitCalculator:
             # a live one however many other nodes we did read.
             return node, usable, "static", notes
 
-        ceiling = node.usable_memory(self.guardrail)
+        ceiling = node.rank_memory(self.guardrail)
         if usable < ceiling:
             notes.append(
                 f"{node.node_id} can allocate {_gib(usable)} right now, "
@@ -1642,7 +1656,7 @@ class FitCalculator:
         elif live:
             where = (
                 f"on {node.node_id}; its {self.guardrail:.0%} static ceiling is "
-                f"{_gib(node.usable_memory(self.guardrail))}"
+                f"{_gib(node.rank_memory(self.guardrail))}"
             )
         elif node.addressable_memory <= 0:
             # No GPU was found on this machine, so there is no ceiling for a
@@ -1661,6 +1675,13 @@ class FitCalculator:
                 f"{node.node_id} serves from host memory and has no GPU"
                 if node.device_class is DeviceClass.CPU
                 else f"{node.node_id} has no GPU memory at all"
+            )
+        elif node.gpu_count > 1:
+            # One rank is one card, so the ceiling quoted is one card's.
+            where = (
+                f"{self.guardrail:.0%} of {_gib(node.rank_memory(1.0))} "
+                f"addressable on one {node.gpu_name or 'GPU'} of "
+                f"{node.gpu_count} on {node.node_id}"
             )
         else:
             where = (

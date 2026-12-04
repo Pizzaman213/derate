@@ -184,6 +184,11 @@ class TelemetrySample:
     major_faults_per_s: float | None = None
     memory_pressure_pct: float | None = None  # /proc/pressure/memory, full avg10
     oom_floor_bytes: int | None = None  # where the OOM killer fires (oomfloor.py); None: unreported
+    #: Each GPU's own memory.used, in nvidia-smi row order (= index order), on
+    #: a discrete node. Empty on GB10 (one pool), on a node with no GPU, when
+    #: any card would not say, and from an agent older than the field: a rank
+    #: lives on ONE card, and a sum cannot say which card is full.
+    memory_used_per_gpu: tuple[int, ...] = ()
 
     @property
     def throttled(self) -> bool | None:
@@ -841,8 +846,14 @@ async def read_telemetry(
     throttle_bits: int | None = None
     worst_clock: tuple[float, int, int] | None = None
 
+    per_gpu: list[int] | None = []
     for row in rows:
         cells = (row + [""] * TELEMETRY_CELLS)[:TELEMETRY_CELLS]
+        row_used = _num(cells[0])
+        if per_gpu is not None:
+            # All or nothing: one card that would not say leaves no way to
+            # tell which position the remaining numbers belong to.
+            per_gpu = None if row_used is None else per_gpu + [int(row_used) * 1024**2]
         for cell, sink in zip(cells[:5], (used_mib, total_mib, power, temps, utils)):
             value = _num(cell)
             if value is not None:
@@ -904,6 +915,7 @@ async def read_telemetry(
         clock_throttle_bits=throttle_bits,
         sm_clock_mhz=worst_clock[1] if worst_clock else None,
         sm_clock_max_mhz=worst_clock[2] if worst_clock else None,
+        memory_used_per_gpu=() if is_unified or not per_gpu else tuple(per_gpu),
         **paging,
     )
 
@@ -974,6 +986,65 @@ def allocatable_bytes(
     reserve = host_reserve_for(host_reserve, sample.oom_floor_bytes)
     host_headroom = max(0, sample.host_memory_available - reserve)
     return min(gpu_headroom, host_headroom)
+
+
+def gpu_allocatable_bytes(
+    profile: NodeProfile,
+    sample: TelemetrySample | None,
+    guardrail: float = DEFAULT_GUARDRAIL,
+) -> dict[int, int] | None:
+    """Each GPU's own headroom on a discrete node, by index, or None.
+
+    The same rule as :func:`allocatable_bytes`' discrete branch -- the card's
+    ceiling under the guardrail less what is in use on it -- asked of each
+    card instead of their sum. None when the node did not describe its cards
+    (an older agent) or the sample has no per-card figures; the caller then
+    has no per-card reading, which is not the same as every card being free.
+    A GPU with no sample yet answers with its ceiling, as the node does.
+    """
+    if profile.device_class is not DeviceClass.DISCRETE or not profile.gpus:
+        return None
+    if sample is None:
+        return {g.index: int(g.addressable_memory * guardrail) for g in profile.gpus}
+    used = sample.memory_used_per_gpu
+    if not used or max(g.index for g in profile.gpus) >= len(used):
+        return None
+    return {
+        g.index: max(0, int(g.addressable_memory * guardrail) - used[g.index])
+        for g in profile.gpus
+    }
+
+
+def rank_allocatable_bytes_or_none(
+    profile: NodeProfile,
+    sample: TelemetrySample | None,
+    guardrail: float = DEFAULT_GUARDRAIL,
+    host_reserve: int = HOST_MEMORY_RESERVE,
+    gpu_ids: "tuple[int, ...] | None" = None,
+) -> int | None:
+    """What ONE rank on this node could get right now, or None if unread.
+
+    On a node with one GPU (and on GB10 and on a CPU node, where there is one
+    pool) that is :func:`allocatable_bytes_or_none`. On a discrete node with
+    several, a rank lives on one card, so the answer is the fullest selected
+    card's headroom -- never the node's sum, which approved loads no single
+    card could hold. With no per-card figures (an older agent, or a card that
+    answered N/A) the node's own live headroom still bounds every card -- no
+    card has more free than the whole machine -- so the answer is that, capped
+    at one card's ceiling. Never None for want of the per-card list: None would
+    send the gate to the static ceiling, which on a box with busy cards approves
+    what the node's live reading would have refused.
+    """
+    if sample is None:
+        return None
+    node = allocatable_bytes(profile, sample, guardrail, host_reserve)
+    if profile.device_class is not DeviceClass.DISCRETE or profile.gpu_count <= 1:
+        return node
+    each = gpu_allocatable_bytes(profile, sample, guardrail)
+    if each is None:
+        return min(node, profile.rank_memory(guardrail))
+    chosen = [v for i, v in each.items() if gpu_ids is None or i in gpu_ids]
+    return min(chosen) if chosen else None
 
 
 def allocatable_bytes_or_none(
