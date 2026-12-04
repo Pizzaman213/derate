@@ -10,7 +10,12 @@ from __future__ import annotations
 import pytest
 
 from backend.cluster.registry import oomfloor
-from backend.cluster.registry.config import HOST_MEMORY_RESERVE, MIN_HEADROOM, host_reserve_for
+from backend.cluster.registry.config import (
+    HOST_MEMORY_RESERVE,
+    MIN_HEADROOM,
+    host_reserve_bytes,
+    host_reserve_for,
+)
 from backend.cluster.registry.oomfloor import floor_from_argv, read_oom_floor
 
 GIB = 2**30
@@ -74,7 +79,7 @@ def test_the_reserve_is_the_larger_of_the_constant_and_the_floor_plus_headroom()
     assert host_reserve_for(HOST_MEMORY_RESERVE, None) == HOST_MEMORY_RESERVE
 
 
-def test_a_sparks_live_budget_keeps_back_its_own_kill_line_and_an_old_agent_keeps_the_old_one():
+def test_a_sparks_live_budget_keeps_back_its_own_kill_line_and_an_old_agent_keeps_the_share():
     from backend.cluster.registry import probe_local
     from backend.cluster.registry.telemetry import TelemetrySample, allocatable_bytes
     from tests.unit.test_registry import GB10_ROWS
@@ -90,7 +95,7 @@ def test_a_sparks_live_budget_keeps_back_its_own_kill_line_and_an_old_agent_keep
 
     floor = floor_from_argv(["earlyoom", "-m", "5,3"], SPARK_26AF)[0]
     assert allocatable_bytes(profile, sample(floor)) == 60 * GIB - floor - MIN_HEADROOM
-    assert allocatable_bytes(profile, sample(None)) == 60 * GIB - HOST_MEMORY_RESERVE
+    assert allocatable_bytes(profile, sample(None)) == 60 * GIB - host_reserve_bytes(SPARK_26AF)
     # The agent's live payload carries it; the history sample shape does not.
     from backend.cluster.registry.serde import telemetry_to_dict
 

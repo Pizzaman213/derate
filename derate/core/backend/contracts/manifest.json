@@ -3176,6 +3176,11 @@
       "owner": "derate/core/frontend/vite.config.ts",
       "note": "dev server only: which coordinator `npm run dev` proxies to"
     },
+    "DERATE_GPU_RESERVE_PCT": {
+      "default": null,
+      "owner": "derate/core/backend/cluster/registry/config.py",
+      "note": "percent of each discrete card kept back from the planner; read by the node agent's probe; unset: 1"
+    },
     "DERATE_HF_CACHE": {
       "default": null,
       "owner": "derate/core/backend/cluster/registry/modelcache.py",
@@ -3199,7 +3204,12 @@
     "DERATE_HOST_RESERVE_MIB": {
       "default": null,
       "owner": "derate/core/backend/cluster/registry/config.py",
-      "note": "how much unified memory to leave the OS on a GB10"
+      "note": "absolute override, in MiB, of the unified memory left to the OS on a GB10; unset: DERATE_HOST_RESERVE_PCT of the pool"
+    },
+    "DERATE_HOST_RESERVE_PCT": {
+      "default": null,
+      "owner": "derate/core/backend/cluster/registry/config.py",
+      "note": "percent of a GB10's pool left to the OS; unset: 1"
     },
     "DERATE_IMAGE": {
       "default": "ghcr.io/pizzaman213/derate/node:latest",

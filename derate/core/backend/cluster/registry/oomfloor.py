@@ -1,7 +1,8 @@
 """Where THIS machine's OOM killer fires, read off the machine.
 
-``HOST_MEMORY_RESERVE`` is one number for every node, and the line a launch
-must stay above is not: spark-26af runs ``earlyoom -m 5,3`` (6.03 GiB of its
+The GB10 reserve (``config.host_reserve_bytes``, a share of the pool) knows
+nothing about this node's killer, and the line a launch must stay above is
+per node: spark-26af runs ``earlyoom -m 5,3`` (6.03 GiB of its
 pool) and spark-4d38 ``earlyoom -m 2`` (2.43 GiB). Against the first, an 8 GiB
 reserve left under 2 GiB between "the gate says it fits" and SIGTERM, and two
 launches planned to 0.1-0.3 GiB of headroom died there.
@@ -20,7 +21,7 @@ model that has stopped serving. Without earlyoom the kernel's own OOM killer
 fires at about ``vm.min_free_kbytes``.
 
 Never raises. A machine where nothing can be read reports None, and the
-reserve falls back to the configured constant.
+reserve falls back to the configured share of the pool.
 """
 
 from __future__ import annotations

@@ -50,8 +50,10 @@ from backend.cluster.registry.bootstrap import (
     resolve_role,
 )
 from backend.cluster.registry.config import (
+    DISCRETE_MEMORY_RESERVE_SHARE,
     HEARTBEAT_INTERVAL_S,
     HOST_MEMORY_RESERVE,
+    HOST_MEMORY_RESERVE_SHARE,
     HEARTBEAT_MISSES_UNHEALTHY,
     HEARTBEAT_TIMEOUT_S,
     REANNOUNCE_MAX_RETRY_S,
@@ -60,6 +62,7 @@ from backend.cluster.registry.config import (
     ROLE_WORKER,
     TELEMETRY_RING_SAMPLES,
     cpu_host_reserve,
+    host_reserve_bytes,
 )
 from backend.cluster.registry.discovery import Advertiser, DiscoveredPeer
 from backend.cluster.registry.identity import (
@@ -274,11 +277,12 @@ def test_usable_memory_guardrail():
     assert profile.usable_memory(0.90) / 1024**3 == pytest.approx(107.7, abs=0.1)
 
 
-def test_discrete_card_reserves_one_gib():
+def test_discrete_card_reserves_one_percent():
     profile = probe_local(node_id="ws", address="10.0.0.50", rows=RTX3090_ROWS, peak_bandwidth=lambda _i=0: 936.0)
     assert profile.device_class is DeviceClass.DISCRETE
     assert profile.total_memory == 24 * 1024**3
-    assert profile.addressable_memory == 23 * 1024**3
+    assert DISCRETE_MEMORY_RESERVE_SHARE == 0.01
+    assert profile.addressable_memory == 24 * 1024**3 - int(24 * 1024**3 * 0.01)
     assert profile.memory_bandwidth_gbps == 936.0
 
 
@@ -286,7 +290,7 @@ def test_multi_gpu_discrete_sums_memory():
     profile = probe_local(address="10.0.0.50", rows=RTX3090_ROWS * 2, peak_bandwidth=lambda _i=0: 936.0)
     assert profile.gpu_count == 2
     assert profile.total_memory == 48 * 1024**3
-    assert profile.addressable_memory == 46 * 1024**3
+    assert profile.addressable_memory == 2 * (24 * 1024**3 - int(24 * 1024**3 * 0.01))
     # Bandwidth stays per-GPU; the strength score multiplies by gpu_count.
     assert profile.memory_bandwidth_gbps == 936.0
 
@@ -2164,6 +2168,48 @@ def test_host_reserve_is_configurable():
 def test_config_reads_the_host_reserve_from_the_environment():
     config = RegistryConfig.from_env({"DERATE_HOST_RESERVE_MIB": "4096"})
     assert config.host_memory_reserve == 4 * GIB
+    # Unset (or garbage) means "a share of the pool", not a flat number.
+    assert RegistryConfig.from_env({}).host_memory_reserve is None
+    assert RegistryConfig.from_env({"DERATE_HOST_RESERVE_MIB": "lots"}).host_memory_reserve is None
+
+
+def test_the_gb10_reserve_is_one_percent_of_the_pool():
+    """The reserve scales with the pool: 1% of MemTotal, not a flat 8 GiB,
+    so a small unified box is not reserved into refusing everything."""
+    assert HOST_MEMORY_RESERVE_SHARE == 0.01
+    profile = probe_local(address="10.0.0.11", rows=GB10_ROWS)
+    sample = TelemetrySample(
+        ts=1.0, memory_used=30 * GIB, memory_total=121 * GIB,
+        power_watts=0.0, temperature_c=0.0, utilization_pct=0.0,
+        host_memory_total=121 * GIB, host_memory_available=60 * GIB,
+    )
+    assert allocatable_bytes(profile, sample) == 60 * GIB - int(121 * GIB * 0.01)
+    # An operator's absolute override still beats the share.
+    assert allocatable_bytes(profile, sample, host_reserve=8 * GIB) == 52 * GIB
+
+
+def test_an_unknown_pool_size_keeps_the_flat_fallback():
+    """No MemTotal means nothing to take a share of; the conservative flat
+    figure stands rather than a reserve of zero."""
+    assert host_reserve_bytes(0) == HOST_MEMORY_RESERVE == 8 * GIB
+    assert host_reserve_bytes(128 * GIB) == int(128 * GIB * 0.01)
+    assert host_reserve_bytes(128 * GIB, override=0) == 0
+    assert host_reserve_bytes(0, override=2 * GIB) == 2 * GIB
+
+
+def test_a_reserve_percentage_is_read_from_the_environment(monkeypatch):
+    from backend.cluster.registry.config import _share_from_env
+
+    monkeypatch.setenv("DERATE_HOST_RESERVE_PCT", "2.5")
+    assert _share_from_env("DERATE_HOST_RESERVE_PCT", 0.01) == pytest.approx(0.025)
+    monkeypatch.setenv("DERATE_HOST_RESERVE_PCT", "3%")
+    assert _share_from_env("DERATE_HOST_RESERVE_PCT", 0.01) == pytest.approx(0.03)
+    # A typo must not turn the margin off or spend the whole device.
+    for bad in ("lots", "-1", "100", "250"):
+        monkeypatch.setenv("DERATE_HOST_RESERVE_PCT", bad)
+        assert _share_from_env("DERATE_HOST_RESERVE_PCT", 0.01) == 0.01
+    monkeypatch.delenv("DERATE_HOST_RESERVE_PCT")
+    assert _share_from_env("DERATE_HOST_RESERVE_PCT", 0.01) == 0.01
 
 
 def test_registry_reports_live_allocatable_memory(tmp_path):

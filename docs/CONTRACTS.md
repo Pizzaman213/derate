@@ -955,11 +955,13 @@ default. A blank default means absence is itself the answer.
 | `DERATE_ENTRYPOINT` |  | `docker/entrypoint.sh` |
 | `DERATE_GALLERY_ONLY` |  | `.omp/tests/ui/layout.check.mjs` — comma-separated component names; run.mjs sets it to scope the gallery layout matrix to the components a ui:check path names |
 | `DERATE_GATEWAY` |  | `derate/core/frontend/vite.config.ts` — dev server only: which coordinator `npm run dev` proxies to |
+| `DERATE_GPU_RESERVE_PCT` |  | `derate/core/backend/cluster/registry/config.py` — percent of each discrete card kept back from the planner; read by the node agent's probe; unset: 1 |
 | `DERATE_HF_CACHE` |  | `derate/core/backend/cluster/registry/modelcache.py` |
 | `DERATE_HF_TIMEOUT` | `8.0` | `derate/core/backend/models/resolver/hf.py` |
 | `DERATE_HF_TOKEN` |  | `derate/core/backend/models/resolver/hf.py` — gated repositories |
 | `DERATE_HOST` | `0.0.0.0` | `derate/core/backend/serving/gateway/main.py` |
-| `DERATE_HOST_RESERVE_MIB` |  | `derate/core/backend/cluster/registry/config.py` — how much unified memory to leave the OS on a GB10 |
+| `DERATE_HOST_RESERVE_MIB` |  | `derate/core/backend/cluster/registry/config.py` — absolute override, in MiB, of the unified memory left to the OS on a GB10; unset: DERATE_HOST_RESERVE_PCT of the pool |
+| `DERATE_HOST_RESERVE_PCT` |  | `derate/core/backend/cluster/registry/config.py` — percent of a GB10's pool left to the OS; unset: 1 |
 | `DERATE_IMAGE` | `ghcr.io/pizzaman213/derate/node:latest` | `install.sh` — the image this node was installed from; install.sh passes it into the container and Settings -> Update (derate/core/backend/core/update.py) derives the main/dev channel from it |
 | `DERATE_IMAGE_DIGEST` |  | `derate/core/backend/serving/gateway/enroll_api.py` — the sha256 digest this node's image was installed by; install.sh --digest sets it, and the join command then pins it |
 | `DERATE_INSTALL_SH` |  | `derate/core/backend/serving/gateway/enroll_api.py` — override the installer script the coordinator serves |

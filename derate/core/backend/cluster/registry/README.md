@@ -98,8 +98,10 @@ that part, and it is the only way to separate models from the operating system:
 the 107 GiB that `usable_memory(0.90)` implies".
 
 `allocatable_bytes` takes the smaller of the GPU's addressable headroom and what
-the kernel says can be handed out without swapping, less `HOST_MEMORY_RESERVE`
-(8 GiB). `allocatable_bytes_or_none` exists because the first answers an unsampled
+the kernel says can be handed out without swapping, less the reserve
+(`config.host_reserve_bytes`: 1% of MemTotal by default, `DERATE_HOST_RESERVE_PCT`,
+or an absolute `DERATE_HOST_RESERVE_MIB`; raised to the node's OOM-kill line plus
+`MIN_HEADROOM` when that is larger). `allocatable_bytes_or_none` exists because the first answers an unsampled
 node with its static ceiling, which is right for a display and wrong for a gate:
 the caller cannot tell a measurement from a nameplate, and the fit gate goes on to
 narrate it as "allocatable right now". `None` lets the live path drop the node so
@@ -565,9 +567,14 @@ Every timing constant is read through `_const(name, default)`, so
 a fallback. Health is 5 s cadence, 2 s timeout, 3 misses — worst case an
 unreachable node is unhealthy at ~12 s, inside the 15 s acceptance.
 `REANNOUNCE_UNPOLLED_S` is one interval wider, so a node merely being marked down
-does not start announcing itself in the same breath. `HOST_MEMORY_RESERVE` is
-8 GiB — about 6% of a Spark's pool — because a model that fills a unified pool does
-not fail to allocate, it pushes the OS into swap and takes inference down with it.
+does not start announcing itself in the same breath. The GB10 reserve is
+a SHARE of the pool (`HOST_MEMORY_RESERVE_SHARE`, 1%) rather than the flat 8 GiB it
+used to be, because a model that fills a unified pool does not fail to allocate, it
+pushes the OS into swap -- and a flat figure sized for a 128 GB Spark is the whole of
+a small unified box. A discrete card keeps `DISCRETE_MEMORY_RESERVE_SHARE` (1%,
+`DERATE_GPU_RESERVE_PCT`) of its VRAM back from the planner for the same reason.
+`HOST_MEMORY_RESERVE` (8 GiB) survives only as the fallback for a sample that
+reports no pool size.
 
 ## `identity.py`
 
