@@ -26,7 +26,7 @@ from backend.contracts import (
     GB10_TOTAL_MEMORY,
 )
 
-from .config import DISCRETE_MEMORY_RESERVE
+from .config import discrete_reserve_bytes
 
 log = logging.getLogger(__name__)
 
@@ -406,7 +406,7 @@ def _device(row: list[str], position: int, peak_bandwidth) -> GpuDevice:
         uuid=cells[5].strip(),
         name=cells[0].strip(),
         total_memory=total,
-        addressable_memory=max(0, total - DISCRETE_MEMORY_RESERVE) if total else 0,
+        addressable_memory=max(0, total - discrete_reserve_bytes(total)) if total else 0,
         memory_bandwidth_gbps=peak_bandwidth(index) or 0.0,
     )
 

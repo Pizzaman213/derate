@@ -72,19 +72,75 @@ TELEMETRY_INTERVAL_S = _const("TELEMETRY_INTERVAL_S", 1.0)
 PROBE_MISSES_DEGRADED = _const("PROBE_MISSES_DEGRADED", 3)
 TELEMETRY_RING_SAMPLES = _const("TELEMETRY_RING_SAMPLES", 300)
 
-# Display and driver context on a discrete card. Not charged on GB10, where the
-# addressable constant already accounts for what the GPU can actually reach.
-DISCRETE_MEMORY_RESERVE = _const("DISCRETE_MEMORY_RESERVE", 1 * 1024**3)
+def _share_from_env(key: str, default: float) -> float:
+    """A percentage from the environment (``"1"`` or ``"2.5"``) as a fraction.
 
-# Unified memory: the floor we refuse to spend on a GB10.
+    Out of range or unparseable keeps the default: a reserve is a safety
+    margin, and a typo must not silently turn it off or eat the whole device.
+    """
+    raw = (os.environ.get(key) or "").strip().rstrip("%")
+    if not raw:
+        return default
+    try:
+        pct = float(raw)
+    except ValueError:
+        return default
+    if not 0 <= pct < 100:
+        return default
+    return pct / 100.0
+
+
+# Display and driver context on a discrete card, as a SHARE of the card. Not
+# charged on GB10, where the addressable constant already accounts for what the
+# GPU can actually reach.
+#
+# It was a flat 1 GiB, which is ~4% of a 24 GB card and 12% of an 8 GB one --
+# the smaller the card, the more of it the reserve took. A share scales with the
+# card. The 90% guardrail and the per-model FRAMEWORK_OVERHEAD still apply on
+# top of this, so a small share does not mean a card filled to the brim.
+# DERATE_GPU_RESERVE_PCT is read by the node agent, which is where the probe runs.
+DISCRETE_MEMORY_RESERVE_SHARE = _share_from_env(
+    "DERATE_GPU_RESERVE_PCT", _const("DISCRETE_MEMORY_RESERVE_SHARE", 0.01)
+)
+
+
+def discrete_reserve_bytes(total: int) -> int:
+    """What a discrete card of ``total`` bytes keeps back from the planner."""
+    return int(max(0, total) * float(DISCRETE_MEMORY_RESERVE_SHARE))
+
+
+# Unified memory: the floor we refuse to spend on a GB10, as a SHARE of the pool.
 #
 # On a Spark the GPU allocates out of the same pool as the operating system, so
 # a model that fills the pool does not fail to allocate, it pushes the OS into
 # swap and takes the inference process down with it. MemAvailable is the
 # kernel's own estimate of what can be handed out without swapping; this is the
 # margin we keep on top of it, for the page cache and whatever else starts
-# between the fit check and the load. 8 GiB is ~6% of the pool.
+# between the fit check and the load.
+#
+# It was a flat 8 GiB -- ~6% of a Spark and the whole of a small unified box.
+# It is now a share of MemTotal (1% by default, DERATE_HOST_RESERVE_PCT), and
+# it is NOT the only margin: `host_reserve_for` below still raises it to this
+# node's own OOM-kill line plus MIN_HEADROOM whenever that is larger, which on
+# a Spark running earlyoom it is.
+HOST_MEMORY_RESERVE_SHARE = _share_from_env(
+    "DERATE_HOST_RESERVE_PCT", _const("HOST_MEMORY_RESERVE_SHARE", 0.01)
+)
+# The fallback for a sample that does not say how big the pool is (an older
+# agent, an unreadable /proc/meminfo): with no total there is nothing to take a
+# share of, and an unknown pool keeps the old, conservative flat figure.
 HOST_MEMORY_RESERVE = _const("HOST_MEMORY_RESERVE", 8 * 1024**3)
+
+
+def host_reserve_bytes(host_total: int, override: int | None = None) -> int:
+    """The GB10 reserve before the OOM-line rule: an operator's absolute
+    override (DERATE_HOST_RESERVE_MIB) when set, else a share of the pool, else
+    the flat fallback when the pool size is unknown."""
+    if override is not None:
+        return int(override)
+    if host_total and host_total > 0:
+        return int(host_total * float(HOST_MEMORY_RESERVE_SHARE))
+    return int(HOST_MEMORY_RESERVE)
 
 # The margin a launch keeps above THIS node's OOM-kill line
 # (`oomfloor.py`), when that line is high enough that the reserve above would
@@ -190,7 +246,9 @@ class RegistryConfig:
     node_id: str | None = None
     cluster_id: str | None = None
     allow_bridge: bool = False
-    host_memory_reserve: int = HOST_MEMORY_RESERVE
+    # An absolute GB10 reserve in bytes, or None for the share of the pool
+    # (HOST_MEMORY_RESERVE_SHARE). Set only by DERATE_HOST_RESERVE_MIB.
+    host_memory_reserve: int | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "RegistryConfig":
@@ -213,8 +271,16 @@ class RegistryConfig:
             cluster_id=env.get("DERATE_CLUSTER_ID") or None,
             allow_bridge=(env.get("DERATE_ALLOW_BRIDGE") or "").lower()
             in ("1", "true", "yes"),
-            host_memory_reserve=_int(
-                env, "DERATE_HOST_RESERVE_MIB", HOST_MEMORY_RESERVE // 1024**2
-            )
-            * 1024**2,
+            host_memory_reserve=_mib_or_none(env, "DERATE_HOST_RESERVE_MIB"),
         )
+
+
+def _mib_or_none(env: Mapping[str, str], key: str) -> int | None:
+    """``key`` in MiB as bytes, or None when unset or not a whole number."""
+    raw = (env.get(key) or "").strip()
+    if not raw:
+        return None
+    try:
+        return max(0, int(raw)) * 1024**2
+    except ValueError:
+        return None

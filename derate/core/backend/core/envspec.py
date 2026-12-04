@@ -77,7 +77,11 @@ _DECLARED = (
     _v("DERATE_ALLOW_BRIDGE", None, "derate/core/backend/cluster/registry/config.py",
        "the container refuses bridge networking unless this is set"),
     _v("DERATE_HOST_RESERVE_MIB", None, "derate/core/backend/cluster/registry/config.py",
-       "how much unified memory to leave the OS on a GB10"),
+       "absolute override, in MiB, of the unified memory left to the OS on a GB10; unset: DERATE_HOST_RESERVE_PCT of the pool"),
+    _v("DERATE_HOST_RESERVE_PCT", None, "derate/core/backend/cluster/registry/config.py",
+       "percent of a GB10's pool left to the OS; unset: 1"),
+    _v("DERATE_GPU_RESERVE_PCT", None, "derate/core/backend/cluster/registry/config.py",
+       "percent of each discrete card kept back from the planner; read by the node agent's probe; unset: 1"),
 
     # -- where state lives ---------------------------------------------------
     _v("DERATE_DATA_DIR", None, "derate/core/backend/core/paths.py",

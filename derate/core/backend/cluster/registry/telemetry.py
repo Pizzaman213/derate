@@ -41,7 +41,7 @@ from backend.contracts import (
 )
 
 from . import hostfacts
-from .config import HOST_MEMORY_RESERVE, TELEMETRY_RING_SAMPLES, cpu_host_reserve, host_reserve_for
+from .config import TELEMETRY_RING_SAMPLES, cpu_host_reserve, host_reserve_bytes, host_reserve_for
 from .oomfloor import floor_bytes
 from .probe import _NOT_A_NUMBER, _num
 
@@ -518,7 +518,7 @@ def read_paging(now: float | None = None) -> PagingRates | None:
     ``swap_used`` is a level, and a level cannot tell a settled pool of cold
     pages from a machine actively tearing itself apart -- measured on the box
     this was written for, 4.5 GiB of swap in use at 0 pages/s out. The reserve
-    in ``HOST_MEMORY_RESERVE`` exists to prevent the second case and nothing
+    in ``config.host_reserve_bytes`` exists to prevent the second case and nothing
     measured whether it worked.
 
     Differenced here, on the machine that owns the counter, for the same reason
@@ -924,7 +924,7 @@ def allocatable_bytes(
     profile: NodeProfile,
     sample: TelemetrySample | None,
     guardrail: float = DEFAULT_GUARDRAIL,
-    host_reserve: int = HOST_MEMORY_RESERVE,
+    host_reserve: int | None = None,
 ) -> int:
     """How much memory a new model could actually get on this node, right now.
 
@@ -951,8 +951,8 @@ def allocatable_bytes(
 
     The ``llamacpp`` runtime can, and it spends host RAM. So a CPU node's
     budget is MemAvailable less a reserve -- the same shape as the GB10 line
-    below, with a reserve sized for the hardware (``config.cpu_host_reserve``;
-    8 GiB is ~6% of a Spark's pool and the whole of a small Pi's).
+    below, with a reserve sized for the hardware (``config.cpu_host_reserve``,
+    a floor and a share, where the GB10 reserve is a share of the pool).
 
     Note what this does NOT do: it never reads a static ceiling. A GPU node
     with no sample falls back to its nameplate, because a nameplate is a real
@@ -982,8 +982,12 @@ def allocatable_bytes(
 
     # MemAvailable already accounts for what the GPU is holding, so this is not
     # double counting: it is the same headroom seen from the pool's side, less
-    # this node's own reserve (config.host_reserve_for: its OOM line + headroom).
-    reserve = host_reserve_for(host_reserve, sample.oom_floor_bytes)
+    # this node's own reserve: a share of the pool, or the operator's absolute
+    # override (``host_reserve``), raised to its OOM line + headroom when that
+    # is larger (config.host_reserve_bytes, config.host_reserve_for).
+    reserve = host_reserve_for(
+        host_reserve_bytes(sample.host_memory_total, host_reserve), sample.oom_floor_bytes
+    )
     host_headroom = max(0, sample.host_memory_available - reserve)
     return min(gpu_headroom, host_headroom)
 
@@ -1019,7 +1023,7 @@ def rank_allocatable_bytes_or_none(
     profile: NodeProfile,
     sample: TelemetrySample | None,
     guardrail: float = DEFAULT_GUARDRAIL,
-    host_reserve: int = HOST_MEMORY_RESERVE,
+    host_reserve: int | None = None,
     gpu_ids: "tuple[int, ...] | None" = None,
 ) -> int | None:
     """What ONE rank on this node could get right now, or None if unread.
@@ -1051,7 +1055,7 @@ def allocatable_bytes_or_none(
     profile: NodeProfile,
     sample: TelemetrySample | None,
     guardrail: float = DEFAULT_GUARDRAIL,
-    host_reserve: int = HOST_MEMORY_RESERVE,
+    host_reserve: int | None = None,
 ) -> int | None:
     """:func:`allocatable_bytes`, with "nobody has measured this" left sayable.
 

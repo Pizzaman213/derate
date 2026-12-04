@@ -35,6 +35,7 @@ from .config import (
     ROLE_COORDINATOR,
     RegistryConfig,
     TELEMETRY_INTERVAL_S,
+    host_reserve_bytes,
     host_reserve_for,
 )
 from .enrollment import (
@@ -1639,7 +1640,9 @@ class Registry:
             # MIN_HEADROOM when that is larger), so a screen subtracting it
             # from host_available lands on the gate's own figure.
             "host_reserve": host_reserve_for(
-                self.config.host_memory_reserve, sample.oom_floor_bytes if sample else None),
+                host_reserve_bytes(
+                    sample.host_memory_total if sample else 0, self.config.host_memory_reserve),
+                sample.oom_floor_bytes if sample else None),
             "oom_floor": sample.oom_floor_bytes if sample else None,
             "swap_used": sample.swap_used if sample else 0,
             "allocatable": self.available_memory(node_id),
