@@ -114,6 +114,8 @@ _MIXED_HW_PARAM = "allow_mixed_hardware"
 #: Request keys that make placement the operator's rather than the planner's.
 _PLACEMENT_PARAM = "node_ids"
 _DEGREES_PARAM = "parallelism"
+#: Which GPUs of each named node a launch may use: {node_id: [index, ...]}.
+_GPU_PARAM = "gpu_ids"
 
 #: Speculative decoding, when the operator turned it on. Absent means one token
 #: per step, which is what every request sent before this key existed meant.
@@ -487,6 +489,134 @@ def _parse_node_ids(payload: dict) -> list[str] | None:
     # Order is preserved deliberately: the first node is the pipeline head that
     # sparkrun SSHes to first, so sorting here would silently move it.
     return list(raw)
+
+
+def _parse_gpu_ids(payload: dict) -> dict[str, tuple[int, ...]] | None:
+    """The GPUs the operator ticked per node, or None when they ticked none.
+
+    Shape only; whether the indexes exist is :func:`_restrict_to_gpus`'s
+    question, because only the node's own profile can answer it.
+    """
+    raw = payload.get(_GPU_PARAM)
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError(
+            f"{_GPU_PARAM} must map a node id to the GPU indexes it may use, "
+            f"e.g. {{\"rtx-box\": [0, 1]}}; omit it to use every GPU"
+        )
+    out: dict[str, tuple[int, ...]] = {}
+    for node_id, indexes in raw.items():
+        if (
+            not isinstance(node_id, str) or not node_id
+            or not isinstance(indexes, list)
+            or not all(isinstance(i, int) and not isinstance(i, bool) and 0 <= i < 64 for i in indexes)
+        ):
+            raise ValueError(f"{_GPU_PARAM} must map a node id to a list of GPU indexes")
+        if not indexes:
+            raise ValueError(
+                f"{_GPU_PARAM} gives {node_id} no GPUs. Tick at least one, or "
+                f"leave the machine out of {_PLACEMENT_PARAM}."
+            )
+        if len(set(indexes)) != len(indexes):
+            raise ValueError(f"{_GPU_PARAM} names a GPU of {node_id} more than once")
+        out[node_id] = tuple(sorted(indexes))
+    return out
+
+
+def _restrict_to_gpus(
+    nodes: list,
+    selection: dict[str, tuple[int, ...]],
+    requested_nodes: list[str] | None,
+    runtime: str,
+) -> tuple[list, tuple[int, ...] | None]:
+    """Each named node narrowed to the GPUs the operator ticked.
+
+    The narrowed profile is the node as the launch will see it -- its count,
+    its memory and its slowest card's bandwidth are the chosen cards' -- so
+    the planner's tensor-parallel degree, the fit gate's per-rank budget and
+    the tok/s figure all describe the cards that will run, with no second
+    code path that could disagree with them.
+
+    Returns the narrowed nodes and the one index set the launch renders, or
+    None when the selection is every GPU everywhere (nothing to render).
+    """
+    from backend.models.deploy.flags import RUNTIMES
+
+    spec = RUNTIMES.get(runtime)
+    if spec is not None and spec.memory_pool == "host":
+        raise ValueError(f"{runtime} serves from host memory, so there are no GPUs to choose")
+    if requested_nodes is None:
+        raise ValueError(
+            f"choosing GPUs needs the machines named too: send {_PLACEMENT_PARAM} "
+            f"with every node {_GPU_PARAM} mentions"
+        )
+    stray = sorted(set(selection) - set(requested_nodes))
+    if stray:
+        raise ValueError(
+            f"{_GPU_PARAM} names {', '.join(stray)}, which {_PLACEMENT_PARAM} "
+            f"does not. Name the machine, or drop its GPUs."
+        )
+    # One --gpus reaches every host, so a machine left out of the map would be
+    # narrowed anyway while the request read as "all of its cards".
+    unnamed = [n for n in requested_nodes if n not in selection]
+    if unnamed:
+        raise ValueError(
+            "sparkrun applies one --gpus setting to every host of a launch, so "
+            f"{_GPU_PARAM} has to name the same GPUs for every machine; it does "
+            f"not name {', '.join(unnamed)}"
+        )
+    sets = set(selection.values())
+    if len(sets) > 1:
+        raise ValueError(
+            "sparkrun applies one --gpus setting to every host of a launch, so "
+            "each node must use the same GPU numbers; the selection gives "
+            + "; ".join(f"{n} {list(i)}" for n, i in sorted(selection.items()))
+        )
+    chosen = next(iter(sets))
+    narrowed = []
+    whole = True
+    by_id = {n.node_id: n for n in nodes}
+    for node_id in requested_nodes:
+        node = by_id.get(node_id)
+        if node is None:
+            continue
+        if not node.gpus:
+            raise ValueError(
+                f"{node_id} did not report its GPUs one by one (its agent "
+                f"predates per-GPU reports), so its cards cannot be chosen. "
+                f"Update that machine, or leave {_GPU_PARAM} out."
+            )
+        have = {g.index for g in node.gpus}
+        missing = [i for i in chosen if i not in have]
+        if missing:
+            raise ValueError(
+                f"{node_id} has no GPU {', '.join(map(str, missing))}; its GPUs "
+                f"are {', '.join(map(str, sorted(have)))}. Every machine in the "
+                f"launch takes the same GPU numbers."
+            )
+        whole = whole and set(chosen) == have
+    for node in nodes:
+        if node.node_id not in set(requested_nodes) or not node.gpus:
+            narrowed.append(node)
+            continue
+        cards = tuple(g for g in node.gpus if g.index in chosen)
+        narrowed.append(
+            dataclasses.replace(
+                node,
+                gpus=cards,
+                # The chosen cards' own name, so a refusal on a mixed box
+                # describes the card that will run. compute_capability is read
+                # once per node and stays the node's: a mixed box whose chosen
+                # card differs there is checked against GPU 0's.
+                gpu_name=cards[0].name or node.gpu_name,
+                gpu_count=len(cards),
+                total_memory=sum(g.total_memory for g in cards),
+                addressable_memory=sum(g.addressable_memory for g in cards),
+                memory_bandwidth_gbps=min(g.memory_bandwidth_gbps for g in cards),
+            )
+        )
+    return narrowed, (None if whole else chosen)
 
 
 def _parse_degrees(payload: dict) -> dict[str, int] | None:
@@ -1551,6 +1681,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     dtype = payload.get("dtype")
     runtime = payload.get("runtime") or "vllm"
     requested_nodes = _parse_node_ids(payload)
+    requested_gpus = _parse_gpu_ids(payload)
     requested_degrees = _parse_degrees(payload)
     # Parsed here (shape only) and priced below, once the resolution that knows
     # what the draft weighs exists.
@@ -1699,6 +1830,10 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             )
         nodes = runnable
 
+    gpu_ids: tuple[int, ...] | None = None
+    if requested_gpus is not None:
+        nodes, gpu_ids = _restrict_to_gpus(nodes, requested_gpus, requested_nodes, runtime)
+
     link = worst_link(ctx.deps.links, [n.node_id for n in nodes])
 
     # The operator named the set, so the set is the request: plan across it
@@ -1799,6 +1934,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             ) from exc
 
     _check_every_node_used(plan, nodes, requested_nodes, requested_degrees)
+    if gpu_ids is not None:
+        plan = dataclasses.replace(plan, gpu_ids=gpu_ids)
 
     plan_nodes = [n for n in nodes if n.node_id in set(plan.node_ids)] or nodes
 
@@ -1812,7 +1949,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     # ceiling would offer a window the machine cannot actually hold right
     # now, which is the whole reason the live budget exists.
     budgets, excluded, live_reason = livefit.allocatable_map(
-        ctx.deps.registry, [n.node_id for n in plan_nodes]
+        ctx.deps.registry, [n.node_id for n in plan_nodes], gpu_ids
     )
     budgets, zero_excluded = livefit.drop_unbudgetable(plan_nodes, budgets)
     excluded = excluded + zero_excluded
@@ -1926,6 +2063,11 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         ],
         "mixed_hardware": mixed,
         "warnings": placement_warnings,
+        # Every GPU when None; otherwise the one set every node renders.
+        "gpu_ids": list(gpu_ids) if gpu_ids is not None else None,
+        "requested_gpu_ids": (
+            {k: list(v) for k, v in requested_gpus.items()} if requested_gpus else None
+        ),
     }
     degrees = {
         "source": "operator" if requested_degrees is not None else "planner",
@@ -4662,12 +4804,19 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 "reason": None,
                 "error": None,
             }
+            alt_body = {**base, _PLACEMENT_PARAM: list(alt["node_ids"])}
+            if isinstance(base.get(_GPU_PARAM), dict):
+                # The chosen cards on the machines this alternative keeps: a
+                # machine it drops is not in the launch, so naming it would be
+                # refused as a stray rather than judged.
+                alt_body[_GPU_PARAM] = {
+                    n: v for n, v in base[_GPU_PARAM].items() if n in alt["node_ids"]
+                } or None
             try:
                 one = await _plan_and_fit(
                     ctx,
                     {
-                        **base,
-                        _PLACEMENT_PARAM: list(alt["node_ids"]),
+                        **alt_body,
                         _DEGREES_PARAM: degrees,
                         "context": out.context_length,
                         "concurrency": out.concurrency,

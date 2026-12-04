@@ -859,6 +859,42 @@
         }
       ]
     },
+    "GpuDevice": {
+      "kind": "dataclass",
+      "module": "backend.contracts.hardware",
+      "fields": [
+        {
+          "name": "index",
+          "type": "int",
+          "optional": false
+        },
+        {
+          "name": "uuid",
+          "type": "str",
+          "optional": false
+        },
+        {
+          "name": "name",
+          "type": "str",
+          "optional": false
+        },
+        {
+          "name": "total_memory",
+          "type": "int",
+          "optional": false
+        },
+        {
+          "name": "addressable_memory",
+          "type": "int",
+          "optional": false
+        },
+        {
+          "name": "memory_bandwidth_gbps",
+          "type": "float",
+          "optional": false
+        }
+      ]
+    },
     "GpuProcess": {
       "kind": "dataclass",
       "module": "backend.contracts.hardware",
@@ -1423,6 +1459,12 @@
           "type": "str",
           "optional": true,
           "default": ""
+        },
+        {
+          "name": "gpus",
+          "type": "tuple[GpuDevice, ...]",
+          "optional": true,
+          "default": []
         }
       ]
     },
@@ -1611,6 +1653,12 @@
           "name": "rejected",
           "type": "list[str]",
           "optional": false
+        },
+        {
+          "name": "gpu_ids",
+          "type": "tuple[int, ...] | None",
+          "optional": true,
+          "default": null
         }
       ]
     },

@@ -19,7 +19,7 @@ import socket
 import subprocess
 from pathlib import Path
 
-from backend.contracts import DeviceClass, NodeProfile
+from backend.contracts import DeviceClass, GpuDevice, NodeProfile
 from backend.contracts import (
     GB10_ADDRESSABLE,
     GB10_MEM_BANDWIDTH,
@@ -30,7 +30,10 @@ from .config import DISCRETE_MEMORY_RESERVE
 
 log = logging.getLogger(__name__)
 
-PROBE_QUERY = "name,memory.total,driver_version,compute_cap"
+# index and uuid go LAST so a row's first four cells mean what they always
+# meant; a row without them (the fallback, an older capture) takes its index
+# from its position, which is nvidia-smi's own enumeration order.
+PROBE_QUERY = "name,memory.total,driver_version,compute_cap,index,uuid"
 # Older drivers do not know compute_cap. Falling back keeps a working node
 # working instead of demoting it to UNKNOWN over one missing field.
 PROBE_QUERY_FALLBACK = "name,memory.total,driver_version"
@@ -138,13 +141,13 @@ def peak_bandwidth_gbps(mem_clock_mhz: float | None, bus_bits: int | None) -> fl
     return round(mem_clock_mhz * 2 * bus_bits / 8 / 1000, 1)
 
 
-def read_peak_bandwidth() -> float | None:
-    """GPU 0's peak memory bandwidth in GB/s, read off the card through NVML.
+def read_peak_bandwidth(index: int = 0) -> float | None:
+    """GPU *index*'s peak memory bandwidth in GB/s, read off the card via NVML.
 
     nvidia-smi has no query field for the bus width, so this goes to
     ``libnvidia-ml.so.1`` directly -- the library nvidia-smi itself links, so
-    it is present wherever the probe got rows at all. GPU 0 because GPU 0's
-    row is the one ``gpu_name`` comes from. Never raises: a missing library,
+    it is present wherever the probe got rows at all. Asked per card, because
+    a box may hold two different ones. Never raises: a missing library,
     an old driver without ``nvmlDeviceGetMemoryBusWidth``, or any non-zero
     return code is None, and the bandwidth is then unknown. There is no
     table behind this on purpose: a lookup by name is a claim about some
@@ -162,7 +165,7 @@ def read_peak_bandwidth() -> float | None:
             return None
         try:
             handle = ctypes.c_void_p()
-            if lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(handle)) != 0:
+            if lib.nvmlDeviceGetHandleByIndex_v2(index, ctypes.byref(handle)) != 0:
                 return None
             width = ctypes.c_uint()
             if lib.nvmlDeviceGetMemoryBusWidth(handle, ctypes.byref(width)) != 0:
@@ -391,6 +394,23 @@ def probe_local(*args, **kwargs) -> NodeProfile:
         return profile
 
 
+def _device(row: list[str], position: int, peak_bandwidth) -> GpuDevice:
+    """One nvidia-smi row as the GPU it describes, every figure its own."""
+    cells = (list(row) + [""] * 6)[:6]
+    index = _num(cells[4])
+    index = int(index) if index is not None else position
+    mib = _num(cells[1])
+    total = int(mib) * 1024**2 if mib is not None else 0
+    return GpuDevice(
+        index=index,
+        uuid=cells[5].strip(),
+        name=cells[0].strip(),
+        total_memory=total,
+        addressable_memory=max(0, total - DISCRETE_MEMORY_RESERVE) if total else 0,
+        memory_bandwidth_gbps=peak_bandwidth(index) or 0.0,
+    )
+
+
 def _probe_local(
     node_id: str | None = None,
     hostname: str | None = None,
@@ -412,7 +432,7 @@ def _probe_local(
     with the host's real bus width would describe neither.
     """
     if peak_bandwidth is None:
-        peak_bandwidth = read_peak_bandwidth if rows is None else (lambda: None)
+        peak_bandwidth = read_peak_bandwidth if rows is None else (lambda _index=0: None)
     hostname = hostname or socket.gethostname()
     node_id = node_id or slugify_hostname(hostname)
     if address is None:
@@ -467,47 +487,44 @@ def _probe_local(
         driver_version = first[2].strip() if len(first) > 2 else ""
         compute_capability = first[3].strip() if len(first) > 3 else ""
 
+        gpus = tuple(_device(row, position, peak_bandwidth) for position, row in enumerate(rows))
         if is_gb10(gpu_name):
             # Unified memory. nvidia-smi reports N/A for FB memory on this part;
             # the constants are the measured GPU-reachable slice.
-            total_memory = GB10_TOTAL_MEMORY * gpu_count
-            addressable_memory = GB10_ADDRESSABLE * gpu_count
             device_class = DeviceClass.GB10
             bandwidth = GB10_MEM_BANDWIDTH
+            gpus = tuple(
+                GpuDevice(g.index, g.uuid, g.name, GB10_TOTAL_MEMORY, GB10_ADDRESSABLE, GB10_MEM_BANDWIDTH)
+                for g in gpus
+            )
         else:
             device_class = DeviceClass.DISCRETE
-            per_gpu_mib = _num(first[1]) if len(first) > 1 else None
-            if per_gpu_mib is None:
-                # A discrete card that will not report its own VRAM is not
-                # UNKNOWN hardware, it is hardware we cannot plan against.
-                # Zero memory makes the planner skip it, which is the safe read.
-                total_memory = 0
-                addressable_memory = 0
-                log.warning(
-                    "node %s: %s reported no memory.total; treating as 0 usable",
-                    node_id,
-                    gpu_name,
-                )
-            else:
-                per_gpu = int(per_gpu_mib) * 1024**2
-                total_memory = per_gpu * gpu_count
-                addressable_memory = (
-                    max(0, per_gpu - DISCRETE_MEMORY_RESERVE) * gpu_count
-                )
-            # What the card reports, or unknown. No table, no default: this
-            # number stands behind every tok/s figure and every parallelism
-            # choice, and one nobody read off this card is a guess that looks
-            # exactly like a measurement. 0.0 is "unknown" downstream -- the
-            # fit gate then reports no tok/s rather than a wrong one.
-            bandwidth = peak_bandwidth() or 0.0
-            if bandwidth <= 0:
-                log.warning(
-                    "node %s: %s did not report its memory bus width and clock "
-                    "through NVML; its bandwidth is unknown and no tok/s will "
-                    "be estimated for a plan that uses it",
-                    node_id,
-                    gpu_name,
-                )
+            for g in gpus:
+                if g.total_memory <= 0:
+                    # A card that will not report its own VRAM is not UNKNOWN
+                    # hardware, it is hardware we cannot plan against. Zero
+                    # memory makes the planner skip it, which is the safe read.
+                    log.warning(
+                        "node %s: GPU %d (%s) reported no memory.total; treating it as 0 usable",
+                        node_id, g.index, g.name,
+                    )
+                if g.memory_bandwidth_gbps <= 0:
+                    # What the card reports, or unknown. No table, no default:
+                    # this number stands behind every tok/s figure and every
+                    # parallelism choice, and one nobody read off this card is
+                    # a guess that looks exactly like a measurement. 0.0 is
+                    # "unknown" downstream -- the fit gate then reports no
+                    # tok/s rather than a wrong one.
+                    log.warning(
+                        "node %s: GPU %d (%s) did not report its memory bus width "
+                        "and clock through NVML; its bandwidth is unknown and no "
+                        "tok/s will be estimated for a plan that uses it",
+                        node_id, g.index, g.name,
+                    )
+            # The slowest card binds: every rank of a plan decodes in step.
+            bandwidth = min(g.memory_bandwidth_gbps for g in gpus)
+        total_memory = sum(g.total_memory for g in gpus)
+        addressable_memory = sum(g.addressable_memory for g in gpus)
 
         return NodeProfile(
             node_id=node_id,
@@ -521,6 +538,7 @@ def _probe_local(
             memory_bandwidth_gbps=bandwidth,
             compute_capability=compute_capability,
             driver_version=driver_version,
+            gpus=gpus,
         )
     except Exception as exc:  # never raise out of a probe
         return unknown_profile(node_id, hostname, address, f"unexpected: {exc!r}")

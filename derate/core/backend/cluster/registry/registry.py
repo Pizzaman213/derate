@@ -82,6 +82,8 @@ from .telemetry import (
     TelemetrySample,
     allocatable_bytes,
     allocatable_bytes_or_none,
+    gpu_allocatable_bytes,
+    rank_allocatable_bytes_or_none,
     read_telemetry,
 )
 
@@ -118,6 +120,18 @@ def _opt_int(value: Any) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def _int_tuple(value: Any) -> tuple[int, ...]:
+    """A peer's per-GPU list of ints, or () -- never a partial list.
+
+    A dropped entry would shift every later card onto the wrong index."""
+    if not isinstance(value, list) or len(value) > 64:
+        return ()
+    try:
+        return tuple(max(0, int(v)) for v in value)
+    except (TypeError, ValueError):
+        return ()
 
 
 def _opt_float(value: Any) -> float | None:
@@ -1513,6 +1527,7 @@ class Registry:
                 swap_out_bps=_opt_float(payload.get("swap_out_bps")),
                 major_faults_per_s=_opt_float(payload.get("major_faults_per_s")),
                 memory_pressure_pct=_opt_float(payload.get("memory_pressure_pct")),
+                memory_used_per_gpu=_int_tuple(payload.get("memory_used_per_gpu")),
                 oom_floor_bytes=_opt_int(payload.get("oom_floor_bytes")),
             ),
         )
@@ -1578,6 +1593,25 @@ class Registry:
             host_reserve=self.config.host_memory_reserve,
         )
 
+    def rank_allocatable_or_none(
+        self,
+        node_id: str,
+        gpu_ids: "tuple[int, ...] | None" = None,
+        guardrail: float = DEFAULT_GUARDRAIL,
+    ) -> int | None:
+        """:meth:`allocatable_or_none` for ONE rank: on a multi-GPU node, the
+        fullest selected card's headroom rather than the node's sum."""
+        state = self._members.get(node_id)
+        if state is None or not state.healthy:
+            return None
+        return rank_allocatable_bytes_or_none(
+            state.profile,
+            self._telemetry.latest(node_id),
+            guardrail=guardrail,
+            host_reserve=self.config.host_memory_reserve,
+            gpu_ids=gpu_ids,
+        )
+
     def memory_report(self, node_id: str) -> dict | None:
         """The full memory picture for one node, for the UI and for a refusal.
 
@@ -1610,7 +1644,32 @@ class Registry:
             "swap_used": sample.swap_used if sample else 0,
             "allocatable": self.available_memory(node_id),
             "stale": not state.healthy,
+            "gpus": self._gpu_rows(profile, sample),
         }
+
+    @staticmethod
+    def _gpu_rows(profile: NodeProfile, sample: TelemetrySample | None) -> list[dict]:
+        """One row per GPU for the screen: what the card has, and on a discrete
+        card what is in use on it and what a rank could still get.
+
+        ``used`` and ``allocatable`` are None where there is no per-card
+        reading -- GB10 is one pool, reported at node level, and an older
+        agent did not describe its cards -- never a share of the node figure.
+        """
+        each = gpu_allocatable_bytes(profile, sample)
+        per_used = sample.memory_used_per_gpu if sample else ()
+        return [
+            {
+                "index": g.index,
+                "name": g.name,
+                "total": g.total_memory,
+                "addressable": g.addressable_memory,
+                "memory_bandwidth_gbps": g.memory_bandwidth_gbps,
+                "used": per_used[g.index] if g.index < len(per_used) else None,
+                "allocatable": each.get(g.index) if each is not None else None,
+            }
+            for g in profile.gpus
+        ]
 
     def history(self, node_id: str, seconds: int = 60) -> list[dict]:
         """Recent samples for one node, oldest first."""

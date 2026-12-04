@@ -42,6 +42,25 @@ class DeviceClass(str, Enum):
 
 
 @dataclass(frozen=True)
+class GpuDevice:
+    """One GPU in a node, as that GPU reported itself.
+
+    Added 2026-12-03 so a node with several cards can be seen, budgeted and
+    selected card by card. Every figure is the device's own -- a box holding
+    two different cards is described as two different cards, never as copies
+    of GPU 0. ``index`` is nvidia-smi's, which is also what docker's
+    ``--gpus device=`` takes.
+    """
+
+    index: int
+    uuid: str
+    name: str
+    total_memory: int  # bytes
+    addressable_memory: int  # bytes a model can be placed in
+    memory_bandwidth_gbps: float  # the card's own peak; 0.0 when it did not say
+
+
+@dataclass(frozen=True)
 class NodeProfile:
     node_id: str
     hostname: str
@@ -59,9 +78,32 @@ class NodeProfile:
     #: An image is built for one, and a launch has to run the image for the
     #: machine it lands on -- the DGX Spark images here are arm64-only.
     arch: str = ""
+    #: One entry per GPU, in nvidia-smi index order. Empty when the agent is a
+    #: build from before 2026-12-03 -- never synthesised from the aggregate
+    #: fields, because copies of GPU 0 are exactly what this field replaces.
+    gpus: tuple[GpuDevice, ...] = ()
 
     def usable_memory(self, guardrail: float = DEFAULT_GUARDRAIL) -> int:
+        """The whole node's ceiling: every GPU together."""
         return int(self.addressable_memory * guardrail)
+
+    def rank_memory(self, guardrail: float = DEFAULT_GUARDRAIL) -> int:
+        """What ONE rank on this node can spend: one GPU's ceiling.
+
+        A rank is one GPU, and its weights, cache and activations live on that
+        GPU alone. Budgeting a rank against :meth:`usable_memory` approved, on
+        an N-GPU box, a load N times larger than any one card holds. The
+        smallest card binds, because every rank of a plan is the same size.
+
+        A profile from an older agent carries no ``gpus``; its node figure is
+        then divided by ``gpu_count``, which is the node's own report split
+        across the cards it said it has, not a number from anywhere else.
+        """
+        if self.gpus:
+            return int(min(g.addressable_memory for g in self.gpus) * guardrail)
+        if self.gpu_count > 1:
+            return int(self.addressable_memory // self.gpu_count * guardrail)
+        return self.usable_memory(guardrail)
 
     def describe(self) -> str:
         """``node_id (gpu_name)``, or bare ``node_id`` when there is no GPU.

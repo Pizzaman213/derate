@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import type { ParallelismRequest } from '../api/types'
 import { useRouter } from './router'
-import { degreesFromRoute } from './routes'
+import { degreesFromRoute, gpuParam } from './routes'
 
 // The deployment shape a model is being planned at: which machines, and at
 // which degrees. Both live in the URL (`?on=`, `?tp=`/`?pp=`/`?ep=`) for the same
@@ -25,6 +25,9 @@ export interface PlacementApi {
   degrees: ParallelismRequest | null
   setNodeIds: (next: string[] | null) => void
   setDegrees: (next: ParallelismRequest | null) => void
+  /** The GPUs chosen per machine (`?gpus=`); null is every GPU. */
+  gpuIds: Record<string, number[]> | null
+  setGpuIds: (next: Record<string, number[]> | null) => void
 }
 
 export function usePlacement(): PlacementApi {
@@ -76,5 +79,16 @@ export function usePlacement(): PlacementApi {
     [navigate],
   )
 
-  return { nodeIds, degrees, setNodeIds, setDegrees }
+  // Keyed on the URL spelling, for the identity reason `nodeIds` is.
+  const gpuKey = gpuParam(route.gpus ?? null)
+  const gpuIds = useMemo(() => route.gpus ?? null, [gpuKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const setGpuIds = useCallback(
+    (next: Record<string, number[]> | null) => {
+      navigate({ gpus: next && Object.keys(next).length ? next : null }, { replace: true })
+    },
+    [navigate],
+  )
+
+  return { nodeIds, degrees, setNodeIds, setDegrees, gpuIds, setGpuIds }
 }

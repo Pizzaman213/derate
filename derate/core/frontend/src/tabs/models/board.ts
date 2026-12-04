@@ -1,11 +1,14 @@
 import type {
   DeploymentDTO,
   MemoryReport,
+  NodeProfile,
   NodeStateDTO,
   PlacementBlock,
   TopologyEdge,
 } from '../../api/types'
+import { shortGpu } from '../../format'
 import { TERMINAL, type CacheIndex } from './rows'
+import { gib } from './verdictView'
 import { canCarryRank, memoryPool, type Runtime } from '../../state/runtime'
 // The machine board's arithmetic, with no DOM and no React in it: it is the
 // part that can be wrong in a way types cannot catch, so it is the part
@@ -72,6 +75,32 @@ export interface BoardRow {
   /** True when this machine has a ticked peer that nothing has ever measured
    *  against it. */
   linkUnmeasured: boolean
+  /** What memory the machine has, always stated: "2 × RTX 5090 · 63.7 GiB
+   *  VRAM", "GB10 · 119.7 GiB unified". Read off the probe, never guessed:
+   *  a machine that reported nothing says so. */
+  vram: string
+  /** One tile per GPU. Empty only when the agent predates per-GPU reports. */
+  gpus: GpuTile[]
+}
+
+/** One card, as the board draws it. */
+export interface GpuTile {
+  index: number
+  /** "GPU 0 · RTX 5090 · 31.8 GiB" -- the card's own name and memory. */
+  label: string
+  /** The card's memory, total. */
+  total: number
+  /** What one rank could still get on this card right now; null when nothing
+   *  read it per card. On a one-GPU machine this is the machine's own figure,
+   *  which is the same card. */
+  allocatable: number | null
+  /** In use on this card; null with no per-card reading. */
+  used: number | null
+  /** In force for the launch: the machine is ticked and this card is chosen. */
+  ticked: boolean
+  /** Whether the box can be changed, and why not. */
+  disabled: boolean
+  disabledReason: string | null
 }
 
 export interface Board {
@@ -92,6 +121,8 @@ export interface Board {
    *  still counted: it is capable, and calling it incapable would put a
    *  wrong number under a screen that is about this launch. */
   selectableCount: number
+  /** The operator's GPU choice per machine, or null for every GPU. */
+  gpuChosen: Record<string, number[]> | null
 }
 
 export interface BoardInput {
@@ -117,6 +148,66 @@ export interface BoardInput {
    *  silently get the GPU answer for a CPU launch -- which is exactly the
    *  disagreement between board and launcher this field exists to prevent. */
   runtime: Runtime
+  /** The operator's GPU choice per machine. Absent or null is every GPU, which
+   *  is what a launch did before cards could be chosen. */
+  gpuChosen?: Record<string, number[]> | null
+}
+
+/** What a machine has, in one phrase, from what its probe reported.
+ *
+ *  Grouped by card name so a two-card box reads "2 × RTX 5090" and a mixed one
+ *  names both. "unified" on GB10 and Apple, where the GPU and the OS spend one
+ *  pool; "VRAM" on a discrete card. An agent from before per-GPU reports still
+ *  states its count and total. Nothing is filled in: no figure, no claim. */
+export function vramLabel(p: NodeProfile): string {
+  const pool = p.device_class === 'gb10' || p.device_class === 'apple' ? 'unified' : 'VRAM'
+  const cards = p.gpus ?? []
+  if (cards.length) {
+    const counts = new Map<string, number>()
+    for (const g of cards) counts.set(shortGpu(g.name), (counts.get(shortGpu(g.name)) ?? 0) + 1)
+    const names = [...counts].map(([n, c]) => (c > 1 ? `${c} × ${n}` : n)).join(' + ')
+    const total = cards.reduce((a, g) => a + g.total_memory, 0)
+    return total > 0 ? `${names} · ${gib(total)} ${pool}` : `${names} · memory not reported`
+  }
+  if (p.device_class === 'cpu') return 'no GPU · serves from host memory'
+  if (p.gpu_count > 0 && p.total_memory > 0) {
+    const name = shortGpu(p.gpu_name) || 'GPU'
+    return `${p.gpu_count > 1 ? `${p.gpu_count} × ` : ''}${name} · ${gib(p.total_memory)} ${pool}`
+  }
+  return 'GPU memory not reported'
+}
+
+const NODE_FIRST = 'Tick the machine first: its GPUs are chosen for a launch on it.'
+const LAST_GPU = 'The last GPU of a machine in the plan stays ticked; untick the machine instead.'
+
+function gpuTiles(
+  n: NodeStateDTO,
+  m: MemoryReport | undefined,
+  machineTicked: boolean,
+  chosen: number[] | undefined,
+): GpuTile[] {
+  const perCard = new Map((m?.gpus ?? []).map((g) => [g.index, g]))
+  const cards = n.profile.gpus ?? []
+  const single = cards.length === 1
+  const inForce = cards
+    .map((g) => g.index)
+    .filter((i) => machineTicked && (chosen == null || chosen.includes(i)))
+  return cards.map((g) => {
+    const live = perCard.get(g.index)
+    const ticked = inForce.includes(g.index)
+    const last = ticked && inForce.length === 1
+    return {
+      index: g.index,
+      label: `GPU ${g.index} · ${shortGpu(g.name)} · ${gib(g.total_memory)}`,
+      total: g.total_memory,
+      // One card on the machine: the machine's figure IS the card's.
+      allocatable: live?.allocatable ?? (single ? (m?.allocatable ?? null) : null),
+      used: live?.used ?? (single ? (m?.pool_used ?? null) : null),
+      ticked,
+      disabled: !machineTicked || last || single,
+      disabledReason: !machineTicked ? NODE_FIRST : last || single ? LAST_GPU : null,
+    }
+  })
 }
 
 /** The one definition of "measured" this board, the wiring editor's link
@@ -306,6 +397,8 @@ export function buildBoard(input: BoardInput): Board {
       occupants: occupants.get(id) ?? [],
       linkGbps,
       linkUnmeasured,
+      vram: vramLabel(n.profile),
+      gpus: gpuTiles(n, m, ticked, input.gpuChosen?.[id]),
     }
   })
 
@@ -315,7 +408,65 @@ export function buildBoard(input: BoardInput): Board {
     owned,
     unmeasuredPairs,
     selectableCount: rankCapable.length,
+    gpuChosen: input.gpuChosen ?? null,
   }
+}
+
+/** Apply one GPU tick. Returns the next choice, or null for every GPU.
+ *
+ *  A machine whose every card is ticked drops out of the map, so "all of
+ *  them" is spelled one way -- absent -- and an untouched board sends nothing.
+ *  Unticking the last ticked card is a no-op: a machine with no GPUs is not a
+ *  placement, and the box is disabled for that reason. */
+export function toggleGpu(
+  board: Board,
+  nodeId: string,
+  index: number,
+  on: boolean,
+): Record<string, number[]> | null {
+  const row = board.rows.find((r) => r.nodeId === nodeId)
+  if (!row) return board.gpuChosen
+  const all = row.gpus.map((g) => g.index)
+  const now = new Set(board.gpuChosen?.[nodeId] ?? all)
+  if (on) now.add(index)
+  else now.delete(index)
+  if (now.size === 0) return board.gpuChosen
+  const next: Record<string, number[]> = { ...(board.gpuChosen ?? {}) }
+  const sorted = [...now].filter((i) => all.includes(i)).sort((a, b) => a - b)
+  if (sorted.length === all.length) delete next[nodeId]
+  else next[nodeId] = sorted
+  return Object.keys(next).length ? next : null
+}
+
+/** The `gpu_ids` a request sends, or undefined when every GPU of every
+ *  machine is used.
+ *
+ *  Once any machine in force has a choice, EVERY machine in force is named:
+ *  sparkrun hands one `--gpus` to every host, so a machine left out would be
+ *  narrowed anyway while the screen drew all of its cards ticked. One the
+ *  operator did not touch is sent with all of its cards, and if the sets then
+ *  differ the coordinator refuses and says so -- shown and sent stay one value.
+ *  A machine whose cards were never listed is left out, and the coordinator's
+ *  refusal names it. */
+export function gpuRequest(
+  chosen: Record<string, number[]> | null,
+  machines: readonly string[] | null,
+  cardsOf: (nodeId: string) => number[],
+): Record<string, number[]> | undefined {
+  if (!chosen || !machines || !machines.some((id) => chosen[id]?.length)) return undefined
+  const out: Record<string, number[]> = {}
+  for (const id of machines) {
+    const c = chosen[id]?.length ? chosen[id]! : cardsOf(id)
+    if (c.length) out[id] = c
+  }
+  return out
+}
+
+/** `gpuRequest` for a built board: the machines in force, their tiles' cards. */
+export function requestGpuIds(board: Board): Record<string, number[]> | undefined {
+  return gpuRequest(board.gpuChosen, board.effective, (id) =>
+    board.rows.find((r) => r.nodeId === id)?.gpus.map((g) => g.index) ?? [],
+  )
 }
 
 /** Apply one tick. Sorted before handback so two tick orders produce one

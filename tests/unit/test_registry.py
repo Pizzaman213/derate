@@ -275,7 +275,7 @@ def test_usable_memory_guardrail():
 
 
 def test_discrete_card_reserves_one_gib():
-    profile = probe_local(node_id="ws", address="10.0.0.50", rows=RTX3090_ROWS, peak_bandwidth=lambda: 936.0)
+    profile = probe_local(node_id="ws", address="10.0.0.50", rows=RTX3090_ROWS, peak_bandwidth=lambda _i=0: 936.0)
     assert profile.device_class is DeviceClass.DISCRETE
     assert profile.total_memory == 24 * 1024**3
     assert profile.addressable_memory == 23 * 1024**3
@@ -283,7 +283,7 @@ def test_discrete_card_reserves_one_gib():
 
 
 def test_multi_gpu_discrete_sums_memory():
-    profile = probe_local(address="10.0.0.50", rows=RTX3090_ROWS * 2, peak_bandwidth=lambda: 936.0)
+    profile = probe_local(address="10.0.0.50", rows=RTX3090_ROWS * 2, peak_bandwidth=lambda _i=0: 936.0)
     assert profile.gpu_count == 2
     assert profile.total_memory == 48 * 1024**3
     assert profile.addressable_memory == 46 * 1024**3
@@ -322,7 +322,7 @@ RTX5090_ROWS = [["NVIDIA GeForce RTX 5090", "32607", "575.57.08", "12.0"]]
 
 
 def test_discrete_card_reports_its_own_peak():
-    profile = probe_local(address="10.0.0.70", rows=RTX5090_ROWS, peak_bandwidth=lambda: 1792.0)
+    profile = probe_local(address="10.0.0.70", rows=RTX5090_ROWS, peak_bandwidth=lambda _i=0: 1792.0)
     assert profile.device_class is DeviceClass.DISCRETE
     assert profile.memory_bandwidth_gbps == 1792.0
 
@@ -330,7 +330,7 @@ def test_discrete_card_reports_its_own_peak():
 def test_a_card_that_does_not_answer_is_unknown_and_says_so(caplog):
     # No fallback: a card known by name is still unknown if it did not report.
     with caplog.at_level("WARNING", logger=probe_mod.log.name):
-        profile = probe_local(node_id="ws", address="10.0.0.70", rows=RTX5090_ROWS, peak_bandwidth=lambda: None)
+        profile = probe_local(node_id="ws", address="10.0.0.70", rows=RTX5090_ROWS, peak_bandwidth=lambda _i=0: None)
     assert profile.memory_bandwidth_gbps == 0.0
     assert any("RTX 5090" in r.getMessage() and "unknown" in r.getMessage() for r in caplog.records)
 
@@ -348,7 +348,7 @@ def test_injected_rows_never_read_this_machines_nvml(monkeypatch):
 
 
 def test_gb10_keeps_its_constant_whatever_nvml_says():
-    profile = probe_local(address="10.0.0.11", rows=GB10_ROWS, peak_bandwidth=lambda: 9999.0)
+    profile = probe_local(address="10.0.0.11", rows=GB10_ROWS, peak_bandwidth=lambda _i=0: 9999.0)
     assert profile.memory_bandwidth_gbps == GB10_MEM_BANDWIDTH
 
 
@@ -1700,7 +1700,7 @@ def test_profile_round_trips():
 
 
 def _wire(**overrides):
-    base = profile_to_dict(probe_local(node_id="ws", address="10.0.0.70", rows=RTX5090_ROWS, peak_bandwidth=lambda: 1792.0))
+    base = profile_to_dict(probe_local(node_id="ws", address="10.0.0.70", rows=RTX5090_ROWS, peak_bandwidth=lambda _i=0: 1792.0))
     base.update(overrides)
     return base
 

@@ -109,6 +109,10 @@ class ParallelismPlan:
     reason: str  # one sentence, shown verbatim in the UI
     measured_link_gbps: float  # what the decision was based on
     rejected: list[str]  # e.g. ["TP=2: link 10.2 GB/s below 40 GB/s threshold"]
+    #: Which GPUs of each node the launch may use, by nvidia-smi index; None is
+    #: every GPU. One set for every node, because sparkrun applies one
+    #: ``--gpus`` setting to every host of a recipe. Added 2026-12-03.
+    gpu_ids: tuple[int, ...] | None = None
 
     @property
     def world_size(self) -> int:

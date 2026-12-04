@@ -34,7 +34,7 @@ SCHEMA_VERSION = 1
 #: The launch keys ``relaunch.launch_request_from`` can emit, plus ``target``.
 REQUEST_KEYS: frozenset[str] = frozenset({
     "model_id", "served_name", "runtime", "context", "concurrency", "node_ids",
-    "parallelism", "kv_dtype", "dtype", "speculative", "speculative_tokens",
+    "gpu_ids", "parallelism", "kv_dtype", "dtype", "speculative", "speculative_tokens",
     "extra_args", "custom_command", "enforce_eager", "cudagraph_capture_sizes",
     "trust_remote_code", "engine_options", "lifecycle", "target",
 })

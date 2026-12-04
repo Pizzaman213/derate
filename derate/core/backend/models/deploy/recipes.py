@@ -705,6 +705,20 @@ def synthesize(
     # The runtime's own entries, plus whatever the per-architecture image this
     # launch runs needs (upstream vLLM's cleared ENTRYPOINT on an x86 box).
     executor = image_executor_config(spec, img)
+    if plan.gpu_ids is not None:
+        if any(k == "gpus" for k, _ in executor):
+            raise ValueError(
+                f"{runtime} sets its own GPU access, so GPUs cannot be chosen for it"
+            )
+        # docker's --gpus takes `device=0,2`, and the comma makes docker read
+        # the value as CSV -- so the inner quotes are part of the value
+        # (`--gpus '"device=0,2"'`). Built from ints the gateway validated,
+        # never from request text. The container numbers the chosen cards
+        # from 0, which is why the plan's tensor-parallel degree is already
+        # the chosen count rather than the node's.
+        executor = tuple(executor) + (
+            ("gpus", '"device=%s"' % ",".join(str(int(i)) for i in plan.gpu_ids)),
+        )
     if executor:
         lines += ["  %s: %s\n" % (k, json.dumps(v)) for k, v in executor]
 

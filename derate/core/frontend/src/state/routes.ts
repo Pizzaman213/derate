@@ -152,6 +152,10 @@ export interface Route {
    *  planner picks and sends no `node_ids` -- the two are different requests,
    *  so absence is preserved rather than collapsed to "every machine". */
   on: string[] | null
+  /** The GPUs chosen on each machine, `?gpus=rtx-box:0,1;box-b:0`. `null` is
+   *  every GPU on every machine -- what a launch did before cards could be
+   *  chosen -- and a machine absent from the map uses all of its cards. */
+  gpus: Record<string, number[]> | null
   /** The degrees the operator named. Held as a SET because `parallelism` is
    *  adopted as a whole object (tabs/models/DegreeFields.tsx): with an
    *  omitted key meaning 1 on the wire, "TP mine, PP the planner's" cannot be
@@ -283,6 +287,7 @@ function enc(value: string): string {
     .replace(/%3A/g, ':')
     .replace(/%2F/g, '/')
     .replace(/%2C/g, ',')
+    .replace(/%3B/g, ';')
 }
 
 function positive(raw: string | null): number | null {
@@ -317,6 +322,35 @@ function nodeList(raw: string | null): string[] | null {
   if (raw === null) return null
   const ids = [...new Set(raw.split(',').map((s) => s.trim()).filter(Boolean))]
   return ids.length ? ids.sort() : null
+}
+
+/** `node:0,1;node2:0`, each list sorted and deduplicated so two tick orders
+ *  are one URL. An entry that does not read cleanly is dropped whole, never
+ *  half-kept: a GPU index read as something else would choose a card nobody
+ *  ticked. */
+function gpuMap(raw: string | null): Record<string, number[]> | null {
+  if (!raw) return null
+  const out: Record<string, number[]> = {}
+  for (const part of raw.split(';')) {
+    const at = part.lastIndexOf(':')
+    if (at <= 0) continue
+    const node = part.slice(0, at).trim()
+    const cells = part.slice(at + 1).split(',').map((c) => c.trim())
+    if (!cells.length || !cells.every((c) => /^\d{1,2}$/.test(c) && Number(c) < 64)) continue  // the coordinator's MAX_GPUS
+    out[node] = [...new Set(cells.map(Number))].sort((a, b) => a - b)
+  }
+  return Object.keys(out).length ? out : null
+}
+
+/** The inverse of `gpuMap`, machines sorted so a map built in any order spells
+ *  one URL. */
+export function gpuParam(map: Record<string, number[]> | null): string | null {
+  if (!map) return null
+  const parts = Object.keys(map)
+    .sort()
+    .filter((k) => map[k]!.length)
+    .map((k) => `${k}:${[...new Set(map[k]!)].sort((a, b) => a - b).join(',')}`)
+  return parts.length ? parts.join(';') : null
 }
 
 /** `method:k`. Null unless both halves are there and `k` is a positive integer.
@@ -434,6 +468,7 @@ export function parse(url: string): Route {
     context: wantsNumbers ? positive(params.get('ctx')) : null,
     concurrency: wantsNumbers ? positive(params.get('seq')) : null,
     on: wantsNumbers ? nodeList(params.get('on')) : null,
+    gpus: wantsNumbers ? gpuMap(params.get('gpus')) : null,
     tp: degrees.tp,
     pp: degrees.pp,
     ep: degrees.ep,
@@ -491,6 +526,7 @@ export function href(route: Route): string {
     if (route.on && route.on.length) {
       put('on', [...new Set(route.on)].sort().join(','))
     }
+    put('gpus', gpuParam(route.gpus ?? null))
     // Written as a set, never singly: `tp` alone would parse back as the whole
     // set {tp, 1, 1} and stop being the route that was written down.
     if (route.tp !== null || route.pp !== null || route.ep !== null) {

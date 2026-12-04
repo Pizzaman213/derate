@@ -182,6 +182,17 @@ def node_payload(
         "memory_total": state.memory_total,
         "addressable_memory": profile.addressable_memory,
         "memory_bandwidth_gbps": profile.memory_bandwidth_gbps,
+        # Each card as it reported itself; [] from an agent that predates it.
+        "gpus": [
+            {
+                "index": g.index,
+                "name": g.name,
+                "total_memory": g.total_memory,
+                "addressable_memory": g.addressable_memory,
+                "memory_bandwidth_gbps": g.memory_bandwidth_gbps,
+            }
+            for g in profile.gpus
+        ],
         "compute_capability": profile.compute_capability,
         "driver_version": profile.driver_version,
         "healthy": state.healthy,
