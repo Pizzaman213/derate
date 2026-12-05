@@ -730,7 +730,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
     @router.get("/api/runtimes")
     async def runtimes() -> Response:
         """Every runtime this build can launch, and what each one takes."""
-        return JSONResponse(await asyncio.to_thread(_runtimes_payload))
+        return JSONResponse(await asyncio.to_thread(_runtimes_payload, getattr(ctx.engines, "pins", None)))
 
     @router.get("/api/models/variants")
     async def model_variants(
@@ -1170,8 +1170,6 @@ async def _hub_stats(ctx: GatewayContext, model_id: str) -> dict | None:
 _RUNTIME_DISPLAY = {
     "vllm": "vLLM", "sglang": "SGLang", "tts": "TTS server", "llamacpp": "llama.cpp",
 }
-#: The pinned vLLM build, as its own image reports it.
-_VLLM_VERSION = "0.28.1rc1.dev462+g9ca97b28b"
 
 
 def _image_present(image: str) -> bool:
@@ -1189,16 +1187,19 @@ def _image_present(image: str) -> bool:
     return present
 
 
-def _runtimes_payload() -> list[dict]:
-    from backend.models.deploy import flags
-    from backend.models.deploy.recipes import container_image
+def _runtimes_payload(pins: Any = None) -> list[dict]:
+    from backend.models.Drate_infrince import flags
+    from backend.models.Drate_infrince.engines import ENGINES
+    from backend.models.Drate_infrince.images import image_for
 
     reasoning = sorted(getattr(flags, "VLLM_REASONING_PARSERS", ()) or ())
     tools = sorted(getattr(flags, "VLLM_TOOL_CALL_PARSERS", ()) or ())
     out: list[dict] = []
-    for name, spec in flags.RUNTIMES.items():
-        image = container_image(spec)
+    for name, spec in ENGINES.items():
+        image = image_for(spec, pins=pins)
         is_vllm = name == "vllm"
+        # The pin's own version (`pins.py::EnginePinStore`); null until pinned.
+        current = pins.get(name)[0] if pins is not None else None
         supported = getattr(spec, "engine_options_supported", None)
         if supported is None:
             supported = frozenset({"env"})
@@ -1231,7 +1232,7 @@ def _runtimes_payload() -> list[dict]:
             "reasoning_parsers": reasoning if is_vllm else [],
             "tool_call_parsers": tools if is_vllm else [],
             "nccl_tunables": sorted(flags.NCCL_TUNABLES),
-            "version": _VLLM_VERSION if is_vllm else None,
+            "version": current.engine_version if current is not None else None,
         })
     return out
 
@@ -1815,15 +1816,15 @@ def _serves_from_host_memory() -> bool:
     serve. Asked of the runtime table rather than hardcoded, so a build
     without that runtime -- or with a second one -- answers for itself.
 
-    Lazily imported for the reason every other `deploy.flags` use in this
+    Lazily imported for the reason every other `Drate_infrince.flags` use in this
     package is: nothing under `derate/core/backend/serving/gateway/` may depend on
     `backend.models.deploy` being importable.
     """
     try:
-        from backend.models.deploy.flags import RUNTIMES
+        from backend.models.Drate_infrince.engines import ENGINES
     except Exception:  # pragma: no cover - deploy not installed
         return False
-    return any(spec.memory_pool == "host" for spec in RUNTIMES.values())
+    return any(spec.memory_pool == "host" for spec in ENGINES.values())
 
 
 def _host_budget(ctx: GatewayContext, profiles: list) -> dict[str, int]:

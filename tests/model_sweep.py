@@ -420,10 +420,10 @@ class Divergence:
 
 def vllm_image() -> str:
     """The image the `vllm` runtime actually launches, env override included."""
-    from backend.models.deploy.flags import RUNTIMES as RUNTIME_SPECS
-    from backend.models.deploy.recipes import container_image
+    from backend.models.Drate_infrince.engines import ENGINES as RUNTIME_SPECS
+    from backend.models.Drate_infrince.images import image_for
 
-    return container_image(RUNTIME_SPECS["vllm"])
+    return image_for(RUNTIME_SPECS["vllm"])
 
 
 def architecture_divergence(*, cache_dir: Path | None = None) -> Divergence | None:

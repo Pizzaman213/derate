@@ -36,7 +36,10 @@ fixture package.
 | File | Lines | What it owns |
 |---|---|---|
 | `__init__.py` | 0 | makes `tests` a package so `tests.fixtures` and `tests.load` import |
+| `Drate_infrince.py` | 360 | a script, not a test: the engine conformance harness -- every engine x every launcher function, hermetic by default, `--image REF` before a pin, `--live` against a coordinator |
+| [`Drate_infrince_data/`](#drate_infrincepy) | | the harness's case builders (`cases.py`, `live_cases.py`, `direct_cases.py`, `access.py`), `contexts.json`, `platforms.json`, `EXPECTED.json`, and the captured `engine_logs/` |
 | `doc_sweep.py` | 175 | a script, not a test: checks every README against the folder it describes |
+| `spec_sweep.py` | 1020 | a script, not a test: measures speculative acceptance and solves for the best k; `--scan` ranks published heads without launching. Against a gated coordinator export `DERATE_CHECK_ADMIN_USER`, `DERATE_CHECK_ADMIN_PASSWORD` and `DERATE_CHECK_API_KEY` (the UI verifiers' three); `access.sign_in` installs them |
 | `model_sweep.py` | 723 | a script, not a test: the model tester -- corpus, live catalogue, architecture diff |
 | `tts_diagnose.py` | 483 | a script, not a test: instruments a real TTS checkpoint run |
 | [`unit/`](./unit/README.md) | 36,414 | the suite: 40 modules, 1,838 tests |
@@ -95,6 +98,41 @@ job. `_HUB_FAULT` is the literal-substring list that separates a gated repo, a
 404 and a network wobble from a genuine miss, kept as literals because the
 resolver's sentences are the product and are not getting error codes just for
 this.
+
+## `Drate_infrince.py`
+
+The engine conformance harness for the Drate_infrince launcher (spelled exactly
+so, the operator's name; the package is `backend.models.Drate_infrince`). One
+table per mode, rows = engines (`vllm`, `sglang`, `llamacpp`, `tts`), columns =
+function ids, cells `PASS` / `FAIL(<reason>)` / `REFUSED(<sentence>)` /
+`SKIP(<why>)`; exit 1 on any `FAIL`. `SKIP` and `REFUSED` are counted on their
+own line and never folded into `PASS` -- a skip is never a pass.
+
+- **Hermetic** (default, no docker, under a second): F1-F31 over
+  `Drate_infrince_data/contexts.json`, each a `LaunchContext` rendered through
+  `command.render`, compared against `Drate_infrince_data/EXPECTED.json`
+  (`{engine: {case: {argv, env_names, refusal}}}`). Drift fails in both
+  directions and is reported as a regression or an improvement, like
+  `model_sweep`; `--regenerate` rewrites the file after you have read the
+  drift. `tests/unit/test_Drate_infrince.py` runs this mode in-process and is
+  the gate. F22 reads the captured logs in `engine_logs/` (its README says
+  where each came from); an engine with no capture is a SKIP.
+- **`--image REF [--engine X]`**: the pre-pin check. Goes through
+  `POST /api/engines/{engine}/verify` on the coordinator: the image's version
+  and architectures from its own probe script, and every flag the renderer can
+  emit (`RENDERED_FLAGS`) checked against the image's own argparse table.
+- **`--live [--origin URL] [--engine X] [--direct] [--nodes a,b]`**: L1-L13
+  against a running coordinator (`DERATE_CHECK_API_KEY`,
+  `DERATE_CHECK_ADMIN_USER/_PASSWORD`, `--data-dir` for the agent token). Each
+  case is its own deployment, torn down in a `finally`. `--direct` starts the
+  rank through the local agent for an engine the coordinator correctly refuses
+  to place here (llamacpp on a GPU estate); `--nodes a,b` places every launch
+  on both and adds L13 (TP=2).
+
+Recorded 2026-12-04 on this estate: vllm 17/17, tts 11/11 (2 SKIP by design),
+llamacpp `--direct` 11/11, and vllm `--nodes spark-26af,spark-4d38` 17/17 with
+L13 PASS; sglang 12/13 on the first run (L6 found `/metrics` off by default,
+which is why `--enable-metrics` is in its `fixed_args` now).
 
 ## `tts_diagnose.py`
 
@@ -182,8 +220,9 @@ that file is `slow`.
 
 ## Failure behaviour
 
-- **No `sparkrun`.** `needs_sparkrun` skips those tests; everything else in
-  `test_deploy.py` runs against `FakeAdapter`.
+- **No node agents.** `test_deploy.py` runs the manager against `FakeLauncher`
+  (the real `Launcher`'s renderer over a scripted `FakeAgentClient`); nothing
+  in it reaches a node.
 - **No `docker`.** `needs_docker` skips. The image-build test additionally checks
   for `docker buildx` and skips when QEMU emulation is absent, naming what to run
   instead.

@@ -1,0 +1,3246 @@
+{
+  "llamacpp": {
+    "F1": {
+      "argv": [
+        "llama-server",
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--alias",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx-size",
+        "32768",
+        "--parallel",
+        "4",
+        "--n-gpu-layers",
+        "0",
+        "--jinja",
+        "--no-webui",
+        "--metrics"
+      ],
+      "env_names": [
+        "LLAMA_CACHE"
+      ],
+      "refusal": null
+    },
+    "F10": {
+      "argv": [
+        "llama-server",
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--alias",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx-size",
+        "32768",
+        "--parallel",
+        "4",
+        "--n-gpu-layers",
+        "0",
+        "--jinja",
+        "--no-webui",
+        "--metrics"
+      ],
+      "env_names": [
+        "LLAMA_CACHE"
+      ],
+      "refusal": null
+    },
+    "F11": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is not told to force eager execution by this build, so enforce_eager would silently not reach the launch command and the runtime would keep its own default graph-capture behavior; launch without it, or serve this on a runtime that supports it"
+    },
+    "F12/both": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "enforce_eager and cudagraph_capture_sizes are mutually exclusive: enforce_eager disables CUDA graph capture entirely, leaving nothing for a trimmed capture list to apply to"
+    },
+    "F12/sizes": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is not told a trimmed CUDA graph capture list by this build, so cudagraph_capture_sizes would silently not reach the launch command and the runtime would keep its own default capture sizes; launch without it, or serve this on a runtime that supports it"
+    },
+    "F13/async_scheduling": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "async_scheduling is a vLLM option; llamacpp launches do not take it."
+    },
+    "F13/env": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime runs a single process and opens no NCCL communicator, so NCCL_MIN_NCHANNELS would be set in its environment and read by nothing"
+    },
+    "F13/generation_overrides": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "generation_overrides is a vLLM option; llamacpp launches do not take it."
+    },
+    "F13/language_model_only": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "language_model_only is a vLLM option; llamacpp launches do not take it."
+    },
+    "F13/limit_mm_per_prompt": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "limit_mm_per_prompt is a vLLM option; llamacpp launches do not take it."
+    },
+    "F13/max_num_batched_tokens": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "max_num_batched_tokens is a vLLM option; llamacpp launches do not take it."
+    },
+    "F13/mm_processor_cache_gb": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "mm_processor_cache_gb is a vLLM option; llamacpp launches do not take it."
+    },
+    "F13/prefix_caching": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "prefix_caching is a vLLM option; llamacpp launches do not take it."
+    },
+    "F13/reasoning_parser": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "reasoning_parser is a vLLM option; llamacpp launches do not take it."
+    },
+    "F13/rope_factor": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "rope_factor is a vLLM option; llamacpp launches do not take it."
+    },
+    "F13/tool_call_parser": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "tool_call_parser is a vLLM option; llamacpp launches do not take it."
+    },
+    "F14/one-rank": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime runs a single process and opens no NCCL communicator, so NCCL_MIN_NCHANNELS would be set in its environment and read by nothing"
+    },
+    "F14/two-ranks": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures llamacpp loads are the ones no other runtime here can load at all."
+    },
+    "F14/unknown-name": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures llamacpp loads are the ones no other runtime here can load at all."
+    },
+    "F15": {
+      "argv": [
+        "llama-server",
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--alias",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx-size",
+        "32768",
+        "--parallel",
+        "4",
+        "--n-gpu-layers",
+        "0",
+        "--jinja",
+        "--no-webui",
+        "--metrics",
+        "--foo",
+        "1"
+      ],
+      "env_names": [
+        "LLAMA_CACHE"
+      ],
+      "refusal": null
+    },
+    "F16/parser-plugin": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "extra_args[0]: --tool-parser-plugin loads Python from a path; it is not taken as free text \u2014 set trust_remote_code if the repository's own code is wanted"
+    },
+    "F16/trust-remote-code": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "extra_args[0]: --trust-remote-code is not taken as free text; set the deployment's trust_remote_code field instead, so the launch record says the operator opted in to the repo's code"
+    },
+    "F17": {
+      "argv": [
+        "llama-server",
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--max-model-len",
+        "4096",
+        "--seed",
+        "0",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--alias",
+        "llama"
+      ],
+      "env_names": [
+        "LLAMA_CACHE"
+      ],
+      "refusal": null
+    },
+    "F18": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "engine options and a custom command can't be combined: the custom command replaces every derived flag."
+    },
+    "F19": {
+      "argv": [
+        "llama-server",
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--alias",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx-size",
+        "32768",
+        "--parallel",
+        "4",
+        "--n-gpu-layers",
+        "0",
+        "--jinja",
+        "--no-webui",
+        "--metrics"
+      ],
+      "env_names": [
+        "LLAMA_CACHE"
+      ],
+      "refusal": null
+    },
+    "F2": {
+      "argv": [
+        "llama-server",
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--alias",
+        "my-model",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx-size",
+        "32768",
+        "--parallel",
+        "4",
+        "--n-gpu-layers",
+        "0",
+        "--jinja",
+        "--no-webui",
+        "--metrics"
+      ],
+      "env_names": [
+        "LLAMA_CACHE"
+      ],
+      "refusal": null
+    },
+    "F20/sha": {
+      "argv": [
+        "llama-server",
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--alias",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx-size",
+        "32768",
+        "--parallel",
+        "4",
+        "--n-gpu-layers",
+        "0",
+        "--jinja",
+        "--no-webui",
+        "--metrics"
+      ],
+      "env_names": [
+        "LLAMA_CACHE"
+      ],
+      "refusal": null
+    },
+    "F20/short": {
+      "argv": [
+        "llama-server",
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--alias",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx-size",
+        "32768",
+        "--parallel",
+        "4",
+        "--n-gpu-layers",
+        "0",
+        "--jinja",
+        "--no-webui",
+        "--metrics"
+      ],
+      "env_names": [
+        "LLAMA_CACHE"
+      ],
+      "refusal": null
+    },
+    "F21": {
+      "argv": [
+        "llama-server",
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--alias",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx-size",
+        "32768",
+        "--parallel",
+        "4",
+        "--n-gpu-layers",
+        "0",
+        "--jinja",
+        "--no-webui",
+        "--metrics"
+      ],
+      "env_names": [
+        "LLAMA_CACHE"
+      ],
+      "refusal": null
+    },
+    "F23": {
+      "argv": [
+        "/health",
+        "/metrics"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F27/apple": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "mac-01 is Apple Silicon, which needs a native executor; derate's docker executor cannot reach the GPU there. https://github.com/Pizzaman213/derate/issues/75"
+    },
+    "F27/gb10": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime serves from host RAM, and derate only measures host RAM on a machine with no GPU. On 'spark-01' the fit gate would size this launch against GPU memory the server never touches -- a budget for the wrong pool, which can approve a launch that exhausts RAM as easily as refuse one that would have fitted. Serve it on a machine with no GPU, or use one of the GPU runtimes here (vllm, sglang, tts)."
+    },
+    "F27/h100": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime serves from host RAM, and derate only measures host RAM on a machine with no GPU. On 'h100-01' the fit gate would size this launch against GPU memory the server never touches -- a budget for the wrong pool, which can approve a launch that exhausts RAM as easily as refuse one that would have fitted. Serve it on a machine with no GPU, or use one of the GPU runtimes here (vllm, sglang, tts)."
+    },
+    "F27/orin": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime serves from host RAM, and derate only measures host RAM on a machine with no GPU. On 'orin-01' the fit gate would size this launch against GPU memory the server never touches -- a budget for the wrong pool, which can approve a launch that exhausts RAM as easily as refuse one that would have fitted. Serve it on a machine with no GPU, or use one of the GPU runtimes here (vllm, sglang, tts)."
+    },
+    "F27/pi": {
+      "argv": [],
+      "env_names": [],
+      "refusal": null
+    },
+    "F27/rtx4090": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime serves from host RAM, and derate only measures host RAM on a machine with no GPU. On 'ws-4090' the fit gate would size this launch against GPU memory the server never touches -- a budget for the wrong pool, which can approve a launch that exhausts RAM as easily as refuse one that would have fitted. Serve it on a machine with no GPU, or use one of the GPU runtimes here (vllm, sglang, tts)."
+    },
+    "F27/unknown": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "Nothing has measured how much memory 'mystery-01' has free, and llamacpp is budgeted against that reading rather than against a specification -- a machine with no GPU has no memory figure to fall back on. Wait for it to report, or check that its agent is running."
+    },
+    "F27/x86cpu": {
+      "argv": [],
+      "env_names": [],
+      "refusal": null
+    },
+    "F28": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures llamacpp loads are the ones no other runtime here can load at all."
+    },
+    "F29": {
+      "argv": [
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F3": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is one process holding one checkpoint and cannot shard a model, so expert parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures llamacpp loads are the ones no other runtime here can load at all."
+    },
+    "F30": {
+      "argv": [
+        "create",
+        "--name",
+        "derate-dw-0123456789ab-r0",
+        "--label",
+        "io.derate.workload=dw-0123456789ab",
+        "--label",
+        "io.derate.deployment=dep-harness",
+        "--label",
+        "io.derate.rank=0",
+        "--label",
+        "io.derate.engine=llamacpp",
+        "--label",
+        "io.derate.engine_version=0.11.0",
+        "--network",
+        "host",
+        "--ipc",
+        "host",
+        "--shm-size",
+        "2g",
+        "--restart",
+        "no",
+        "--device",
+        "/dev/infiniband",
+        "--cap-add",
+        "IPC_LOCK",
+        "--cap-drop",
+        "NET_RAW",
+        "--security-opt",
+        "no-new-privileges",
+        "--ulimit",
+        "memlock=-1:-1",
+        "--ulimit",
+        "stack=67108864",
+        "--user",
+        "1000:1000",
+        "-v",
+        "/home/op/.cache/huggingface:/cache/huggingface",
+        "--env-file",
+        "/dev/stdin",
+        "--entrypoint",
+        "llama-server",
+        "ghcr.io/example/engine:1.0",
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--alias",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx-size",
+        "32768",
+        "--parallel",
+        "4",
+        "--n-gpu-layers",
+        "0",
+        "--jinja",
+        "--no-webui",
+        "--metrics"
+      ],
+      "env_names": [
+        "HF_HOME",
+        "HF_HUB_OFFLINE",
+        "HOME",
+        "LLAMA_CACHE",
+        "PATH",
+        "PYTHONUNBUFFERED",
+        "TQDM_POSITION",
+        "TRANSFORMERS_OFFLINE"
+      ],
+      "refusal": null
+    },
+    "F31": {
+      "argv": [
+        "gb10=ggml-server",
+        "h100=ggml-server",
+        "rtx4090=ggml-server",
+        "orin=ggml-server",
+        "pi=ggml-server",
+        "x86cpu=ggml-server",
+        "apple=refused",
+        "unknown=refused"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F4/dp2-r0": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is one process holding one checkpoint and cannot shard a model, so data parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures llamacpp loads are the ones no other runtime here can load at all."
+    },
+    "F4/dp2-r1": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is one process holding one checkpoint and cannot shard a model, so data parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures llamacpp loads are the ones no other runtime here can load at all."
+    },
+    "F4/tp2-r0": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures llamacpp loads are the ones no other runtime here can load at all."
+    },
+    "F4/tp2-r1": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures llamacpp loads are the ones no other runtime here can load at all."
+    },
+    "F5": {
+      "argv": [
+        "llama-server",
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--alias",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx-size",
+        "8192",
+        "--parallel",
+        "2",
+        "--n-gpu-layers",
+        "0",
+        "--jinja",
+        "--no-webui",
+        "--metrics"
+      ],
+      "env_names": [
+        "LLAMA_CACHE"
+      ],
+      "refusal": null
+    },
+    "F6": {
+      "argv": [
+        "llama-server",
+        "-m",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--alias",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx-size",
+        "32768",
+        "--parallel",
+        "4",
+        "--n-gpu-layers",
+        "0",
+        "--jinja",
+        "--no-webui",
+        "--metrics"
+      ],
+      "env_names": [
+        "LLAMA_CACHE"
+      ],
+      "refusal": null
+    },
+    "F7": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is not told its KV cache dtype by this build, so kv_dtype='fp8' would silently not reach the launch command -- and the fit gate has already sized the cache as if it had, so the launch would get half the context it was approved for"
+    },
+    "F8": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is not told its weight quantization by this build, so quantization='awq_int4' would silently not reach the launch command -- and the fit gate has already priced the weights at that width, so the launch would be budgeted for a checkpoint it is not going to load"
+    },
+    "F9": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the llamacpp runtime is not told about speculative decoding by this build, so a launch with eagle3 would start and then decode one token per step with the draft's memory still charged against it; serve this on vllm, or launch without speculative decoding"
+    }
+  },
+  "sglang": {
+    "F1": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics"
+      ],
+      "env_names": [
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F10": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics"
+      ],
+      "env_names": [
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F11": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the sglang runtime is not told to force eager execution by this build, so enforce_eager would silently not reach the launch command and the runtime would keep its own default graph-capture behavior; launch without it, or serve this on a runtime that supports it"
+    },
+    "F12/both": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "enforce_eager and cudagraph_capture_sizes are mutually exclusive: enforce_eager disables CUDA graph capture entirely, leaving nothing for a trimmed capture list to apply to"
+    },
+    "F12/sizes": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the sglang runtime is not told a trimmed CUDA graph capture list by this build, so cudagraph_capture_sizes would silently not reach the launch command and the runtime would keep its own default capture sizes; launch without it, or serve this on a runtime that supports it"
+    },
+    "F13/async_scheduling": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "async_scheduling is a vLLM option; sglang launches do not take it."
+    },
+    "F13/env": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "a single-rank launch runs no collective, so NCCL_MIN_NCHANNELS would change nothing. Plan across more than one rank, or drop the setting"
+    },
+    "F13/generation_overrides": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "generation_overrides is a vLLM option; sglang launches do not take it."
+    },
+    "F13/language_model_only": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "language_model_only is a vLLM option; sglang launches do not take it."
+    },
+    "F13/limit_mm_per_prompt": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "limit_mm_per_prompt is a vLLM option; sglang launches do not take it."
+    },
+    "F13/max_num_batched_tokens": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "max_num_batched_tokens is a vLLM option; sglang launches do not take it."
+    },
+    "F13/mm_processor_cache_gb": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "mm_processor_cache_gb is a vLLM option; sglang launches do not take it."
+    },
+    "F13/prefix_caching": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "prefix_caching is a vLLM option; sglang launches do not take it."
+    },
+    "F13/reasoning_parser": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "reasoning_parser is a vLLM option; sglang launches do not take it."
+    },
+    "F13/rope_factor": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "rope_factor is a vLLM option; sglang launches do not take it."
+    },
+    "F13/tool_call_parser": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "tool_call_parser is a vLLM option; sglang launches do not take it."
+    },
+    "F14/one-rank": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "a single-rank launch runs no collective, so NCCL_MIN_NCHANNELS would change nothing. Plan across more than one rank, or drop the setting"
+    },
+    "F14/two-ranks": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "2",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics",
+        "--nnodes",
+        "2",
+        "--node-rank",
+        "0",
+        "--dist-init-addr",
+        "192.168.11.13:25000"
+      ],
+      "env_names": [
+        "GLOO_SOCKET_IFNAME",
+        "NCCL_MIN_NCHANNELS",
+        "NCCL_PROTO",
+        "NCCL_SOCKET_IFNAME",
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F14/unknown-name": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "NCCL_BOGUS is not read by the NCCL in this image (2.31.2, 265 variables). NCCL ignores an unknown name without warning, so the launch would report as tuned and run with the defaults"
+    },
+    "F15": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics",
+        "--foo",
+        "1",
+        "--trust-remote-code"
+      ],
+      "env_names": [
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F16/parser-plugin": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "extra_args[0]: --tool-parser-plugin loads Python from a path; it is not taken as free text \u2014 set trust_remote_code if the repository's own code is wanted"
+    },
+    "F16/trust-remote-code": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "extra_args[0]: --trust-remote-code is not taken as free text; set the deployment's trust_remote_code field instead, so the launch record says the operator opted in to the repo's code"
+    },
+    "F17": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--max-model-len",
+        "4096",
+        "--seed",
+        "0",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--served-model-name",
+        "llama"
+      ],
+      "env_names": [
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F18": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "engine options and a custom command can't be combined: the custom command replaces every derived flag."
+    },
+    "F19": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics",
+        "--trust-remote-code"
+      ],
+      "env_names": [
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F2": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "my-model",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics"
+      ],
+      "env_names": [
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F20/sha": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics",
+        "--revision",
+        "0123456789abcdef0123456789abcdef01234567"
+      ],
+      "env_names": [
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F20/short": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics"
+      ],
+      "env_names": [
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F21": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics",
+        "--api-key",
+        "derate-rt_s3cretkey"
+      ],
+      "env_names": [
+        "SGLANG_API_KEY",
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F23": {
+      "argv": [
+        "/health",
+        "/metrics"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F25": {
+      "argv": [
+        "IMAGE_PROBE"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F27/apple": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'mac-01' reports no addressable GPU memory, so sglang cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F27/gb10": {
+      "argv": [],
+      "env_names": [],
+      "refusal": null
+    },
+    "F27/h100": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "sglang has no image for h100-01 (linux/amd64/cuda/9.0): no row of its release catalog covers that platform and nothing is pinned for it. Add a row to engines/sglang/releases.json in derate's data directory, or pick a runtime that has one."
+    },
+    "F27/orin": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "sglang has no image for orin-01 (linux/arm64/cuda/8.7): no row of its release catalog covers that platform and nothing is pinned for it. Add a row to engines/sglang/releases.json in derate's data directory, or pick a runtime that has one."
+    },
+    "F27/pi": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'connor-pi' reports no addressable GPU memory, so sglang cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F27/rtx4090": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "sglang has no image for ws-4090 (linux/amd64/cuda/8.9): no row of its release catalog covers that platform and nothing is pinned for it. Add a row to engines/sglang/releases.json in derate's data directory, or pick a runtime that has one."
+    },
+    "F27/unknown": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'mystery-01' reports no addressable GPU memory, so sglang cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F27/x86cpu": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'box-01' reports no addressable GPU memory, so sglang cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F28": {
+      "argv": [],
+      "env_names": [],
+      "refusal": null
+    },
+    "F29": {
+      "argv": [
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F3": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics",
+        "--enable-ep-moe"
+      ],
+      "env_names": [
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F30": {
+      "argv": [
+        "create",
+        "--name",
+        "derate-dw-0123456789ab-r0",
+        "--label",
+        "io.derate.workload=dw-0123456789ab",
+        "--label",
+        "io.derate.deployment=dep-harness",
+        "--label",
+        "io.derate.rank=0",
+        "--label",
+        "io.derate.engine=sglang",
+        "--label",
+        "io.derate.engine_version=0.11.0",
+        "--network",
+        "host",
+        "--ipc",
+        "host",
+        "--shm-size",
+        "32g",
+        "--restart",
+        "no",
+        "--gpus",
+        "all",
+        "--device",
+        "/dev/infiniband",
+        "--cap-add",
+        "IPC_LOCK",
+        "--cap-drop",
+        "NET_RAW",
+        "--security-opt",
+        "no-new-privileges",
+        "--ulimit",
+        "memlock=-1:-1",
+        "--ulimit",
+        "stack=67108864",
+        "--user",
+        "1000:1000",
+        "-v",
+        "/home/op/.cache/huggingface:/cache/huggingface",
+        "--env-file",
+        "/dev/stdin",
+        "--entrypoint",
+        "python3",
+        "ghcr.io/example/engine:1.0",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics"
+      ],
+      "env_names": [
+        "HF_HOME",
+        "HF_HUB_OFFLINE",
+        "HOME",
+        "PYTHONUNBUFFERED",
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TQDM_POSITION",
+        "TRANSFORMERS_OFFLINE",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F31": {
+      "argv": [
+        "gb10=scitrera-0.5.9-t5",
+        "h100=-",
+        "rtx4090=-",
+        "orin=-",
+        "pi=-",
+        "x86cpu=-",
+        "apple=refused",
+        "unknown=refused"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F4/dp2-r0": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics"
+      ],
+      "env_names": [
+        "GLOO_SOCKET_IFNAME",
+        "NCCL_SOCKET_IFNAME",
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F4/dp2-r1": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics"
+      ],
+      "env_names": [
+        "GLOO_SOCKET_IFNAME",
+        "NCCL_SOCKET_IFNAME",
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F4/tp2-r0": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "2",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics",
+        "--nnodes",
+        "2",
+        "--node-rank",
+        "0",
+        "--dist-init-addr",
+        "192.168.11.13:25000"
+      ],
+      "env_names": [
+        "GLOO_SOCKET_IFNAME",
+        "NCCL_SOCKET_IFNAME",
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F4/tp2-r1": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "2",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics",
+        "--nnodes",
+        "2",
+        "--node-rank",
+        "1",
+        "--dist-init-addr",
+        "192.168.11.13:25000"
+      ],
+      "env_names": [
+        "GLOO_SOCKET_IFNAME",
+        "NCCL_SOCKET_IFNAME",
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F5": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "4096",
+        "--max-running-requests",
+        "2",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics"
+      ],
+      "env_names": [
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F6": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics"
+      ],
+      "env_names": [
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F7": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the sglang runtime is not told its KV cache dtype by this build, so kv_dtype='fp8' would silently not reach the launch command -- and the fit gate has already sized the cache as if it had, so the launch would get half the context it was approved for"
+    },
+    "F8": {
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics",
+        "--quantization",
+        "awq"
+      ],
+      "env_names": [
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
+    },
+    "F9": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the sglang runtime is not told about speculative decoding by this build, so a launch with eagle3 would start and then decode one token per step with the draft's memory still charged against it; serve this on vllm, or launch without speculative decoding"
+    }
+  },
+  "tts": {
+    "F1": {
+      "argv": [
+        "python3",
+        "-m",
+        "control_plane.runtimes.tts",
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90"
+      ],
+      "env_names": [
+        "DERATE_TTS_VOICE_DIR"
+      ],
+      "refusal": null
+    },
+    "F10": {
+      "argv": [
+        "python3",
+        "-m",
+        "control_plane.runtimes.tts",
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90"
+      ],
+      "env_names": [
+        "DERATE_TTS_VOICE_DIR"
+      ],
+      "refusal": null
+    },
+    "F11": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is not told to force eager execution by this build, so enforce_eager would silently not reach the launch command and the runtime would keep its own default graph-capture behavior; launch without it, or serve this on a runtime that supports it"
+    },
+    "F12/both": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "enforce_eager and cudagraph_capture_sizes are mutually exclusive: enforce_eager disables CUDA graph capture entirely, leaving nothing for a trimmed capture list to apply to"
+    },
+    "F12/sizes": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is not told a trimmed CUDA graph capture list by this build, so cudagraph_capture_sizes would silently not reach the launch command and the runtime would keep its own default capture sizes; launch without it, or serve this on a runtime that supports it"
+    },
+    "F13/async_scheduling": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "async_scheduling is a vLLM option; tts launches do not take it."
+    },
+    "F13/env": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime runs a single process and opens no NCCL communicator, so NCCL_MIN_NCHANNELS would be set in its environment and read by nothing"
+    },
+    "F13/generation_overrides": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "generation_overrides is a vLLM option; tts launches do not take it."
+    },
+    "F13/language_model_only": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "language_model_only is a vLLM option; tts launches do not take it."
+    },
+    "F13/limit_mm_per_prompt": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "limit_mm_per_prompt is a vLLM option; tts launches do not take it."
+    },
+    "F13/max_num_batched_tokens": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "max_num_batched_tokens is a vLLM option; tts launches do not take it."
+    },
+    "F13/mm_processor_cache_gb": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "mm_processor_cache_gb is a vLLM option; tts launches do not take it."
+    },
+    "F13/prefix_caching": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "prefix_caching is a vLLM option; tts launches do not take it."
+    },
+    "F13/reasoning_parser": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "reasoning_parser is a vLLM option; tts launches do not take it."
+    },
+    "F13/rope_factor": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "rope_factor is a vLLM option; tts launches do not take it."
+    },
+    "F13/tool_call_parser": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "tool_call_parser is a vLLM option; tts launches do not take it."
+    },
+    "F14/one-rank": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime runs a single process and opens no NCCL communicator, so NCCL_MIN_NCHANNELS would be set in its environment and read by nothing"
+    },
+    "F14/two-ranks": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures tts loads are the ones no other runtime here can load at all."
+    },
+    "F14/unknown-name": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures tts loads are the ones no other runtime here can load at all."
+    },
+    "F15": {
+      "argv": [
+        "python3",
+        "-m",
+        "control_plane.runtimes.tts",
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--foo",
+        "1",
+        "--trust-remote-code"
+      ],
+      "env_names": [
+        "DERATE_TTS_VOICE_DIR"
+      ],
+      "refusal": null
+    },
+    "F16/parser-plugin": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "extra_args[0]: --tool-parser-plugin loads Python from a path; it is not taken as free text \u2014 set trust_remote_code if the repository's own code is wanted"
+    },
+    "F16/trust-remote-code": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "extra_args[0]: --trust-remote-code is not taken as free text; set the deployment's trust_remote_code field instead, so the launch record says the operator opted in to the repo's code"
+    },
+    "F17": {
+      "argv": [
+        "python3",
+        "-m",
+        "control_plane.runtimes.tts",
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--max-model-len",
+        "4096",
+        "--seed",
+        "0",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--served-model-name",
+        "llama"
+      ],
+      "env_names": [
+        "DERATE_TTS_VOICE_DIR"
+      ],
+      "refusal": null
+    },
+    "F18": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "engine options and a custom command can't be combined: the custom command replaces every derived flag."
+    },
+    "F19": {
+      "argv": [
+        "python3",
+        "-m",
+        "control_plane.runtimes.tts",
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--trust-remote-code"
+      ],
+      "env_names": [
+        "DERATE_TTS_VOICE_DIR"
+      ],
+      "refusal": null
+    },
+    "F2": {
+      "argv": [
+        "python3",
+        "-m",
+        "control_plane.runtimes.tts",
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "my-model",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90"
+      ],
+      "env_names": [
+        "DERATE_TTS_VOICE_DIR"
+      ],
+      "refusal": null
+    },
+    "F20/sha": {
+      "argv": [
+        "python3",
+        "-m",
+        "control_plane.runtimes.tts",
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--revision",
+        "0123456789abcdef0123456789abcdef01234567"
+      ],
+      "env_names": [
+        "DERATE_TTS_VOICE_DIR"
+      ],
+      "refusal": null
+    },
+    "F20/short": {
+      "argv": [
+        "python3",
+        "-m",
+        "control_plane.runtimes.tts",
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90"
+      ],
+      "env_names": [
+        "DERATE_TTS_VOICE_DIR"
+      ],
+      "refusal": null
+    },
+    "F21": {
+      "argv": [
+        "python3",
+        "-m",
+        "control_plane.runtimes.tts",
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90"
+      ],
+      "env_names": [
+        "DERATE_TTS_API_KEY",
+        "DERATE_TTS_VOICE_DIR"
+      ],
+      "refusal": null
+    },
+    "F23": {
+      "argv": [
+        "/health",
+        ""
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F27/apple": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'mac-01' reports no addressable GPU memory, so tts cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F27/gb10": {
+      "argv": [],
+      "env_names": [],
+      "refusal": null
+    },
+    "F27/h100": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "tts has no image for h100-01 (linux/amd64/cuda/9.0): no row of its release catalog covers that platform and nothing is pinned for it. Add a row to engines/tts/releases.json in derate's data directory, or pick a runtime that has one."
+    },
+    "F27/orin": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "tts has no image for orin-01 (linux/arm64/cuda/8.7): no row of its release catalog covers that platform and nothing is pinned for it. Add a row to engines/tts/releases.json in derate's data directory, or pick a runtime that has one."
+    },
+    "F27/pi": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'connor-pi' reports no addressable GPU memory, so tts cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F27/rtx4090": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "tts has no image for ws-4090 (linux/amd64/cuda/8.9): no row of its release catalog covers that platform and nothing is pinned for it. Add a row to engines/tts/releases.json in derate's data directory, or pick a runtime that has one."
+    },
+    "F27/unknown": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'mystery-01' reports no addressable GPU memory, so tts cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F27/x86cpu": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'box-01' reports no addressable GPU memory, so tts cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F28": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures tts loads are the ones no other runtime here can load at all."
+    },
+    "F29": {
+      "argv": [
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F3": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is one process holding one checkpoint and cannot shard a model, so expert parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures tts loads are the ones no other runtime here can load at all."
+    },
+    "F30": {
+      "argv": [
+        "create",
+        "--name",
+        "derate-dw-0123456789ab-r0",
+        "--label",
+        "io.derate.workload=dw-0123456789ab",
+        "--label",
+        "io.derate.deployment=dep-harness",
+        "--label",
+        "io.derate.rank=0",
+        "--label",
+        "io.derate.engine=tts",
+        "--label",
+        "io.derate.engine_version=0.11.0",
+        "--network",
+        "host",
+        "--ipc",
+        "host",
+        "--shm-size",
+        "32g",
+        "--restart",
+        "no",
+        "--gpus",
+        "all",
+        "--device",
+        "/dev/infiniband",
+        "--cap-add",
+        "IPC_LOCK",
+        "--cap-drop",
+        "NET_RAW",
+        "--security-opt",
+        "no-new-privileges",
+        "--ulimit",
+        "memlock=-1:-1",
+        "--ulimit",
+        "stack=67108864",
+        "--user",
+        "1000:1000",
+        "-v",
+        "/home/op/.cache/huggingface:/cache/huggingface",
+        "--env-file",
+        "/dev/stdin",
+        "--entrypoint",
+        "python3",
+        "ghcr.io/example/engine:1.0",
+        "-m",
+        "control_plane.runtimes.tts",
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90"
+      ],
+      "env_names": [
+        "DERATE_TTS_VOICE_DIR",
+        "HF_HOME",
+        "HF_HUB_OFFLINE",
+        "HOME",
+        "PYTHONUNBUFFERED",
+        "TQDM_POSITION",
+        "TRANSFORMERS_OFFLINE"
+      ],
+      "refusal": null
+    },
+    "F31": {
+      "argv": [
+        "gb10=derate-tts-latest",
+        "h100=-",
+        "rtx4090=-",
+        "orin=-",
+        "pi=-",
+        "x86cpu=-",
+        "apple=refused",
+        "unknown=refused"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F4/dp2-r0": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is one process holding one checkpoint and cannot shard a model, so data parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures tts loads are the ones no other runtime here can load at all."
+    },
+    "F4/dp2-r1": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is one process holding one checkpoint and cannot shard a model, so data parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures tts loads are the ones no other runtime here can load at all."
+    },
+    "F4/tp2-r0": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures tts loads are the ones no other runtime here can load at all."
+    },
+    "F4/tp2-r1": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards -- and note that the architectures tts loads are the ones no other runtime here can load at all."
+    },
+    "F5": {
+      "argv": [
+        "python3",
+        "-m",
+        "control_plane.runtimes.tts",
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "4096",
+        "--max-num-seqs",
+        "2",
+        "--gpu-memory-utilization",
+        "0.90"
+      ],
+      "env_names": [
+        "DERATE_TTS_VOICE_DIR"
+      ],
+      "refusal": null
+    },
+    "F6": {
+      "argv": [
+        "python3",
+        "-m",
+        "control_plane.runtimes.tts",
+        "--model",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90"
+      ],
+      "env_names": [
+        "DERATE_TTS_VOICE_DIR"
+      ],
+      "refusal": null
+    },
+    "F7": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is not told its KV cache dtype by this build, so kv_dtype='fp8' would silently not reach the launch command -- and the fit gate has already sized the cache as if it had, so the launch would get half the context it was approved for"
+    },
+    "F8": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is not told its weight quantization by this build, so quantization='awq_int4' would silently not reach the launch command -- and the fit gate has already priced the weights at that width, so the launch would be budgeted for a checkpoint it is not going to load"
+    },
+    "F9": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the tts runtime is not told about speculative decoding by this build, so a launch with eagle3 would start and then decode one token per step with the draft's memory still charged against it; serve this on vllm, or launch without speculative decoding"
+    }
+  },
+  "vllm": {
+    "F1": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F10": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--speculative-config",
+        "{\"method\": \"mtp\", \"num_speculative_tokens\": 4}"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F11": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--enforce-eager"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F12/both": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "enforce_eager and cudagraph_capture_sizes are mutually exclusive: enforce_eager disables CUDA graph capture entirely, leaving nothing for a trimmed capture list to apply to"
+    },
+    "F12/sizes": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--cudagraph-capture-sizes",
+        "1",
+        "2",
+        "4"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F13/async_scheduling": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--async-scheduling"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F13/env": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "a single-rank launch runs no collective, so NCCL_MIN_NCHANNELS would change nothing. Plan across more than one rank, or drop the setting"
+    },
+    "F13/generation_overrides": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--override-generation-config",
+        "{\"temperature\":0.6,\"top_k\":20}"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F13/language_model_only": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--language-model-only"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F13/limit_mm_per_prompt": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--limit-mm-per-prompt",
+        "{\"image\":2}"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F13/max_num_batched_tokens": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--max-num-batched-tokens",
+        "4096"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F13/mm_processor_cache_gb": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--mm-processor-cache-gb",
+        "2.5"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F13/prefix_caching": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--no-enable-prefix-caching"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F13/reasoning_parser": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--reasoning-parser",
+        "deepseek_r1"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F13/rope_factor": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--hf-overrides",
+        "{\"rope_parameters\":{\"factor\":4.0,\"original_max_position_embeddings\":32768,\"rope_type\":\"yarn\"}}"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F13/tool_call_parser": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--enable-auto-tool-choice",
+        "--tool-call-parser",
+        "hermes"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F14/one-rank": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "a single-rank launch runs no collective, so NCCL_MIN_NCHANNELS would change nothing. Plan across more than one rank, or drop the setting"
+    },
+    "F14/two-ranks": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "2",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--nnodes",
+        "2",
+        "--node-rank",
+        "0",
+        "--master-addr",
+        "192.168.11.13",
+        "--master-port",
+        "25000"
+      ],
+      "env_names": [
+        "GLOO_SOCKET_IFNAME",
+        "NCCL_CUMEM_ENABLE",
+        "NCCL_MIN_NCHANNELS",
+        "NCCL_PROTO",
+        "NCCL_SOCKET_IFNAME",
+        "OMP_NUM_THREADS",
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F14/unknown-name": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "NCCL_BOGUS is not read by the NCCL in this image (2.31.2, 265 variables). NCCL ignores an unknown name without warning, so the launch would report as tuned and run with the defaults"
+    },
+    "F15": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--foo",
+        "1",
+        "--trust-remote-code"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F16/parser-plugin": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "extra_args[0]: --tool-parser-plugin loads Python from a path; it is not taken as free text \u2014 set trust_remote_code if the repository's own code is wanted"
+    },
+    "F16/trust-remote-code": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "extra_args[0]: --trust-remote-code is not taken as free text; set the deployment's trust_remote_code field instead, so the launch record says the operator opted in to the repo's code"
+    },
+    "F17": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--max-model-len",
+        "4096",
+        "--seed",
+        "0",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--served-model-name",
+        "llama"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F18": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "engine options and a custom command can't be combined: the custom command replaces every derived flag."
+    },
+    "F19": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--trust-remote-code"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F2": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "my-model",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F20/sha": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--revision",
+        "0123456789abcdef0123456789abcdef01234567",
+        "--code-revision",
+        "0123456789abcdef0123456789abcdef01234567",
+        "--tokenizer-revision",
+        "0123456789abcdef0123456789abcdef01234567"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F20/short": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F21": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details"
+      ],
+      "env_names": [
+        "VLLM_API_KEY",
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F23": {
+      "argv": [
+        "/health",
+        "/metrics"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F25": {
+      "argv": [
+        "FLAG_PROBE",
+        "IMAGE_PROBE"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F27/apple": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'mac-01' reports no addressable GPU memory, so vllm cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F27/gb10": {
+      "argv": [],
+      "env_names": [],
+      "refusal": null
+    },
+    "F27/h100": {
+      "argv": [],
+      "env_names": [],
+      "refusal": null
+    },
+    "F27/orin": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "vllm has no image for orin-01 (linux/arm64/cuda/8.7): no row of its release catalog covers that platform and nothing is pinned for it. Add a row to engines/vllm/releases.json in derate's data directory, or pick a runtime that has one."
+    },
+    "F27/pi": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'connor-pi' reports no addressable GPU memory, so vllm cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F27/rtx4090": {
+      "argv": [],
+      "env_names": [],
+      "refusal": null
+    },
+    "F27/unknown": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'mystery-01' reports no addressable GPU memory, so vllm cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F27/x86cpu": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'box-01' reports no addressable GPU memory, so vllm cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F28": {
+      "argv": [],
+      "env_names": [],
+      "refusal": null
+    },
+    "F29": {
+      "argv": [
+        "meta-llama/Llama-3.3-70B-Instruct"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F3": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--enable-expert-parallel"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F30": {
+      "argv": [
+        "create",
+        "--name",
+        "derate-dw-0123456789ab-r0",
+        "--label",
+        "io.derate.workload=dw-0123456789ab",
+        "--label",
+        "io.derate.deployment=dep-harness",
+        "--label",
+        "io.derate.rank=0",
+        "--label",
+        "io.derate.engine=vllm",
+        "--label",
+        "io.derate.engine_version=0.11.0",
+        "--network",
+        "host",
+        "--ipc",
+        "host",
+        "--shm-size",
+        "32g",
+        "--restart",
+        "no",
+        "--gpus",
+        "all",
+        "--device",
+        "/dev/infiniband",
+        "--cap-add",
+        "IPC_LOCK",
+        "--cap-drop",
+        "NET_RAW",
+        "--security-opt",
+        "no-new-privileges",
+        "--ulimit",
+        "memlock=-1:-1",
+        "--ulimit",
+        "stack=67108864",
+        "--user",
+        "1000:1000",
+        "-v",
+        "/home/op/.cache/huggingface:/cache/huggingface",
+        "--env-file",
+        "/dev/stdin",
+        "--entrypoint",
+        "vllm",
+        "ghcr.io/example/engine:1.0",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details"
+      ],
+      "env_names": [
+        "HF_HOME",
+        "HF_HUB_OFFLINE",
+        "HOME",
+        "PYTHONUNBUFFERED",
+        "TQDM_POSITION",
+        "TRANSFORMERS_OFFLINE",
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F31": {
+      "argv": [
+        "gb10=vllm-audio-latest",
+        "h100=upstream-latest",
+        "rtx4090=upstream-latest",
+        "orin=-",
+        "pi=-",
+        "x86cpu=-",
+        "apple=refused",
+        "unknown=refused"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F4/dp2-r0": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--data-parallel-size",
+        "2",
+        "--data-parallel-rank",
+        "0",
+        "--data-parallel-address",
+        "192.168.11.13",
+        "--data-parallel-rpc-port",
+        "13345"
+      ],
+      "env_names": [
+        "GLOO_SOCKET_IFNAME",
+        "NCCL_CUMEM_ENABLE",
+        "NCCL_SOCKET_IFNAME",
+        "OMP_NUM_THREADS",
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F4/dp2-r1": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--data-parallel-size",
+        "2",
+        "--data-parallel-rank",
+        "1",
+        "--data-parallel-address",
+        "192.168.11.13",
+        "--data-parallel-rpc-port",
+        "13345"
+      ],
+      "env_names": [
+        "GLOO_SOCKET_IFNAME",
+        "NCCL_CUMEM_ENABLE",
+        "NCCL_SOCKET_IFNAME",
+        "OMP_NUM_THREADS",
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F4/tp2-r0": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "2",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--nnodes",
+        "2",
+        "--node-rank",
+        "0",
+        "--master-addr",
+        "192.168.11.13",
+        "--master-port",
+        "25000"
+      ],
+      "env_names": [
+        "GLOO_SOCKET_IFNAME",
+        "NCCL_CUMEM_ENABLE",
+        "NCCL_SOCKET_IFNAME",
+        "OMP_NUM_THREADS",
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F4/tp2-r1": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "2",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--nnodes",
+        "2",
+        "--node-rank",
+        "1",
+        "--master-addr",
+        "192.168.11.13",
+        "--master-port",
+        "25000",
+        "--headless"
+      ],
+      "env_names": [
+        "GLOO_SOCKET_IFNAME",
+        "NCCL_CUMEM_ENABLE",
+        "NCCL_SOCKET_IFNAME",
+        "OMP_NUM_THREADS",
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F5": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "4096",
+        "--max-num-seqs",
+        "2",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F6": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--kv-cache-memory-bytes",
+        "8589934592"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F7": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--kv-cache-dtype",
+        "fp8"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F8": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--quantization",
+        "awq"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    },
+    "F9": {
+      "argv": [
+        "vllm",
+        "serve",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tensor-parallel-size",
+        "1",
+        "--pipeline-parallel-size",
+        "1",
+        "--max-model-len",
+        "8192",
+        "--max-num-seqs",
+        "4",
+        "--gpu-memory-utilization",
+        "0.90",
+        "--enable-prompt-tokens-details",
+        "--speculative-config",
+        "{\"method\": \"eagle3\", \"model\": \"yuhuili/EAGLE3-LLaMA3.3-Instruct-70B\", \"num_speculative_tokens\": 3}"
+      ],
+      "env_names": [
+        "VLLM_CACHE_ROOT"
+      ],
+      "refusal": null
+    }
+  }
+}

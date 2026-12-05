@@ -51,9 +51,10 @@
 # against that same coordinator and fails on a 5xx -- the one thing nothing
 # else in this workflow sends a real HTTP request to check.
 #
-# Neither of those needs a GPU or `sparkrun`: they prove the gateway's own
-# surface still answers, not that a launch still works. Proving a real
-# launch still works -- sparkrun, docker, vLLM, a real generated token --
+# Neither of those needs a GPU or a docker daemon to start containers on: they
+# prove the gateway's own surface still answers, not that a launch still works.
+# Proving a real launch still works -- the node agent, docker, vLLM, a real
+# generated token --
 # needs actual GPU hardware this workflow does not have and deliberately
 # does not reach for with a self-hosted runner (a public repo's own risk).
 # tests/unit/test_gateway.py::test_a_real_tiny_model_launches_and_answers

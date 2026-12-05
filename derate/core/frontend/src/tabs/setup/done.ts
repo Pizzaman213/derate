@@ -25,7 +25,7 @@ export type DoneReading =
 /** Where a launch failure is split lives in `state/launchFailure.ts`, beside
  *  the node panel's use of it; re-exported so this module's callers and
  *  `done.check.mjs` keep their one import. */
-export { SPARKRUN_OUTPUT_MARK, splitLaunchFailure } from '../../state/launchFailure'
+export { LAUNCHER_OUTPUT_MARK, splitLaunchFailure } from '../../state/launchFailure'
 
 /** The pick decides when there is a deployment for it -- a failed pick is
  *  reported as failed even while a provider model answers, because the person

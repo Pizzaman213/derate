@@ -600,7 +600,7 @@ svg text.m {
    placed. Right is the backend log, which used to be a disclosure at the
    bottom of one column: below the fold during a launch, which is the one time
    anybody is reading this sheet at all. Even split, because a log line is a
-   sparkrun path or a vLLM config dict and wraps three times in a narrow pane.
+   container path or a vLLM config dict and wraps three times in a narrow pane.
 
    The log column is sticky against the top of the card so it stays in view
    while the left column scrolls past it -- the log is the thing being watched,

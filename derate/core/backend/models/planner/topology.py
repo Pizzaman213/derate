@@ -123,7 +123,7 @@ def pooled_group(nodes: list[NodeProfile]) -> NodeGroup:
 
     For when an operator has named the nodes: the set and its order are the
     request, not a suggestion. Order is preserved because the first node is the
-    pipeline head that sparkrun will SSH to first, and sorting here would
+    pipeline head -- rank 0, the one that binds the port -- and sorting here would
     silently move it.
 
     The group's ``exemplar`` is its weakest member, so a pool of unlike hardware

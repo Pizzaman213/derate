@@ -3,19 +3,19 @@
 THIS agent's container runs with ``--pid=host`` (``procs.py`` documents why:
 it is what makes GB10's per-process memory accounting work at all), so it
 reads the host's PID namespace and ``nvidia-smi`` hands back host PIDs.
-The launched model container does NOT share that namespace -- verified by
-``docker inspect`` on a live sparkrun container, 2026-09-11: ``PidMode`` is
-empty, and ``CAP_SYS_PTRACE`` is what it actually adds. It does not need to.
-Every process in it is still visible from the host under a host PID, and that
-is what makes this answerable without a second, container-aware probe:
+The launched model container does NOT share that namespace, and does not need
+to: every process in it is still visible from the host under a host PID, and
+that is what makes this answerable without a second, container-aware probe:
 ``/proc/<pid>/cgroup`` names the container a host PID belongs to, cheaply and
 without a docker call per process.
 
-What it cannot say is the container's *name* -- cgroup paths carry docker's
-internal id, not the name sparkrun gave it (``sparkrun_<hex>_<role>``, the
-cluster id embedded in a name, not looked up any other way). That takes one
-``docker ps`` call, shared across every process this reads in a round rather
-than one call each.
+What it cannot say is which *workload* the container is. The launcher labels
+every container it starts ``io.derate.workload=<dw-...>`` (the identity the
+deployment record holds; the name, ``derate-<workload>-r<rank>``, is derived
+from it and never parsed back), and cgroup paths carry docker's internal id,
+not its labels. That takes one ``docker ps`` call, shared across every process
+this reads in a round rather than one call each. A container without the
+label -- one derate did not start -- reports ``workload_id: None``.
 
 Nor is the GPU-holding PID itself necessarily the process that was told the
 launch flags. Confirmed live on this exact box: vLLM's own compute context is
@@ -66,10 +66,9 @@ _CMDLINE_MAX = 2000
 
 #: How far up the ancestor chain to look before giving up on a container
 #: whose process tree does not end in the cgroup boundary within a sane
-#: depth. The real chain observed live is five hops (EngineCore -> vllm
-#: serve -> sparkrun's wrapper script -> its env-export shell -> the
-#: entrypoint's sleep-infinity shell); this is generous headroom above that,
-#: not a tuned minimum.
+#: depth. The engine is PID 1 of its container now, so the real chain is a
+#: hop or two (EngineCore -> vllm serve); this is generous headroom above
+#: that, not a tuned minimum.
 _MAX_ANCESTOR_HOPS = 16
 
 
@@ -113,15 +112,16 @@ def _ancestor_commands(pid: int, container_id: str) -> list[str]:
     return out
 
 
-async def _docker_ps_names() -> dict[str, str] | None:
-    """container_id -> name, for every running container. None on any failure."""
+async def _docker_ps_table() -> dict[str, tuple[str, str | None]] | None:
+    """container_id -> (name, workload label or None), for every running
+    container. None on any failure."""
     try:
         proc = await asyncio.create_subprocess_exec(
             "docker",
             "ps",
             "--no-trunc",
             "--format",
-            "{{.ID}}\t{{.Names}}",
+            '{{.ID}}\t{{.Names}}\t{{.Label "io.derate.workload"}}',
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
@@ -135,11 +135,32 @@ async def _docker_ps_names() -> dict[str, str] | None:
         return None
     if proc.returncode != 0:
         return None
-    out: dict[str, str] = {}
+    out: dict[str, tuple[str, str | None]] = {}
     for line in stdout.decode("utf-8", "replace").splitlines():
-        container_id, _, name = line.partition("\t")
+        container_id, _, rest = line.partition("\t")
+        name, _, label = rest.partition("\t")
         if container_id and name:
-            out[container_id] = name
+            out[container_id] = (name, label.strip() or None)
+    return out
+
+
+async def workload_ids_for(processes: list | None) -> dict[int, str]:
+    """pid -> the ``io.derate.workload`` label of the container holding it,
+    for every process in a labelled container. Empty when there is nothing to
+    join or docker could not be asked: the process list itself already says
+    whether the node could be read, and a missing label is the fallback
+    ``procmatch`` was written for."""
+    if not processes:
+        return {}
+    table = await _docker_ps_table()
+    if not table:
+        return {}
+    out: dict[int, str] = {}
+    for proc in processes:
+        container_id = _cgroup_container_id(proc.pid)
+        found = table.get(container_id) if container_id else None
+        if found is not None and found[1]:
+            out[proc.pid] = found[1]
     return out
 
 
@@ -154,22 +175,24 @@ async def read_container_membership() -> list[dict] | None:
     processes = await read_gpu_processes()
     if processes is None:
         return None
-    names = await _docker_ps_names()
-    if names is None:
+    table = await _docker_ps_table()
+    if table is None:
         return None
     out: list[dict] = []
     for proc in processes:
         container_id = _cgroup_container_id(proc.pid)
         if container_id is None:
             continue
-        name = names.get(container_id)
-        if name is None:
+        found = table.get(container_id)
+        if found is None:
             continue
+        name, workload_id = found
         out.append(
             {
                 "pid": proc.pid,
                 "container_id": container_id,
                 "container_name": name,
+                "workload_id": workload_id,
                 # Not `proc.command`: that is nvidia-smi's own PID, which for
                 # a vLLM deployment is the renamed EngineCore, not the server
                 # that was actually told the launch flags. See the module

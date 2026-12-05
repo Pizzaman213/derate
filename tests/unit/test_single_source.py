@@ -299,11 +299,9 @@ def test_the_first_node_install_line_verifies_the_script_in_this_tree(doc):
     assert match.group(1) == actual, f"{doc} pins {match.group(1)}, install.sh is {actual}"
 
 
-def test_sparkrun_is_locked_and_the_image_has_one_pip_install():
-    """sparkrun used to be a second, unlocked `pip install` after the
+def test_the_image_has_one_hash_locked_pip_install():
+    """The image used to run a second, unlocked `pip install` after the
     hash-locked one, free to upgrade a locked package to suit its own ranges."""
-    lock = (REPO / "requirements.lock").read_text()
-    assert re.search(r"^sparkrun==\S+ \\$", lock, re.M), "sparkrun is not in requirements.lock"
     dockerfile = (REPO / "Dockerfile").read_text()
     installs = re.findall(r"\bpip install\b", dockerfile)
     assert len(installs) == 1, f"Dockerfile runs pip install {len(installs)} times"

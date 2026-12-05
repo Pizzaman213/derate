@@ -14,8 +14,11 @@ That is the whole install. The first node finds no coordinator, becomes one,
 prints a cluster token and serves the UI on :8080. The second node, given the
 same command with no flags and no IPs, finds the first over mDNS and joins.
 
-To also launch inference backends, the container needs the host's sparkrun
-config and its SSH identity, because sparkrun drives the cluster over SSH:
+To also launch inference backends, the container needs the host's docker
+socket (the node agent starts every model container through it) and the
+HuggingFace cache at its host path; `install.sh` adds both when they exist.
+The operator's SSH identity is only for the link measurement's `ib_write_bw`
+and nccl-tests rungs:
 
 ```bash
 docker run -d --name derate \
@@ -23,14 +26,15 @@ docker run -d --name derate \
   --gpus all --pid=host \
   --restart unless-stopped \
   -v derate:/data \
-  -v "$HOME/.config/sparkrun:/root/.config/sparkrun:ro" \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v "$HOME/.cache/huggingface:$HOME/.cache/huggingface" -e "HF_HOME=$HOME/.cache/huggingface" \
   -v "$HOME/.ssh:/root/.ssh:ro" \
   ghcr.io/pizzaman213/derate/node
 ```
 
-Without those two mounts everything else still works -- discovery, the
-roster, link measurement, planning, the fit verdict, the rendered command --
-and a launch is refused with a message saying so. Nothing fails silently.
+Without the socket everything else still works -- discovery, the roster,
+link measurement, planning, the fit verdict, the rendered command -- and a
+launch is refused with a message saying so. Nothing fails silently.
 
 `compose.yaml` in the repo root does the same thing for people who prefer
 compose. It is never required.
@@ -135,8 +139,8 @@ Understand what it is before turning it on.
 The session is a real pty, and on any node started with `--pid=host` it
 `nsenter`s into PID 1's namespaces — so it is a **root prompt on the machine**,
 not in the container. This container also mounts the operator's `~/.ssh`
-read-only and ships `openssh-client`, because sparkrun drives the fleet over
-SSH. A shell on one node therefore reaches every machine those keys reach.
+read-only and ships `openssh-client`, for the link measurement's ssh rungs.
+A shell on one node therefore reaches every machine those keys reach.
 
 `/api` needs an admin session and `/v1` a `derate-` key, but the gateway binds
 `0.0.0.0` and speaks plain HTTP unless something terminates TLS in front of it.
@@ -175,10 +179,11 @@ as itself rather than as a stranger, and stops presenting a credential the new
 coordinator will reject. The node id used to be re-derived from the hostname on
 every boot, which made renaming a machine equivalent to replacing it.
 
-Also the cluster token, node registry, link measurements, deployment records, the
-resolved-shape cache, the recipes we synthesize per launch, and a symlink
-that puts sparkrun's job metadata inside the volume too -- so a restarted
-container can still find, check and stop the workloads this node launched.
+Also the cluster token, node registry, link measurements, deployment records,
+the resolved-shape cache, and `workloads/`, the node agent's per-rank container
+logs -- so a restarted container can still find, check and stop the workloads
+this node launched (the rank table itself is re-seeded from `docker ps` at
+boot).
 
 Also `telemetry/`. Every node writes `journal.db`, an append-only record of
 its own samples, requests, events and logs; the coordinator additionally
@@ -202,7 +207,7 @@ docker run ... -e DERATE_TOKEN=<the cluster's token> ghcr.io/pizzaman213/derate/
 ```
 
 and every node presents itself again within a minute or so. Nodes keep serving
-inference throughout -- sparkrun owns those processes, not this.
+inference throughout -- those are sibling containers on the host, not this one.
 
 How much is automatic depends on what survived with it:
 
@@ -247,15 +252,16 @@ the image.
 
 ## Inference backends are not in this image
 
-sparkrun manages those on the host. This container plans, refuses, launches
-through sparkrun, and tracks. It never runs a model.
+Those are sibling containers on the host, started by this node's agent through
+the docker socket. This container plans, refuses, launches, and tracks. It
+never runs a model.
 
 That stays true even for the one backend this repository writes.
 `docker/tts.Dockerfile` builds `ghcr.io/pizzaman213/derate/tts`, the image the
 `tts` runtime launches -- derate's own text-to-speech server, which exists
 because neither vLLM nor SGLang serves `/v1/audio/speech` at all. It is a
-*model* image, in the same role as `dgx-vllm-eugr-nightly`: sparkrun pulls it
-onto the node and runs the recipe's serve command inside it. Nothing in the
+*model* image, in the same role as `dgx-vllm-eugr-nightly`: the node agent pulls
+it and runs the rendered serve command as the container's PID 1. Nothing in the
 node image imports it and the node image ships no torch.
 
 ```bash
@@ -362,8 +368,7 @@ networking a collision is with something the operator already runs.
 ## `build.sh`
 
 The multi-arch buildx wrapper described above under **Building**. Its knobs are
-`IMAGE`, `TAG`, `PLATFORMS`, `BUILDER` (default `derate`) and `SKIP_UI`
-(sparkrun's version is a pin in `requirements.txt`, locked with its hashes); it
+`IMAGE`, `TAG`, `PLATFORMS`, `BUILDER` (default `derate`) and `SKIP_UI`; it
 creates the buildx builder when `docker buildx inspect` fails, and with no
 `--push` or `--load` it builds both architectures and discards them, which is a
 verification run.
@@ -411,14 +416,14 @@ The model image, covered above under **Inference backends are not in this
 image**. What that section does not say is what is in the file.
 
 `ARG BASE` is `ghcr.io/spark-arena/dgx-vllm-eugr-nightly:latest` — not what
-`deploy/flags.py` pins for the `vllm` runtime, which has been
+`Drate_infrince/flags.py` pins for the `vllm` runtime, which has been
 `ghcr.io/pizzaman213/derate/vllm-audio:latest` since `audio.Dockerfile` landed,
 but the image *that* is one pip layer over. Same base either way, so the pip
 layers below are the only new bytes a node that has served anything has to
 fetch. `audio.Dockerfile` carries the same `ARG BASE` line; bump the two
 Dockerfiles together.
 
-Both Dockerfiles pin the base by digest. The two runtime images `deploy/flags.py`
+Both Dockerfiles pin the base by digest. The two runtime images `Drate_infrince/engines/`
 names by default, `ghcr.io/pizzaman213/derate/vllm-audio:latest` and
 `ghcr.io/pizzaman213/derate/tts:latest`, are still moving tags: they are not
 published, so no registry digest exists to pin. Each Spark builds them from
@@ -469,11 +474,7 @@ their order is the whole design. Export `DERATE_ROLE`, `DERATE_PORT`,
 which is the name the Python side reads (`paths.py::data_dir()`). Run
 `preflight.py` and `exit 1` on refusal — *before* the `mkdir`, so a container
 started on a bridge has written nothing into the volume. Create
-`$DERATE_DATA/{deployments,recipes,telemetry}`. Symlink
-`$DERATE_DATA/sparkrun-cache` to `$HOME/.cache/sparkrun`, so a restarted
-container can still find, check and stop the workloads this node launched.
-Print `sparkrun --version`, or two warning lines saying that discovery,
-planning and the UI still work and a backend launch will be refused.
+`$DERATE_DATA/{deployments,workloads,telemetry}`.
 
 Then dispatch, in order: arguments given exec verbatim; `DERATE_ENTRYPOINT`
 execs `python3 -m` on it; `backend.node` execs when importable; otherwise
@@ -492,24 +493,24 @@ built into this image", which is what makes it obvious in a browser rather than
 in a build log.
 
 The two model images are consumed by name, from
-`derate/core/backend/models/deploy/flags.py::RUNTIMES`:
+`derate/core/backend/models/Drate_infrince/flags.py::RUNTIMES`:
 
 ```python
-RUNTIMES["vllm"].default_image      # ghcr.io/pizzaman213/derate/vllm-audio:latest
-RUNTIMES["vllm"].default_image_env  # DERATE_VLLM_IMAGE
-RUNTIMES["tts"].default_image       # ghcr.io/pizzaman213/derate/tts:latest
-RUNTIMES["tts"].default_image_env   # DERATE_TTS_IMAGE
+ENGINES["vllm"].default_image      # ghcr.io/pizzaman213/derate/vllm-audio:latest
+ENGINES["vllm"].default_image_env  # DERATE_VLLM_IMAGE
+ENGINES["tts"].default_image       # ghcr.io/pizzaman213/derate/tts:latest
+ENGINES["tts"].default_image_env   # DERATE_TTS_IMAGE
 ```
 
-`recipes.container_image(spec, env)` is what resolves the pair, so the env
-variable always wins and the default is only a default.
+`Drate_infrince/images.py::image_for(spec, arch, env)` is what resolves the
+pair, so the env variable always wins and the default is only a default.
 `derate/core/backend/models/runtimes/` is the code that runs inside the tts image, and
 `derate/core/backend/core/version.py` is the only reader of `DERATE_BUILD`.
 
 ## The tts image is not in the registry
 
 Say it plainly, because five launches died on `manifest unknown` before anyone
-noticed. `deploy/flags.py` defaults the `tts` runtime to
+noticed. `Drate_infrince/flags.py` defaults the `tts` runtime to
 `ghcr.io/pizzaman213/derate/tts:latest`, and that name does not resolve at ghcr.
 Nothing pushes it: the publish workflow below builds the node image only, and
 the `docker buildx build -f docker/tts.Dockerfile ... --push` line above is run
@@ -608,9 +609,9 @@ different image on the next launch and nothing records which one served.
   at all"` — treated as not-host, so it refuses.
 - **`DERATE_ALLOW_BRIDGE=1`, `true` or `yes`.** A warning naming the reason, and
   the node starts. Discovery does not work and the message says so.
-- **`sparkrun` not on `PATH`.** Two warning lines and a normal start. Discovery,
-  the roster, link measurement, planning, the fit verdict and the UI all work;
-  a launch is refused.
+- **No docker socket mounted.** The node starts, joins and reports its hardware;
+  its agent answers `available: false` for workloads, and a launch onto it is
+  refused with that reason.
 - **The port is already bound.** On the placeholder path, `EADDRINUSE` prints
   which of `DERATE_PORT` / `DERATE_AGENT_PORT` moves it and exits 1. Any other
   `OSError` is re-raised unchanged.
@@ -629,8 +630,8 @@ different image on the next launch and nothing records which one served.
 
 ## Deliberately not built
 
-**No `ENTRYPOINT` in either model image.** sparkrun runs the recipe's `command`
-verbatim, rendered by `deploy/flags.py` with every knob the planner and the fit
+**No `ENTRYPOINT` in either model image.** The launcher runs the engine as the
+container's `--entrypoint`, rendered by `Drate_infrince/engines/<name>/command.py` with every knob the planner and the fit
 gate decided on. An entrypoint here would be a second opinion about how to start
 a server this file did not write. `audio.Dockerfile` goes further and declines a
 `CMD` as well, on the grounds that the base image already has whatever it has.

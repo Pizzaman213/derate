@@ -1,0 +1,12 @@
+{
+  "engine": "sglang",
+  "_": "Read by Drate_infrince/catalog.py. First matching row wins. Digest-pinned 2026-11-18 (docker buildx imagetools inspect): a tag on Docker Hub can be re-pushed, a digest cannot.",
+  "rows": [
+    {
+      "id": "scitrera-0.5.9-t5",
+      "image": "scitrera/dgx-spark-sglang:0.5.9-t5@sha256:a055011be7feb2e43ad8dbc365e3903f869c63b992864691f7edf83015bb941d",
+      "platform": {"os": "linux", "arch": "arm64", "accel": "cuda", "cc_min": 12.1, "cc_max": 12.1},
+      "note": "scitrera's DGX Spark SGLang 0.5.9 (sm121); the only SGLang image anything here has launched"
+    }
+  ]
+}

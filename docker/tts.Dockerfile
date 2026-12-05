@@ -3,9 +3,9 @@
 # Not the node image. That one is a control plane and says so out loud: it
 # probes and samples and NEVER runs a model, which is why it asks the NVIDIA
 # runtime for `utility` capabilities and ships no torch. This is the other
-# kind of image, the kind sparkrun pulls onto a machine and runs a serve
-# command inside -- the same role `dgx-vllm-eugr-nightly` plays for the vllm
-# runtime and `dgx-spark-sglang` for sglang.
+# kind of image, the kind the node agent pulls onto a machine and runs a serve
+# command inside as PID 1 -- the same role `dgx-vllm-eugr-nightly` plays for
+# the vllm runtime and `dgx-spark-sglang` for sglang.
 #
 # Build and publish it exactly as those are consumed: by tag, pinned per
 # deployment, overridable with DERATE_TTS_IMAGE.
@@ -22,7 +22,7 @@
 # pulls onto every node that has served a model. It is arm64, it carries a
 # torch built against this hardware's CUDA, and reusing it means the layers
 # below are the only new bytes a node has to fetch. Bump this together with
-# DERATE_VLLM_IMAGE in derate/core/backend/models/deploy/flags.py, or pass --build-arg.
+# DERATE_VLLM_IMAGE in derate/core/backend/models/Drate_infrince/flags.py, or pass --build-arg.
 # Pinned by digest 2026-11-18. The base the tts image on the Sparks was built
 # from on 2026-09-07 is a local sparkrun-eugr-vllm:latest (vLLM 0.28.1rc1,
 # transformers 5.16.1, image id sha256:d25ccc68...) that was never pulled from
@@ -63,7 +63,7 @@ RUN pip install --no-cache-dir \
 WORKDIR /opt/derate
 COPY derate/core/backend/__init__.py /opt/derate/control_plane/__init__.py
 # The image's module is `control_plane.runtimes.tts`, NOT the source tree's
-# `backend.models.runtimes.tts`: that name is what deploy/flags.py renders
+# `backend.models.runtimes.tts`: that name is what Drate_infrince/flags.py renders
 # and what every image already built on a Spark answers to, so the 2026-11-30
 # regroup of derate/core/backend/ moved the source and left the image's interface
 # alone. Rename it here only together with flags.py, engines/tts.py and adopt.py,
@@ -79,21 +79,21 @@ ENV PYTHONPATH=/opt/derate \
 #
 #     -v /srv/voices:/voices
 #
-# A derate launch overrides it. sparkrun's containers get exactly one writable
-# mount -- the HuggingFace cache -- and the recipe format has no `volumes:`
-# key, so `env:` is the only channel that reaches them; `deploy/flags.py` sends
+# A derate launch overrides it. A model container gets exactly one writable
+# mount -- the HuggingFace cache -- and no per-engine volume, so the env file
+# is the only channel that reaches it; `Drate_infrince/engines/tts` sends
 # DERATE_TTS_VOICE_DIR into RUNTIME_CACHE_DIR/voices, beside `hub/` and not
 # inside it. Left here anyway rather than deleted: /voices is still right for
 # anybody who runs this image themselves, and an image whose only voice path
 # came from an orchestrator would be one you could not test on its own.
 ENV DERATE_TTS_VOICE_DIR=/voices
 
-# Documentation only: the port comes from the recipe, which gets it from the
-# manager's own allocation, and host networking ignores published ports anyway.
+# Documentation only: the port comes from the rendered argv, which gets it from
+# the head node's own allocation, and host networking ignores published ports anyway.
 EXPOSE 8100
 
-# No ENTRYPOINT. sparkrun runs the recipe's `command`, which is
+# No ENTRYPOINT. The launcher runs the engine as the container's --entrypoint:
 # `python3 -m control_plane.runtimes.tts ...` with every knob the planner and
-# the fit gate decided on -- see derate/core/backend/models/deploy/flags.py. An entrypoint
+# the fit gate decided on -- see derate/core/backend/models/Drate_infrince/engines/tts/. An entrypoint
 # here would be a second opinion about how to start the server.
 CMD ["python3", "-m", "control_plane.runtimes.tts", "--help"]

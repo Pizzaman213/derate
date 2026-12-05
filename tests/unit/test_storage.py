@@ -46,9 +46,9 @@ def profile(node_id="spark-01"):
 def test_paths_on_one_device_are_counted_once(tmp_path):
     """Several of our paths on one filesystem must report one filesystem.
 
-    The data root, the resolver cache and the sparkrun cache normally share a
-    disk. Summing them would report a 3.7 TB device as 11 TB used, and the
-    number an operator reads to decide whether a model fits would be nonsense.
+    The data root and the resolver cache normally share a disk. Summing them
+    would report a 3.7 TB device as 7.5 TB used, and the number an operator
+    reads to decide whether a model fits would be nonsense.
     """
     a = tmp_path / "data"
     b = tmp_path / "data" / "cache"
@@ -130,9 +130,9 @@ def test_the_estate_measures_what_exists_and_nulls_what_does_not(tmp_path):
 
 
 def test_a_symlinked_component_is_not_counted_as_ours(tmp_path):
-    """/data/sparkrun-cache is a symlink to another tool's cache.
+    """A symlink under the root points at somebody else's bytes.
 
-    Following it would attribute sparkrun's bytes to this product.
+    Following it would attribute another tool's cache to this product.
     """
     real = tmp_path / "elsewhere"
     real.mkdir()
@@ -167,16 +167,22 @@ def test_the_walk_is_bounded(tmp_path, monkeypatch):
     assert 0 < storage.path_bytes(tmp_path) <= 60
 
 
-def test_probe_paths_resolves_the_sparkrun_symlink(tmp_path):
-    target = tmp_path / "real-cache"
-    target.mkdir()
-    (tmp_path / "sparkrun-cache").symlink_to(target, target_is_directory=True)
+def test_probe_paths_is_the_root_and_the_resolver_cache(tmp_path, monkeypatch):
+    monkeypatch.delenv("DERATE_CACHE_DIR", raising=False)
+    assert storage.probe_paths(tmp_path) == [tmp_path]
 
-    paths = storage.probe_paths(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    monkeypatch.setenv("DERATE_CACHE_DIR", str(elsewhere))
+    # Duplicates collapse in read_filesystems, so it errs towards looking.
+    assert storage.probe_paths(tmp_path) == [tmp_path, elsewhere]
 
-    # Resolved, so we measure the filesystem the bytes land on rather than the
-    # one holding the link.
-    assert target.resolve() in [Path(p) for p in paths]
+
+def test_the_estate_lists_the_workload_logs(tmp_path):
+    (tmp_path / "workloads" / "dw-0123456789ab").mkdir(parents=True)
+    (tmp_path / "workloads" / "dw-0123456789ab" / "r0.log").write_bytes(b"x" * 7)
+    rows = {row["key"]: row for row in storage.read_estate(tmp_path)}
+    assert rows["workloads"]["label"] == "Workload logs"
+    assert rows["workloads"]["bytes"] == 7
 
 
 # ---------------------------------------------------------------------------

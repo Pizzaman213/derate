@@ -943,7 +943,7 @@ class TestPlanFor:
         assert "asked for rather than chosen" in plan.reason
 
     def test_the_operators_node_order_is_preserved(self):
-        """The first node is the pipeline head sparkrun SSHes to first."""
+        """The first node is the pipeline head: rank 0, the one that binds the port."""
         reversed_nodes = list(reversed(SPARKS[:2]))
         plan = Planner().plan_for(
             LLAMA_3_3_70B, reversed_nodes, LINK_SPARK_10G, "throughput", 16,

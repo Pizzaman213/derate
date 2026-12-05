@@ -4,8 +4,8 @@ The gap this covers: the fit gate plans against
 ``nvidia-smi --query-compute-apps``, but until now nothing could say what was
 behind that number or end it. Three layers are exercised here -- the node
 agent that can actually signal a process, the coordinator route that decides
-whether it may, and the deployment manager's force tier when ``sparkrun stop``
-will not confirm.
+whether it may, and the deployment manager's force tier when the node agents
+will not confirm a stop.
 """
 
 from __future__ import annotations
@@ -350,12 +350,31 @@ def test_a_port_is_matched_as_a_number_not_a_substring():
     assert port_in("--port 8100", 8100)
     assert not port_in("--port 81000", 8100)
     assert not port_in("--port 810", 8100)
-    assert matches_deployment("run sparkrun_ab12 now", "sparkrun_ab12", None)
+    assert matches_deployment("run dw-0123456789ab now", "dw-0123456789ab", None)
+
+
+def test_the_container_label_attributes_a_process_whose_command_line_cannot():
+    """vLLM's EngineCore renames its argv, so the command line says nothing;
+    the container it sits in still carries the launcher's label."""
+    deps = [_Dep("d-1", "gpt-oss-120b", DeploymentState.READY, ["spark-01"])]
+    handles = {"d-1": {"workload_id": "dw-0123456789ab", "port": 8100}}
+    rows = [
+        {"pid": 1, "name": "VLLM::EngineCore", "command": "VLLM::EngineCore",
+         "workload_id": "dw-0123456789ab"},
+        {"pid": 2, "name": "VLLM::EngineCore", "command": "VLLM::EngineCore",
+         "workload_id": "dw-ffffffffffff"},
+        {"pid": 3, "name": "VLLM::EngineCore", "command": "VLLM::EngineCore",
+         "workload_id": None},
+    ]
+    out = gpu_procs.attribute(rows, deps, handles, "spark-01")
+    assert out[0]["deployment_id"] == "d-1" and out[0]["killable"] is False
+    assert out[1]["deployment_id"] is None and out[1]["killable"] is True
+    assert out[2]["deployment_id"] is None and out[2]["killable"] is True
 
 
 def test_a_managed_backend_is_not_killable_and_a_stray_is():
     deps = [_Dep("d-1", "gpt-oss-120b", DeploymentState.READY, ["spark-01"])]
-    handles = {"d-1": {"cluster_id": "sparkrun_ab", "port": 8100}}
+    handles = {"d-1": {"workload_id": "dw-0123456789ab", "port": 8100}}
     rows = [
         {"pid": 1, "name": "vllm", "command": "vllm serve --port 8100"},
         {"pid": 2, "name": "llama-server", "command": "llama-server --port 8080"},
@@ -369,7 +388,7 @@ def test_a_managed_backend_is_not_killable_and_a_stray_is():
 
 def test_a_process_under_a_stopped_record_is_exactly_the_orphan_to_clear():
     deps = [_Dep("d-1", "gpt-oss-120b", DeploymentState.STOPPED, ["spark-01"])]
-    handles = {"d-1": {"cluster_id": None, "port": 8100}}
+    handles = {"d-1": {"workload_id": None, "port": 8100}}
     rows = [{"pid": 1, "name": "vllm", "command": "vllm serve --port 8100"}]
     out = gpu_procs.attribute(rows, deps, handles, "spark-01")
     assert out[0]["killable"] is True
@@ -378,7 +397,7 @@ def test_a_process_under_a_stopped_record_is_exactly_the_orphan_to_clear():
 
 def test_a_deployment_on_another_node_never_claims_this_nodes_process():
     deps = [_Dep("d-1", "m", DeploymentState.READY, ["spark-02"])]
-    handles = {"d-1": {"cluster_id": None, "port": 8100}}
+    handles = {"d-1": {"workload_id": None, "port": 8100}}
     rows = [{"pid": 1, "name": "vllm", "command": "vllm serve --port 8100"}]
     out = gpu_procs.attribute(rows, deps, handles, "spark-01")
     assert out[0]["deployment_id"] is None
@@ -574,12 +593,13 @@ def test_an_unreachable_agent_is_a_502_not_an_empty_gpu():
 
 
 def _agent_backed_manager(tmp_path, agent):
-    """A manager whose nodes are served by *agent*, and whose sparkrun will
+    """A manager whose nodes are served by *agent*, and whose launcher will
     not confirm a stop.
 
-    ``check_job`` is answered from the agent's own process list rather than a
-    flag, because that is what the second tier actually changes: sparkrun keeps
-    saying "running" until the process is gone from the machine.
+    ``is_running`` is answered from the agent's own process list rather than
+    a flag, because that is what the second tier actually changes: the
+    workload table keeps saying "running" until the process is gone from the
+    machine.
     """
     from tests.unit import test_deploy as td
 
@@ -592,17 +612,17 @@ def _agent_backed_manager(tmp_path, agent):
 
     registry = Reg(td.fx.SPARK_01, td.fx.SPARK_02)
 
-    class StubbornAdapter(td.FakeAdapter):
-        def stop(self, cluster_id, *, hosts=None):
-            self.stops.append(cluster_id)
+    class StubbornLauncher(td.FakeLauncher):
+        def stop(self, workload_id, *, hosts=None, grace_s=10):
+            self.stops.append(workload_id)
             return False, "stop failed"  # never confirms on its own
 
-        def check_job(self, cluster_id, *, hosts=None, timeout=60.0):
-            return {"running": bool(agent.processes), "cluster_id": cluster_id}
+        def is_running(self, workload_id, *, hosts=None, timeout=10.0):
+            return bool(agent.processes)
 
     from backend.models.deploy.manager import DeploymentManager
 
-    adapter = StubbornAdapter(registry, recipe_dir=tmp_path / "recipes")
+    adapter = StubbornLauncher(registry)
     return DeploymentManager(
         adapter,
         registry,
@@ -615,7 +635,7 @@ def _agent_backed_manager(tmp_path, agent):
     )
 
 
-def test_a_stop_sparkrun_will_not_confirm_is_killed_on_its_nodes(tmp_path):
+def test_a_stop_the_agents_will_not_confirm_is_killed_on_its_nodes(tmp_path):
     """Today's behaviour was to give up and record the orphan. The workload
     then holds the pool forever and the fit gate plans around it."""
     from backend.models.deploy import events as ev
@@ -688,8 +708,8 @@ def test_the_tier_is_skipped_when_the_registry_cannot_be_asked(tmp_path):
             lambda: manager.get(dep.deployment_id).state is DeploymentState.READY
         )
         record = manager._records[dep.deployment_id]
-        assert manager._kill_through_agents(record, "sparkrun_x") == (False, None)
+        assert manager._kill_through_agents(record, "dw-0123456789ab") == (False, None)
         manager.registry = None
-        assert manager._kill_through_agents(record, "sparkrun_x") == (False, None)
+        assert manager._kill_through_agents(record, "dw-0123456789ab") == (False, None)
     finally:
         manager.close()

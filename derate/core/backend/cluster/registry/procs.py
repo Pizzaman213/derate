@@ -1,10 +1,10 @@
 """Ending a compute context that is holding GPU memory.
 
 The node agent's only mutating capability, and the only channel in the system
-that can touch a workload sparkrun did not launch. A leftover ``llama-server``,
+that can touch a workload the launcher did not start. A leftover ``llama-server``,
 a driver orphaned by a killed load run, a vLLM the coordinator lost track of
 across a restart -- all of them hold the pool the fit gate plans against, and
-none of them are addressable by ``sparkrun stop``.
+none of them are addressable by ``DELETE /agent/workloads/{id}``.
 
 Three rules keep this a narrow verb rather than a remote-exec hole:
 

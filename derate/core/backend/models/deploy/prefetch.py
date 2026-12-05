@@ -1,91 +1,48 @@
 """Weight prefetch: download a model without launching it, pausably.
 
-sparkrun downloads on the coordinator host, into the coordinator's hub cache,
-and then distributes to peers -- and it always calls ``snapshot_download``,
-which skips complete blobs. So a prefetch runs HERE, into that same directory,
-and the next launch's download is a no-op for whatever already arrived.
+The download itself runs in the coordinator node's OWN agent --
+``Drate_infrince/weightjobs.py::WeightJobs`` behind ``/agent/weights``, the
+same machinery every node uses when a launch prepares it -- and this module
+is the gateway's client of that agent. Downloading into the agent's cache is
+what makes the next launch's download a no-op: the hub library skips complete
+blobs, and the agent measures the folder it downloads into, so there is no
+second directory to check against.
 
-Each job is one ``prefetch_worker`` process in its own session, so pause is a
-signal to its process group and resume is a second spawn: the hub library
-resumes ``.incomplete`` blobs. Progress is read off the cache folder's
-``blobs/`` (the measure ``registry/modelcache.py`` already uses), never from the
-worker, so the figure is what is on disk.
-
-Process-local and not persisted, like provider pulls: a record that survived a
-restart would describe a process that no longer exists.
+Every method keeps the shape ``/api/downloads`` and ``/api/activity`` read: a
+job dict, None for an unknown job, a bool for cancel, a list for the activity
+rows. A node that cannot be asked is a ``ValueError`` from ``start`` (the
+gateway's 400 path answers with the sentence) and an empty ``list()``.
 """
 
 from __future__ import annotations
 
 import logging
-import os
-import secrets
-import signal
-import subprocess
-import sys
 import threading
-import time
-from collections import deque
-from pathlib import Path
+from typing import Any
 
-from backend.models.deploy.prefetch_worker import ERROR_PREFIX
-from backend.models.deploy.sparkrun import sparkrun_env
-from backend.cluster.registry import modelcache
+from backend.models.Drate_infrince.agentclient import AgentClient, AgentError, NodeRef, error_message
 
 log = logging.getLogger(__name__)
 
-#: How long a finished job stays listed -- the same linger as provider pulls.
-_DONE_LINGER_S = 20.0
-#: Grace between SIGTERM and SIGKILL on pause.
-_TERM_GRACE_S = 5.0
-WORKER_MODULE = "backend.models.deploy.prefetch_worker"
-
-
-def launch_cache_dir() -> Path:
-    """Where a launch downloads: the hub library's own resolution in this
-    process's environment, which is the environment sparkrun inherits."""
-    from huggingface_hub import constants
-
-    return Path(constants.HF_HUB_CACHE)
+UNREACHABLE = "the coordinator's own node agent could not be asked"
 
 
 class Prefetcher:
-    def __init__(
-        self,
-        *,
-        cache_dir: Path | None = None,
-        measured_dir: Path | None | type(...) = ...,
-        worker_module: str = WORKER_MODULE,
-        poll_s: float = 1.0,
-        env: dict[str, str] | None = None,
-    ) -> None:
-        self._cache_dir = cache_dir
-        self._measured_dir = measured_dir
-        self._worker_module = worker_module
-        self._poll_s = poll_s
-        self._env = env
-        self._lock = threading.Lock()
-        self._jobs: dict[str, dict] = {}
-        self._procs: dict[str, subprocess.Popen] = {}
-        self._stderr: dict[str, object] = {}
-        self._thread: threading.Thread | None = None
-        self._stopping = threading.Event()
+    """A client of ``/agent/weights`` on the coordinator's own node."""
 
-    # -- paths ---------------------------------------------------------------
+    def __init__(self, registry: Any = None, *, client: AgentClient | None = None) -> None:
+        self._registry = registry
+        self._client = client if client is not None else AgentClient(registry)
 
-    def _dirs(self) -> tuple[Path, Path | None]:
-        launch = self._cache_dir or launch_cache_dir()
-        measured = modelcache.cache_dir() if self._measured_dir is ... else self._measured_dir
-        return launch, measured
-
-    def _resolve_cache(self) -> Path:
-        launch, measured = self._dirs()
-        if measured is not None and Path(measured).resolve() != Path(launch).resolve():
-            raise ValueError(
-                f"derate measures the cache at {measured} but launches download into "
-                f"{launch}; set DERATE_HF_CACHE to match before prefetching."
-            )
-        return Path(launch)
+    def _ref(self) -> NodeRef | None:
+        local = getattr(self._registry, "local_node_id", None) if self._registry is not None else None
+        if not local:
+            return None
+        try:
+            return self._client.refs([local])[0]
+        except AgentError as exc:
+            log.debug("%s: %s", UNREACHABLE, exc)
+            return None
 
     # -- public --------------------------------------------------------------
 
@@ -95,210 +52,106 @@ class Prefetcher:
         *,
         revision: str | None = None,
         patterns: tuple[str, ...] | list[str] = (),
-        total_bytes: int | None,
+        total_bytes: int | None = None,
     ) -> dict:
-        cache = self._resolve_cache()
-        with self._lock:
-            for job in self._jobs.values():
-                if job["repo_id"] == repo_id and job["status"] in ("running", "paused"):
-                    return dict(job)
-            download_id = "dl-" + secrets.token_hex(6)
-            job = {
-                "download_id": download_id,
-                "repo_id": repo_id,
-                "revision": revision,
-                "patterns": list(patterns),
-                "total": total_bytes,
-                "completed": self._measure(cache, repo_id),
-                "status": "running",
-                "error": None,
-                "started_at": time.time(),
-                "finished_at": None,
-                "rate_bps": None,
-                "eta_s": None,
-                "_cache": str(cache),
-                "_samples": deque(maxlen=5),
-            }
-            self._jobs[download_id] = job
-            self._spawn(download_id)
-            self._ensure_thread()
-            return _public(job)
+        ref = self._ref()
+        if ref is None:
+            raise ValueError(f"{UNREACHABLE}: this coordinator has no node agent in its registry.")
+        body = {
+            "repo": repo_id,
+            "revision": revision,
+            "patterns": list(patterns),
+            "total_bytes": total_bytes,
+        }
+        try:
+            status, payload = self._client.post(ref, "/agent/weights", body)
+        except AgentError as exc:
+            raise ValueError(f"{UNREACHABLE}: {exc.message}") from exc
+        if status in (200, 202) and isinstance(payload, dict):
+            return {k: v for k, v in payload.items() if k != "job_id"}
+        raise ValueError(error_message(payload))
 
     def pause(self, download_id: str) -> dict | None:
-        with self._lock:
-            job = self._jobs.get(download_id)
-            if job is None:
-                return None
-            if job["status"] == "running":
-                self._kill(download_id)
-                job["status"] = "paused"
-                _reset_rate(job)
-            return _public(job)
+        return self._op(download_id, "pause")
 
     def resume(self, download_id: str) -> dict | None:
-        with self._lock:
-            job = self._jobs.get(download_id)
-            if job is None:
-                return None
-            if job["status"] in ("paused", "error"):
-                job["status"] = "running"
-                job["error"] = None
-                job["finished_at"] = None
-                _reset_rate(job)
-                self._spawn(download_id)
-                self._ensure_thread()
-            return _public(job)
+        return self._op(download_id, "resume")
+
+    def _op(self, download_id: str, op: str) -> dict | None:
+        ref = self._ref()
+        if ref is None:
+            return None
+        try:
+            status, payload = self._client.post(ref, f"/agent/weights/{download_id}/{op}", None)
+        except AgentError as exc:
+            log.debug("%s: %s", UNREACHABLE, exc)
+            return None
+        return payload if status == 200 and isinstance(payload, dict) else None
 
     def cancel(self, download_id: str) -> bool:
         """Stop and forget. Never deletes blobs: that is Delete from disk."""
-        with self._lock:
-            if download_id not in self._jobs:
-                return False
-            self._kill(download_id)
-            del self._jobs[download_id]
-            return True
+        ref = self._ref()
+        if ref is None:
+            return False
+        try:
+            status, _ = self._client.delete(ref, f"/agent/weights/{download_id}")
+        except AgentError as exc:
+            log.debug("%s: %s", UNREACHABLE, exc)
+            return False
+        return status == 200
 
     def get(self, download_id: str) -> dict | None:
-        with self._lock:
-            job = self._jobs.get(download_id)
-            return _public(job) if job else None
+        ref = self._ref()
+        if ref is None:
+            return None
+        try:
+            status, payload = self._client.get(ref, f"/agent/weights/{download_id}")
+        except AgentError as exc:
+            log.debug("%s: %s", UNREACHABLE, exc)
+            return None
+        return payload if status == 200 and isinstance(payload, dict) else None
 
     def list(self) -> list[dict]:
-        now = time.time()
-        with self._lock:
-            for did, job in list(self._jobs.items()):
-                if job["finished_at"] is not None and job["status"] == "done" \
-                        and now - job["finished_at"] > _DONE_LINGER_S:
-                    del self._jobs[did]
-            return [_public(j) for j in sorted(self._jobs.values(), key=lambda j: j["started_at"])]
+        ref = self._ref()
+        if ref is None:
+            return []
+        try:
+            status, payload = self._client.get(ref, "/agent/weights")
+        except AgentError as exc:
+            log.debug("%s: %s", UNREACHABLE, exc)
+            return []
+        if status != 200 or not isinstance(payload, dict):
+            return []
+        jobs = payload.get("jobs")
+        return [j for j in jobs if isinstance(j, dict)] if isinstance(jobs, list) else []
 
     def shutdown(self) -> None:
-        self._stopping.set()
-        with self._lock:
-            for did in list(self._procs):
-                self._kill(did, grace=0.5)
-
-    # -- internals (lock held) -----------------------------------------------
-
-    def _spawn(self, download_id: str) -> None:
-        job = self._jobs[download_id]
-        argv = [sys.executable, "-m", self._worker_module, "--repo", job["repo_id"],
-                "--cache-dir", job["_cache"]]
-        if job["revision"]:
-            argv += ["--revision", job["revision"]]
-        for p in job["patterns"]:
-            argv += ["--pattern", p]
-        env = dict(self._env) if self._env is not None else sparkrun_env()
-        # The worker imports backend, so it needs the source root (derate/core/) on its path.
-        root = str(Path(__file__).resolve().parents[3])
-        env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-        self._procs[download_id] = subprocess.Popen(
-            argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE, start_new_session=True, text=True,
-        )
-
-    def _kill(self, download_id: str, grace: float = _TERM_GRACE_S) -> None:
-        proc = self._procs.pop(download_id, None)
-        if proc is None or proc.poll() is not None:
-            return
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            return
-        try:
-            proc.wait(timeout=grace)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            proc.wait()
-        if proc.stderr:
-            proc.stderr.close()
-
-    @staticmethod
-    def _measure(cache: Path, repo_id: str) -> int:
-        return modelcache._blob_bytes(
-            cache / modelcache.folder_for(repo_id), follow_symlinks=True
-        )[0]
-
-    def _ensure_thread(self) -> None:
-        if self._thread is None or not self._thread.is_alive():
-            self._thread = threading.Thread(target=self._run, name="prefetch-poll", daemon=True)
-            self._thread.start()
-
-    def _run(self) -> None:
-        while not self._stopping.wait(self._poll_s):
-            if not self.tick():
-                return
-
-    def tick(self) -> bool:
-        """One poll. True while anything is still running."""
-        with self._lock:
-            running = False
-            for did, job in self._jobs.items():
-                if job["status"] != "running":
-                    continue
-                job["completed"] = self._measure(Path(job["_cache"]), job["repo_id"])
-                _sample_rate(job, time.time())
-                proc = self._procs.get(did)
-                code = proc.poll() if proc else 1
-                if code is None:
-                    running = True
-                    continue
-                err = proc.stderr.read() if proc and proc.stderr else ""
-                if proc and proc.stderr:
-                    proc.stderr.close()
-                self._procs.pop(did, None)
-                job["finished_at"] = time.time()
-                if code == 0:
-                    job["status"] = "done"
-                else:
-                    job["status"] = "error"
-                    line = next((ln for ln in (err or "").splitlines()
-                                 if ln.startswith(ERROR_PREFIX)), None)
-                    job["error"] = (line[len(ERROR_PREFIX):] if line
-                                    else f"the download process exited with status {code}")
-            return running
-
-
-def _reset_rate(job: dict) -> None:
-    job["_samples"].clear()
-    job["rate_bps"] = None
-    job["eta_s"] = None
-
-
-def _sample_rate(job: dict, now: float) -> None:
-    """Rate over the last few polls; ETA from it. Null until two samples."""
-    samples = job["_samples"]
-    samples.append((now, job["completed"]))
-    job["rate_bps"] = job["eta_s"] = None
-    if len(samples) < 2:
-        return
-    (t0, b0), (t1, b1) = samples[0], samples[-1]
-    if t1 <= t0 or b1 <= b0:
-        return
-    rate = (b1 - b0) / (t1 - t0)
-    job["rate_bps"] = rate
-    total = job["total"]
-    if total and total > 0:
-        job["eta_s"] = max(0.0, (total - job["completed"]) / rate)
-
-
-def _public(job: dict) -> dict:
-    return {k: (list(v) if isinstance(v, list) else v) for k, v in job.items() if not k.startswith("_")}
+        self._client.close()
 
 
 _DEFAULT: Prefetcher | None = None
 _DEFAULT_LOCK = threading.Lock()
 
 
+def configure(registry: Any) -> Prefetcher:
+    """Build the coordinator's one client over *registry*, replacing any
+    previous one. Called from the gateway's lifespan once ``deps.registry``
+    is known."""
+    global _DEFAULT
+    with _DEFAULT_LOCK:
+        previous, _DEFAULT = _DEFAULT, Prefetcher(registry)
+    if previous is not None:
+        previous.shutdown()
+    return _DEFAULT
+
+
 def default() -> Prefetcher:
-    """The coordinator's one registry."""
+    """The coordinator's one client. Unconfigured, it has no agent to ask:
+    ``start`` raises and ``list`` is empty."""
     global _DEFAULT
     with _DEFAULT_LOCK:
         if _DEFAULT is None:
-            _DEFAULT = Prefetcher()
+            _DEFAULT = Prefetcher(None)
         return _DEFAULT
 
 

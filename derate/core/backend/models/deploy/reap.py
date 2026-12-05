@@ -2,8 +2,10 @@
 
 The mirror image of :mod:`backend.models.deploy.autoadopt`, and deliberately
 built to be its complement rather than its competitor. Adopt and reap are
-opposite verdicts on ONE population -- sparkrun-named containers this
-coordinator has no live record for -- and one probe separates them:
+opposite verdicts on ONE population -- the workloads the node agents' tables
+list (``GET /agent/workloads``: every container the launcher started, labelled
+``io.derate.workload``) that this coordinator has no live record for -- and
+one probe separates them:
 
     probe() says the backend is ours          -> the adopter takes it
     probe() says a DIFFERENT model is there   -> neither touches it
@@ -14,20 +16,18 @@ state and no lock between the two.
 
 **A live backend is never reaped, and that is what makes peer coordinators a
 non-problem.** Measured on the development box while this was being written:
-four `sparkrun_*_solo` containers were launched by a coordinator running
-inside a container and independently ADOPTED by a second coordinator on the
-host. A reaper written to the obvious rule -- "sparkrun-named, and my store
-has no record" -- run from either one before it adopted, would have destroyed
-four of the other's live models. The identity probe is therefore an
-independent veto, not one signal among several, and this module never needs to
-know that other coordinators exist.
+four containers were launched by a coordinator running inside a container and
+independently ADOPTED by a second coordinator on the host. A reaper written to
+the obvious rule -- "derate's label, and my store has no record" -- run from
+either one before it adopted, would have destroyed four of the other's live
+models. The identity probe is therefore an independent veto, not one signal
+among several, and this module never needs to know that other coordinators
+exist.
 
-**Two populations, because the second is by far the larger one.** Containers
-are what the TODO named, and on a healthy box there are usually none to clear.
-The processes inside them are the real pile: `sparkrun logs` follows for ever,
-so polling it stranded one `tail -f` per minute per deployment, and those
-containers held 1195 and 2994 of them. The leak itself is fixed at source in
-``SparkrunAdapter.log_snapshot``; this clears what it already left behind.
+**Ephemeral workloads are never candidates.** A links calibration and the
+conformance harness start containers with ``ephemeral=true``; they are not
+deployments, they delete their own, and a verdict on one would be a verdict
+on somebody's measurement in flight.
 
 **Nothing here runs on a timer.** ``settings.py`` explains why the auto-adopt
 flags are on by default -- a spurious adoption is a record to delete -- and
@@ -41,77 +41,57 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import shutil
-import subprocess
+import shlex
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
-from backend.serving.gateway import states
 from backend.core.paths import data_dir
-from .adopt import cluster_id_from_container_name, parse_serve_command
+from backend.models.Drate_infrince.agentclient import AgentError, fan_out
+from backend.serving.gateway import states
+
+from .adopt import parse_serve_command, workload_id_from_container
 from .health import probe, wrong_model
 
 logger = logging.getLogger(__name__)
 
-#: The follower `sparkrun logs` leaves behind. Matched on the log path rather
-#: than on `tail -f` alone so an operator's own shell inside a container is
-#: never a candidate.
-SERVE_LOG_TAIL = "/tmp/sparkrun_serve.log"
-
-#: How many of the strays to keep per container. One, because the newest may
-#: be a follower something is actively reading -- `stream_logs` subscribes for
-#: real, and a launch being watched right now has one that is not garbage.
-KEEP_NEWEST_TAILS = 1
-
-_DOCKER_TIMEOUT_S = 10.0
-
-
-def _docker() -> str:
-    return shutil.which("docker") or "docker"
+_AGENT_TIMEOUT_S = 10.0
 
 
 @dataclass(frozen=True)
 class ContainerFacts:
-    """One sparkrun-named container, as `docker ps` describes it."""
+    """One workload's head rank, as the node agent's table describes it,
+    plus every node that holds a rank of it."""
 
     name: str
     image: str
     age_s: float
     running: bool
+    workload_id: str | None
+    node_id: str
+    host: str
+    ephemeral: bool = False
     command: str | None = None
+    hosts: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
 class Verdict:
-    """Why one container may or may not be cleared. `reason` is always set."""
+    """Why one workload may or may not be cleared. `reason` is always set."""
 
     container_name: str
-    cluster_id: str | None
+    workload_id: str | None
     reapable: bool
     reason: str
     model_id: str | None = None
     port: int | None = None
     age_s: float = 0.0
+    node_id: str = ""
+    hosts: tuple[str, ...] = field(default_factory=tuple)
 
     def line(self) -> str:
         mark = "REAP" if self.reapable else "keep"
-        return "%-4s %-34s %s" % (mark, self.container_name, self.reason)
-
-
-@dataclass
-class TailStrays:
-    """Stranded log followers inside one container."""
-
-    container: str
-    pids: list[int] = field(default_factory=list)
-    kept: int = 0
-
-    def line(self) -> str:
-        return "%-34s %d stranded log follower(s), keeping %d" % (
-            self.container,
-            len(self.pids),
-            self.kept,
-        )
+        return "%-4s %-34s %-12s %s" % (mark, self.container_name, self.node_id, self.reason)
 
 
 # -- the predicate ----------------------------------------------------------
@@ -120,41 +100,76 @@ class TailStrays:
 def classify(
     facts: ContainerFacts,
     *,
-    cluster_ids_live: set[str],
-    cluster_ids_terminal: set[str],
-    node_address: str,
+    workload_ids_live: set[str],
+    workload_ids_terminal: set[str],
     min_age_s: float,
     probe_fn=probe,
 ) -> Verdict:
-    """Whether one container may be cleared, and the sentence saying why.
+    """Whether one workload may be cleared, and the sentence saying why.
 
     Every clause is a veto, and the ORDER is load-bearing. The cheap
     record-and-age vetoes come first so a box full of unrelated containers
     costs no probes at all -- but the identity probe is last precisely so that
-    nothing can return `reapable` without having asked the backend first. A
-    clause that answers above it is a clause that can kill a live model.
+    nothing RUNNING can return `reapable` without having asked the backend
+    first. A clause that answers above it is a clause that can kill a live
+    model. The one `reapable` above the probe is an exited container nobody
+    live claims: there is no backend to ask, and nothing left that would ever
+    remove it.
     """
-    cluster_id = cluster_id_from_container_name(facts.name)
-    if cluster_id is None:
-        # Not sparkrun's naming. `buildx_buildkit_sparkplane0` lives on the
-        # development box and is the near-miss this anchored match exists for:
-        # CLAUDE.md's rule is to grep for `sparkplane`, never for bare `spark`.
-        return Verdict(facts.name, None, False, "not a sparkrun container name")
+    workload_id = facts.workload_id
+    where = dict(node_id=facts.node_id, hosts=facts.hosts, age_s=facts.age_s)
+    if workload_id is None:
+        # The agent's table only lists labelled containers, so this is a
+        # label that is not the launcher's shape -- not derate's to judge.
+        return Verdict(facts.name, None, False, "not a derate workload label", **where)
 
-    if not facts.running:
+    if facts.ephemeral:
         return Verdict(
-            facts.name, cluster_id, False,
-            "already exited; `docker rm` is the operator's call, not this one",
-            age_s=facts.age_s,
+            facts.name, workload_id, False,
+            "ephemeral (a links calibration or the harness); it removes its own",
+            **where,
         )
 
-    if cluster_id in cluster_ids_live:
+    if not facts.running:
+        if workload_id in workload_ids_live:
+            # The launcher's post-mortem reads the exit code and the tail off
+            # this container and then removes it; a record in a live state
+            # says that is about to happen.
+            return Verdict(
+                facts.name, workload_id, False,
+                "already exited; the launcher removes it after its post-mortem",
+                **where,
+            )
+        if facts.age_s < min_age_s:
+            # The manager marks a launch FAILED and only then reads the exit
+            # code and the tail off this container on a thread; a reaper
+            # between those two steps would take the exit code out of the
+            # post-mortem's hands. The same window the running clause below
+            # waits out covers it.
+            return Verdict(
+                facts.name, workload_id, False,
+                "exited only %.0fs after starting; the launcher's post-mortem may still be reading it (%.0fs)"
+                % (facts.age_s, min_age_s),
+                **where,
+            )
+        # Exited and nothing live claims it: no post-mortem is coming, because
+        # the record it would run under is finished or gone, so this container
+        # stays on the node for ever. Seen on the bed 2026-12-04: an engine
+        # killed after its record was deleted was still `Exited (0)` an hour
+        # later, and this verdict said the launcher would handle it. Its log
+        # is safe to lose -- the agent keeps `workloads/<id>/r0.log` on disk.
+        return Verdict(
+            facts.name, workload_id, True,
+            "exited, and no live deployment record claims it; nothing else removes it",
+            **where,
+        )
+
+    if workload_id in workload_ids_live:
         # The peer-destruction guard. A record in a live state owns this, and a
         # backend that has stopped answering under a live record is Stop's
         # problem and the health watch's, not a reaper's.
         return Verdict(
-            facts.name, cluster_id, False,
-            "a live deployment record claims it", age_s=facts.age_s,
+            facts.name, workload_id, False, "a live deployment record claims it", **where
         )
 
     if facts.age_s < min_age_s:
@@ -162,25 +177,25 @@ def classify(
         # readiness window: CUDA graph capture alone is 40s+ and a large model
         # is far longer.
         return Verdict(
-            facts.name, cluster_id, False,
+            facts.name, workload_id, False,
             "only %.0fs old, inside the readiness window (%.0fs)"
             % (facts.age_s, min_age_s),
-            age_s=facts.age_s,
+            **where,
         )
 
     spec = parse_serve_command(facts.command)
     if spec is None:
         # An unrecognised serve command is left exactly as found, the same
-        # stance autoadopt.py takes. A future sparkrun runtime this cannot
-        # parse must not be garbage by default.
+        # stance autoadopt.py takes. An engine this build cannot parse must
+        # not be garbage by default.
         return Verdict(
-            facts.name, cluster_id, False,
+            facts.name, workload_id, False,
             "no record, and its command is not one this build recognises",
-            age_s=facts.age_s,
+            **where,
         )
 
     healthy, reason = probe_fn(
-        "http://%s:%d/v1" % (node_address, spec.port),
+        "http://%s:%d/v1" % (facts.host, spec.port),
         expect_model=spec.model_id,
     )
     if healthy:
@@ -200,193 +215,154 @@ def classify(
         # serving Qwen2.5-0.5B-Instruct and Qwen3-4B-AWQ came back `REAP`.
         # An order that lets any clause answer before this one is wrong.
         return Verdict(
-            facts.name, cluster_id, False,
+            facts.name, workload_id, False,
             "serving %s on :%d" % (spec.model_id, spec.port),
-            spec.model_id, spec.port, facts.age_s,
+            spec.model_id, spec.port, **where,
         )
     if wrong_model(reason):
         # Somebody else's server holds that port. The evidence is then about a
         # different process and justifies nothing about this container.
         return Verdict(
-            facts.name, cluster_id, False,
+            facts.name, workload_id, False,
             "port :%d answers as something else -- %s" % (spec.port, reason),
-            spec.model_id, spec.port, facts.age_s,
+            spec.model_id, spec.port, **where,
         )
     # Nothing answers, and nothing live claims it. Which of the two remaining
     # cases it is changes the sentence but not the verdict: derate recorded it
     # as finished and it is still up, or derate has no record of it at all.
-    claimed = cluster_id in cluster_ids_terminal
+    claimed = workload_id in workload_ids_terminal
     why = (
         "a record this coordinator marked finished, and nothing answers on :%d (%s)"
         if claimed
         else "no record, and nothing answers on :%d (%s)"
     )
     return Verdict(
-        facts.name, cluster_id, True,
+        facts.name, workload_id, True,
         why % (spec.port, reason or "silent"),
-        spec.model_id, spec.port, facts.age_s,
+        spec.model_id, spec.port, **where,
     )
 
 
-# -- reading the box --------------------------------------------------------
+# -- reading the estate -----------------------------------------------------
 
 
-def _run(argv: list[str], *, timeout: float = _DOCKER_TIMEOUT_S):
-    return subprocess.run(
-        argv, capture_output=True, text=True, timeout=timeout, check=False
-    )
+def read_containers(client, node_ids, *, now: float | None = None) -> list[ContainerFacts] | None:
+    """Every workload the node agents list, one entry per workload keyed on
+    its head rank, or None when no node could be asked at all.
 
+    None is "nothing could be asked", which is absence of evidence and must
+    never be read as an empty estate -- the same three-valued discipline
+    ``Launcher.is_running`` keeps. A node that did not answer this round
+    contributes nothing and is logged; a workload whose head rank sits on
+    such a node is simply not judged.
 
-def read_containers(*, now: float | None = None) -> list[ContainerFacts] | None:
-    """Every sparkrun-named container on this machine, or None.
-
-    None is "docker could not be asked", which is absence of evidence and must
-    never be read as an empty box -- the same three-valued discipline
-    ``sparkrun.check_job`` and ``registry/containers.py`` already use.
-
-    Deliberately its own reader rather than ``registry/containers.py``'s: that
-    one starts from ``nvidia-smi``'s compute processes, so a container whose
-    engine has already died holds no CUDA context and is structurally
-    invisible to it. That container is exactly the candidate here.
+    The agent's table, not ``nvidia-smi``: a container whose engine has
+    already died holds no CUDA context and is invisible to the process
+    readers, and that container is exactly the candidate here.
     """
     now = time.time() if now is None else now
-    try:
-        proc = _run([
-            _docker(), "ps", "-a", "--no-trunc",
-            "--filter", "name=^sparkrun_",
-            "--format", "{{.Names}}\\t{{.Image}}\\t{{.CreatedAt}}\\t{{.State}}",
-        ])
-    except (subprocess.SubprocessError, OSError):
-        logger.debug("could not list containers", exc_info=True)
+    refs = []
+    for node_id in node_ids:
+        try:
+            refs.extend(client.refs([node_id]))
+        except AgentError as exc:
+            logger.warning("reap: %s", exc)
+    if not refs:
         return None
-    if proc.returncode != 0:
+    answers = fan_out(
+        refs,
+        lambda ref: client.get(ref, "/agent/workloads", timeout=_AGENT_TIMEOUT_S),
+        deadline=time.monotonic() + _AGENT_TIMEOUT_S,
+    )
+    heads: dict[str, tuple] = {}  # workload_id -> (ref, row)
+    hosts: dict[str, list[str]] = {}
+    asked = 0
+    for ref, answer in zip(refs, answers):
+        if isinstance(answer, Exception):
+            logger.warning("reap: %s: %s", ref.node_id, answer)
+            continue
+        status, payload = answer
+        if status != 200 or not isinstance(payload, dict):
+            logger.warning("reap: %s answered %s on /agent/workloads", ref.node_id, status)
+            continue
+        asked += 1
+        for row in payload.get("workloads") or []:
+            workload_id = workload_id_from_container(row)
+            if workload_id is None:
+                continue
+            hosts.setdefault(workload_id, [])
+            if ref.host not in hosts[workload_id]:
+                hosts[workload_id].append(ref.host)
+            if row.get("rank") == 0:
+                heads[workload_id] = (ref, row)
+    if not asked:
         return None
 
     out: list[ContainerFacts] = []
-    for line in proc.stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) < 4:
-            continue
-        name, image, created, state = (p.strip() for p in parts[:4])
+    for workload_id, (ref, row) in heads.items():
+        running = row.get("state") == "running"
+        ephemeral = bool(row.get("ephemeral"))
+        started = row.get("started_at")
         out.append(
             ContainerFacts(
-                name=name,
-                image=image,
-                age_s=max(0.0, now - _created_at(created)),
-                running=state.lower() == "running",
-                command=_serve_command(name) if state.lower() == "running" else None,
+                name=row.get("container") or "",
+                image=row.get("image_id") or "",
+                # No start time reads as brand new, which keeps it: the age
+                # clause is a veto and a missing age must fall on the side of
+                # not touching anything.
+                age_s=max(0.0, now - float(started)) if started else 0.0,
+                running=running,
+                workload_id=workload_id,
+                node_id=ref.node_id,
+                host=ref.host,
+                ephemeral=ephemeral,
+                command=_serve_command(client, ref, workload_id) if running and not ephemeral else None,
+                hosts=tuple(hosts.get(workload_id) or [ref.host]),
             )
         )
     return out
 
 
-def _created_at(value: str) -> float:
-    """docker's `CreatedAt` -- '2026-09-09 17:29:11 +0000 UTC' -- as epoch.
-
-    Unparseable reads as *now*, which makes the container look young and so
-    keeps it: the age clause is a veto, and a failure to read the age must
-    fall on the side of not touching anything.
-    """
+def _serve_command(client, ref, workload_id: str) -> str | None:
+    """The head rank's command as docker holds it, one string, or None."""
     try:
-        stamp = " ".join(value.split()[:3])
-        return time.mktime(time.strptime(stamp[:19], "%Y-%m-%d %H:%M:%S")) - (
-            time.timezone if time.daylight == 0 else time.altzone
+        status, payload = client.get(
+            ref, f"/agent/workloads/{workload_id}/command", params={"rank": 0},
+            timeout=_AGENT_TIMEOUT_S,
         )
-    except (ValueError, IndexError, OverflowError):
-        return time.time()
-
-
-def _serve_command(container: str) -> str | None:
-    """The serve command line running inside *container*, or None.
-
-    Read from inside rather than from `docker inspect`: a solo launch execs
-    the serve command into a container whose own entrypoint is a sleep, so the
-    container's configured command says nothing about what it is serving.
-    """
-    try:
-        proc = _run([_docker(), "exec", container, "ps", "-eo", "args="])
-    except (subprocess.SubprocessError, OSError):
+    except AgentError:
         return None
-    if proc.returncode != 0:
+    argv = payload.get("argv") if status == 200 and isinstance(payload, dict) else None
+    if not argv or not all(isinstance(t, str) for t in argv):
         return None
-    for line in proc.stdout.splitlines():
-        if parse_serve_command(line) is not None:
-            return line
-    return None
-
-
-def read_tail_strays(container: str, *, keep: int = KEEP_NEWEST_TAILS) -> TailStrays | None:
-    """Stranded `sparkrun logs` followers inside one container, oldest first."""
-    try:
-        proc = _run([_docker(), "exec", container, "ps", "-eo", "pid=,etimes=,args="])
-    except (subprocess.SubprocessError, OSError):
-        return None
-    if proc.returncode != 0:
-        return None
-
-    found: list[tuple[int, int]] = []  # (elapsed_seconds, pid)
-    for line in proc.stdout.splitlines():
-        if SERVE_LOG_TAIL not in line or " -f" not in line:
-            continue
-        parts = line.split(None, 2)
-        if len(parts) < 3:
-            continue
-        try:
-            found.append((int(parts[1]), int(parts[0])))
-        except ValueError:
-            continue
-    # Oldest first, so the newest -- which may be a live subscription -- is
-    # what `keep` protects.
-    found.sort(reverse=True)
-    keep = max(0, keep)
-    return TailStrays(
-        container=container,
-        pids=[pid for _, pid in found[: max(0, len(found) - keep)]],
-        kept=min(keep, len(found)),
-    )
+    return shlex.join(argv)
 
 
 # -- acting -----------------------------------------------------------------
 
 
-def kill_tail_strays(strays: TailStrays) -> tuple[int, str]:
-    """SIGKILL the stranded followers. Returns (killed, message).
-
-    One `docker exec kill` for the whole batch rather than one per pid: these
-    number in the thousands and a call each would take longer than the leak
-    took to build.
-    """
-    if not strays.pids:
-        return 0, "nothing to kill"
-    argv = [_docker(), "exec", strays.container, "kill", "-9"]
-    argv += [str(pid) for pid in strays.pids]
-    try:
-        proc = _run(argv, timeout=60.0)
-    except (subprocess.SubprocessError, OSError) as exc:
-        return 0, "could not kill: %s" % type(exc).__name__
-    # A pid that exited between the read and the kill makes `kill` non-zero
-    # while every other pid in the batch still died. Report the command's own
-    # words and let the recount below be the truth.
-    return len(strays.pids), (proc.stderr or proc.stdout or "").strip()
-
-
 def stop_container(verdict: Verdict, adapter) -> tuple[bool, str]:
-    """Tear one reapable container down through sparkrun, never docker.
+    """Tear one reapable workload down through the launcher, never docker.
 
-    `sparkrun stop` is this project's teardown verb and the one `manager.stop`
-    uses; reaching past it to `docker rm` would leave sparkrun's own view of
-    the cluster claiming something that is gone.
+    ``Launcher.stop`` is this project's teardown verb and the one
+    ``manager.stop`` uses: every rank on every node it spans, through the
+    node agents, so the agents' tables and the logs under
+    ``data_dir()/workloads`` end up the way a Stop leaves them.
     """
     if not verdict.reapable:
         raise ValueError("refusing to stop a container the survey kept")
-    return adapter.stop(verdict.cluster_id)
+    return adapter.stop(verdict.workload_id, hosts=list(verdict.hosts))
 
 
 # -- the survey -------------------------------------------------------------
 
 
-def _records(state_dir) -> tuple[set[str], set[str]]:
-    """(live cluster ids, terminal cluster ids) out of the deployment store."""
+def _records(state_dir) -> tuple[set[str], set[str]] | None:
+    """(live workload ids, terminal workload ids) out of the deployment store,
+    or None when the store could not be read. None is not "no records": with
+    the exited-and-unclaimed clause in `classify`, an empty live set would
+    make every exited container on the estate reapable, so a store this
+    process cannot read is a survey it must not make."""
     from .store import DeploymentStore
 
     live: set[str] = set()
@@ -394,118 +370,100 @@ def _records(state_dir) -> tuple[set[str], set[str]]:
     try:
         rows = DeploymentStore(state_dir).load_all()
     except Exception:
-        logger.debug("could not read the deployment store", exc_info=True)
-        return live, terminal
+        logger.warning("could not read the deployment store at %s; nothing judged", state_dir, exc_info=True)
+        return None
     for deployment, handle in rows:
-        cluster_id = (handle or {}).get("cluster_id")
-        if not cluster_id:
+        workload_id = (handle or {}).get("workload_id")
+        if not workload_id:
             continue
         if deployment.state in states.TERMINAL:
-            terminal.add(cluster_id)
+            terminal.add(workload_id)
         else:
-            live.add(cluster_id)
+            live.add(workload_id)
     return live, terminal
 
 
 def survey(
     *,
     state_dir,
-    node_address: str = "127.0.0.1",
+    client,
+    node_ids,
     min_age_s: float = 1800.0,
     now: float | None = None,
-) -> tuple[list[Verdict], list[TailStrays]]:
-    """Look at the box. Changes nothing."""
-    facts = read_containers(now=now)
+    probe_fn=probe,
+) -> list[Verdict]:
+    """Look at the estate. Changes nothing."""
+    facts = read_containers(client, node_ids, now=now)
     if facts is None:
-        return [], []
-    live, terminal = _records(state_dir)
-    verdicts = [
+        return []
+    records = _records(state_dir)
+    if records is None:
+        return []
+    live, terminal = records
+    return [
         classify(
             f,
-            cluster_ids_live=live,
-            cluster_ids_terminal=terminal,
-            node_address=node_address,
+            workload_ids_live=live,
+            workload_ids_terminal=terminal,
             min_age_s=min_age_s,
+            probe_fn=probe_fn,
         )
         for f in facts
     ]
-    strays = []
-    for f in facts:
-        if not f.running:
-            continue
-        found = read_tail_strays(f.name)
-        if found is not None and found.pids:
-            strays.append(found)
-    return verdicts, strays
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m backend.models.deploy.reap",
         description=(
-            "Survey sparkrun containers this coordinator has lost track of, "
-            "and the log followers stranded inside them. Prints what it would "
-            "do; --yes is required to do it."
+            "Survey the workloads the node agents list that this coordinator "
+            "has lost track of. Prints what it would do; --yes is required to do it."
         ),
     )
     parser.add_argument("--data-dir", default=None, help="defaults to paths.data_dir()")
-    parser.add_argument("--node-address", default="127.0.0.1")
     parser.add_argument("--min-age-s", type=float, default=1800.0)
     parser.add_argument("--json", action="store_true")
     parser.add_argument(
-        "--yes", action="store_true", help="actually stop and kill what was found"
-    )
-    parser.add_argument(
-        "--tails-only", action="store_true",
-        help="ignore containers entirely; only clear stranded log followers",
+        "--yes", action="store_true", help="actually stop what was found"
     )
     args = parser.parse_args(argv)
 
-    root = args.data_dir or str(data_dir())
-    from pathlib import Path
+    root = Path(args.data_dir or str(data_dir()))
+    state_dir = root / "deployments"
 
-    state_dir = Path(root) / "deployments"
+    # The coordinator's own roster, read from its data dir: the agent URLs
+    # and the per-member tokens the launcher presents.
+    from backend.cluster.registry.config import RegistryConfig
+    from backend.cluster.registry.registry import Registry
+    from backend.models.Drate_infrince.agentclient import AgentClient
+    from backend.models.Drate_infrince.launcher import Launcher
 
-    verdicts, strays = survey(
-        state_dir=state_dir,
-        node_address=args.node_address,
-        min_age_s=args.min_age_s,
+    registry = Registry(RegistryConfig(data_dir=root))
+    client = AgentClient(registry, timeout_s=_AGENT_TIMEOUT_S)
+    node_ids = [n.profile.node_id for n in registry.list_nodes()]
+
+    verdicts = survey(
+        state_dir=state_dir, client=client, node_ids=node_ids, min_age_s=args.min_age_s
     )
 
     if args.json:
-        print(json.dumps({
-            "containers": [v.__dict__ for v in verdicts],
-            "tail_strays": [
-                {"container": s.container, "pids": s.pids, "kept": s.kept}
-                for s in strays
-            ],
-        }, indent=2))
+        print(json.dumps({"nodes": node_ids, "containers": [v.__dict__ for v in verdicts]}, indent=2))
     else:
+        print("asked %d node(s): %s" % (len(node_ids), ", ".join(node_ids) or "none in the roster"))
         if not verdicts:
-            print("no sparkrun containers on this machine (or docker could not be asked)")
+            print("no derate workloads on them (or no agent could be asked)")
         for verdict in verdicts:
             print(verdict.line())
-        for stray in strays:
-            print(stray.line())
 
-    reapable = [v for v in verdicts if v.reapable] if not args.tails_only else []
+    reapable = [v for v in verdicts if v.reapable]
     if not args.yes:
-        print(
-            "\ndry run. %d container(s) and %d stranded follower(s) would be "
-            "cleared; pass --yes to do it."
-            % (len(reapable), sum(len(s.pids) for s in strays))
-        )
+        print("\ndry run. %d workload(s) would be stopped; pass --yes to do it." % len(reapable))
         return 0
 
-    for stray in strays:
-        killed, message = kill_tail_strays(stray)
-        print("killed %d follower(s) in %s %s" % (killed, stray.container, message))
     if reapable:
-        from .sparkrun import SparkrunAdapter
-
-        adapter = SparkrunAdapter()
+        launcher = Launcher(registry, agent=client)
         for verdict in reapable:
-            ok, output = stop_container(verdict, adapter)
+            ok, output = stop_container(verdict, launcher)
             print("%s %s: %s" % ("stopped" if ok else "FAILED", verdict.container_name, output.strip()))
     return 0
 

@@ -1,29 +1,27 @@
 """The launch log a screen polls while a model downloads.
 
 Two failures this pins, both found watching a real download from the node
-page: the only bar that carries a download RATE (huggingface_hub's byte bar,
-forced onto the pipe) interleaves with the file-count bar and ends every frame
-in a cursor-up escape, so collapsing onto the previous line alone filled the
+page: the only bar that carries a download RATE (huggingface_hub's byte bar
+on a pipe) interleaves with the file-count bar and ends every frame in a
+cursor-up escape, so collapsing onto the previous line alone filled the
 buffer with alternating frames; and a launch that had printed nothing yet
-answered `none`, which a screen reads as "stop polling".
+answered `none`, which a screen reads as "stop polling". The lines are
+arbitrary text to `_note_line`; what the launcher reports today is one line
+per change of what a node is doing, and tqdm frames reach it only through a
+download job's own output.
 """
 
 from __future__ import annotations
 
-import logging
-import os
-from unittest import mock
-
 import pytest
 
 from backend.contracts import DeploymentState as S
-from backend.models.deploy.sparkrun import SparkrunAdapter
 from tests import fixtures as fx
-from tests.unit.test_deploy import FakeProbe, FakeRegistry, make_manager, wait_for
+from tests.unit.test_deploy import FakeProbe, make_manager, wait_for
 
-#: What `sparkrun run` printed through a pipe with TQDM_POSITION=-1, verbatim
-#: from huggingface_hub 1.8.0 / tqdm 4.69.1 (the versions sparkrun ships),
-#: after universal-newline splitting -- blanks and escapes included.
+#: What huggingface_hub 1.8.0 / tqdm 4.69.1 print through a pipe with
+#: TQDM_POSITION=-1, verbatim, after universal-newline splitting -- blanks
+#: and escapes included.
 HF_FRAMES = [
     "",
     "Downloading (incomplete total...): 0.00B [00:00, ?B/s]\x1b[A",
@@ -43,20 +41,6 @@ def _launch(tmp_path, output):
     manager.adapter.launch_output = output
     dep = manager.launch(fx.QWEN3_30B_A3B, fx.single_node_plan(), fx.fits(), "vllm", 8192, 64)
     return manager, dep
-
-
-@pytest.mark.parametrize("trust_remote_code", [False, True])
-def test_the_launch_environment_turns_on_the_byte_bar_with_the_rate(tmp_path, trust_remote_code):
-    """huggingface_hub's byte bar is `disable=is_tqdm_disabled(...)`, and None
-    there means tqdm switches it off on a pipe -- leaving only the file count,
-    which says `s/it` and nothing about speed. Asked of the library itself, in
-    exactly the environment `sparkrun run` is handed, on both env branches."""
-    hub_utils = pytest.importorskip("huggingface_hub.utils")
-    adapter = SparkrunAdapter(FakeRegistry(fx.SPARK_01), recipe_dir=tmp_path / "recipes")
-    adapter.gated_probe = lambda _model_id: False
-    env = adapter._launch_env("Qwen/Qwen3-4B", trust_remote_code=trust_remote_code)
-    with mock.patch.dict(os.environ, env, clear=True):
-        assert hub_utils.is_tqdm_disabled(logging.INFO) is False
 
 
 def test_interleaved_download_bars_keep_one_clean_frame_each_and_their_rate(tmp_path):
@@ -123,7 +107,7 @@ def test_a_failed_launchs_kept_output_is_its_lines_not_its_frames():
 
 def test_a_line_printed_onto_a_bars_last_frame_stays_its_own_line(tmp_path):
     """tqdm ends a frame with a cursor-up and no newline, and huggingface_hub
-    leaves the byte bar open, so sparkrun's next step header is printed onto
+    leaves the byte bar open, so the launcher's next step header is printed onto
     the bar's line. Stripping the escape glued them; worse, the glued line read
     as a frame of that bar and the next frame overwrote the header."""
     glued = (
@@ -151,7 +135,7 @@ def test_a_line_printed_onto_a_bars_last_frame_stays_its_own_line(tmp_path):
 
 def test_a_second_download_does_not_overwrite_the_first_ones_totals():
     """A target and its speculative head download back to back under the same
-    bar names, with nothing printed between at sparkrun's default verbosity."""
+    bar names, with nothing printed between."""
     from backend.models.deploy.progress import collapse_frames
 
     # Captured: the byte bar always ENDS past its total with the percent

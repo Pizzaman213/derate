@@ -40,6 +40,7 @@ from . import (
     alerts_api,
     apps_api,
     capacity_api,
+    engines_api,
     enroll_api,
     internal_api,
     openai_api,
@@ -50,6 +51,7 @@ from . import (
     update_api,
 )
 from backend.contracts.auth import AuditAction
+from backend.models.deploy import prefetch
 from backend.models.deploy.autoadopt import ContainerAutoAdopter
 from backend.cluster.inventory import api as inventory_api
 from backend.core.paths import data_path
@@ -528,6 +530,8 @@ def create_app(
 
         # 1. Registry starts, discovery begins.
         await _optional_step(ctx, "registry", deps.registry, "start", "discover")
+        # The hub prefetch client asks this node's own agent (deploy/prefetch.py).
+        prefetch.configure(deps.registry)
         # 2. Link store loads from disk. Deliberately no measure() call here.
         await _optional_step(ctx, "links", deps.links, "load", "start")
         # 3. Resolver cache loads.
@@ -650,14 +654,7 @@ def create_app(
             await metrics.stop()
             await idle.stop()
             await restart.stop()
-            # Hub prefetch workers are their own process groups; they would
-            # outlive the coordinator otherwise.
-            try:
-                from backend.models.deploy import prefetch as _prefetch
-
-                await asyncio.to_thread(_prefetch.shutdown_default)
-            except Exception:
-                log.exception("stopping hub prefetches failed")
+            await asyncio.to_thread(prefetch.shutdown_default)  # closes its HTTP client
             await router.stop()
             await admission.stop()
             await proxy.stop()
@@ -800,6 +797,9 @@ def create_app(
                 before=authz.key_dict(before) if before else None, after=authz.key_dict(after) if after else None),
         )
     app.include_router(apps_api.create_router(ctx))
+    # Same rule: /api/engines is JSON, the Engines pane's first fetch. The pin
+    # store and jobs behind it are deps.engines (GatewayDeps builds a default).
+    app.include_router(engines_api.create_router(ctx))
 
     @app.get("/healthz")
     async def healthz():

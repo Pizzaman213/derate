@@ -7,7 +7,7 @@ command carried `--quantization`, so honouring one would have budgeted 4-bit
 weights and started 16-bit ones -- the precise out-of-memory kill the fit gate
 exists to refuse.
 
-Both templates carry it now. What replaces the blanket refusal is the rule
+Both renderers carry it now. What replaces the blanket refusal is the rule
 `kv_cache_dtype_refusal` already follows -- refuse, never drop -- and it
 matters more here than there: `BYTES_PER_PARAM` differs by 3.5x between bf16
 and nvfp4, against 2x for a cache width.
@@ -18,16 +18,14 @@ from __future__ import annotations
 import pytest
 
 from backend.contracts.quant import BYTES_PER_PARAM, quant_info
-from backend.models.deploy.flags import (
+from backend.models.Drate_infrince.flags import (
     VLLM_QUANTIZATION_METHODS,
     forceable_quantizations,
     quantization_refusal,
     render_quantization,
-    runtime_spec,
 )
-from backend.models.deploy.recipes import _serve_command
-from tests.fixtures import single_node_plan
-
+from backend.models.Drate_infrince.command import render
+from tests.unit.fakes import launch_ctx
 
 
 class TestForcingAWeightQuantization:
@@ -119,16 +117,10 @@ class TestForcingAWeightQuantization:
             assert quantization_refusal(runtime, "") is None
 
     def test_the_flag_reaches_the_rendered_command(self):
-        """The whole point. A knob whose recipe_key never lands in the
-        template is dropped in silence, which is what this test exists to
-        stop happening again."""
-        spec = runtime_spec("vllm")
-        command = _serve_command(
-            spec, single_node_plan("spark-01"), (), quantization="modelopt_fp4"
-        )
-        assert "--quantization {quantization}" in command
+        """The whole point. A flag the renderer never emits is dropped in
+        silence, which is what this test exists to stop happening again."""
+        argv = render(launch_ctx(quantization="nvfp4"), 0).argv
+        assert argv[argv.index("--quantization") + 1] == "modelopt_fp4"
 
     def test_no_flag_lands_when_nothing_was_forced(self):
-        spec = runtime_spec("vllm")
-        command = _serve_command(spec, single_node_plan("spark-01"), (), quantization=None)
-        assert "--quantization" not in command
+        assert "--quantization" not in render(launch_ctx(quantization=None), 0).argv

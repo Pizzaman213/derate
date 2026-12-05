@@ -4,7 +4,7 @@
 sits beside the transition table that enforces it. The gateway cannot simply
 import it, and the reason is not laziness -- ``from backend.models.deploy import
 fsm`` runs the package ``__init__``, which pulls the deployment manager, the
-sparkrun adapter and the event bus into a request-handling module to obtain one
+launcher and the event bus into a request-handling module to obtain one
 frozenset.
 
 So the gateway keeps its own spelling, which four modules had each arrived at

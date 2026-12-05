@@ -79,7 +79,8 @@ from backend.core.humanize import binary_bytes
 
 from backend.contracts.auth import AuditAction, AuthUnavailable
 
-from . import errors, gpu_procs, livefit, serialize, states, ui_detail
+from backend.models.Drate_infrince.platform import platform_refusal
+from . import engines_api, errors, gpu_procs, livefit, serialize, states, ui_detail
 from .authz import audit_request, client_ip, is_loopback, request_context, stores_of
 from .body import BodyTooLarge, optional_json_object, payload_too_large, read_json_object
 from .loopback import LoopbackCallback
@@ -267,7 +268,7 @@ def _parse_engine_options(payload: dict) -> EngineOptions:
     otherwise launch and report as set. The three object-valued fields are
     turned into the contract's sorted tuples of pairs.
     """
-    from backend.models.deploy.flags import (
+    from backend.models.Drate_infrince.flags import (
         NCCL_TUNABLES,
         VLLM_REASONING_PARSERS,
         VLLM_TOOL_CALL_PARSERS,
@@ -487,7 +488,7 @@ def _parse_node_ids(payload: dict) -> list[str] | None:
             raise ValueError(f"{_PLACEMENT_PARAM} names {node_id} more than once")
         seen.add(node_id)
     # Order is preserved deliberately: the first node is the pipeline head that
-    # sparkrun SSHes to first, so sorting here would silently move it.
+    # binds the port (rank 0), so sorting here would silently move it.
     return list(raw)
 
 
@@ -541,9 +542,9 @@ def _restrict_to_gpus(
     Returns the narrowed nodes and the one index set the launch renders, or
     None when the selection is every GPU everywhere (nothing to render).
     """
-    from backend.models.deploy.flags import RUNTIMES
+    from backend.models.Drate_infrince.engines import ENGINES
 
-    spec = RUNTIMES.get(runtime)
+    spec = ENGINES.get(runtime)
     if spec is not None and spec.memory_pool == "host":
         raise ValueError(f"{runtime} serves from host memory, so there are no GPUs to choose")
     if requested_nodes is None:
@@ -562,14 +563,14 @@ def _restrict_to_gpus(
     unnamed = [n for n in requested_nodes if n not in selection]
     if unnamed:
         raise ValueError(
-            "sparkrun applies one --gpus setting to every host of a launch, so "
+            "one GPU set applies to every node of a plan, so "
             f"{_GPU_PARAM} has to name the same GPUs for every machine; it does "
             f"not name {', '.join(unnamed)}"
         )
     sets = set(selection.values())
     if len(sets) > 1:
         raise ValueError(
-            "sparkrun applies one --gpus setting to every host of a launch, so "
+            "one GPU set applies to every node of a plan, so "
             "each node must use the same GPU numbers; the selection gives "
             + "; ".join(f"{n} {list(i)}" for n, i in sorted(selection.items()))
         )
@@ -825,13 +826,13 @@ def _rejection_for(recommended, plan) -> str | None:
 def _default_vllm_image() -> str:
     """The image a tuning record is keyed by, from the one place that owns it.
 
-    `deploy/flags.py` holds the runtime specs, so the default lives there and
+    `Drate_infrince/flags.py` holds the runtime specs, so the default lives there and
     not in a second string here -- a copy would drift and a record keyed by the
     drifted one would miss for ever while looking calibrated.
     """
-    from backend.models.deploy.flags import runtime_spec
+    from backend.models.Drate_infrince.engines import spec_for
 
-    return runtime_spec("vllm").default_image
+    return spec_for("vllm").default_image
 
 
 def _placement_refusal(registry, runtime: str, node_id: str, profile) -> str | None:
@@ -847,7 +848,8 @@ def _placement_refusal(registry, runtime: str, node_id: str, profile) -> str | N
     every keystroke in the Serve panel.
     """
     try:
-        from backend.models.deploy.flags import RUNTIMES, placement_refusal
+        from backend.models.Drate_infrince.engines import ENGINES
+        from backend.models.Drate_infrince.flags import placement_refusal
     except Exception:  # pragma: no cover - deploy not installed
         return (
             None
@@ -855,7 +857,7 @@ def _placement_refusal(registry, runtime: str, node_id: str, profile) -> str | N
             else f"The machine '{node_id}' reports no addressable GPU memory, "
             f"so nothing can be placed on it."
         )
-    spec = RUNTIMES.get(runtime)
+    spec = ENGINES.get(runtime)
     live = None
     if spec is not None and spec.memory_pool == "host":
         try:
@@ -866,7 +868,7 @@ def _placement_refusal(registry, runtime: str, node_id: str, profile) -> str | N
     return placement_refusal(runtime, node_id, profile.addressable_memory, live)
 
 
-def _select_nodes(registry, nodes, requested, warnings: list[str], runtime: str = "vllm"):
+def _select_nodes(registry, nodes, requested, warnings: list[str], runtime: str = "vllm", pins=None):
     """The named machines, in the order named, or a refusal saying why not.
 
     Three cases, told apart with `registry.get_node` so the reason is the real
@@ -934,10 +936,8 @@ def _select_nodes(registry, nodes, requested, warnings: list[str], runtime: str 
             )
         # A machine this runtime has no image for. Its own code, because the
         # fix is a different one: not memory, but a runtime -- or an image --
-        # built for this machine's architecture.
-        from backend.models.deploy.flags import arch_refusal
-
-        refusal = arch_refusal(runtime, node_id, getattr(profile, "arch", ""))
+        # built for this machine's platform (release catalog or pin).
+        refusal = platform_refusal(runtime, profile, pins=pins)
         if refusal is not None:
             raise _PlacementRefused(
                 400,
@@ -974,9 +974,9 @@ def _check_every_node_used(plan, nodes, requested_nodes, requested_degrees) -> N
     leaves the planner's opinion about how many ranks to run on them as advice,
     and it explains itself in its own reason; the shortfall is then reported in
     `placement.unused_node_ids` rather than refused. Naming both and leaving a
-    machine rankless is a contradiction inside one request, and sparkrun will
-    not catch it -- it launches the degrees it is given against the hosts it is
-    given, without complaint.
+    machine rankless is a contradiction inside one request, and the engine
+    will not catch it -- it starts the degrees it is given against the hosts
+    it is given, without complaint.
     """
     if requested_nodes is None or requested_degrees is None:
         return
@@ -1007,65 +1007,23 @@ def _check_every_node_used(plan, nodes, requested_nodes, requested_degrees) -> N
     )
 
 
-def _launcher_version(deployments) -> str | None:
-    """The installed sparkrun's version, or None when it cannot be asked.
-
-    Through whatever the manager is actually holding rather than a fresh
-    adapter, so a test double or a `DERATE_SPARKRUN_BIN` override is the thing
-    reported. Every step degrades to None: a stub manager has no adapter, and
-    `version()` shells out, which can time out.
-    """
-    adapter = getattr(deployments, "adapter", None)
-    version = getattr(adapter, "version", None)
-    if not callable(version):
-        return None
-    try:
-        return version()
-    except Exception:
-        return None
-
-
-def _data_parallel_refusal(
-    tensor_parallel: int,
-    pipeline_parallel: int,
-    data_parallel: int = 1,
-    launcher_version: str | None = None,
-):
-    """Why a pure data-parallel plan cannot be launched, or None.
-
-    Its own wrapper rather than a branch of ``_sharding_refusal`` because the
-    two answer different questions and so must carry different error codes:
-    `runtime_cannot_shard` is about the runtime, and this one is about the
-    launcher, on a runtime that shards perfectly well. Lazily imported for the
-    reason the one below is.
-    """
-    try:
-        from backend.models.deploy.flags import data_parallel_refusal
-    except Exception:
-        return None
-    return data_parallel_refusal(
-        tensor_parallel, pipeline_parallel, data_parallel, launcher_version
-    )
-
-
 def _sharding_refusal(
     runtime: str,
     tensor_parallel: int,
     pipeline_parallel: int,
     expert_parallel: int = 1,
     data_parallel: int = 1,
-    launcher_version: str | None = None,
 ):
     """Why this runtime cannot run these degrees, or None.
 
     Imported lazily for the reason ``_TERMINAL_STATES`` is spelled out rather
     than imported: ``backend.models.deploy`` runs its package __init__, which
-    pulls the manager, the sparkrun adapter and the event bus into a request
-    module. An unknown runtime is not this check's to refuse -- ``supported_by``
-    above already answered that question -- so it degrades to None.
+    pulls the manager, the launcher and the event bus into a request module.
+    An unknown runtime is not this check's to refuse -- ``supported_by`` above
+    already answered that question -- so it degrades to None.
     """
     try:
-        from backend.models.deploy.flags import sharding_refusal
+        from backend.models.Drate_infrince.flags import sharding_refusal
     except Exception:
         return None
     try:
@@ -1075,7 +1033,6 @@ def _sharding_refusal(
             pipeline_parallel,
             expert_parallel,
             data_parallel,
-            launcher_version,
         )
     except ValueError:
         return None
@@ -1246,7 +1203,7 @@ def speculative_refusal(runtime: str, method: str) -> str | None:
     launch left to mislead.
     """
     try:
-        from backend.models.deploy.flags import speculative_refusal as refusal
+        from backend.models.Drate_infrince.flags import speculative_refusal as refusal
     except Exception:
         return None
     try:
@@ -1346,7 +1303,7 @@ AVATAR_WINDOW_S = 60.0
 #: A deployment past these is not serving anything and its weights are fair
 #: game. Taken from ``gateway.states``, which is the gateway's one spelling of
 #: a judgement ``deploy.fsm`` owns -- importing the original would run the
-#: deploy package __init__ and pull the manager, the sparkrun adapter and the
+#: deploy package __init__ and pull the manager, the launcher and the
 #: event bus into this request module to obtain one frozenset.
 #: ``tests/unit/test_single_source.py`` holds the two equal.
 _TERMINAL_STATES = states.TERMINAL
@@ -1813,15 +1770,15 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     placement_warnings: list[str] = []
     if requested_nodes is not None:
         nodes = _select_nodes(
-            ctx.deps.registry, nodes, requested_nodes, placement_warnings, runtime
+            ctx.deps.registry, nodes, requested_nodes, placement_warnings, runtime,
+            pins=getattr(ctx.engines, "pins", None),
         )
     else:
         # The planner's own pick: leave out every machine this runtime has no
         # image for, said once, rather than hand it a node the launch would
         # die on at `exec format error`.
-        from backend.models.deploy.flags import arch_refusal
-
-        runnable = [n for n in nodes if arch_refusal(runtime, n.node_id, getattr(n, "arch", "")) is None]
+        pins = getattr(ctx.engines, "pins", None)
+        runnable = [n for n in nodes if platform_refusal(runtime, n, pins=pins) is None]
         if len(runnable) < len(nodes):
             skipped = sorted({n.node_id for n in nodes} - {n.node_id for n in runnable})
             placement_warnings.append(
@@ -4547,7 +4504,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
 
     @router.post("/api/plan/command")
     async def plan_command(request: Request) -> Response:
-        """The command and recipe a launch of this body would run, refused
+        """The command a launch of this body would run, refused
         exactly as the launch would refuse it. Starts nothing."""
         payload = await _read_plan_body(request)
         if isinstance(payload, Response):
@@ -4573,7 +4530,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 503, "the fit calculator is not wired; there is no budget to render",
                 "server_error", "fit_unavailable",
             )
-        from backend.models.deploy.flags import render_kv_cache_dtype, render_quantization
+        from backend.models.Drate_infrince.flags import render_kv_cache_dtype, render_quantization
 
         try:
             result = await asyncio.to_thread(
@@ -4926,11 +4883,11 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         keep = max(0, min(int(limit), 2000))
         terminal = [d for d in deployments if d.state in _TERMINAL_STATES]
         kept = {d.deployment_id for d in terminal[len(terminal) - keep:]} if keep else set()
-        return JSONResponse([
+        return JSONResponse(engines_api.with_engine_versions(ctx.deps.deployments, [
             serialize.deployment_payload(d, error_chars=serialize.LIST_ERROR_CHARS)
             for d in deployments
             if d.state not in _TERMINAL_STATES or d.deployment_id in kept
-        ])
+        ]))
 
     @router.get("/api/deployments/{deployment_id}")
     async def get_deployment(deployment_id: str) -> Response:
@@ -4951,7 +4908,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 404, f"No deployment '{deployment_id}'.",
                 "invalid_request_error", "deployment_not_found",
             )
-        return JSONResponse(serialize.deployment_payload(deployment))
+        return JSONResponse(engines_api.with_engine_versions(ctx.deps.deployments, [serialize.deployment_payload(deployment)])[0])
 
     @router.post("/api/deployments")
     async def create_deployment(request: Request) -> Response:
@@ -5008,7 +4965,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         # int8. Its message says to pass the variant repository's own id
         # instead, which is still the right move for those.
 
-        # Free-text CLI tokens, for a model the standard recipe doesn't cover.
+        # Free-text CLI tokens, for a model the rendered command doesn't cover.
         # Read here, not inside _plan_and_fit: unlike dtype these never touch
         # sizing or planning, so a dry run has no reason to see them.
         # shlex.split so a caller can paste a flag string with a quoted value
@@ -5039,7 +4996,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
 
         # Local, like `sharding_refusal` and `speculative_refusal` above:
         # the gateway does not import deploy internals at module scope.
-        from backend.models.deploy.flags import (
+        from backend.models.Drate_infrince.flags import (
             render_kv_cache_dtype,
             render_quantization,
         )
@@ -5120,25 +5077,6 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                     400, reason, "invalid_request_error", "runtime_unsupported"
                 )
 
-        # A shape the launcher cannot start, ahead of the runtime question
-        # because it is the more specific one: vLLM shards fine, and this is
-        # sparkrun's cluster path refusing to bring up a pure data-parallel
-        # job. Its own code, because "the runtime cannot shard" would send a
-        # caller looking at the wrong thing.
-        dp_problem = _data_parallel_refusal(
-            plan.tensor_parallel,
-            plan.pipeline_parallel,
-            plan.data_parallel,
-            _launcher_version(ctx.deps.deployments),
-        )
-        if dp_problem:
-            return errors.error_response(
-                400,
-                dp_problem,
-                "invalid_request_error",
-                "launcher_cannot_data_parallel",
-            )
-
         # A runtime that cannot shard, handed a plan that shards. Checked here
         # and not inside the launcher because this is the last place a refusal
         # is still a 400 the caller can act on: past it, the machines are
@@ -5149,7 +5087,6 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             plan.pipeline_parallel,
             plan.expert_parallel,
             plan.data_parallel,
-            _launcher_version(ctx.deps.deployments),
         )
         if sharding_problem:
             return errors.error_response(
@@ -5343,9 +5280,9 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                     # own name"; there was no way to ask.
                     #
                     # Not validated here: `manager.launch` runs
-                    # `check_recipe_identifiers` on it before any record
+                    # `check_identifiers` on it before any record
                     # exists, and a second copy of that grammar is a second
-                    # thing to keep in step with `deploy/recipes.py`.
+                    # thing to keep in step with `Drate_infrince/command.py`.
                     **({"served_name": served_name} if served_name else {}),
                     extra_args=extra_args,
                     custom_command=custom_command,
@@ -5423,7 +5360,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             # this served name. Duck-typed on `existing` rather than caught by
             # class, for the reason given at _TERMINAL_STATES above: importing
             # DuplicateDeployment means importing backend.models.deploy, which
-            # pulls the manager, the sparkrun adapter and the event bus into
+            # pulls the manager, the launcher and the event bus into
             # this request module.
             #
             # 409, and the same reasoning as the live-memory 409 above: the
@@ -5766,7 +5703,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         arriving is when somebody actually wants the log. The manager keeps
         the lines it already streams, so while a launch is in flight this is a
         read from memory and a screen may poll it; once it is over the same
-        route falls back to one bounded `sparkrun logs`, which is why the
+        route falls back to one bounded read of the node's log file, which is why the
         answer says which of the two it is.
 
         Off the event loop: the fallback shells out and blocks by design.
@@ -5800,8 +5737,8 @@ def create_router(ctx: GatewayContext) -> APIRouter:
     # -- activity ----------------------------------------------------------
 
     # -- Hub weight prefetch: download without launching ----------------
-    # deploy/prefetch.py says why it runs on the coordinator. Process-local,
-    # so /api/activity reads it without fan-out.
+    # deploy/prefetch.py is a client of this node's own agent, where the
+    # download runs; /api/activity reads it with one call and no fan-out.
 
     _PREFETCH_DEFAULT_PATTERNS = ("*.safetensors", "*.json", "*.model", "*.txt", "tokenizer*")
     _PREFETCH_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
@@ -5948,11 +5885,13 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         ]
         # Hub prefetches, in the same row shape plus their own keys. Imported
         # lazily: the deploy package is the coordinator's, and a gateway built
-        # without it must still answer this route.
+        # without it must still answer this route. Off the loop: this is an
+        # HTTP call to the node agent, which is served by THIS process's loop
+        # -- a blocking call here cannot be answered until it times out.
         try:
             from backend.models.deploy import prefetch as _prefetch
 
-            hub_jobs = _prefetch.default().list()
+            hub_jobs = await asyncio.to_thread(_prefetch.default().list)
         except Exception:
             log.exception("reading hub prefetches failed while reading activity")
             hub_jobs = []
@@ -5982,7 +5921,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             log.exception("deployment listing failed while reading activity")
             deployments = []
 
-        # What each launch is actually doing, read off sparkrun's output and
+        # What each launch is actually doing, read off the launcher's output and
         # the backend's own log by the deployment manager. Through a getattr
         # like `handles` below it, because DeploymentPort is frozen at
         # launch/stop/list/get: a port without this reports no phase, which is

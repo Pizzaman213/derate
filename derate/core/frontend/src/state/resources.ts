@@ -122,6 +122,10 @@ export const useActivity = () => useResource((b) => b.activity(), 2000)
 // Settings -> Update. Each read asks the registry for the latest digest, so
 // this is slow on purpose and mounted only while that tab is open.
 export const useUpdateStatus = () => useResource((b) => b.updateStatus(), 10000)
+// Settings -> Engines. 5s while a pin job runs (per-node pull progress has
+// to move), else 30s: the catalog and the pin change only when an operator
+// acts here. Mounted only while that tab is open.
+export const useEngines = (busy: boolean) => useResource((b) => b.engines(), busy ? 5000 : 30000)
 export const useAlerts = () => useResource((b) => b.alerts(), 5000)
 // What is resident on one node's GPU. Only mounted while a node sheet is open,
 // and every poll costs an nvidia-smi call on that node, so it matches the

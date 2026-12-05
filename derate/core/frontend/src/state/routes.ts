@@ -111,6 +111,7 @@ export const SETTINGS_SUBS = [
   'admins',
   'audit',
   'update',
+  'engines',
   'appearance',
   'about',
 ] as const

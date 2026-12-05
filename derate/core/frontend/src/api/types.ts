@@ -1090,7 +1090,7 @@ export interface PlanRequest {
   node_ids?: string[]
   /** Which GPUs of each named node may be used, by index. Absent means every
    *  GPU. The coordinator requires one set across the nodes it names, because
-   *  sparkrun applies one `--gpus` to every host. */
+   *  one `gpu_ids` set applies to every rank of a plan. */
   gpu_ids?: Record<string, number[]>
   /** Absent means the planner picks the degrees. */
   parallelism?: ParallelismRequest
@@ -2928,8 +2928,8 @@ export interface DownloadActivity {
  *
  *  This used to say a launch carried no percentage and never would, because
  *  the runtime container is where the work happens and the control plane
- *  cannot see inside it. The second half was never true: `sparkrun logs`
- *  reaches that container, the manager reads it while the launch is in
+ *  cannot see inside it. The second half was never true: the node agent follows
+ *  that container's log, the manager reads it while the launch is in
  *  flight, and the runtime narrates itself in there -- including a checkpoint
  *  loader that counts its own shards. What survives from the old rule is the
  *  part that mattered: `fraction` is null unless something measured it, and
@@ -2948,7 +2948,7 @@ export interface LaunchActivity {
    *  against a phase it has not heard of would be worse than one that shows
    *  the sentence and no tick. */
   phase: string | null
-  /** The sentence sparkrun or the runtime printed about what it is doing
+  /** The sentence the launcher or the runtime printed about what it is doing
    *  ('Pulling image: ...', 'Loading safetensors checkpoint shards: 5/11'),
    *  passed through unchanged. '' when nothing has been said yet. */
   status: string
@@ -2978,19 +2978,19 @@ export interface LaunchActivity {
  *
  *  `source` is the cost of the answer, and the screen has to respect it:
  *  `buffer` is the coordinator's own memory of a launch it is streaming right
- *  now and may be polled; `read` is one bounded `sparkrun logs` for a
- *  deployment nothing is following any more, and must be asked for, not
+ *  now and may be polled; `read` is one bounded GET of the node agent's own
+ *  log file for a deployment nothing is following any more, and must be asked for, not
  *  timed. `none` is a deployment with nothing to show, `unavailable` a
  *  control plane that cannot show one at all — different answers, because one
  *  of them is a backend that printed nothing. */
 export interface DeploymentLogs {
   lines: string[]
-  /** `archive` and `snapshot` are both a one-time read of a file on disk
-   *  rather than a live source, same as `read` -- see
+  /** `archive` is a one-time read of a file on disk rather than a live
+   *  source, same as `read` -- see
    *  `derate/core/backend/models/deploy/manager.py::log_tail` for what puts a deployment
    *  in each one. */
-  source: 'buffer' | 'archive' | 'snapshot' | 'read' | 'none' | 'unavailable'
-  cluster_id?: string | null
+  source: 'buffer' | 'archive' | 'read' | 'none' | 'unavailable'
+  workload_id?: string | null
 }
 
 /** `GET /api/nodes/{id}/logs`. A tail of `node.log` or `proxy.log` -- the
@@ -3107,6 +3107,8 @@ export type AuditAction =
   | 'enrollment_revoked'
   | 'deployment_launched'
   | 'deployment_stopped'
+  | 'engine_pinned'
+  | 'engine_verified'
   | 'node_removed'
   | 'node_admitted'
   | 'node_process_killed'
@@ -3548,10 +3550,12 @@ export interface RuntimeInfo {
   version: string | null
 }
 
-/** `POST /api/plan/command`. */
+/** `POST /api/plan/command`. `env_names` is the NAMES of the container's
+ *  environment -- never a value: the per-deployment key travels there. */
 export interface CommandPreview {
   argv: string[]
-  recipe: string
+  env_names: string[]
+  image: string
   gpu_memory_utilization: number | null
   kv_cache_memory_bytes: number | null
   nccl_env: Record<string, string>

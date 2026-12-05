@@ -15,6 +15,7 @@ import { SessionsCard } from './settings/SessionsCard'
 import { PricingCard } from './settings/PricingCard'
 import { AppearanceCard } from './settings/AppearanceCard'
 import { UpdateCard } from './settings/UpdateCard'
+import { EnginesSection } from './settings/EnginesSection'
 import { ScopeCards } from './settings/ScopeCards'
 import { FilesystemsCard } from './storage/FilesystemsCard'
 import { ModelCacheCard } from './storage/ModelCacheCard'
@@ -38,6 +39,7 @@ const LABEL: Record<SettingsSub, string> = {
   admins: 'Admins',
   audit: 'Audit log',
   update: 'Update',
+  engines: 'Engines',
   appearance: 'Appearance',
   about: 'About',
 }
@@ -177,6 +179,11 @@ export function SettingsTab() {
       <div id="st-update" role="tabpanel" aria-labelledby="st-tab-update" hidden={sub !== 'update'}>
         {/* Mounted only while open: every poll asks the registry. */}
         {sub === 'update' ? <UpdateCard /> : null}
+      </div>
+
+      <div id="st-engines" role="tabpanel" aria-labelledby="st-tab-engines" hidden={sub !== 'engines'}>
+        {/* Mounted only while open: each poll fans out to the node agents. */}
+        {sub === 'engines' ? <EnginesSection /> : null}
       </div>
 
       <div

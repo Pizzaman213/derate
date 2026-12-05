@@ -83,10 +83,10 @@ export function variantKey(variant: QuantVariant): string {
  *  is the form `resolver/gguf.py` measures by summing the file's own tensor
  *  directory rather than multiplying a parameter count by a nominal width.
  *
- *  `deploy/flags.py::llamacpp_model_spec` translates it once more at the
- *  recipe boundary, into the `owner/repo:QUANT` spelling sparkrun's llama-cpp
- *  plugin parses. Three spellings of one file, each owned by whoever needs it,
- *  and this is the only one the browser has to know.
+ *  The node agent resolves it once more at launch, into the host path of the
+ *  downloaded blob that `-m` receives inside the container. Three spellings of
+ *  one file, each owned by whoever needs it, and this is the only one the
+ *  browser has to know.
  */
 export function launchId(variant: QuantVariant): string {
   return variant.gguf_file

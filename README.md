@@ -11,8 +11,8 @@ Planning and orchestration for DGX Spark clusters, for any model you want to run
 
 ## How it works
 
-derate does not run inference. vLLM and SGLang do that, and NVIDIA's `sparkrun`
-sets up the fabric and launches the processes. derate measures the interconnect,
+derate does not run inference. vLLM, SGLang and llama.cpp do that, as containers
+derate's own launcher starts on each node. derate measures the interconnect,
 resolves the model to a shape, plans the parallelism from the two, refuses
 launches that will not fit — naming the term that blew the budget and the change
 that would work — and fronts the result behind one endpoint. Every one of those
@@ -50,7 +50,7 @@ under Docker Desktop, `--gpus` needs the NVIDIA container toolkit, and
 
    ```bash
    f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/Pizzaman213/derate/main/install.sh -o "$f" \
-     && echo "6b82e0bb85e114d712bff9a79739b3c32e2a5d2e159173f6fbb53a86007da48a  $f" | sha256sum -c - \
+     && echo "f838a438b3f552b80cb9ece1f78821d5204724d48cd74e5fcca8b64aef0ecd4d  $f" | sha256sum -c - \
      && sh "$f"
    ```
 
@@ -182,7 +182,7 @@ worker build, which is why **Install** below is nearly the same line twice.
 Nodes are not assumed to be identical. The fit gate budgets against the
 smallest one, and a machine that cannot carry
 a tensor- or pipeline-parallel rank — a Raspberry Pi, anything without an
-NVIDIA GPU, anything not launching through `sparkrun` — says so in the roster
+NVIDIA GPU, anything the node agent cannot start a container on — says so in the roster
 rather than implying otherwise.
 
 <p align="center"><img src="docs/screenshots/cluster.png" width="820" alt="Cluster floor: machines, deployments and providers as a graph, with each link labeled measured or never measured."></p>
@@ -252,7 +252,8 @@ chain, so re-verifying it from the receiver's copy exposes them.
 | `derate/core/backend/models/resolver/` | HuggingFace id to `ModelShape`. Owns the quantization table. |
 | `derate/core/backend/models/fit/` | The blocking out-of-memory gate. Refuses, and says what to change. |
 | `derate/core/backend/models/planner/` | Chooses TP, PP, EP from measured facts |
-| `derate/core/backend/models/deploy/` | sparkrun adapter, launch lifecycle, progress classification |
+| `derate/core/backend/models/deploy/` | launch lifecycle, progress classification, adopt and reap |
+| `derate/core/backend/models/Drate_infrince/` | derate's own inference launcher: the engine table, one argv renderer per engine, the node-side container executor, the coordinator-side `Launcher` |
 | `derate/core/backend/serving/gateway/` | One OpenAI endpoint, routing, admission control, and the built UI |
 | `derate/core/backend/serving/providers/` | OpenRouter and other remote upstreams as route targets |
 | `derate/core/backend/models/runtimes/` | The inference servers derate ships itself. Runs inside a model container. |

@@ -117,7 +117,7 @@ The watcher polls `deployments()`, `activity()` and — only while the phase is
 to infer the phases from bytes on disk: bytes appearing meant downloading, bytes
 holding still for two polls meant loading. It worked, and it could not tell an
 engine compiling from a download stalled, because both are a number that stopped
-moving. `GET /api/activity` reports the phase off sparkrun's own output and the
+moving. `GET /api/activity` reports the phase off the launcher's own output and the
 backend's log (`derate/core/backend/models/deploy/progress.py`), so this screen and the rail
 agree and neither guesses. Four rules survive from that era:
 

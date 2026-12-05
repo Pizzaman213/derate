@@ -1,7 +1,7 @@
 // Which runtime a model is being served on, and the one thing every screen
 // needs to know about that choice: whether it goes through the launcher.
 //
-// `vllm`, `sglang`, `tts` and `llamacpp` mean plan -> fit gate -> sparkrun,
+// `vllm`, `sglang`, `tts` and `llamacpp` mean plan -> fit gate -> the launcher,
 // onto machines this cluster owns and measures. `ollama` means telling a
 // provider -- a box on the LAN that derate does not orchestrate -- to fetch a
 // GGUF onto itself. Two different verbs behind one control, and almost every
@@ -40,7 +40,7 @@ export interface RuntimeOption {
    *  checks -- a provider is a URL, and nothing here probes what is behind it.
    *  On `llamacpp` it is checked: the placement gate refuses that runtime on a
    *  machine that has GPU memory, and refuses a GPU runtime on one that has
-   *  none (`deploy/flags.py::placement_refusal`). */
+   *  none (`Drate_infrince/flags.py::placement_refusal`). */
   label: string
 }
 
@@ -55,7 +55,7 @@ export const RUNTIME_OPTIONS: RuntimeOption[] = [
 
 /** Which pool of memory this runtime places a model in.
  *
- *  Mirrors `RuntimeSpec.memory_pool` on the server, and exists for the same
+ *  Mirrors `EngineSpec.memory_pool` on the server, and exists for the same
  *  reason: "has no GPU memory" and "cannot serve" were one question for the
  *  life of this project, and are two now. Every screen that asked the old one
  *  has to ask this instead, or the board offers ticks the launch refuses.
@@ -66,7 +66,7 @@ export function memoryPool(runtime: Runtime): 'gpu' | 'host' {
 
 /** Whether a machine of this shape can carry a rank of this runtime.
  *
- *  The client half of `deploy/flags.py::placement_refusal`, and deliberately
+ *  The client half of `Drate_infrince/flags.py::placement_refusal`, and deliberately
  *  only the half that can be answered from a node row: this says whether the
  *  HARDWARE is the right kind, and the server additionally refuses a CPU node
  *  whose memory nothing has measured.
@@ -146,7 +146,7 @@ export function servesOnCluster(runtime: Runtime): boolean {
 /** Whether this runtime shards a model across ranks.
  *
  *  `tts` is one process holding one checkpoint, so TP and PP are not degrees
- *  it has -- `deploy/flags.py::sharding_refusal` refuses a plan that carries
+ *  it has -- `Drate_infrince/flags.py::sharding_refusal` refuses a plan that carries
  *  them. The degree fields are hidden rather than shown and then rejected.
  *
  *  `llamacpp` is the same answer for a weaker reason, and the difference is

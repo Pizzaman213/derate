@@ -314,8 +314,8 @@ To join an existing cluster, add its address and an enrollment token:
 Settings -> Add a node on the coordinator composes that line for you.
 A machine installed this way is a full cluster member: it is discovered, it
 reports its hardware and it can serve models through a local runtime. It
-cannot carry a tensor- or pipeline-parallel rank, because that is launched
-through sparkrun onto Linux GPU nodes."
+cannot carry a tensor- or pipeline-parallel rank, because those are docker
+containers the node agent starts on Linux GPU nodes."
 
 # Host networking is not optional: mDNS is multicast and does not cross a
 # bridge, and the agent needs the real interfaces to report the ConnectX-7
@@ -328,28 +328,27 @@ set -- -d --name "$CONTAINER" --network host --restart unless-stopped
 set -- "$@" --label "$LABEL=1"
 set -- "$@" -v "$VOLUME:/data"
 
-# sparkrun drives the cluster over SSH and reads its own config. Mounted only
-# when the paths exist: a bind mount of a missing path silently creates a
-# root-owned directory in the operator's home.
-[ -d "${HOME:-/root}/.config/sparkrun" ] && \
-    set -- "$@" -v "${HOME:-/root}/.config/sparkrun:/root/.config/sparkrun:ro"
+# The operator's ssh keys, read-only, for the link measurement's `ib_write_bw`
+# and nccl-tests rungs (cluster/links/runner.py); model launches reach every
+# node's agent over HTTP instead. Mounted only when the path exists: a bind
+# mount of a missing path silently creates a root-owned directory in $HOME.
 [ -d "${HOME:-/root}/.ssh" ] && \
     set -- "$@" -v "${HOME:-/root}/.ssh:/root/.ssh:ro"
 
 # The host's docker socket, so this node can start a model.
 #
-# sparkrun runs `docker` itself -- `docker image inspect` to decide whether to
-# pull, then `docker run` for the runtime -- and inside a container that client
-# has no daemon to talk to unless the host's socket is handed in. Without it a
-# node joins, reports its hardware, plans, writes a recipe and then dies at
-# [3/6] Distributing resources, which reads as a sparkrun bug and is not one.
+# The node agent starts model containers through it -- `docker pull`, then
+# `docker create` + `docker start` with the engine as PID 1, and one
+# `docker events` subscription for liveness -- and inside a container that
+# client has no daemon unless the host's socket is handed in. Without it a node
+# joins, reports its hardware, and refuses every launch saying so.
 #
 # What this grants is real and worth saying plainly: the docker API is
 # root-equivalent on the host, so a process in this container can start any
 # container it likes, privileged, with any host path mounted. That is the same
-# authority `sparkrun` already has when it is run from a shell on this machine
-# -- this installer moves it, it does not create it -- but it is now held by a
-# long-running service rather than by a command somebody typed.
+# authority a shell on this machine already has -- this installer moves it, it
+# does not create it -- but it is now held by a long-running service rather
+# than by a command somebody typed.
 #
 # The container it starts is a SIBLING on the host, not a child in here. That
 # is why the cache below is mounted at the host's own path: every -v the client
@@ -361,24 +360,25 @@ if [ -S "$DOCKER_SOCK" ]; then
 else
     info "no docker socket at /var/run/docker.sock or in \$XDG_RUNTIME_DIR."
     info "The node will join and report its hardware, and it will not be able"
-    info "to launch a model: sparkrun needs a daemon to talk to. Rootless"
-    info "Docker keeps its socket elsewhere -- set XDG_RUNTIME_DIR and re-run."
+    info "to launch a model: the node agent starts model containers through it."
+    info "Rootless Docker keeps its socket elsewhere -- set XDG_RUNTIME_DIR and re-run."
 fi
 
 # The model cache the runtime downloads into, read-write. This is the mount
 # that lets the Storage tab show and reclaim downloaded weights, which are the
 # largest thing on a serving box by a wide margin. Mounted only when it already
-# exists, for the same reason as the two above: a bind mount of a missing path
+# exists, for the same reason as the one above: a bind mount of a missing path
 # creates a root-owned directory in the operator's home.
 #
 # Mounted at the SAME absolute path it has on the host, with HF_HOME pointing
-# at it, and both halves are load-bearing. sparkrun resolves the cache as
-# ${HF_HOME:-$HOME/.cache/huggingface} and hands the answer to the host's
-# daemon as a bind mount -- so a container that mounted /home/you/.cache/...
-# at /root/.cache/... would resolve /root/.cache/huggingface and the host would
-# create that empty directory and download every weight again, into a place the
-# Storage tab cannot see. One path, agreed on both sides, and the runtime, the
-# node agent and the operator are all looking at the same bytes.
+# at it, and both halves are load-bearing. The node agent downloads weights
+# into the cache HF_HOME names and hands that same path to the host's daemon
+# as the model container's bind mount -- so a container that mounted
+# /home/you/.cache/... at /root/.cache/... would resolve /root/.cache/huggingface
+# and the host would create that empty directory and download every weight
+# again, into a place the Storage tab cannot see. One path, agreed on both
+# sides, and the runtime, the node agent and the operator are all looking at
+# the same bytes.
 HF_CACHE="${HOME:-/root}/.cache/huggingface"
 [ -d "$HF_CACHE" ] && \
     set -- "$@" -v "$HF_CACHE:$HF_CACHE" -e "HF_HOME=$HF_CACHE"

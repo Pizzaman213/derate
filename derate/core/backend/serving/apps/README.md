@@ -95,7 +95,8 @@ renewal mints a new key, because rotation cannot move an expiry.
 `http://127.0.0.1:<gateway port>/v1` reaches the gateway from inside the
 container, and `127.0.0.1:<port>` is a plain host that `authz.host_is_valid`
 accepts. Containers are named `derate-app-<id>` and labelled `io.derate.app`;
-`models/deploy/reap.py` touches only `^sparkrun_` names, so nothing reaps them.
+`models/deploy/reap.py` judges only what the node agents list under the
+launcher's `io.derate.workload` label, so nothing reaps them.
 
 **A failed install leaves nothing but the volume.** Any step after the key is
 minted that fails removes the container, deletes the key and drops the record.

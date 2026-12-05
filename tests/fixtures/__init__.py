@@ -145,6 +145,7 @@ SPARK_01 = NodeProfile(
     memory_bandwidth_gbps=GB10_MEM_BANDWIDTH,
     compute_capability="12.1",
     driver_version="580.95.05",
+    arch="arm64",
 )
 
 SPARK_02 = NodeProfile(
@@ -159,6 +160,7 @@ SPARK_02 = NodeProfile(
     memory_bandwidth_gbps=GB10_MEM_BANDWIDTH,
     compute_capability="12.1",
     driver_version="580.95.05",
+    arch="arm64",
 )
 
 WS_3090 = NodeProfile(
@@ -175,6 +177,7 @@ WS_3090 = NodeProfile(
     memory_bandwidth_gbps=936.0,
     compute_capability="8.6",
     driver_version="580.95.05",
+    arch="amd64",
 )
 
 NODE_PROFILES: dict[str, NodeProfile] = {

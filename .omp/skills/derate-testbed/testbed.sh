@@ -3,6 +3,9 @@
 # isolated from the live :8088 coordinator. See SKILL.md beside it.
 #
 #   testbed.sh up                 coordinator container on $HEAD (:18690/:18691)
+#   testbed.sh sync-code          copy this checkout's derate/ to $WORKER so
+#                                 `join` runs the same code there (needed when
+#                                 the change adds node-agent verbs)
 #   testbed.sh join               worker container on $WORKER, joined to it
 #   testbed.sh login              (re)sign in; done by `up` too
 #   testbed.sh api METHOD PATH [JSON]
@@ -18,13 +21,17 @@ set -euo pipefail
 
 HEAD=${TESTBED_HEAD:-192.168.0.172}
 WORKER=${TESTBED_WORKER:-192.168.0.71}
-SSH_USER=${TESTBED_SSH_USER:-$(id -un)}
 PORT=${TESTBED_PORT:-18690}
 AGENT_PORT=$((PORT + 1))
 NAME=${TESTBED_NAME:-derate-testbed}
 IMAGE=${TESTBED_IMAGE:-ghcr.io/pizzaman213/derate/node:prodcheck}
 WORKER_IMAGE=${TESTBED_WORKER_IMAGE:-}   # default: whatever derate node image the worker already has
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
+# Where `sync-code` puts this checkout's `derate/` on the worker, and what
+# `join` mounts over the image's own code when it is there -- so the worker
+# runs the same Python as the coordinator, which a cutover that adds agent
+# verbs needs (an old node image answers 404 and the launch says "update it").
+WORKER_CODE=${TESTBED_WORKER_CODE:-$HOME/.cache/derate-testbed/$NAME/derate}
 STATE=${TESTBED_STATE:-$HOME/.cache/derate-testbed/$NAME}
 URL=http://localhost:$PORT
 HF="$HOME/.cache/huggingface"
@@ -40,24 +47,12 @@ api() {  # METHOD PATH [JSON]
 }
 wait_up() { for _ in $(seq 1 60); do curl -s -m2 "$URL/healthz" >/dev/null && return; sleep 2; done; die "no answer on $URL"; }
 
-# The coordinator's wrapper fixes the three things the documented container
-# cannot do for a multi-node launch (docker/README.md's run line):
-#  - ssh refuses a ~/.ssh owned by uid 1000 when run as root, and would log in
-#    as root: copy it in root-owned, with `User $SSH_USER` for every host
-#    (sparkrun also dials the hosts' IB addresses, so `Host *`).
-#  - images built before the Dockerfile added them have no rsync (sparkrun
-#    distributes weights with it) and no nc (it waits for the head's master
-#    port with `nc -z localhost 25000`, run locally when the head is here).
-#  - sparkrun derives every cache path from $HOME, locally AND on the hosts it
-#    rsyncs to: as /root it downloads into the container's writable layer and
-#    asks the hosts' user to write under /root. So HOME is the host user's
-#    (ssh still reads /root/.ssh: it uses the passwd entry, not $HOME).
-WRAPPER='set -e
-rm -rf /root/.ssh && cp -a /host-ssh /root/.ssh && chown -R root:root /root/.ssh && chmod 700 /root/.ssh
-{ printf "Host *\n  User %s\n\n" "$TESTBED_SSH_USER"; cat /host-ssh/config 2>/dev/null || true; } > /root/.ssh/config
-chmod 600 /root/.ssh/* 2>/dev/null || true
-{ command -v rsync && command -v nc; } >/dev/null || { apt-get update -qq >/dev/null && apt-get install -y -qq rsync netcat-openbsd >/dev/null; }
-exec /opt/derate/docker/entrypoint.sh'
+# The coordinator runs the image's own entrypoint. The worker is reached over
+# HTTP by the node agent, so no ssh identity, rsync or nc is mounted or
+# installed; what a multi-node launch needs is the docker socket and the HF
+# cache at the host's own path (HF_HOME names it, as install.sh does), so the
+# path the node agent hands the daemon as the model container's bind mount is
+# a path the daemon can see.
 
 cmd_up() {
   docker ps -a --format '{{.Names}}' | grep -qx "$NAME" && die "$NAME exists; 'restart' or 'down' first"
@@ -65,14 +60,12 @@ cmd_up() {
     --label derate.testbed="$NAME" \
     -e DERATE_ROLE=coordinator -e DERATE_PORT="$PORT" -e DERATE_AGENT_PORT="$AGENT_PORT" \
     -e DERATE_DATA=/data -e DERATE_UI_DIR=/opt/derate/derate/core/frontend/dist \
-    -e DERATE_IMAGE="$IMAGE" -e USER="$SSH_USER" -e HOME="$HOME" -e TESTBED_SSH_USER="$SSH_USER" \
+    -e DERATE_IMAGE="$IMAGE" -e HOME="$HOME" -e HF_HOME="$HF" \
     -v "$NAME-data:/data" \
     -v "$REPO/derate:/opt/derate/derate:ro" \
     -v "$HF:$HF" \
-    -v "$HOME/.config/sparkrun:$HOME/.config/sparkrun:ro" \
-    -v "$HOME/.ssh:/host-ssh:ro" \
     -v /var/run/docker.sock:/var/run/docker.sock \
-    --entrypoint sh "$IMAGE" -c "$WRAPPER" >/dev/null
+    "$IMAGE" >/dev/null
   wait_up
   if [ ! -s "$STATE/creds" ]; then
     pw=$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')
@@ -91,11 +84,23 @@ cmd_login() {
   [ "$code" = 200 ] || die "login answered $code"
 }
 
+cmd_sync_code() {
+  ssh -o BatchMode=yes "$WORKER" "mkdir -p '$WORKER_CODE' && chmod 700 '$(dirname "$WORKER_CODE")'"
+  rsync -a --delete --exclude node_modules --exclude __pycache__ --exclude '*.pyc' \
+    "$REPO/derate/" "$WORKER:$WORKER_CODE/"
+  echo "worker code: $WORKER:$WORKER_CODE (mounted by join)"
+}
+
 cmd_join() {
   local image=$WORKER_IMAGE
   if [ -z "$image" ]; then
     image=$(ssh -o BatchMode=yes "$WORKER" "docker images --format '{{.Repository}}:{{.Tag}}' | grep -E 'derate.*/node:' | head -1")
     [ -n "$image" ] || die "no derate node image on $WORKER; set TESTBED_WORKER_IMAGE"
+  fi
+  local code_mount=""
+  if ssh -o BatchMode=yes "$WORKER" "test -d '$WORKER_CODE/core/backend'"; then
+    code_mount="-v $WORKER_CODE:/opt/derate/derate:ro"
+    echo "worker runs this checkout's code from $WORKER_CODE (sync-code to refresh)"
   fi
   # A short-lived enrollment token, never the permanent cluster token. The
   # install line it comes in would create a container named `derate` on the
@@ -106,7 +111,7 @@ cmd_join() {
       docker run -d --name $NAME-node --network host --gpus all --pid=host --label derate.testbed=$NAME \
         --env-file \$f -e DERATE_ROLE=worker -e DERATE_JOIN=http://$HEAD:$PORT \
         -e DERATE_PORT=$PORT -e DERATE_AGENT_PORT=$AGENT_PORT -e DERATE_DATA=/data -e DERATE_IMAGE=$image \
-        -v $NAME-node:/data -v $HF:$HF -e HOME=$HOME \
+        -v $NAME-node:/data -v $HF:$HF -e HOME=$HOME -e HF_HOME=$HF $code_mount \
         -v /var/run/docker.sock:/var/run/docker.sock $image >/dev/null; rm -f \$f"
   for _ in $(seq 1 30); do
     api GET /api/nodes | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d.get("nodes",d) if isinstance(d,dict) else d; sys.exit(0 if sum(bool(x.get("healthy")) for x in d) >= 2 else 1)' && break
@@ -207,6 +212,7 @@ cmd_chat() {
 case ${1:-} in
   up) cmd_up ;;
   join) cmd_join ;;
+  sync-code) cmd_sync_code ;;
   login) cmd_login && echo "signed in" ;;
   api) shift; api "$@"; echo ;;
   plan) cmd_plan "$2" ;;
@@ -216,8 +222,8 @@ case ${1:-} in
   status) cmd_status ;;
   restart) docker restart "$NAME" >/dev/null && wait_up && cmd_login && echo restarted ;;
   down)
-    # The launched workloads first, through derate, so sparkrun removes its
-    # containers on both hosts; removing derate's own would orphan them.
+    # The launched workloads first, through derate, so the node agents remove
+    # their containers on both hosts; removing derate's own would orphan them.
     if curl -s -m2 "$URL/healthz" >/dev/null && [ -s "$STATE/creds" ] && cmd_login 2>/dev/null; then
       for d in $(api GET /api/deployments | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d.get("deployments",d) if isinstance(d,dict) else d; print(" ".join(x["deployment_id"] for x in d if x.get("state") not in ("stopped","failed")))'); do
         echo "stopping $d"; TESTBED_TIMEOUT=180 api DELETE "/api/deployments/$d" >/dev/null || true

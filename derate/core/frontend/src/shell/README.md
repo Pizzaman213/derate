@@ -159,7 +159,7 @@ not walk it at all. `model-detail` is `/models/<id>`; `node-sheet` is
 `/cluster?open=node:<id>`; `dep-sheet` is `/dashboard?open=dep:<name>`, picked
 by `depRank` in the order ready, degraded, launching/planned, everything else,
 because the sheet of a stopped deployment is mostly dashes and asking one for
-its log costs a `sparkrun logs` on the machine.
+its log costs a cross-node request to the agent holding it.
 
 ### What it asserts
 

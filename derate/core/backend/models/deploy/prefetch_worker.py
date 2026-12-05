@@ -3,7 +3,7 @@
 Run by ``prefetch.Prefetcher`` as its own process group so pause is a signal:
 ``python -m backend.models.deploy.prefetch_worker --repo R [--revision V]
 [--pattern P ...] --cache-dir D``. It calls the same ``snapshot_download``
-sparkrun calls at launch, into the same directory, so a later launch finds the
+the node's weights job calls at launch, into the same directory, so a later launch finds the
 blobs complete and skips them, and a resumed prefetch picks up ``.incomplete``
 files where the killed one stopped.
 

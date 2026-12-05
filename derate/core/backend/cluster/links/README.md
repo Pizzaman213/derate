@@ -21,6 +21,7 @@ rungs it returns `None`, and `None` is a state the planner handles.
 | File | Lines | What it owns |
 |---|---|---|
 | `measure.py` | 511 | the three-rung ladder — nccl-tests, `ib_write_bw` scaled and flagged, TCP |
+| `collective.py` | 343 | the nccl-torch rung's two-rank `all_reduce`, one ephemeral workload per node through its agent |
 | `parsers.py` | 258 | probe output to numbers, and `None` in preference to a guess |
 | `service.py` | 256 | `LinkService` behind `LinkPort`: lock-free reads, serialized measurement |
 | `record.py` | 178 | `AnnotatedLink` / `LinkAnnotation`, so the caveats ride with the number |
@@ -69,6 +70,30 @@ otherwise `which` takes `mpirun` then `srun`; binary discovery reads
 `DERATE_NCCL_TESTS_DIR` and `NCCL_TESTS_DIR` before falling back to `PATH` and
 the four paths in `NCCL_TEST_DIRS`. `DERATE_MPIRUN_ARGS` is not discovery — it is
 `shlex.split` in `NcclMeasurer.__init__` and appended to every launcher argv.
+
+**`collective.py` -- the nccl-torch rung -- starts its two ranks through the
+node agents, never over ssh.** `run_collective(image=, sizes=, local=, peer=,
+client=)` takes two `NodeRef`s (`measure.node_refs` builds them from the
+endpoints, keeping the data-plane address `_endpoint` chose as the rendezvous
+`MASTER_ADDR`) and posts one ephemeral `WorkloadStart` per node
+(`deployment_id="links-calibration"`, `engine=""`, `needs_gpu=True`,
+`mount_hf_cache=False`, `ephemeral=True`) in one `fan_out`; rank 0 goes to the
+local node, rank 1 to the peer. The node's container executor
+(`Drate_infrince/container.py`) adds `--device /dev/infiniband`,
+`--cap-add IPC_LOCK`, `--ipc host` and `--network host`, so the container is the
+one a real launch gets rather than an imitation of it, and `NCCL_SOCKET_IFNAME`
+is sent as `IFACE_SENTINEL` for each agent to replace with the interface
+carrying its own address. It then polls `GET /agent/workloads/{id}` on both
+nodes once a second until neither rank is `running`, reads rank 0's log for the
+`__derate_collective` line (and rank 1's too when there is none, so `_classify`
+sees NCCL's own words), and `DELETE`s both in a `finally`. A refusal from
+either agent is the result's `error` in the agent's words; a timeout is
+`_classify`'s sentence. It never raises. `LinkService` builds the
+`AgentClient` once from the registry and hands it to `default_measurer`;
+without a registry the rung is unavailable and `calibrate` writes nothing.
+`runner.py`'s ssh stays for the `ib_write_bw` and nccl-tests rungs only, whose
+binaries live on the peer's host rather than in a container; `tests/nccl_sweep.py`
+is a developer tool with its own ssh harness and does not go through this.
 
 ## `parsers.py`
 
@@ -307,8 +332,9 @@ from backend.cluster.links.service import LinkService
 links = LinkService(registry=registry, local_node_id=runtime.profile.node_id)
 ```
 
-`registry` is used only to turn a node id into an address; this package holds no
-opinion about node health.
+`registry` is used to turn a node id into an address and, through the
+`AgentClient` built from it, to start the nccl-torch rung's two ranks on their
+nodes; this package holds no opinion about node health.
 
 **`registry/startup.py::_open_probe_sink` starts the sink on every node**,
 coordinator and worker alike — it runs before the coordinator/worker branch, and

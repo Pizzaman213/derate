@@ -109,19 +109,18 @@ _DECLARED = (
        "beside the HF cache and the data dir; anything else is refused"),
 
     # -- launching -----------------------------------------------------------
-    _v("DERATE_VLLM_IMAGE", None, "derate/core/backend/models/deploy/flags.py", ""),
-    _v("DERATE_VLLM_IMAGE_AMD64", None, "derate/core/backend/models/deploy/flags.py",
-       "the vllm image for an x86 (amd64) machine; DERATE_VLLM_IMAGE is the "
-       "arm64 one the DGX Sparks run"),
-    _v("DERATE_SGLANG_IMAGE", None, "derate/core/backend/models/deploy/flags.py", ""),
-    _v("DERATE_TTS_IMAGE", None, "derate/core/backend/models/deploy/flags.py", ""),
-    _v("DERATE_LLAMACPP_IMAGE", None, "derate/core/backend/models/deploy/flags.py",
-       "the CPU runtime's image; the default is a CPU build, so a CUDA "
-       "llama.cpp tag has to be named here to be used"),
+    _v("DERATE_VLLM_IMAGE", None, "derate/core/backend/models/Drate_infrince/images.py",
+       "a developer's override: bypasses the release catalog "
+       "(engines/vllm/releases.json) and the pin (Settings -> Engines)"),
+    _v("DERATE_SGLANG_IMAGE", None, "derate/core/backend/models/Drate_infrince/images.py",
+       "bypasses the release catalog and the pin"),
+    _v("DERATE_TTS_IMAGE", None, "derate/core/backend/models/Drate_infrince/images.py",
+       "bypasses the release catalog and the pin"),
+    _v("DERATE_LLAMACPP_IMAGE", None, "derate/core/backend/models/Drate_infrince/images.py",
+       "bypasses the release catalog and the pin; the catalog's default is a "
+       "CPU build, so a CUDA llama.cpp tag has to be named here (or pinned) to be used"),
     _v("DERATE_TTS_VOICE_DIR", None, "derate/core/backend/models/runtimes/tts.py",
        "read inside the model container, not on the node"),
-    _v("DERATE_SPARKRUN_BIN", None, "derate/core/backend/models/deploy/sparkrun.py",
-       "unset: whatever `sparkrun` resolves to on PATH"),
     _v("DERATE_IMAGE", "ghcr.io/pizzaman213/derate/node:latest", "install.sh",
        "the image this node was installed from; install.sh passes it into the container and Settings -> Update (derate/core/backend/core/update.py) derives the main/dev channel from it"),
     _v("DERATE_ENTRYPOINT", None, "docker/entrypoint.sh", ""),
@@ -155,8 +154,8 @@ _DECLARED = (
        "the manual POST /api/nodes/{id}/runtime route is unaffected either way"),
     _v("DERATE_AUTO_ADOPT_CONTAINERS", "1", "derate/core/backend/serving/gateway/settings.py",
        "0 disables the background scan that reconstructs a deployment record "
-       "for a derate-launched sparkrun container running with no matching "
-       "entry in the deployment store"),
+       "for a derate-launched container running with no matching record in "
+       "the deployment store"),
 
     # -- the shell on a node -------------------------------------------------
     _v("DERATE_SHELL", "0", "derate/core/backend/cluster/registry/shell_config.py",
@@ -226,6 +225,10 @@ _DECLARED = (
     _v("DERATE_TTS_API_KEY", None, "derate/core/backend/models/runtimes/tts.py",
        "set by the recipe: the bearer the tts runtime requires on /v1; "
        "unset means the runtime answers unauthenticated"),
+    _v("DERATE_NODE_IFACE", None, "derate/core/backend/models/Drate_infrince/host.py",
+       "never set by anyone: `${DERATE_NODE_IFACE}` is the placeholder value a "
+       "WorkloadStart's env carries, which the node agent replaces with the name "
+       "of the interface carrying its own address before the container starts"),
     _v("DERATE_ELECTRICITY_RATE", "0", "derate/core/backend/serving/gateway/main.py",
        "currency per kWh; 0 means the spend screen shows no power cost"),
     _v("DERATE_INSTALL_SH", None, "derate/core/backend/serving/gateway/enroll_api.py",

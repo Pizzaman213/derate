@@ -53,7 +53,7 @@ the rows above it.
 | [`resolver/`](../derate/core/backend/models/resolver/README.md) | A HuggingFace model id in, a complete `ModelShape` out, every field either read from real metadata or carrying a warning that it was not. |
 | [`fit/`](../derate/core/backend/models/fit/README.md) | The blocking pre-launch out-of-memory gate. It refuses, and it names the term that blew the budget and the change that would work. |
 | [`planner/`](../derate/core/backend/models/planner/README.md) | Picks tensor, pipeline, expert and data parallel degrees from measured hardware facts, and hands back a sentence naming what the decision turned on. |
-| [`deploy/`](../derate/core/backend/models/deploy/README.md) | Turns an approved plan into a running sparkrun backend, watches it, and tears it down. Every phase a person sees is a line one of two programs actually printed. |
+| [`deploy/`](../derate/core/backend/models/deploy/README.md) | Turns an approved plan into a running backend through derate's own launcher, watches it, and tears it down. Every phase a person sees is a line one of two programs actually printed. |
 | [`auth/`](../derate/core/backend/access/auth/README.md) | Admin accounts, browser sessions, the login lockout and the append-only audit log, in `auth.db`. Fails closed: a store it cannot open is a 503, never an open door. |
 | [`keys/`](../derate/core/backend/access/keys/README.md) | Orgs and the `derate-` API keys every `/v1` request carries, in `keys.db`. A secret is stored as its hash and shown once. |
 | [`limits/`](../derate/core/backend/access/limits/README.md) | Per-key and per-org limits checked before dispatch, 30-day cycle counters, and local model pricing, in `limits.db`. A refusal names the limit that stopped it. |

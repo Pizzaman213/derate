@@ -1,22 +1,30 @@
 """Reconstruct a launch's shape from the command line it is still running.
 
-The mirror image of ``recipes.py``'s command templates: where that module
-turns a plan into flags, this turns flags back into the pieces a
-``Deployment`` needs. Written against the *same* flag vocabulary
-(``flags.py``'s ``_VLLM_COMMAND`` / ``_TTS_COMMAND`` / ``_SGLANG_COMMAND``) so
-the two cannot silently drift apart -- a flag renamed there and not here is a
-container this stops recognising, not one it misreads.
+The mirror image of ``Drate_infrince/engines/<name>/command.py``: where those
+modules turn a plan into argv, this turns argv back into the pieces a
+``Deployment`` needs. Written against the *same* flag vocabulary (each
+engine's ``*_arg`` fields in ``Drate_infrince/engines/``) so the two cannot
+silently drift apart -- a flag renamed there and not here is a container this
+stops recognising, not one it misreads.
 
-Every field comes from a flag the recipe actually renders, never inferred.
-``None`` means the command did not look like one of the three runtimes this
+Every field comes from a flag the renderer actually emits, never inferred.
+``None`` means the command did not look like one of the four engines this
 project launches, or was missing a flag routing depends on -- both are a
 refusal to adopt, never a guess filled in for it.
+
+Which container is derate's is not read from the command at all: the launcher
+labels every container it starts and the node agent reports the label as the
+workload's ``workload_id`` (``workload_id_from_container``). The name,
+``derate-<workload>-r<rank>``, is derived from the label and never parsed.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
+
+from backend.models.Drate_infrince.command import WORKLOAD_ID_RE
 
 #: Matches the binary by its last path segment, since the command line
 #: carries whatever absolute path resolved it (``/usr/local/bin/vllm``) and a
@@ -32,23 +40,17 @@ _TTS_MARKERS = ("control_plane.runtimes.tts", "backend.models.runtimes.tts")
 #: the word cannot be mistaken for the invocation.
 _LLAMACPP_RE = re.compile(r"(?:^|/|\s)llama-server(?:\s|$)")
 
-#: sparkrun's own container-naming convention, confirmed live: a solo launch
-#: is named ``sparkrun_<hex>_solo``; a multi-host one is presumably
-#: ``_head``/``_target`` (sparkrun.py's launch() already parses those roles
-#: out of `sparkrun run`'s stdout). Distinct from sparkrun.py's own
-#: CLUSTER_ID_RE, which parses a labelled *log line* ("Cluster: sparkrun_xxx"),
-#: not a bare container name -- a different string shape, not the same fact
-#: read twice.
-_CONTAINER_NAME_RE = re.compile(r"^(sparkrun_[0-9a-f]{6,})_[a-z0-9]+$")
 
-
-def cluster_id_from_container_name(name: str | None) -> str | None:
-    """The cluster id sparkrun embedded in a container's name, or None when
-    *name* does not look like one sparkrun launched at all."""
-    if not name:
+def workload_id_from_container(entry: Mapping | None) -> str | None:
+    """The ``io.derate.workload`` label the agent reported for a container,
+    or None when there is none or it is not the launcher's shape -- a label
+    somebody else wrote is not an identity derate will act on."""
+    if not entry:
         return None
-    match = _CONTAINER_NAME_RE.match(name)
-    return match.group(1) if match else None
+    value = entry.get("workload_id")
+    if not isinstance(value, str) or not WORKLOAD_ID_RE.match(value):
+        return None
+    return value
 
 
 @dataclass(frozen=True)
@@ -120,7 +122,15 @@ def _float_flag(command: str, name: str, default: float) -> float:
 def parse_serve_command(command: str | None) -> AdoptedSpec | None:
     """None when *command* is not a recognized serve invocation for one of the
     four runtimes, or is missing a flag routing needs (port, served name,
-    context)."""
+    context).
+
+    Every value is read by name, so a flag this does not ask about is ignored
+    by construction. That covers the multi-node block a non-head rank carries
+    (``--nnodes``, ``--node-rank``, ``--master-addr``, ``--master-port``,
+    ``--headless``, ``--dist-init-addr``, the four ``--data-parallel-*``):
+    every rank of a plan parses to the same shape as its head, and the test
+    suite pins that.
+    """
     if not command:
         return None
 
@@ -144,18 +154,17 @@ def parse_serve_command(command: str | None) -> AdoptedSpec | None:
         expert_parallel = False  # _TTS_COMMAND has no expert_parallel_arg
     elif _LLAMACPP_RE.search(command):
         runtime = "llamacpp"
-        # `-hf` here and not `--model`: llama-server's own spelling, and the
-        # one derate's template writes. sparkrun rewrites it to `-m <path>`
-        # once it has resolved the file, so a container adopted after that
-        # rewrite carries a path rather than a repository -- `_flag` finds
-        # whichever is there and the id is reported as the running process
-        # actually has it, which is the point of adoption.
+        # `-m <container path>` is what derate's own renderer writes once the
+        # node has told it where the GGUF landed; `-hf <repo>` is llama-server's
+        # own spelling and what an operator's hand-run container carries.
+        # `_short_flag` finds whichever is there and the id is reported as the
+        # running process actually has it, which is the point of adoption.
         model_id = _short_flag(command, "hf") or _short_flag(command, "m")
         # Not "unknown": this runtime cannot shard at all (`shards=False`), so
         # 1 is the only value either flag could have had.
         tensor_parallel = 1
         pipeline_parallel = 1
-        # The inverse of what `recipes.synthesize` does on the way out, and it
+        # The inverse of what the renderer does on the way out, and it
         # has to be: `--ctx-size` is llama.cpp's SHARED pool, divided across
         # its slots (`--ctx-size 8192 --parallel 4` prints `n_ctx_slot =
         # 2048`). derate's `context_length` is the per-sequence number, so
@@ -185,7 +194,7 @@ def parse_serve_command(command: str | None) -> AdoptedSpec | None:
 
     # llama-server spells this `--alias` and exits on an unrecognised flag, so
     # it is the one of the three routing flags that is not shared -- see
-    # `RuntimeSpec.served_name_arg`, which is the same fact on the way out.
+    # `EngineSpec.served_name_arg`, which is the same fact on the way out.
     served_name = (
         _flag(command, "alias")
         if runtime == "llamacpp"

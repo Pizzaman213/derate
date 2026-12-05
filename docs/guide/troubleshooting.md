@@ -321,7 +321,7 @@ nothing pulls over it.
 
 **Or point derate at a tag of your own** with `DERATE_TTS_IMAGE`, set in the
 environment of the container running the coordinator. That variable is read when
-the launch recipe is built, so it needs a restart to take effect — and it is one
+the launch's argv is rendered, so it needs a restart to take effect — and it is one
 `docker rm` away from being lost, which is how a cluster goes straight back to
 `manifest unknown` without anybody changing anything. Prefer the tag.
 
@@ -332,19 +332,19 @@ deployment launched from upstream reaches READY and then refuses every upload
 with `Invalid or unsupported audio file.`, but text deployments cannot tell the
 two images apart.
 
-## A deployment that says running long after it stopped answering
+## A deployment that fails in seconds with the engine's own sentence
 
-The launcher says the workload is running. The port never answers. The
-deployment sits in `launching` for as long as the readiness timeout allows.
+The engine is PID 1 of its container, so when it exits the container exits
+with it. The node agent sees the `die` event, the coordinator's next liveness
+read answers "not running", and the deployment is `failed` with the exit code
+-- there is no state in which the container is up and the engine is not. (That
+state existed before 2026-12-04, when the serve command was exec'd into a
+container that slept forever and a launch that died in thirty seconds was
+watched for the full readiness timeout.)
 
-A solo launch execs the serve command inside a container that sleeps forever.
-So when the engine exits, the container does not: `sparkrun cluster check-job`
-still reports the workload as running, correctly, because the container it is
-looking at is up. Nothing about the container's state distinguishes a serving
-deployment from a dead one.
-
-What catches it is the runtime's own words. derate follows the backend's log and
-treats four literal lines as the end of a launch rather than as a step in it:
+What puts the *reason* on screen is the runtime's own words. derate follows the
+backend's log and treats four literal lines as the end of a launch rather
+than as a step in it:
 
 ```
 EngineCore failed to start.
@@ -375,10 +375,10 @@ Open the deployment from the dashboard — the URL gains `?dep=`. The sheet has
 the launch stepper on the left (Preparing the machine, Downloading weights,
 Loading onto the GPU, Starting the engine, Serving) with the launcher's current
 line verbatim beside it, the recorded error under the header, and the backend's
-log in a column on the right. That log column is the only place this output
-appears: a solo launch's output goes to `/tmp/sparkrun_serve.log` **inside the
-container**, not to `docker logs`, and the way to read it is `sparkrun logs`,
-which follows rather than returns.
+log in a column on the right. That log is `docker logs` of the engine's
+container, followed by the node agent into
+`$DERATE_DATA/workloads/<workload id>/r<rank>.log`, so it survives the
+container and can be read after the post-mortem removed it.
 
 The stepper's progress figures come from the programs doing the work — the
 download counts its files, the checkpoint loader counts its shards. Nothing else
@@ -457,23 +457,16 @@ backend was answering in under a millisecond, and the wrong machine got
 investigated. Retryable and short — a slot frees when an in-flight request
 finishes.
 
-## sparkrun is not installed
+## Docker is not reachable from the node agent
 
-Discovery, planning, the fit gate and the UI all work. Launching anything is
-refused:
-
-```
-sparkrun is not installed. The control plane launches every backend through sparkrun and will not launch vLLM or SGLang by hand.
-Install it with:  uv tool install sparkrun
-Then re-run this launch. If sparkrun is installed somewhere unusual, point DERATE_SPARKRUN_BIN at it.
-```
-
-The container says so at startup too, before you get as far as trying:
+Discovery, planning, the fit gate and the UI all work. Launching onto that node
+is refused:
 
 ```
-[derate] WARNING: sparkrun is not on PATH. Discovery, planning and
-[derate] the UI still work; launching a backend will be refused.
+Docker is not reachable from the node agent, so it cannot start the runtime container; the agent answered with docker's own reason above. In a container, mount the host's socket and restart: -v /var/run/docker.sock:/var/run/docker.sock (install.sh does this).
 ```
+
+`install.sh` says so at install time too, when it finds no socket to mount.
 
 ## Where the logs are
 

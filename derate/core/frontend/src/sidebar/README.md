@@ -105,8 +105,8 @@ anything non-finite, which is what keeps a `NaN` out of a bar's CSS width where
 it renders as a blank track with no explanation.
 
 `launchValue` used to be the constant `null`, on the reasoning that the weights
-land inside a container the control plane cannot see into. `sparkrun logs`
-reaches that container and the manager reads it mid-launch, and two of a
+land inside a container the control plane cannot see into. The node agent
+follows that container's log and the manager reads it mid-launch, and two of a
 launch's four steps turn out to count themselves, both through a tqdm bar the
 program printed about its own work: the weight download's
 `Fetching 16 files: 19%` and the checkpoint loader's `5/11`. Those counts are

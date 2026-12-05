@@ -573,9 +573,9 @@ def test_the_ratio_is_the_two_shapes_attention_geometry():
 
 
 def test_a_served_name_is_made_safe_for_the_launch_command():
-    """It reaches a shell command, so it passes the recipe grammar or nothing.
+    """It reaches a command line, so it passes the command grammar or nothing.
 
-    `deploy/recipes.py::_COMMAND_SAFE` admits letters, digits and
+    `Drate_infrince/command.py::_COMMAND_SAFE` admits letters, digits and
     `. _ - : / ~`. A method name and a head repository are concatenated into
     this, and a head id carries a slash.
     """

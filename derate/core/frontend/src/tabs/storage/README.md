@@ -28,9 +28,9 @@ appear on screen.
 ## `FilesystemsCard.tsx`
 
 Capacity where this cluster keeps its data, per node, per filesystem. A
-filesystem appears **once** however many of our paths sit on it: the data root,
-the resolver cache and the sparkrun cache are usually one disk, and listing them
-separately would report the same bytes three times. `fs.mount_paths.join(' · ')`
+filesystem appears **once** however many of our paths sit on it: the data root
+and the resolver cache are usually one disk, and listing them
+separately would report the same bytes twice. `fs.mount_paths.join(' · ')`
 then names every one of our paths that landed on that device, which is what
 shows an operator that two things they think are separate are not.
 
@@ -202,12 +202,11 @@ switch — the cluster-wide disk walk starts when `/settings` loads, not when th
 Storage sub-tab is opened.
 
 **The estate is a declared list, not a directory listing.**
-`registry/storage.py`'s `ESTATE` names thirteen components and every one is
-owned by a module in this repo. `/data/sparkrun-cache` is excluded on purpose:
-`entrypoint.sh` symlinks it to `$HOME/.cache/sparkrun`, and following it would
-attribute another tool's bytes to ours. Its *filesystem* is still measured,
-because the symlink target is one of the probe paths — which is exactly the case
-`FilesystemsCard`'s one-row-per-device rule exists to keep honest.
+`registry/storage.py`'s `ESTATE` names every component and every one is
+owned by a module in this repo, `workloads/` (the node agent's per-rank
+container logs) included. A symlink under the root is skipped on purpose:
+following it would attribute another tool's bytes to ours — which is exactly
+the case `FilesystemsCard`'s one-row-per-device rule exists to keep honest.
 
 ## Failure behaviour
 

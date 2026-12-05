@@ -49,7 +49,13 @@ logger = logging.getLogger(__name__)
 #: DURABLE rather than an admission block -- `admission.py`'s three blocks are
 #: in-memory and `reconcile()` re-derives them twice a second, so a switched
 #: -off deployment would quietly come back on the next coordinator restart.
-SCHEMA_VERSION = 3
+#:
+#: 4 is the Drate_infrince cutover: the handle is the launcher's
+#: (``workload_id``, ``ranks``, ``image_id``, ``engine_version``, ...) rather
+#: than the pre-cutover ``cluster_id``. `load_all` returns a schema-3 record with its
+#: handle untouched, and `manager._evidence` reads the ``cluster_id`` key as
+#: the sign of one it cannot reach (`deploy/legacy.py`).
+SCHEMA_VERSION = 4
 
 #: Low-severity finding: delete() had no caller, so FAILED/STOPPED records
 #: accumulated on disk forever and were reloaded into memory on every
@@ -75,7 +81,7 @@ TERMINAL_RECORDS_KEPT = 200
 
 
 class DeploymentStore:
-    """One JSON file per deployment, plus the sparkrun handle we need to
+    """One JSON file per deployment, plus the launcher's handle we need to
     find it again after a restart."""
 
     def __init__(self, root: Path | str) -> None:

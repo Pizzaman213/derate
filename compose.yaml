@@ -3,7 +3,6 @@
 #     docker run -d --name derate --network host --gpus all --pid=host \
 #       --restart unless-stopped \
 #       -v derate:/data \
-#       -v "$HOME/.config/sparkrun:/root/.config/sparkrun:ro" \
 #       -v "$HOME/.ssh:/root/.ssh:ro" \
 #       ghcr.io/pizzaman213/derate/node
 #
@@ -42,25 +41,26 @@ services:
 
     volumes:
       # Cluster token, node registry, link measurements, deployment records,
-      # resolved-shape cache, synthesized recipes, telemetry journal and
+      # resolved-shape cache, per-rank workload logs, telemetry journal and
       # archive, and the log files (paths.py::logs_dir() defaults to
       # /data/logs, including the audit JSONL mirror).
       - derate:/data
-      # The host's sparkrun config, read-only: registries, saved clusters,
-      # container image defaults.
-      - ${HOME}/.config/sparkrun:/root/.config/sparkrun:ro
-      # sparkrun drives the cluster over SSH.
+      # The operator's ssh keys, read-only: the link measurement's ib_write_bw
+      # and nccl-tests rungs (cluster/links/runner.py) still reach a peer over
+      # ssh. Model launches do not -- the coordinator reaches every node's
+      # agent over HTTP -- so drop this line if you never run those rungs.
       - ${HOME}/.ssh:/root/.ssh:ro
-      # The host's docker socket, so this node can start a model. sparkrun runs
-      # `docker` itself -- inspect, then run -- and inside a container that
-      # client has no daemon unless the host's is handed in. The container it
-      # starts is then a sibling on the host, not a child in here.
+      # The host's docker socket, so this node can start a model. The node
+      # agent runs `docker` itself -- pull, then create + start with the engine
+      # as PID 1 -- and inside a container that client has no daemon unless the
+      # host's is handed in. The container it starts is then a sibling on the
+      # host, not a child in here.
       #
       # Said plainly, because it is real: the docker API is root-equivalent on
       # the host. Without this line the node still joins and still reports its
       # hardware; it simply cannot launch, and says so.
       - /var/run/docker.sock:/var/run/docker.sock
-      # The model cache the runtime downloads into. Read-WRITE, unlike the two
+      # The model cache the runtime downloads into. Read-WRITE, unlike the one
       # above, and deliberately: the Storage tab's whole purpose for this mount
       # is deleting weights, and 894 GiB of them is the largest thing on a
       # serving box by orders of magnitude. Without it the node reports "no
@@ -68,11 +68,11 @@ services:
       # reclaim what the runtime downloaded.
       #
       # At the SAME path it has on the host, with HF_HOME below pointing at it.
-      # sparkrun resolves the cache as ${HF_HOME:-$HOME/.cache/huggingface} and
-      # gives the answer to the host's daemon as a bind mount, so a container
-      # that saw the cache at /root/.cache/... would send the host a path that
-      # is root's home, and every weight would be downloaded again into a
-      # directory the Storage tab cannot see.
+      # The node agent downloads weights into this cache and hands the host's
+      # daemon that same path as the model container's bind mount, so a
+      # container that saw the cache at /root/.cache/... would send the host a
+      # path that is root's home, and every weight would be downloaded again
+      # into a directory the Storage tab cannot see.
       - ${HOME}/.cache/huggingface:${HOME}/.cache/huggingface
 
     environment:

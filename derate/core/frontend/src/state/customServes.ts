@@ -9,7 +9,7 @@ import type { Runtime } from './runtime'
  *  on: this list has no sizing implication and picking an entry only seeds
  *  the Serve panel's field, so the plan and the fit gate still run exactly
  *  as they would for anything typed by hand, and the M-22 allowlist
- *  (deploy/recipes.py) still checks every token again on replay. */
+ *  (Drate_infrince/command.py) still checks every token again on replay. */
 export interface CustomServe {
   modelId: string
   runtime: Runtime

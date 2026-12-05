@@ -2,8 +2,8 @@
 
 Four surfaces, and the tests are grouped by which one a failure would be in:
 detection (resolver/speculators.py), memory (fit/calculator.py), throughput (the
-same file's range function), and the launch command (deploy/flags.py and
-deploy/recipes.py).
+same file's range function), and the launch command (Drate_infrince/flags.py and
+Drate_infrince/command.py).
 
 The throughput ones are the odd group and worth reading first. There is no
 assertion here that speculative decoding is faster, because the code makes no
@@ -16,11 +16,9 @@ trade a recommendation is tempted to leave out.
 from __future__ import annotations
 
 import json
-import shlex
 from pathlib import Path
 
 import pytest
-import yaml
 
 from backend.contracts import (
     ModelShape,
@@ -29,11 +27,11 @@ from backend.contracts import (
     SpeculativeMethod,
     SpeculativeSpec,
 )
-from backend.models.deploy.flags import (
+from backend.models.Drate_infrince.command import render
+from backend.models.Drate_infrince.flags import (
     render_speculative_config,
     speculative_refusal,
 )
-from backend.models.deploy.recipes import synthesize
 from backend.models.fit.calculator import (
     memory_breakdown,
     predict_decode_tps,
@@ -44,6 +42,7 @@ from backend.models.resolver.config_map import map_config, vision_config
 from backend.models.resolver.params import analytic_breakdown, reconcile
 
 import tests.fixtures as fx
+from tests.unit.fakes import launch_ctx
 
 CORPUS = Path(__file__).resolve().parents[1] / "resolver_data"
 
@@ -301,55 +300,29 @@ def test_only_vllm_is_told_about_speculative_decoding():
         assert runtime in refusal
 
 
-def test_the_recipe_survives_yaml_and_the_shell(tmp_path):
-    """The whole chain: JSON -> YAML scalar -> substitution -> `bash -c`.
+def _argv(**over) -> list[str]:
+    return render(
+        launch_ctx(
+            shape=fx.QWEN3_30B_A3B, plan=_plan(), max_concurrent_seqs=16,
+            served_name="qwen3-30b-a3b", port=8000, gpu_memory_utilization=0.42, **over,
+        ),
+        0,
+    ).argv
 
-    The failure this guards is specific. The value starts with `{`, which a
-    plain YAML scalar reads as a flow mapping -- written bare it would parse
-    cleanly into a dict and sparkrun would substitute that dict's Python repr,
-    single quotes and all, into a command already wrapped in single quotes.
+
+def test_the_speculative_config_is_one_json_token_of_the_argv():
+    """The whole chain: the enum and the int -> one JSON token -> argv.
+
+    No shell and no YAML stand between the rendered string and the engine
+    any more, so what the flag check reads back is exactly what was built.
     """
-    spec = SpeculativeSpec(SpeculativeMethod.NGRAM, 5, 0, 0)
-    recipe = synthesize(
-        fx.QWEN3_30B_A3B,
-        _plan(),
-        "vllm",
-        8192,
-        16,
-        "qwen3-30b-a3b",
-        port=8000,
-        gpu_memory_utilization=0.42,
-        speculative=spec,
-        recipe_dir=tmp_path,
-    )
-
-    doc = yaml.safe_load(recipe.content)
-    value = doc["defaults"]["speculative_config"]
-    assert isinstance(value, str), "a bare flow mapping would arrive as a dict"
-
-    command = doc["command"].format(model=doc["model"], **doc["defaults"])
-    tokens = shlex.split(command.replace("\\\n", " "))
-    at = tokens.index("--speculative-config")
-    assert json.loads(tokens[at + 1]) == {
-        "method": "ngram",
-        "num_speculative_tokens": 5,
-    }
+    argv = _argv(speculative=SpeculativeSpec(SpeculativeMethod.NGRAM, 5, 0, 0))
+    at = argv.index("--speculative-config")
+    assert json.loads(argv[at + 1]) == {"method": "ngram", "num_speculative_tokens": 5}
 
 
-def test_a_recipe_without_speculation_gains_no_flag(tmp_path):
-    recipe = synthesize(
-        fx.QWEN3_30B_A3B,
-        _plan(),
-        "vllm",
-        8192,
-        16,
-        "qwen3-30b-a3b",
-        port=8000,
-        gpu_memory_utilization=0.42,
-        recipe_dir=tmp_path,
-    )
-    assert "--speculative-config" not in recipe.content
-    assert "speculative_config" not in recipe.content
+def test_an_argv_without_speculation_gains_no_flag():
+    assert "--speculative-config" not in _argv()
 
 
 # -- the wire ---------------------------------------------------------------
@@ -662,8 +635,8 @@ def test_the_launch_command_carries_the_head_repository():
 def test_operator_text_cannot_reach_the_shell_through_the_head_field(bad):
     """The one field here that carries operator text.
 
-    It goes through recipes.py's own model-id grammar -- the same one
-    `shape.model_id` passes -- before the whole-string check.
+    It goes through `Drate_infrince/command.py`'s own model-id grammar -- the
+    same one `shape.model_id` passes -- before the whole-string check.
     """
     with pytest.raises(ValueError):
         render_speculative_config("eagle3", 3, bad)

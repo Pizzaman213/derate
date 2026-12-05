@@ -14,37 +14,42 @@ that vanished.
 
 ## Layout
 
-| File | Lines | What it owns |
-|---|---|---|
-| `registry.py` | 1297 | the coordinator's roster: join, admission, health, telemetry, reachability |
-| `telemetry.py` | 660 | 1 Hz sampling, a 300-sample ring per node, and the two GB10 memory fallbacks |
-| `agent.py` | 564 | the node agent app, present on every container in both roles |
-| `startup.py` | 521 | the composition root the entrypoint calls; its order is load-bearing |
-| `bootstrap.py` | 455 | role resolution — browse, join, else coordinate — and the re-announcement |
-| `probe.py` | 441 | hardware to `NodeProfile`. Never raises |
-| `shell.py` | 348 | an interactive pty on the host, over a WebSocket. A deliberate hole |
-| `procs.py` | 323 | the narrow kill verb, bounded to PIDs holding GPU memory |
-| `enrollment.py` | 281 | short-lived, spendable enrollment tokens — not the cluster token |
-| `modelcache.py` | 262 | the downloaded weights, and getting rid of them |
-| `storage.py` | 257 | filesystem capacity and what this product is spending it on |
-| `discovery.py` | 248 | `_derate._tcp.local.`, advertised and browsed. zeroconf is a soft import |
-| `reach.py` | 237 | can these two machines talk. Explicitly not the link measurement |
-| `stub.py` | 206 | the day-0 `RegistryPort`, still reachable from two test modules |
-| `serde.py` | 196 | explicit wire encoding, because these payloads cross a version boundary |
-| `shell_config.py` | 175 | the shell's whole configuration, in one short file, off by default |
-| `config.py` | 164 | `RegistryConfig.from_env`, and every operational timing constant |
-| `identity.py` | 153 | the *cluster*'s id and permanent token, and the coordinator's banner |
-| `shell_route.py` | 132 | `GET /agent/shell`, its own module because of an annotation trap |
-| `net.py` | 126 | our address, and the refusal to start on a Docker bridge |
-| `oomfloor.py` | 118 | where this machine's OOM killer fires (earlyoom's argv, else `vm.min_free_kbytes`) |
-| `nodeident.py` | 118 | this *machine*'s id, seeded once and then kept |
-| `hostfacts.py` | 98 | what the `/proc` readers fall through to on a machine with no `/proc` |
-| `__init__.py` | 96 | 48 exported names, the largest public surface in the tree |
-| `client.py` | 91 | the tiny HTTP interface the registry needs from other nodes |
-| `roster.py` | 88 | the durable half of the roster, written atomically |
-| `profiles.py` | 54 | one rule: an UNKNOWN profile never replaces an identified one |
-| `labels.py` | 46 | a label is a name, never an identity |
-| `errors.py` | 35 | four failure modes under a base class nothing raises |
+Sizes are not kept here -- `wc -l` is the source, and `.omp/line-budget.json`
+is the ceiling.
+
+| File | What it owns |
+|---|---|
+| `registry.py` | the coordinator's roster: join, admission, health, telemetry, reachability |
+| `telemetry.py` | 1 Hz sampling, a 300-sample ring per node, and the two GB10 memory fallbacks |
+| `agent.py` | the node agent app, present on every container in both roles |
+| `workloads_api.py` | the launcher's verbs on the agent: `/agent/workloads`, `/agent/images`, `/agent/weights`, `/agent/ports`. Routes only, three builders |
+| `dockercli.py` | the docker CLI seam (`DockerRunner`, `SubprocessDocker`, `last_line`, `docker_reason`) the apps runner and the workload executor share |
+| `startup.py` | the composition root the entrypoint calls; its order is load-bearing |
+| `bootstrap.py` | role resolution — browse, join, else coordinate — and the re-announcement |
+| `probe.py` | hardware to `NodeProfile`. Never raises |
+| `shell.py` | an interactive pty on the host, over a WebSocket. A deliberate hole |
+| `procs.py` | the narrow kill verb, bounded to PIDs holding GPU memory |
+| `enrollment.py` | short-lived, spendable enrollment tokens — not the cluster token |
+| `modelcache.py` | the downloaded weights, and getting rid of them |
+| `storage.py` | filesystem capacity and what this product is spending it on |
+| `discovery.py` | `_derate._tcp.local.`, advertised and browsed. zeroconf is a soft import |
+| `reach.py` | can these two machines talk. Explicitly not the link measurement |
+| `stub.py` | the day-0 `RegistryPort`, still reachable from two test modules |
+| `serde.py` | explicit wire encoding, because these payloads cross a version boundary |
+| `shell_config.py` | the shell's whole configuration, in one short file, off by default |
+| `config.py` | `RegistryConfig.from_env`, and every operational timing constant |
+| `identity.py` | the *cluster*'s id and permanent token, and the coordinator's banner |
+| `shell_route.py` | `GET /agent/shell`, its own module because of an annotation trap |
+| `net.py` | our address, and the refusal to start on a Docker bridge |
+| `oomfloor.py` | where this machine's OOM killer fires (earlyoom's argv, else `vm.min_free_kbytes`) |
+| `nodeident.py` | this *machine*'s id, seeded once and then kept |
+| `hostfacts.py` | what the `/proc` readers fall through to on a machine with no `/proc` |
+| `__init__.py` | the exported names, the largest public surface in the tree |
+| `client.py` | the tiny HTTP interface the registry needs from other nodes |
+| `roster.py` | the durable half of the roster, written atomically |
+| `profiles.py` | one rule: an UNKNOWN profile never replaces an identified one |
+| `labels.py` | a label is a name, never an identity |
+| `errors.py` | four failure modes under a base class nothing raises |
 
 ## `registry.py`
 
@@ -175,6 +180,51 @@ worker admitted late stops refusing credentialled requests for the life of the
 process. `claim_shell` allows one live session per node — accountability, not a
 resource limit: two prompts with no way to tell them apart is how somebody watches
 a command they did not run and cannot find who did.
+
+## `workloads_api.py` and `dockercli.py`
+
+The Drate_infrince launcher's node side, as routes: `POST/GET/DELETE
+/agent/workloads[/{id}]`, `/agent/workloads/{id}/logs` (a `text/plain` tail,
+or a stream with `follow=1` that ends when the rank exits),
+`/agent/workloads/{id}/command`, `/agent/images/pull`, `/agent/images`,
+`/agent/images/probe`, `/agent/images/prune-cache`, `/agent/weights[...]` and
+`/agent/ports/free`. Every one is gated by `NodeAgent.require_token` -- the
+same check the factory's own routes use, lifted to a method so a second router
+can call it -- and every mutation is journalled with the peer that asked
+(`workload_started`, `workload_stopped`, `image_pull`, `weights_started`,
+...). The lifecycle rows that come from docker itself (`workload_start`,
+`workload_die` with the exit code, `workload_destroy`) are written by the
+events thread with peer `-`. Every decision lives in
+`models/Drate_infrince/host.py`, `imagejobs.py` and `weightjobs.py`; this file
+turns their answers into status codes (400 `invalid_workload` for a body the
+grammar refuses or a path id that is not `dw-<12 hex>`, 409 `docker_failed`
+with docker's own reason, 404 `unknown_workload`, and 503
+`docker_unavailable` for an id the table does not hold while the table itself
+cannot be believed -- the coordinator's `is_running` reads that as unknown,
+never as a death). The handlers are plain `def`, so the docker calls run on
+FastAPI's threadpool and never on the loop that answers `/agent/health`.
+`startup.NodeRuntime.agent_app` mounts it and starts the `docker events`
+subscription; `NodeRuntime.stop` ends it. The import is deferred there because
+`host.py` imports this package back.
+
+**The trust boundary these routes move.** Before them, a node's agent token
+authorised reads, a shell behind its own key, and one narrow kill verb. It now
+authorises starting any container the launcher can describe on that node --
+any image present or pullable, any argv and environment, on the host network,
+with every GPU, with the HuggingFace cache mounted read-write as its owner --
+and running fixed probe scripts inside any present image. The token travels
+over cleartext LAN HTTP, as the cluster token always has. Keep it as you keep
+the cluster token: `registry.json` and `cluster.json` are 0600 for this
+reason, the LAN is the perimeter, and anything that widens the network the
+agents listen on widens this.
+
+`dockercli.py` is the one place the `docker` binary is run through
+`subprocess.run`: a `DockerRunner` is a callable that takes the CLI's argument
+list and answers a `CommandResult` without ever raising (127 for no binary,
+`timed_out` for a hung daemon), so a test fakes the daemon with a function.
+It moved here from `serving/apps/docker.py` because the apps package's
+`__init__` loads the gateway's keys, httpx and yaml behind it, and the node
+agent on every worker must not pay for that.
 
 ## `startup.py`
 
@@ -308,8 +358,10 @@ the health and telemetry rounds and each collector drain wrap every node in
 A profile's `address` must be an IP literal or a hostname (`net.valid_host`):
 `profile_from_dict` refuses anything else, so the join route answers 400
 `invalid_join_body` and a probe-back that lies is a rejection, and
-`SparkrunAdapter.hosts_for` refuses to launch onto one — it is the last argument
-of an `ssh` command line, where `-oProxyCommand=…` would be code execution. Its
+`Launcher.hosts_for` refuses to launch onto one — it becomes `--master-addr`
+and the agent URL every rank is posted to, and the ssh rungs of the link
+measurement still put it last on an `ssh` command line, where
+`-oProxyCommand=…` would be code execution. Its
 `node_id` must already be in `probe.slugify_hostname` form and at most
 `NODE_ID_MAX_LEN` (63) characters, or the same `invalid node_id` refusal: an id
 with a `/` is a candidate nobody can dismiss, one with a newline forges a log line.
@@ -384,9 +436,10 @@ nobody will ever release.
 ## `procs.py`
 
 `kill_gpu_process(pid)` is the node agent's only capability that can touch a
-workload sparkrun did not launch — a leftover `llama-server`, a driver orphaned by
+workload derate did not launch — a leftover `llama-server`, a driver orphaned by
 a killed load run, a vLLM the coordinator lost across a restart. All of them hold
-the pool the fit gate plans against and none are addressable by `sparkrun stop`.
+the pool the fit gate plans against and none are addressable by `DELETE
+/agent/workloads/{id}`.
 
 Three rules keep it a verb. Only PIDs nvidia-smi *currently* reports as holding
 GPU memory, re-read at kill time rather than taken from the caller, and checked
@@ -450,9 +503,9 @@ Read on demand, never sampled. Disk moves hourly and a 1 Hz trace would cost the
 durable journal two columns per node per second, so nothing here touches
 `TelemetrySample` or the archive schema.
 
-**Several paths are usually one filesystem.** The data root, the resolver cache and
-the sparkrun cache are all under `/data` in the container. Reporting them as three
-filesystems reports the same bytes three times — a 3.7 TB disk becomes 7.5 TB used
+**Several paths are usually one filesystem.** The data root and the resolver cache
+are both under `/data` in the container. Reporting them as two
+filesystems reports the same bytes twice — a 3.7 TB disk becomes 7.5 TB used
 — so `read_filesystems` groups by `st_dev` and records every one of our paths in
 `mount_paths`. Percentages are computed against `used + free`, not the raw device
 size: a filesystem reserves blocks for root — 190 GiB on the 3.7 TB NVMe this was
@@ -863,5 +916,5 @@ than reporting a motherboard zone as a board temperature.
 The agent has no idea what a deployment is; that check belongs to the coordinator.
 
 **Fabric discovery.** `discovery.py` covers the management LAN only — ConnectX-7
-subnets and the SSH mesh belong to sparkrun and NVIDIA Sync — and `reach.py` is
+subnets belong to NVIDIA Sync and the engines' own NCCL — and `reach.py` is
 likewise not the link measurement.

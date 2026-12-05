@@ -318,7 +318,7 @@ would hide the remaining gap.
 `LAUNCH_PHASES` is `preparing`, `downloading`, `loading`, `starting`, `serving`,
 and `LAUNCH_PHASE_LABEL` is what each is called on screen. The server owns the
 vocabulary and its order (`derate/core/backend/models/deploy/progress.py`, read off
-sparkrun's output and the backend's own log); what lives here is the half a
+the launcher's output and the backend's own log); what lives here is the half a
 person reads. Two screens draw this ladder -- the first-run wizard's stepper and
 the rail's activity rows -- and before this file they drew two different ones,
 because the wizard inferred its phases from bytes appearing on disk.
@@ -339,7 +339,7 @@ string, so a server-side identifier never reaches the screen as a step name.
 
 `Runtime` is `vllm | sglang | tts | ollama`, and the one thing every screen
 needs from that choice is whether it goes through the launcher. `vllm` and
-`sglang` mean plan, fit gate, sparkrun, onto machines this cluster owns;
+`sglang` mean plan, fit gate, the launcher, onto machines this cluster owns;
 `ollama` means telling a provider on the LAN to fetch a GGUF onto itself. Almost
 every difference downstream follows from that one fact rather than from the
 runtime's name, so `servesOnCluster(runtime)` states it once instead of being
@@ -348,7 +348,7 @@ degrees, the verdict and Serve. The union lived in five places as a bare
 `'vllm' | 'sglang'` before this file.
 
 `shardsAcrossNodes` is false for `tts` -- one process, one checkpoint, so TP and
-PP are not degrees it has and `deploy/flags.py::sharding_refusal` refuses a plan
+PP are not degrees it has and `Drate_infrince/flags.py::sharding_refusal` refuses a plan
 carrying them. The fields are hidden rather than shown and then rejected.
 `runtimeFor(modality)` picks `tts` for speech; `asRuntime` narrows anything
 arriving from outside the type system and falls back to `vllm`, because every
@@ -377,7 +377,7 @@ backend rejected taught nothing worth replaying.
 
 Client-side only, and safe to be: picking an entry seeds the Serve field, so the
 plan and the fit gate run exactly as they would for anything typed by hand and
-the token allowlist in `deploy/recipes.py` checks every token again on replay. A
+the token allowlist in `Drate_infrince/command.py` checks every token again on replay. A
 corrupt value starts the list empty rather than diagnosing itself.
 
 `useCustomServes()` is the list, newest first, and `removeCustomServe` is the

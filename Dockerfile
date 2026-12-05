@@ -52,42 +52,32 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 # requirements.lock, not requirements.txt: every transitive pinned with its
 # sha256, so two builds of one commit install the same bytes and a swapped
-# wheel on the index fails the install. sparkrun is in the lock like everything
-# else (pinned in requirements.txt), so this is the only install: a second,
-# unlocked one could upgrade a locked package to satisfy its own ranges.
+# wheel on the index fails the install. Everything is in the lock (pinned in
+# requirements.txt), so this is the only install: a second, unlocked one could
+# upgrade a locked package to satisfy its own ranges.
 COPY requirements.lock /tmp/requirements.lock
 RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.lock \
  && python -m pip uninstall -y pip
 # pip leaves the venv once it has done its job. Nothing at runtime installs a
-# package -- not derate, not sparkrun (its one mention of pip is a help string)
-# -- so shipping it is only shipping pip's own CVEs.
+# package, so shipping it is only shipping pip's own CVEs.
 
 # ---------------------------------------------------------------------------
 # Stage 3: the runtime image.
 # ---------------------------------------------------------------------------
 FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 
-# openssh-client: sparkrun drives the cluster over SSH.
-# git: sparkrun's recipe registry is a git clone and its RegistryManager shells
-#      out to the binary -- ensure_initialized() -> update() -> _clone_or_pull()
-#      -> subprocess.run(["git", ...]). Without it every launch from inside this
-#      image dies with FileNotFoundError: 'git' before it has read a recipe,
-#      which is a traceback about subprocess rather than about a missing
-#      package. It is only invisible when derate runs from a checkout, where
-#      the developer's machine has git and the registry is already cloned.
-# iproute2: interface inspection for the host-networking preflight and for
-#           reporting ConnectX-7 topology.
-# curl: the container healthcheck, and sparkrun's own model_sync.sh and
-#       nv_monitor_wrapper.sh, which it runs locally rather than over SSH when
-#       the target host is this one.
-# rsync, netcat-openbsd: the same local-instead-of-SSH rule, on a multi-node
-#       launch whose head is this machine. sparkrun distributes weights with
-#       rsync, and waits for the head's torch-distributed master port with
-#       `nc -z localhost 25000` -- run HERE, not on the host, so without `nc`
-#       the wait fails for 120 s while vLLM is listening on 25000, and the
-#       launch reports "Head node failed to become ready". Found on a
-#       containerized coordinator; a coordinator run from a checkout uses the
-#       host's own binaries and never sees either gap.
+# openssh-client: the link measurement's `ib_write_bw` and nccl-tests rungs
+#      (cluster/links/runner.py) still reach a peer over ssh. Model launches do
+#      not: the Drate_infrince launcher talks to each node's agent over HTTP.
+# iproute2: interface inspection for the host-networking preflight, for
+#           reporting ConnectX-7 topology, and for the NCCL socket interface
+#           the node agent substitutes into a multi-node launch.
+# curl: the container healthcheck below, and fetching the docker CLI bundle.
+#
+# git, rsync and netcat-openbsd were here for sparkrun (its recipe registry,
+# its weight distribution, its master-port wait) and left with it. Nothing in
+# derate/ runs them: core/version.py tries `git rev-parse` and takes a missing
+# binary as "unknown", which the stamped DERATE_BUILD answers first anyway.
 #
 # `apt-get upgrade` first: the base image is rebuilt on its own schedule, and
 # a Debian security fix published since then (zlib1g, apt) otherwise waits for
@@ -109,23 +99,18 @@ RUN : "apt refresh ${APT_REFRESH}" \
  && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends \
       openssh-client \
-      git \
       iproute2 \
       curl \
-      rsync \
-      netcat-openbsd \
       ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && python -m pip uninstall -y pip
 
-# The docker CLI -- the client only, never the daemon. sparkrun starts the
-# runtime container by running `docker` itself: containers/registry.py asks
-# `docker image inspect` whether the image is here before it pulls, and
-# orchestration/executor_docker.py builds the `docker run` for the model. A
-# node without this binary clears every gate, plans, writes a recipe, and dies
-# in subprocess with FileNotFoundError: 'docker' at [3/6] Distributing
-# resources -- which is what happened on every launch from a containerized node
-# until this layer existed.
+# The docker CLI -- the client only, never the daemon. The node agent starts
+# every model container by running `docker` itself (`docker create` +
+# `docker start` in Drate_infrince/host.py, `docker pull`/`image inspect` in
+# imagejobs.py, one `docker events` subscription for liveness), and the apps
+# runner does the same for an app. A node without this binary clears every
+# gate, plans, and dies in subprocess with FileNotFoundError: 'docker'.
 #
 # The client talks to the HOST's daemon over the socket install.sh mounts, so
 # the container it starts is a sibling on the host, not a child here. Nothing
@@ -213,7 +198,7 @@ ENV DERATE_ROLE=auto \
 # DERATE_JOIN:  unset -> discover the coordinator over mDNS.
 
 # Cluster token, node registry, link measurements, deployment records,
-# resolved-shape cache, synthesized recipes, sparkrun job metadata.
+# resolved-shape cache, per-rank workload logs.
 VOLUME ["/data"]
 
 # Documentation only -- host networking ignores published ports, and this

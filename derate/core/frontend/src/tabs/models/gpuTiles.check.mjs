@@ -124,7 +124,7 @@ const row = (b, id) => b.rows.find((r) => r.nodeId === id)
   const elsewhere = board({ gpuChosen: only1, plannerChose: ['spark'] })
   check(B.requestGpuIds(elsewhere) === undefined, 'a choice on a machine not in force is not sent')
   check(row(elsewhere, 'rtx').gpus.every((g) => !g.ticked), 'and its cards are not drawn as in force')
-  // sparkrun hands one --gpus to every host: a second machine in force is
+  // one gpu_ids set applies to every rank of a plan: a second machine in force is
   // named with its own cards, never left out to be narrowed unseen.
   const both = B.requestGpuIds(board({ gpuChosen: only1, plannerChose: ['rtx', 'spark'] }))
   check(JSON.stringify(both) === '{"rtx":[1],"spark":[0]}', `every machine in force is named: ${JSON.stringify(both)}`)

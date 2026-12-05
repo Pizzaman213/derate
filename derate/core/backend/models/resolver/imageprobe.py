@@ -169,7 +169,7 @@ SCRIPTS: dict[str, str] = {"vllm": _VLLM_SCRIPT, "sglang": _SGLANG_SCRIPT}
 #: `test_single_source`'s scan of the tree and reported as a variable nobody
 #: had declared in `envspec.py`. It is a line prefix, not a variable, and it
 #: should not read like one.
-_MARKER = "derate-imageprobe:"
+MARKER = "derate-imageprobe:"
 
 
 @dataclass(frozen=True)
@@ -313,21 +313,31 @@ def probe(
     if out is None:
         return None
 
+    found = parse(runtime, image, ident, out)
+    if found is not None and cache_dir is not None:
+        _write_cache(_cache_path(cache_dir, runtime, ident), found)
+    return found
+
+
+def parse(runtime: str, image: str, image_id: str, stdout: str) -> ImageProbe | None:
+    """The probe in *stdout* -- the one ``derate-imageprobe:`` line a
+    ``SCRIPTS`` entry prints -- or None when it is not there, is not JSON, or
+    names no architecture. The same reader for the subprocess above and for
+    the agent's ``POST /agent/images/probe`` answer (`Drate_infrince/pinjob.py`)."""
     payload = None
-    for line in out.splitlines():
-        if line.startswith(_MARKER):
+    for line in stdout.splitlines():
+        if line.startswith(MARKER):
             try:
-                payload = json.loads(line[len(_MARKER):])
+                payload = json.loads(line[len(MARKER):])
             except ValueError:
                 return None
             break
     if not payload or not payload.get("architectures"):
         return None
-
-    found = ImageProbe(
+    return ImageProbe(
         runtime=runtime,
         image=image,
-        image_id=ident,
+        image_id=image_id,
         version=str(payload.get("version") or "unknown"),
         architectures=frozenset(payload["architectures"]),
         # Not part of the "did the script answer at all" guard above, unlike
@@ -340,9 +350,6 @@ def probe(
         removed=dict(payload.get("removed") or {}),
         out_of_tree=dict(payload.get("out_of_tree") or {}),
     )
-    if cache_dir is not None:
-        _write_cache(_cache_path(cache_dir, runtime, ident), found)
-    return found
 
 
 def _read_cache(path: Path) -> ImageProbe | None:
