@@ -25,6 +25,7 @@ $T status
 $T stop d-xxxxxxxx
 $T restart            # after editing backend code
 $T down               # remove both containers and both volumes
+$T stub              # build the stub engine image here and load it on the worker
 ```
 
 The state lives in `~/.cache/derate-testbed/<name>/`, mode 0700:
@@ -42,6 +43,17 @@ The state lives in `~/.cache/derate-testbed/<name>/`, mode 0700:
   to the operator or to peer sessions. The bed labels everything
   `derate.testbed=<name>` and touches nothing else. To run a second bed beside
   it, set `TESTBED_NAME` and `TESTBED_PORT`, and pick another 18xxx port.
+- **Two coordinators on one docker host adopt each other's containers.**
+  Every node agent lists every `io.derate.workload` container on its host,
+  whoever launched it, and `ContainerAutoAdopter` takes any it can identify.
+  Measured 2026-12-04: a bed at the default adopted the live coordinator's
+  model within seconds, and `down` -- which stops every deployment the bed
+  holds -- would then have stopped it. The bed now runs with
+  `DERATE_AUTO_ADOPT_CONTAINERS=0`. The other direction is the live
+  coordinator's setting: unless it runs with the same flag it adopts the
+  bed's launches, sees them FAIL when the bed stops them, and its restart
+  policy relaunches them on the REAL engine images. Check before launching
+  anything: `tr '\0' '\n' < /proc/$(ss -ltnp | grep -oP ':8088\b.*pid=\K[0-9]+')/environ | grep AUTO_ADOPT`.
 - **Memory is shared with everything else on the box.** The gate plans against
   live MemAvailable, so a launch that fit ten minutes ago can be refused now
   because a peer started a model. That refusal is correct, not a bed bug. Read
@@ -51,6 +63,45 @@ The state lives in `~/.cache/derate-testbed/<name>/`, mode 0700:
 - **The trace is honest only on a quiet node.** A peer's launch on the same
   node moves the trough too. Report the node's trough beside what else was
   running, never as the launch's own figure.
+
+## Stub engine: every model type in minutes, no GPU inference
+
+`tests/Drate_infrince_data/stub_engine/` is one image that answers to all
+four engines' argv (`vllm serve`, `python3 -m sglang.launch_server`,
+`llama-server`, `python3 -m control_plane.runtimes.tts`) and infers nothing.
+It reads the launch's weights off the mounted cache (and dies with the
+engine's own fatal marker when they are not there), prints each engine's
+real progress markers paced so the UI draws every phase, then serves
+`/health`, `/metrics` and every `/v1` endpoint family with the runtime key
+enforced. Every answer names the engine, the served model and the
+checkpoint's architecture and echoes what it was sent, so a reply proves
+which container spoke -- never that a model produced it.
+
+```bash
+$T stub
+TESTBED_NAME=derate-stubbed TESTBED_ENGINE_IMAGE=derate-local/stub-engine:latest $T up
+export DERATE_CHECK_ORIGIN=http://localhost:18690 DERATE_CHECK_ADMIN_USER=testbed \
+  DERATE_CHECK_ADMIN_PASSWORD=$(cat ~/.cache/derate-testbed/derate-stubbed/creds) \
+  DERATE_CHECK_API_KEY=...        # POST /api/keys once, as `chat` does
+python3 -m tests.Drate_infrince --live  --origin $DERATE_CHECK_ORIGIN   # L1-L13 per engine, ~5 min
+python3 -m tests.Drate_infrince --types --origin $DERATE_CHECK_ORIGIN   # one model per type, ~5 min
+(cd derate/core/frontend && node src/check/launchwalk.mjs)              # the same types through the UI
+```
+
+`--types` and `launchwalk.mjs` read one table, `tests/Drate_infrince_data/types.json`
+(dense, sglang, GPTQ, AWQ, MoE, vision, embedding, transcription, speech,
+GGUF, and an engine that dies at load), all models this box's HF cache
+already holds. Both refuse a coordinator whose `/api/runtimes` images are not
+the stub. `launchwalk.mjs` is deliberately not a `*.check.mjs`: it launches,
+and `check.mjs` would run it against :8088. Its screenshots land in
+`derate/core/frontend/screens/launchwalk/`.
+
+`tests/unit/test_Drate_infrince_stub.py` holds the stub's startup lines to
+each engine's `MARKERS` through `progress.from_runtime_log`, and its parser to
+every serve argv in `EXPECTED.json`, so the stub cannot drift from the words
+and the command lines it stands in for. A change to a marker or a flag that
+breaks the stub fails there first. Rebuild the image (`$T stub`) after
+editing `derate_stub.py`.
 
 ## What `up` does
 

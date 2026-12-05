@@ -41,6 +41,7 @@ python3 -m tests.spec_sweep --scan --model X   # every published head, ranked, n
 python3 -m tests.spec_sweep --smoke   # speculative acceptance: plumbing, ~1 min
 python3 -m tests.spec_sweep --model Qwen/Qwen3-4B   # ...and a real measurement
 python3 -m tests.Drate_infrince   # every engine x every launcher function; --image REF, --live
+python3 -m tests.Drate_infrince --types --origin http://localhost:18690   # every model type, stub-engine bed
 ```
 
 `tests/model_sweep.py` is the model tester and `tests/unit/test_model_corpus.py`

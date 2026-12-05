@@ -5,6 +5,7 @@
     python3 -m tests.Drate_infrince --regenerate          # rewrite EXPECTED.json
     python3 -m tests.Drate_infrince --image REF --engine vllm [--origin URL] [--node N]
     python3 -m tests.Drate_infrince --live [--origin http://localhost:18090] [--engine X] [--direct] [--nodes a,b]
+    python3 -m tests.Drate_infrince --types [dense,vision,...] --origin http://localhost:18690   # stub-engine bed
 
 One table per mode: rows are the engines (``vllm``, ``sglang``, ``llamacpp``,
 ``tts``), columns are the function ids, cells are ``PASS``, ``FAIL(reason)``,
@@ -24,9 +25,11 @@ mode in-process on every suite run.
 ``--image`` is the pre-pin check: ``POST /api/engines/{engine}/verify`` on a
 running coordinator, which is ``pinjob.verify_image`` on the node's own
 agent -- the same proof the pin job runs before it writes a pin. ``--live``
-drives a running coordinator through its launch path. The case builders live
-in ``tests/Drate_infrince_data/cases.py`` and ``live_cases.py``; this file is
-the CLI, the table and the two drivers.
+drives a running coordinator through its launch path. ``--types`` drives a
+stub-engine bed through one model per TYPE -- rows are the types, not the
+engines (``types_cases.py`` has the table and why it needs the stub). The case
+builders live in ``tests/Drate_infrince_data/cases.py``, ``live_cases.py`` and
+``types_cases.py``; this file is the CLI, the table and the drivers.
 """
 
 from __future__ import annotations
@@ -309,6 +312,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--direct", action="store_true",
                         help="--live: start the rank through the local agent (llamacpp on a GPU estate)")
     parser.add_argument("--nodes", help="--live: two node ids for L13 (and placement of every launch)")
+    parser.add_argument("--types", nargs="?", const="", metavar="IDS",
+                        help="every model type launched, loaded and inferred on --origin, a stub-engine bed "
+                             "(tests/Drate_infrince_data/types_cases.py); comma-separated ids, default all")
     parser.add_argument("--data-dir", default=os.environ.get("DERATE_DATA_DIR"),
                         help="the coordinator's data dir, for the agent token (default: $DERATE_DATA_DIR)")
     args = parser.parse_args(argv)
@@ -322,20 +328,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote {EXPECTED} ({n} records over {len(ENGINES)} engines)")
         return 0
 
-    if args.image or args.live:
+    if args.image or args.live or args.types is not None:
+        from tests.Drate_infrince_data import types_cases
         from tests.Drate_infrince_data.access import LiveError
 
-        mode = "image" if args.image else "live"
+        mode = "image" if args.image else "types" if args.types is not None else "live"
         nodes = [n.strip() for n in (args.nodes or "").split(",") if n.strip()]
         try:
             if args.image:
                 table, labels = run_image(args.image, engines, args.node, args.origin), {}
+            elif args.types is not None:
+                table, labels = types_cases.run_types(args.origin, args.types, nodes), {}
             else:
                 table, labels = run_live(args.origin, engines, direct=args.direct, nodes=nodes, data_dir=data_dir)
         except LiveError as exc:
             print(f"{mode}: {exc}", file=sys.stderr)
             return 1
-        title = f"image {args.image}" if args.image else f"live against {args.origin}"
+        title = f"image {args.image}" if args.image else f"{mode} against {args.origin}"
         print_table(title, table, verbose=args.verbose or bool(args.image), labels=labels)
         line, code = summary(table)
         print(line)

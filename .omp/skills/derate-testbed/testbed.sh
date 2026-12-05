@@ -17,6 +17,11 @@
 #   testbed.sh status             nodes, deployments, containers
 #   testbed.sh restart            reload the checkout's Python (bind-mounted)
 #   testbed.sh down               remove both containers and their volumes
+#   testbed.sh stub               build the stub engine image here and load it on $WORKER
+#
+# TESTBED_ENGINE_IMAGE=REF at `up` points every engine (DERATE_<ENGINE>_IMAGE)
+# at REF -- the stub engine, derate-local/stub-engine:latest, for a bed that
+# launches every model type in seconds and infers nothing.
 set -euo pipefail
 
 HEAD=${TESTBED_HEAD:-192.168.0.172}
@@ -35,6 +40,8 @@ WORKER_CODE=${TESTBED_WORKER_CODE:-$HOME/.cache/derate-testbed/$NAME/derate}
 STATE=${TESTBED_STATE:-$HOME/.cache/derate-testbed/$NAME}
 URL=http://localhost:$PORT
 HF="$HOME/.cache/huggingface"
+ENGINE_IMAGE=${TESTBED_ENGINE_IMAGE:-}
+STUB_IMAGE=derate-local/stub-engine:latest
 
 mkdir -p "$STATE" && chmod 700 "$STATE"
 umask 077
@@ -53,12 +60,24 @@ wait_up() { for _ in $(seq 1 60); do curl -s -m2 "$URL/healthz" >/dev/null && re
 # cache at the host's own path (HF_HOME names it, as install.sh does), so the
 # path the node agent hands the daemon as the model container's bind mount is
 # a path the daemon can see.
+#
+# DERATE_AUTO_ADOPT_CONTAINERS=0: every node agent on a docker host lists
+# every derate-labelled container on it, whoever launched it, so a bed left at
+# the default adopted the live coordinator's model within seconds -- and
+# `down`, which stops every deployment the bed holds, would then have stopped
+# it. The live coordinator adopts the bed's launches the same way unless it
+# runs with the same flag (SKILL.md, "Before you start").
 
 cmd_up() {
   docker ps -a --format '{{.Names}}' | grep -qx "$NAME" && die "$NAME exists; 'restart' or 'down' first"
-  docker run -d --name "$NAME" --network host --gpus all --pid=host \
+  local engine_env=()
+  if [ -n "$ENGINE_IMAGE" ]; then
+    for e in VLLM SGLANG LLAMACPP TTS; do engine_env+=(-e "DERATE_${e}_IMAGE=$ENGINE_IMAGE"); done
+  fi
+  docker run -d --name "$NAME" --network host --gpus all --pid=host "${engine_env[@]}" \
     --label derate.testbed="$NAME" \
     -e DERATE_ROLE=coordinator -e DERATE_PORT="$PORT" -e DERATE_AGENT_PORT="$AGENT_PORT" \
+    -e DERATE_AUTO_ADOPT_CONTAINERS=0 \
     -e DERATE_DATA=/data -e DERATE_UI_DIR=/opt/derate/derate/core/frontend/dist \
     -e DERATE_IMAGE="$IMAGE" -e HOME="$HOME" -e HF_HOME="$HF" \
     -v "$NAME-data:/data" \
@@ -73,7 +92,7 @@ cmd_up() {
     api POST /api/setup/admin "{\"username\":\"testbed\",\"email\":\"testbed@localhost.invalid\",\"password\":\"$pw\"}" >/dev/null
   fi
   cmd_login
-  echo "coordinator $NAME on $URL (code: $REPO/derate, data: volume $NAME-data)"
+  echo "coordinator $NAME on $URL (code: $REPO/derate, data: volume $NAME-data${ENGINE_IMAGE:+, every engine: $ENGINE_IMAGE})"
 }
 
 cmd_login() {
@@ -209,6 +228,18 @@ cmd_chat() {
     | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("system_fingerprint"), "|", d["choices"][0]["message"]["content"].strip()) if "choices" in d else print(d)'
 }
 
+# The model containers run on each node's own docker, so a two-node launch
+# needs the image on the worker as well; it is never pushed anywhere.
+cmd_stub() {
+  docker build -q -t "$STUB_IMAGE" "$REPO/tests/Drate_infrince_data/stub_engine" >/dev/null
+  echo "built $STUB_IMAGE"
+  if docker save "$STUB_IMAGE" | ssh -o BatchMode=yes "$WORKER" docker load >/dev/null 2>&1; then
+    echo "loaded on $WORKER"
+  else
+    echo "not loaded on $WORKER (unreachable?): single-node launches only" >&2
+  fi
+}
+
 case ${1:-} in
   up) cmd_up ;;
   join) cmd_join ;;
@@ -221,6 +252,7 @@ case ${1:-} in
   stop) api DELETE "/api/deployments/$2"; echo ;;
   status) cmd_status ;;
   restart) docker restart "$NAME" >/dev/null && wait_up && cmd_login && echo restarted ;;
+  stub) cmd_stub ;;
   down)
     # The launched workloads first, through derate, so the node agents remove
     # their containers on both hosts; removing derate's own would orphan them.
@@ -232,5 +264,5 @@ case ${1:-} in
     ssh -o BatchMode=yes "$WORKER" "docker rm -f $NAME-node >/dev/null 2>&1; docker volume rm $NAME-node >/dev/null 2>&1" || true
     docker rm -f "$NAME" >/dev/null 2>&1 || true; docker volume rm "$NAME-data" >/dev/null 2>&1 || true
     rm -rf "$STATE"; echo "removed $NAME" ;;
-  *) sed -n '2,17p' "$0"; exit 2 ;;
+  *) sed -n '2,24p' "$0"; exit 2 ;;
 esac

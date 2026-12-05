@@ -994,6 +994,25 @@ class TestGGUFResolveFullRouting:
         assert res.shape.num_layers == 2
         assert client.calls == calls_after_warm
 
+    def test_a_resolved_hub_gguf_still_has_its_architecture(self, tmp_path):
+        """The shape is named ``someone/repo/model.gguf`` -- no scheme -- and
+        the resolution is cached under ``hf://someone/repo/model.gguf``. The
+        support check reached back by the shape's id alone, so every hub GGUF
+        was "no architecture on record" and every launch of one was refused
+        before placement was asked. Found by the stub-engine type sweep
+        (``tests/Drate_infrince.py --types``)."""
+        path = tmp_path / "src.gguf"
+        _small_gguf(path)
+        resolver = ModelResolver(client=_CountingRangeClient(path.read_bytes()),
+                                 cache=ShapeCache(directory=tmp_path / "cache"))
+        res = resolver.resolve_full("hf://someone/repo/model.gguf")
+        assert not res.shape.model_id.startswith("hf://")
+
+        verdict = resolver.support_verdict(res.shape)
+        llamacpp = next(r for r in verdict.runtimes if r.runtime == "llamacpp")
+        assert verdict.architectures
+        assert "no architecture on record" not in llamacpp.reason
+
 
 class TestWeightIndexArbitration(WeightIndexHarness):
     """When the hub's tally and the config disagree, the bytes decide."""
@@ -1996,8 +2015,8 @@ class TestQuantVariants:
         This asserted the opposite for the life of the project, on a reason
         that was true when it was written: no runtime here read llama.cpp's
         format, so a `.gguf` row was a row nobody could act on. `llamacpp`
-        reads exactly this, and `flags.llamacpp_model_spec` turns the file
-        reference into the repository spelling its launcher parses.
+        reads exactly this: the node's weights job fetches the one file and
+        the launcher hands llama-server its path.
 
         The row that flipped is the FILE row and only that one -- see the
         sibling test below, which holds the repository-level rows refused for
@@ -2014,7 +2033,7 @@ class TestQuantVariants:
         """The other half of the rule above, and the reason they differ.
 
         A repository holding nine quantizations does not say which one a
-        launch would get -- sparkrun would glob the cache and take the
+        launch would get -- a launcher that globbed the cache would take the
         lexicographically first, which is a choice nobody made. That was never
         "no runtime loads this format", so a runtime that does changes nothing
         here.

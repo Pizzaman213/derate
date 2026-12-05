@@ -87,20 +87,23 @@ export function UsersChart({ s }: { s: ModelSession }) {
       return
     }
     let live = true
-    const jobs =
-      mode === 'quant'
-        ? (picks.length ? picks.map((p) => ({ id: launchId(p.variant), name: p.variant.label })) : [{ id: s.subjectId, name: variant?.label ?? s.subjectId }]).map(
-            (j) =>
-              backend
-                .planConcurrency({ ...base, model_id: j.id, contexts: [ctx] })
-                .then((resp) => ({ resp, name: j.name })),
-          )
-        : [
-            backend
-              .planConcurrency({ ...base, model_id: s.subjectId, contexts })
-              .then((resp) => ({ resp, name: '' })),
-          ]
+    // Requested inside the debounce: requested before it, every keystroke fired
+    // them anyway and a cancelled one's refusal had no handler -- an uncaught
+    // rejection on the page (whisper's 448 window, refused at 512).
     const id = window.setTimeout(() => {
+      const jobs =
+        mode === 'quant'
+          ? (picks.length ? picks.map((p) => ({ id: launchId(p.variant), name: p.variant.label })) : [{ id: s.subjectId, name: variant?.label ?? s.subjectId }]).map(
+              (j) =>
+                backend
+                  .planConcurrency({ ...base, model_id: j.id, contexts: [ctx] })
+                  .then((resp) => ({ resp, name: j.name })),
+            )
+          : [
+              backend
+                .planConcurrency({ ...base, model_id: s.subjectId, contexts })
+                .then((resp) => ({ resp, name: '' })),
+            ]
       Promise.allSettled(jobs).then((settled) => {
         if (!live) return
         const ok = settled.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))

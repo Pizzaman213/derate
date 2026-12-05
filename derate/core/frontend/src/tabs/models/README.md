@@ -354,8 +354,9 @@ Pure, React-free, each with a `.check.mjs`. `buildLaunchRequest` is the one
 launch-body builder (spread, never null; custom command excludes derived
 flags) and `knobsFromRequest` is its inverse, round-tripped by the check.
 `profiles.ts` has `changedKeys` ("Changed: …"), `profileSummary` (chips) and
-`preloadChoice` (starred default, else the last run's `relaunch_request`, else
-planner defaults). `folderFor(repo)` is the hub cache folder name the Serve
+`preloadChoice` (starred default, else the newest run's `relaunch_request`
+whose run did not fail -- the Setup picker disables a failed run for the same
+reason -- else planner defaults). `folderFor(repo)` is the hub cache folder name the Serve
 tab's "Delete from disk" passes to `deleteCachedModel`.
 
 ## `HistoryTab.tsx`

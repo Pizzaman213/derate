@@ -43,6 +43,14 @@ const last = M.preloadChoice([prof({ kind: 'saved', created_at: 50 }), run(5, 10
 check(last.source === 'last-run' && last.request.context === 2048, 'else the newest run profile')
 const saved = M.preloadChoice([prof({ kind: 'saved' })])
 check(saved.source === null, 'an unstarred saved profile does not preload')
+const died = { ...run(9, 2048), deployment_id: 'd-died' }
+const afterDeath = M.preloadChoice([run(5, 1024), died], [{ deployment_id: 'd-died', state: 'failed' }])
+check(afterDeath.source === 'last-run' && afterDeath.request.context === 1024,
+  'a run that failed is not preloaded: the newest run that did not fail is')
+check(M.preloadChoice([died], [{ deployment_id: 'd-died', state: 'failed' }]).source === null,
+  'only failed runs preload nothing')
+check(M.preloadChoice([died], [{ deployment_id: 'd-died', state: 'stopped' }]).request.context === 2048,
+  'a run that ended by a stop still preloads')
 const none = M.preloadChoice([])
 check(none.source === null && none.request === null, 'else planner defaults')
 

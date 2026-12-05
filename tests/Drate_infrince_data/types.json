@@ -1,0 +1,27 @@
+{
+  "about": "One model per type for the stub-engine sweeps: tests/Drate_infrince_data/types_cases.py (python3 -m tests.Drate_infrince --types) and derate/core/frontend/src/check/launchwalk.mjs (the same types through the UI). Every model is one this box's HuggingFace cache already holds, so a launch's weights job is a no-op. requests: what the API sweep sends once it is READY. context: per type where the model's own window is shorter than 2048 (the gate refuses past it). dies: the launch must FAIL with the engine's own fatal marker.",
+  "types": [
+    {"id": "dense", "title": "dense text (vllm)", "model": "Qwen/Qwen2.5-0.5B-Instruct", "runtime": "vllm", "modality": "text",
+     "requests": ["chat", "stream", "completions", "embeddings"]},
+    {"id": "sglang", "title": "dense text (sglang)", "model": "Qwen/Qwen2.5-0.5B-Instruct", "runtime": "sglang", "modality": "text",
+     "requests": ["chat", "stream"]},
+    {"id": "gptq", "title": "GPTQ int4", "model": "Qwen/Qwen2.5-0.5B-Instruct-GPTQ-Int4", "runtime": "vllm", "modality": "text",
+     "requests": ["chat"]},
+    {"id": "awq", "title": "AWQ int4", "model": "Qwen/Qwen3-4B-AWQ", "runtime": "vllm", "modality": "text",
+     "requests": ["chat", "stream"]},
+    {"id": "moe", "title": "mixture of experts", "model": "allenai/OLMoE-1B-7B-0125-Instruct", "runtime": "vllm", "modality": "text",
+     "requests": ["chat", "stream"]},
+    {"id": "vision", "title": "image and text in", "model": "nvidia/Qwen3.8-27B-NVFP4", "runtime": "vllm", "modality": "text",
+     "requests": ["vision", "chat"]},
+    {"id": "embedding", "title": "embedding checkpoint (derate serves no pooling model)", "model": "unsloth/bge-small-en-v1.5", "runtime": "vllm", "modality": "text",
+     "requests": ["embeddings"], "refused": "BertModel is not in vllm's supported architecture list"},
+    {"id": "transcription", "title": "speech to text", "model": "openai/whisper-small.en", "runtime": "vllm", "modality": "transcription",
+     "requests": ["transcribe"], "context": 448},
+    {"id": "speech", "title": "text to speech", "model": "Audio8/Audio8-TTS-Preview-0.6b", "runtime": "tts", "modality": "speech",
+     "requests": ["voices", "speak"], "trust_remote_code": true},
+    {"id": "gguf", "title": "GGUF (llama.cpp)", "model": "hf://Qwen/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf", "runtime": "llamacpp", "modality": "text",
+     "requests": ["chat", "stream"]},
+    {"id": "dies", "title": "engine dies at load", "model": "Qwen/Qwen2.5-0.5B-Instruct", "runtime": "vllm", "modality": "text",
+     "requests": [], "extra_args": "--stub-fault=fatal", "dies": true}
+  ]
+}
