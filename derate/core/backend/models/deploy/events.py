@@ -42,6 +42,19 @@ ADOPTED = "adopted"
 #: deployment record that also carries it is purged after hours.
 IMAGE_RESOLVED = "image_resolved"
 
+#: The ``reason`` on the one FAILED ``STATE_CHANGED`` that is an operator's
+#: own request -- tearing a LAUNCHING deployment down, which the FSM has no
+#: LAUNCHING -> STOPPING edge for. ``manager.stop`` tags the record before it
+#: asks the launcher to stop, so whichever path notices the death first (the
+#: fatal marker in the SIGTERM traceback, the liveness read, the stop itself)
+#: emits this reason; ``gateway/restart.py`` reads the same constant and does
+#: not relaunch it. Every other FAILED reason is a genuine crash.
+OPERATOR_STOP_REASON = "stopped during launch"
+#: The ``last_error`` that goes with it.
+STOP_DURING_LAUNCH_ERROR = (
+    "stop requested while the backend was still loading; the launch was torn down"
+)
+
 #: Memory fraction at which we warn and mark DEGRADED.
 MEMORY_WARN_FRACTION = 0.90
 #: Memory fraction at which the gateway must stop admitting. We never kill;

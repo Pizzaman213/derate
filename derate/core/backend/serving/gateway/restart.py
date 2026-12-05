@@ -30,20 +30,16 @@ from dataclasses import dataclass, field
 from functools import partial
 
 from backend.contracts import Deployment, EngineOptions, Lifecycle, Verdict
+from backend.models.deploy.events import OPERATOR_STOP_REASON
 from backend.models.deploy.relaunch import launch_request_from
 from backend.contracts.auth import AuditAction
 
 from .deps import GatewayContext
-from .internal_api import (
-    _data_parallel_refusal,
-    _launcher_version,
-    _plan_and_fit,
-    _sharding_refusal,
-)
+from .internal_api import _plan_and_fit, _sharding_refusal
 
 log = logging.getLogger("gateway.restart")
 
-#: Three tries, not more: a permanently broken model (bad weights, a recipe
+#: Three tries, not more: a permanently broken model (bad weights, a command
 #: that can never launch) must stop looping and surface to a human rather than
 #: retry forever.
 MAX_RESTART_ATTEMPTS = 3
@@ -52,12 +48,13 @@ MAX_RESTART_ATTEMPTS = 3
 #: rather than exhausting the budget in under 30s.
 RESTART_BACKOFF_S: tuple[float, ...] = (5.0, 20.0, 80.0)
 
-#: manager.py::stop() tags the one FAILED transition that is an operator's
-#: own request -- tearing a launch down mid-flight, which the FSM has no
-#: LAUNCHING -> STOPPING edge for -- with this exact, first-party reason.
-#: Every other FAILED reason (a fatal runtime marker, an exited container, a
+#: `OPERATOR_STOP_REASON` (imported, so the manager and this policy cannot
+#: drift): manager.py::stop() tags the one FAILED transition that is an
+#: operator's own request -- tearing a launch down mid-flight, which the FSM
+#: has no LAUNCHING -> STOPPING edge for -- with that exact reason. Every
+#: other FAILED reason (a fatal runtime marker, an exited container, a
 #: ready-timeout, a health probe that stopped answering) is a genuine crash.
-OPERATOR_STOP_REASON = "stopped during launch"
+__all__ = ["OPERATOR_STOP_REASON", "RestartCoordinator"]
 
 
 @dataclass
@@ -115,22 +112,12 @@ async def _attempt_relaunch(
         if not ok:
             return "runtime_unsupported", None, reason
 
-    dp_problem = _data_parallel_refusal(
-        out.plan.tensor_parallel,
-        out.plan.pipeline_parallel,
-        out.plan.data_parallel,
-        _launcher_version(ctx.deps.deployments),
-    )
-    if dp_problem:
-        return "data_parallel_unsupported", None, dp_problem
-
     sharding_problem = _sharding_refusal(
         runtime,
         out.plan.tensor_parallel,
         out.plan.pipeline_parallel,
         out.plan.expert_parallel,
         out.plan.data_parallel,
-        _launcher_version(ctx.deps.deployments),
     )
     if sharding_problem:
         return "sharding_unsupported", None, sharding_problem

@@ -716,7 +716,7 @@ export interface RelaunchPlan {
  *  own shape, parallelism and options, with the flags it keeps. The request
  *  says `throughput` because a deployment does not carry its launch target.
  *  Joining tokens with a space is lossless: the server's allowlist
- *  (`deploy/recipes.py::_EXTRA_ARG_SAFE`) admits no whitespace or quote in
+ *  (`Drate_infrince/command.py::_EXTRA_ARG_SAFE`) admits no whitespace or quote in
  *  one. */
 export function relaunchesOf(doc: Doc, s: ServerSnapshot): RelaunchPlan[] {
   const out: RelaunchPlan[] = []

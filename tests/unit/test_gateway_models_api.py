@@ -335,9 +335,9 @@ def test_a_remote_gguf_file_is_launchable_and_a_local_one_is_not():
 
     "A single GGUF file is not a launchable target" rested on two facts. One
     was about the serve templates -- they took a repository path, not a file --
-    and `llamacpp` plus `flags.llamacpp_model_spec` ended that: an
-    `hf://owner/repo/file.gguf` reference is rewritten into the
-    `owner/repo:QUANT` spelling its launcher parses.
+    and `llamacpp` ended that: an `hf://owner/repo/file.gguf` reference
+    names the one file the node's weights job fetches and llama-server is
+    handed by path.
 
     The other fact is still true and is not about formats at all: a `.gguf`
     PATH names a file on the coordinator, and the container starts on the node

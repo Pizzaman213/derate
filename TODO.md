@@ -103,24 +103,13 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
       is off, so every byte stages through host memory -- on GB10 that is not
       a misconfiguration, it is what unified memory means."* GDR-off is
       correct here, not a fix waiting to happen.
-- [ ] **A launch can initialize fully and never bind its port.** Both workers
-      loaded, graph capture finished, uvicorn logged `Application startup
-      complete`, and nothing was listening -- on the host or inside the
-      container -- for 13 minutes with every process alive. Retrying does not
-      help by itself: sparkrun reuses the cluster id, the stale
-      `sparkrun_<id>_node_0`/`_node_1` pair survives `DELETE
-      /api/deployments/<id>`, and the next attempt collides with it and fails
-      `Head node failed to become ready`. Clearing it needs `docker stop` on
-      both nodes. `deploy/reap.py` will not do it: a container whose backend
-      answers as itself is an independent veto, which is right when another
-      coordinator owns it and wrong when the owner is gone.
-- [ ] **sparkrun cannot reach the fabric for transfers.** `Control machine
-      cannot reach any IB IP for host 192.168.0.172 (tried 10.100.0.2,
-      169.254.212.153)`, then `Falling back to management network for
-      transfers`. The `ib_write_bw` probe reaches those same RoCE devices and
-      measures 13.6 GB/s over them, so the measurement path and the launch
-      transfer path disagree about whether the interconnect is usable, and
-      every staged byte pays for the disagreement.
+- [x] **A launch can initialize fully and never bind its port.** Retired with
+      sparkrun on 2026-12-04: the node allocates the port it will bind
+      (`GET /agent/ports/free`), `DELETE /api/deployments/<id>` removes every
+      rank's container through the agents, and a relaunch is a new workload id.
+- [x] **sparkrun cannot reach the fabric for transfers.** Retired with sparkrun
+      on 2026-12-04: there is no coordinator-to-node transfer any more; each
+      node downloads its own weights (`/agent/weights`).
 - [ ] **`loadtest.py` against a long-context deployment kills the engine.**
       The symptom is real: `TimeoutError: RPC call to sample_tokens timed out`
       -> `EngineDeadError`, and the backend is gone. With `--max-tokens 128`
@@ -209,10 +198,8 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
 - [ ] **Measure speculative heads in parallel, one per node.**
       `tests/spec_sweep.py --measure-top` launches its shortlist one after
       another, so four heads is four sequential launches of a model that takes
-      minutes to load. Nothing in sparkrun forces that: `generate_cluster_id`
-      hashes runtime + model + hosts + port + served name + non-default tp/pp,
-      explicitly "so that two instances of the same model on different ports get
-      distinct IDs", and derate already allocates a distinct port and served name
+      minutes to load. Nothing in the launcher forces that: every workload has
+      its own `dw-` id, and derate already allocates a distinct port and served name
       per deployment. The real constraint is derate's own and it is correct --
       `manager._find_conflict` refuses the same model twice ON ONE NODE, because
       the second copy shares that node's unified memory and the fit gate budgeted
@@ -554,7 +541,8 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
       landed together, and what has actually been exercised is one model on one
       pair of machines: `openai/gpt-oss-20b` at EP=2/DP=2 across `spark-4d38`
       and `spark-26af`, launched through derate's own route, served through its
-      own `/v1`, on a sparkrun installed into a scratch venv. That is a
+      own `/v1`, on sparkrun 0.3.8 installed into a scratch venv (before the
+      Drate_infrince cutover; the DP flag set is the same). That is a
       demonstration, not coverage. What is NOT known: whether any other MoE
       checkpoint launches this way, what EP actually costs against TP or PP at
       any concurrency (the planner's own numbers for it are arithmetic and
@@ -567,8 +555,8 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
       in the refusal strings -- those are already specific about what they
       know.
       Two things gate promoting it out of beta, and neither is code here:
-      sparkrun >= 0.3.7 has to be the installed launcher (`uv tool upgrade
-      sparkrun`; the version gate in `data_parallel_refusal` lifts itself), and
+      the EP=2/DP=2 shape has to be re-run through the Drate_infrince launcher
+      (`tests/Drate_infrince.py --live --nodes a,b` with an MoE model), and
       somebody has to run `tests/load/loadtest.py` on an EP arm against the
       TP/PP arms the Evidence section above already has numbers for. Until that
       table exists, EP is a shape derate can plan, price and launch, and cannot
@@ -588,7 +576,7 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
       `_DEGREES_PARAM`), reaching `Planner.plan_for()` instead of the ranked
       recommendation, and wired through the UI in `tabs/models/DegreeFields.tsx`.
       `node_ids` order is preserved deliberately -- the first node is the
-      pipeline head sparkrun SSHes to first -- and an omitted axis means 1,
+      pipeline head, rank 0 and `--master-addr` -- and an omitted axis means 1,
       never "whatever the planner would have picked". The TP-vs-PP measurement
       under **Evidence** was taken with exactly these two fields, which is what
       proves they work end to end. Illegal degrees come back 400
@@ -653,19 +641,9 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
       since `memory_severity` already surfaces it and `admission.py` already
       acts on it.
 
-- [ ] **Allocate ports against the node that will hold them, not the
-      coordinator.** `DeploymentManager._allocate_port` probes `_port_free`
-      locally, and `manager.py:267` already says why that is wrong: `port_is_free`
-      is local by design, so the coordinator cannot see a port already held on the
-      node it is placing on. Measured cost: 1,094 `launching -> failed`
-      transitions in two days, every gap exactly `RESTART_BACKOFF_S[0]`, because
-      the underlying launch was never retryable -- `Errno 98` on a fixed port --
-      and nothing in the restart path could see it.
-      Ask the node agent instead: either a narrow route beside
-      `/agent/processes`, or listening ports carried on the telemetry payload that
-      already crosses. Keep the current semantics rather than tightening them --
-      this is "an improvement on a guess, not a gate", and the identity probe is
-      still what actually stops a deployment adopting a stranger.
+- [x] **Allocate ports against the node that will hold them, not the
+      coordinator.** Done in the Drate_infrince cutover: the head node answers
+      `GET /agent/ports/free?start=` and `_allocate_port` is only the hint.
 - [ ] **Make a launch's container observable, under any launcher.** Three pieces,
       all of which outlive whatever starts the container.
       A `docker inspect` fixture per runtime and topology under
@@ -674,10 +652,9 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
       corrects two claims in CLAUDE.md: `PidMode` is EMPTY -- there is no
       `--pid=host`, `CAP_SYS_PTRACE` is what gets added -- and 0.3.8 mounts a
       second volume at `/cache/runtime`.
-      The container's exit code and PID on every transition. sparkrun hands back
-      only a cluster id, which is why `procmatch.py` exists at all and why
-      `_post_mortem` reconstructs a cause of death out of log strings. An exit
-      code is evidence; a reconstruction is a guess.
+      The container's exit code and PID on every transition: done -- the node
+      agent's workload table carries `exit_code` off the `die` event and
+      `_post_mortem` reads every rank's tail from the agent.
       And an assertion that NCCL actually bound IB: require
       `NET/IB : Using [0]rocep1s0f0`, flag `NET/IB : No device found`. Nothing
       checks this today and the failure is silent and expensive -- 243 us against
@@ -686,30 +663,16 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
 
 ## Launcher
 
-Replacing sparkrun with a derate-native launcher. Each stage ends with the
-system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
+sparkrun was replaced by `derate/core/backend/models/Drate_infrince/` on
+2026-12-04 (its README has the layout and the nine invariants). The entries
+below that were about replacing it are closed; the ones about engines stay.
 
-- [ ] **Why this is worth doing, in one place.** derate does not integrate with
-      sparkrun's CLI. `flags.py` and `recipes.py` are written against a dozen of
-      its PRIVATE modules by file and function (`core/recipe.py::_KNOWN_KEYS`,
-      `orchestration/ssh.py`, `runtimes/_cluster_ops.py::run_native_cluster`), so
-      what is maintained here is a shadow copy kept in step by reading somebody
-      else's source. The contract is stdout, and it has already failed once: the
-      cluster id gained a second hex run between 0.2.40 and 0.3.8, and a launch
-      whose containers were up on both hosts was recorded FAILED with the
-      workload still running. And derate cannot ship as one thing while
-      `install.sh` mounts `~/.config/sparkrun`, `~/.ssh` and the docker socket and
-      the Dockerfile carries openssh-client, git and an 18 MB docker CLI for
-      somebody else's program.
-      Two things it is NOT, both of which made this look harder than it is.
-      sparkrun is not NVIDIA's and not a binary -- it is scitrera.ai's,
-      Apache-2.0, pure Python, 44,294 lines, alpha. And the multi-node path is
-      not Ray and not MPI: `runtime: vllm` resolves to `vllm-distributed`, which
-      is plain vLLM `--nnodes/--node-rank/--master-addr/--master-port` with
-      `--headless` on workers. `links/collective.py` is already a working
-      two-rank version of exactly that mechanism, proven on this fabric.
+- [x] **Why this is worth doing, in one place.** Done: derate ships as one
+      thing. `install.sh` mounts the docker socket, the HF cache and `~/.ssh`
+      (the last for the link measurement's ssh rungs only); the Dockerfile
+      carries no git, rsync or netcat; nothing reads another program's stdout.
 - [x] **The engine package exists, and the launcher's table is pinned to it.**
-      `derate/core/backend/models/engines/` -- `spec.py` (`EngineSpec`, was `RuntimeSpec`),
+      `derate/core/backend/models/Drate_infrince/engines/` -- `spec.py` (`EngineSpec`, was `RuntimeSpec`),
       one module per engine, and a registry whose whole point is that adding an
       engine should be one file plus one line. It is NOT that yet: adding one
       today still means six files before a launch works at all (`flags.py`,
@@ -766,25 +729,12 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       different surface than the one it was read off.
       Still to do: probes for sglang, tts and llamacpp (only vllm has one), and
       wiring `flag_refusal` into the launch path beside `check_extra_args_safe`.
-- [ ] **`llamacpp` cannot start on its own default image.** The recipe emits a
-      bare `llama-server`, `executor_config` clears the image ENTRYPOINT
-      (`(("gpus", ""), ("entrypoint", ""))`) and sparkrun runs the rendered
-      string under `bash -c` -- but in `ghcr.io/ggml-org/llama.cpp:server` the
-      binary is `/app/llama-server`, `WorkingDir` is `/app`, and `/app` is NOT
-      on PATH. Reproduced with sparkrun's exact invocation:
-      `docker run --rm --entrypoint '' <image> bash -c 'llama-server --version'`
-      answers `bash: line 1: llama-server: command not found`, while
-      `/app/llama-server --version` prints `0.4.0-dev (build 10902)`.
-      sparkrun's llama-cpp plugin renders `command:` verbatim and injects no
-      PATH, so nothing downstream rescues it.
-      Worth resolving rather than just patching: the flag spellings in
-      `_LLAMACPP_COMMAND` were read off a real launch of that exact build, so
-      SOMETHING ran -- most likely the other candidate image
-      (`scitrera/dgx-spark-llama-cpp`, named in the `default_image` comment),
-      which is not on this box. So the fix is probably not "hardcode
-      /app/llama-server" but "the binary path is per-IMAGE, not per-engine" --
-      which is A6's territory, and is the first concrete case of an engine fact
-      that a different image legitimately changes.
+- [x] **`llamacpp` cannot start on its own default image.** Fixed in the
+      launcher: `ContainerDefaults.path_env` prepends `/app` for llamacpp and the
+      engine is the container's `--entrypoint`; `tests/Drate_infrince.py --live
+      --engine llamacpp --direct` reaches READY on `ghcr.io/ggml-org/llama.cpp:server`.
+      The binary path is still per-IMAGE, not per-engine; a CUDA image with the
+      binary elsewhere works because `/app` is prepended, not substituted.
 - [ ] **Fold `resolver/support.py::RUNTIMES` into the engine modules.** It holds
       architectures, the quant ladder and the known-broken list -- all per-engine
       facts -- and `contracts/derived.py:83` exists SOLELY to stop it drifting
@@ -818,28 +768,13 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       the union is deliberately a SUPERSET (it carries `ollama`, which is a
       `ProviderKind`, not a launchable engine), so it can never be compared
       member-for-member until the list is served.
-- [ ] Stage 1: `derate/core/backend/launch/`, vLLM solo on the local node. Done when
-      the parity fixtures above match and one real launch answers `/v1/models`.
-- [ ] Stage 2: container verbs on the node agent (create/start/stop/inspect/
-      logs/events), then remote solo. Done when a launch on `spark-26af` runs
-      from the coordinator with a PID recorded. This is the stage that removes
-      SSH from the launch path.
-- [ ] Stage 3: multi-rank vLLM, then sglang, llamacpp, tts. Done when 2-node TP
-      and PP both launch and the IB assertion passes.
-- [ ] Stage 4: cut the default over, adapter kept behind the flag for a week of
-      real launches.
-- [ ] Stage 5: delete `deploy/sparkrun.py`, `deploy/recipes.py`, the three
-      injection grammars, `_SPARKRUN_MARKERS`, `SPARKRUN_*_VERSION`, the reaper's
-      stray-follower machinery, and the installer and Dockerfile mounts and pins.
-      Three of those are deleted by construction rather than by hand. argv
-      instead of a `bash -c` string retires `_check_yaml_safe`, `_COMMAND_SAFE`
-      and `_EXTRA_ARG_SAFE`, which exist only because sparkrun substitutes
-      `{model}` into a template and runs the result in a privileged
-      host-networked container. The serve command as PID 1 retires "a dead engine
-      does not kill its container", measured once as a launch that died in thirty
-      seconds and was watched for 1800. And `/tmp/sparkrun_serve.log` going away
-      retires the stranded `tail -f` reaper, which was cleaning up between 1,195
-      and 3,007 followers per container.
+- [x] Stages 1-5 of the launcher plan landed as `Drate_infrince/` (Steps 1-5 of
+      the cutover plan, 2026-12-04): single-node and two-Spark launches of vllm,
+      tts and llamacpp through `python3 -m tests.Drate_infrince --live`,
+      `deploy/sparkrun.py` and `deploy/recipes.py` deleted, the installer and
+      Dockerfile mounts and pins gone. The serve command is PID 1, argv replaces
+      `bash -c`, and the agent's log follower replaces the stranded `tail -f`
+      reaper. The parity fixtures and the IB-binding assertion above are still open.
 
 ## Housekeeping / smaller items
 
@@ -945,19 +880,6 @@ system working and rollback available through `DERATE_LAUNCHER=sparkrun|native`.
       Still not done, and deliberately: `GatewaySettings.daily_spend_cap_usd` is
       stored, surfaced and never read at request time. The only cap that bites is
       the per-provider `daily_budget_usd`. That is its own item, not this one.
-- [ ] **Move the sparkrun pin to 0.3.8.** `SPARKRUN_VERIFIED_VERSION` and the
-      Dockerfile's `SPARKRUN_VERSION` both still read 0.2.40, and so do the three
-      skip-gated live tests. What upgrading breaks is already established above
-      under "Upgrading sparkrun is cheap": the cluster handle gained a second hex
-      segment, which `CLUSTER_ID_RE` is already loose enough to match, and 0.3.8
-      warns that the recipe's `VLLM_CACHE_ROOT` overrides a runtime-cache mount it
-      now manages itself -- a warning rather than a failure, but it means the
-      compile cache lands somewhere sparkrun does not persist.
-      `data_parallel_refusal` must NOT be deleted on the way past. It is a VERSION
-      gate, not a permanent refusal: on 0.3.7+ the shape launches unchanged,
-      already verified through derate's own `/v1` on 0.3.8. Moving the pin retires
-      it on its own, and deleting it would drop the guard for anyone still on
-      0.2.40.
-      Skip the `runtime_cache:` migration deliberately. It would retire the
-      `RUNTIME_CACHE_DIR`-inside-the-HF-cache hack, but the Launcher work deletes
-      that path anyway; live with the warning rather than paying for it twice.
+- [x] **Move the sparkrun pin to 0.3.8.** Moot: sparkrun is gone (2026-12-04).
+      Engine images are pinned per engine (`data_dir()/engines.json`, Step 6 of
+      the cutover plan) and `data_parallel_refusal` went with the version gate.

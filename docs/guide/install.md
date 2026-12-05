@@ -33,7 +33,7 @@ Run this on the machine you want to be the coordinator.
 
 ```bash
 f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/Pizzaman213/derate/main/install.sh -o "$f" \
-  && echo "6b82e0bb85e114d712bff9a79739b3c32e2a5d2e159173f6fbb53a86007da48a  $f" | sha256sum -c - \
+  && echo "f838a438b3f552b80cb9ece1f78821d5204724d48cd74e5fcca8b64aef0ecd4d  $f" | sha256sum -c - \
   && sh "$f"
 ```
 
@@ -120,14 +120,14 @@ be turned away.
 **`--label io.derate.node=1`** is the mark a later run finds this container by,
 including one somebody started by hand under another name.
 
-Three more mounts are added, but only when the directory already exists on the
-host — a bind mount of a missing path silently creates a root-owned directory in
-your home:
+Three more mounts are added, two of them only when the path already exists on
+the host — a bind mount of a missing path silently creates a root-owned
+directory in your home:
 
 ```
--v $HOME/.config/sparkrun:/root/.config/sparkrun:ro    sparkrun's own config
--v $HOME/.ssh:/root/.ssh:ro                            sparkrun drives the cluster over SSH
--v $HOME/.cache/huggingface:/root/.cache/huggingface   the model cache, read-write
+-v /var/run/docker.sock:/var/run/docker.sock              the node agent starts model containers through it
+-v $HOME/.ssh:/root/.ssh:ro                               the link measurement's ib_write_bw / nccl-tests rungs
+-v $HOME/.cache/huggingface:$HOME/.cache/huggingface      the model cache, read-write, at its host path
 ```
 
 The last one is read-write, and it is what lets Settings → Storage show and
@@ -255,7 +255,8 @@ does:
 docker run -d --name derate --network host --gpus all --pid=host \
     --restart unless-stopped \
     -v derate:/data \
-    -v "$HOME/.config/sparkrun:/root/.config/sparkrun:ro" \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v "$HOME/.cache/huggingface:$HOME/.cache/huggingface" -e "HF_HOME=$HOME/.cache/huggingface" \
     -v "$HOME/.ssh:/root/.ssh:ro" \
     ghcr.io/pizzaman213/derate/node
 ```

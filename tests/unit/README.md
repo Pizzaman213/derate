@@ -35,7 +35,10 @@ test are readable, and it is the one convention a new file must keep.
 | `test_avatars.py` | 194 | publisher avatars: ask once, and never turn a hub failure into "no mark" |
 | `test_contracts.py` | 413 | the frozen contracts and the shared fixtures have not moved |
 | `test_contracts_manifest.py` | 90 | the generated manifests are regenerated live and compared |
-| `test_deploy.py` | 3856 | deployment manager, sparkrun adapter, lifecycle, Docker |
+| `test_Drate_infrince.py` | 196 | the engine conformance harness, hermetic mode, every run; its drift reporter; no captured engine log carries a runtime key |
+| `test_Drate_infrince_host.py` | 696 | the launcher's node side against a scripted docker: create argv, env file, events, log followers, image jobs |
+| `test_Drate_infrince_weights.py` | 124 | `WeightJobs`: dedup on (repo, revision, patterns), the cache walk, the worker runs as the cache's owner |
+| `test_deploy.py` | 4574 | deployment manager, the launcher it drives, lifecycle, Docker |
 | `test_enrollment.py` | 855 | enrollment tokens, the join paths they must not disturb, and `install.sh` |
 | `test_fit.py` | 1170 | the out-of-memory gate, and that every refusal names a term and a fix |
 | `test_gateway.py` | 6227 | the composition root, routing, admission, streaming, failover |
@@ -118,22 +121,25 @@ the UI codes against.
 
 ## `test_deploy.py`
 
-153 tests over the deployment manager, the sparkrun adapter, lifecycle and
+Tests over the deployment manager, the launcher it drives, lifecycle and
 Docker, written as an acceptance list with the criterion in a banner comment
 above each block. A `WONT_FIT` verdict never produces a launch attempt and the
-returned error is the fit gate's reason verbatim. `render_command` produces the
-right sparkrun invocation for pipeline parallel across two hosts -- **verified
-against sparkrun 0.2.40 with `--dry-run`**, which is what "verified against real
-sparkrun flags" means here. Recipe content is not a place an attacker-controlled
-string writes YAML structure. An illegal state transition raises rather than
-silently correcting. Killing a backend moves the deployment to FAILED within 15
-seconds with a useful `last_error`.
+returned error is the fit gate's reason verbatim. `FakeLauncher` renders every
+launch through the real `Launcher.preview`, so the knobs the manager passes --
+the share, the KV budget and width, the quantization scheme, the speculative
+spec, the NCCL settings, the runtime key -- are asserted on the rendered
+`WorkloadStart.argv`/`env`, never on a fake's own copy. One test launches
+through the real `Launcher` against `FakeAgentClient` end to end: the node picks
+the port, the posted body is `WorkloadStart.from_dict`-able, and a stop is a
+`DELETE`. An illegal state transition raises rather than silently correcting.
+Killing a backend moves the deployment to FAILED within 15 seconds with a
+useful `last_error`.
 
 The most valuable single test is `test_oom_after_passing_the_fit_gate_emits_the_full_breakdown`:
 when a launch OOMs anyway, the `FIT_MISS` event carries `predicted_verdict`,
 `predicted_reason`, `predicted_total` and `usable_per_node` beside the actual
 failure, which is the only calibration signal the system produces. Tests needing
-a real `sparkrun` or `docker` carry `needs_sparkrun` / `needs_docker` and skip;
+a real `docker` carry `needs_docker` and skip;
 `test_image_builds_for_both_architectures` is additionally `slow`, because a cold
 `buildx` run is minutes and GB10 is arm64 while the workstation is usually amd64.
 
@@ -264,7 +270,7 @@ was behind that number or end it. Exercised here: the node agent that can
 actually signal a process (`registry/procs.py`, `registry/telemetry.py`'s
 `read_gpu_processes`), the coordinator route that decides whether it may
 (`gateway/gpu_procs.py`), and the deployment manager's force tier for when
-`sparkrun stop` will not confirm. `procmatch.matches_deployment` and `port_in` are
+the node agents will not confirm a stop. `procmatch.matches_deployment` and `port_in` are
 the matching rules that decide a process belongs to a deployment, and they are
 tested apart from the killing.
 

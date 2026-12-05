@@ -1,7 +1,7 @@
 """Reading a node's own node.log/proxy.log over HTTP, end to end.
 
 Distinct from tests/unit/test_gpu_processes.py's subject: that is a
-deployment's serving log via sparkrun; this is the control plane's own
+deployment's serving log via the node agent; this is the control plane's own
 process log, written by logfiles.py. Two layers, mirroring that file's
 structure: the node agent that can actually read the files, and the
 coordinator route that proxies to it.

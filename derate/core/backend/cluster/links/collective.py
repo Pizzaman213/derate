@@ -14,30 +14,46 @@ better evidence than either: it exercises the same NCCL build, the same
 transport and the same rails that vLLM's own collectives will, so the number
 describes the thing the planner is planning.
 
-**The container has to match a real launch or the number is fiction.**
-`--device /dev/infiniband` is not a tuning choice: without it NCCL reports
-`NET/IB : No device found` and silently drops to its TCP transport over the
-management LAN. Measured on this estate, that is 243 us for an 8 KB all-reduce
-against 17 us over RoCE, and 0.12 GB/s against 18 at 4 MiB. sparkrun maps the
-devices for a real derate launch (its rootless branch does; a live deployment
-reads `Devices=[{/dev/infiniband /dev/infiniband rwm}] User=1000:1000`), so
-anything measuring this fabric has to as well.
+**Both ranks are started the way a real launch is started**: one ephemeral
+`WorkloadStart` per node, posted to each node agent's `POST /agent/workloads`
+(nothing here opens ssh any more; `runner.py` keeps ssh for the `ib_write_bw`
+and nccl-tests rungs only). That is what makes the container match a real
+launch, which it has to or the number is fiction. `--device /dev/infiniband`
+is not a tuning choice: without it NCCL reports `NET/IB : No device found` and
+silently drops to its TCP transport over the management LAN -- measured on
+this estate, 243 us for an 8 KB all-reduce against 17 us over RoCE, and
+0.12 GB/s against 18 at 4 MiB. The node's container executor
+(`Drate_infrince/container.py`) emits that device, `--cap-add IPC_LOCK`,
+`--ipc host` and `--network host` for every start, so a calibration gets them
+for the same reason a deployment does.
 
 **And the bootstrap interface has to be named.** NCCL picks its out-of-band
 address itself, and on this estate it picked `10.100.0.2` -- a stray /30 on the
 peer's RoCE NIC that the coordinator has no route to -- and hung until the
-timeout, which reads exactly like a fabric fault and is not one.
+timeout, which reads exactly like a fabric fault and is not one. Which
+interface carries a node's own address is a fact about that machine, so the
+start names it through `IFACE_SENTINEL` and each agent substitutes its own.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
-import shlex
-import subprocess
+import secrets
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
+
+from backend.models.Drate_infrince.agentclient import (
+    AgentClient,
+    AgentError,
+    NodeRef,
+    error_message,
+    fan_out,
+)
+from backend.models.Drate_infrince.command import IFACE_SENTINEL, RUNNING_STATES, WorkloadStart
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +64,12 @@ DEFAULT_PORT = int(os.environ.get("DERATE_NCCL_PORT", "29555"))
 #: How long one configuration gets before it is called a failure. A completing
 #: run is seconds; this is the budget for a fabric that will not converge.
 DEFAULT_TIMEOUT_S = 150.0
+
+#: How often the two agents are asked whether their rank is still running.
+POLL_S = 1.0
+
+#: The deployment id both ranks carry. Ephemeral, so nothing adopts or reaps it.
+DEPLOYMENT_ID = "links-calibration"
 
 WARMUP, ITERS = 10, 50
 
@@ -102,6 +124,15 @@ if rank == 0:
 dist.destroy_process_group()
 '''
 
+#: The ``python3 -c`` token that runs `_WORKER`. A `WorkloadStart` argv token
+#: may not carry a newline, so the script travels base64-encoded inside a
+#: one-line stub; `sys.argv[1:]` reaches the decoded script unchanged.
+_WORKER_STUB = (
+    "import base64;exec(base64.b64decode('"
+    + base64.b64encode(_WORKER.encode()).decode("ascii")
+    + "'))"
+)
+
 _MARKER = "__derate_collective "
 
 #: Failures worth naming rather than reporting as "no result". Each of these
@@ -132,16 +163,42 @@ class CollectiveResult:
         return next((r for r in self.rows if r["bytes"] == nbytes), None)
 
 
-def docker_argv(image: str, env: dict, args: list[str]) -> list[str]:
-    """The `docker run` for one rank. See the module docstring for the two
-    flags that are not optional."""
-    cmd = [
-        "docker", "run", "--rm", "--gpus", "all", "--ipc=host", "--network", "host",
-        "--device", "/dev/infiniband", "--cap-add", "IPC_LOCK",
-    ]
-    for k, v in env.items():
-        cmd += ["-e", f"{k}={v}"]
-    return cmd + ["--entrypoint", "python3", image, "-c", _WORKER] + args
+def workload_start(
+    workload_id: str,
+    rank: int,
+    *,
+    image: str,
+    sizes: list,
+    master_addr: str,
+    port: int,
+    env: dict,
+) -> WorkloadStart:
+    """The start one rank is posted with. Rank 0 is the master."""
+    return WorkloadStart(
+        workload_id=workload_id,
+        deployment_id=DEPLOYMENT_ID,
+        rank=rank,
+        engine="",
+        engine_version="",
+        image=image,
+        argv=("python3", "-c", _WORKER_STUB,
+              ",".join(str(s) for s in sizes), str(WARMUP), str(ITERS)),
+        env=(
+            ("MASTER_ADDR", master_addr),
+            ("MASTER_PORT", str(port)),
+            ("WORLD_SIZE", "2"),
+            ("RANK", str(rank)),
+            ("NCCL_SOCKET_IFNAME", IFACE_SENTINEL),
+            *sorted(env.items()),
+        ),
+        gpu_ids=None,
+        needs_gpu=True,
+        shm_size="2g",
+        mount_hf_cache=False,
+        port=None,
+        path_env=None,
+        ephemeral=True,
+    )
 
 
 def _parse(text: str) -> dict | None:
@@ -165,93 +222,120 @@ def run_collective(
     *,
     image: str,
     sizes: list,
-    master_addr: str,
-    peer_host: str,
-    iface: str | None = None,
+    local: NodeRef,
+    peer: NodeRef,
     env: dict | None = None,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     port: int = DEFAULT_PORT,
-    ssh_opts: tuple = ("-o", "BatchMode=yes"),
+    client: AgentClient,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> CollectiveResult:
-    """Time an all_reduce between this host (rank 0) and *peer_host* (rank 1).
+    """Time an all_reduce between *local* (rank 0) and *peer* (rank 1).
 
-    *master_addr* must be an address the PEER can reach back on -- not
-    `127.0.0.1`, which makes rank 1 dial its own loopback and both ranks wait
-    out the timeout. There is no default for that reason.
+    `local.host` is the rendezvous address and must be one the PEER can reach
+    back on -- not `127.0.0.1`, which makes rank 1 dial its own loopback and
+    both ranks wait out the timeout.
 
     Never raises. A fabric that will not converge is a result, and it comes
-    back as `error` with the signature named where one is recognised.
+    back as `error` with the signature named where one is recognised; an
+    agent that refused or could not be asked is an `error` in its own words.
+    Whatever happened, both ranks are DELETEd before this returns.
     """
-    if not master_addr or master_addr.startswith("127."):
+    env = dict(env or {})
+    if not local.host or local.host.startswith("127."):
         return CollectiveResult(
-            error="master_addr must be an address the peer can reach, not loopback",
-            env=dict(env or {}),
+            error="master_addr must be an address the peer can reach, not loopback", env=env
         )
 
-    base = {
-        "MASTER_ADDR": master_addr,
-        "MASTER_PORT": str(port),
-        "WORLD_SIZE": "2",
-        **(env or {}),
-    }
-    if iface:
-        base["NCCL_SOCKET_IFNAME"] = iface
-    args = [",".join(str(s) for s in sizes), str(WARMUP), str(ITERS)]
-
-    procs, outs = [], []
+    workload_id = "dw-" + secrets.token_hex(6)
+    refs = (local, peer)
+    starts = [
+        (ref, workload_start(workload_id, rank, image=image, sizes=sizes,
+                             master_addr=local.host, port=port, env=env))
+        for rank, ref in enumerate(refs)
+    ]
+    deadline = clock() + timeout_s
+    path = f"/agent/workloads/{workload_id}"
     try:
-        procs.append(subprocess.Popen(
-            docker_argv(image, {**base, "RANK": "0"}, args),
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            start_new_session=True,
-        ))
-        remote = " ".join(
-            shlex.quote(x) for x in docker_argv(image, {**base, "RANK": "1"}, args)
+        posted = fan_out(
+            starts,
+            lambda item: client.post(item[0], "/agent/workloads", item[1].to_dict(), timeout=timeout_s),
+            deadline=deadline,
+            clock=clock,
         )
-        procs.append(subprocess.Popen(
-            ["ssh", *ssh_opts, peer_host, remote],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            start_new_session=True,
-        ))
+        refused = _refusal(starts, posted)
+        if refused is not None:
+            return CollectiveResult(error=refused, env=env)
 
-        deadline = time.monotonic() + timeout_s
-        for p in procs:
-            try:
-                outs.append(p.communicate(timeout=max(1.0, deadline - time.monotonic()))[0])
-            except subprocess.TimeoutExpired:
-                p.kill()
-                outs.append(p.communicate()[0] or "")
-    except OSError as exc:
-        return CollectiveResult(error=str(exc), env=dict(env or {}))
+        finished = _wait_for_exit(client, refs, path, deadline, clock, sleep)
+        text = _tail(client, local, workload_id, 0)
+        blob = _parse(text)
+        if blob is not None:
+            return CollectiveResult(rows=blob["rows"], nccl=blob.get("nccl"), env=env)
+        # No result line: let `_classify` see NCCL's own words from both ranks.
+        text = "\n".join((text, _tail(client, peer, workload_id, 1)))
+        error = _classify(text)
+        if not finished:
+            log.info("collective %s: still running after %.0fs", workload_id, timeout_s)
+        return CollectiveResult(error=error, env=env)
+    except Exception as exc:  # noqa: BLE001 -- the contract is "never raises"
+        log.warning("collective %s failed", workload_id, exc_info=True)
+        return CollectiveResult(error=str(exc), env=env)
     finally:
-        for p in procs:
-            if p.poll() is None:
-                p.kill()
-
-    joined = "\n".join(o or "" for o in outs)
-    blob = _parse(joined)
-    if blob is None:
-        return CollectiveResult(error=_classify(joined), env=dict(env or {}))
-    return CollectiveResult(rows=blob["rows"], nccl=blob.get("nccl"), env=dict(env or {}))
+        fan_out(
+            refs,
+            lambda ref: client.delete(ref, path, params={"grace": 5}),
+            deadline=clock() + DEFAULT_TIMEOUT_S,
+            clock=clock,
+        )
 
 
-def local_interface_for(address: str) -> str | None:
-    """The interface carrying *address* on this host, or None.
-
-    Read off the system rather than guessed, and it falls through rather than
-    raising when the tool is absent -- the same rule the rest of the estate's
-    host readers follow. None means "let NCCL choose", which is what happened
-    before this existed and is not worse than it was.
-    """
-    try:
-        out = subprocess.run(
-            ["ip", "-o", "-4", "addr", "show"],
-            capture_output=True, text=True, timeout=10,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
-    for line in out.splitlines():
-        parts = line.split()
-        if len(parts) >= 4 and parts[3].split("/")[0] == address:
-            return parts[1]
+def _refusal(starts: list, posted: list) -> str | None:
+    """The first rank an agent did not accept, in the agent's words."""
+    for (ref, start), outcome in zip(starts, posted):
+        if isinstance(outcome, Exception):
+            return str(outcome) if isinstance(outcome, AgentError) else f"{ref.node_id}: {outcome}"
+        status, payload = outcome
+        if status != 202:
+            return f"{ref.node_id}: refused rank {start.rank}: {error_message(payload)}"
     return None
+
+
+def _wait_for_exit(
+    client: AgentClient,
+    refs: tuple[NodeRef, NodeRef],
+    path: str,
+    deadline: float,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> bool:
+    """True once neither rank is running any more; False at the deadline."""
+    while True:
+        answers = fan_out(
+            refs, lambda ref: client.get(ref, path), deadline=deadline, clock=clock
+        )
+        if all(_rank_done(a) for a in answers):
+            return True
+        if clock() >= deadline:
+            return False
+        sleep(POLL_S)
+
+
+def _rank_done(answer: object) -> bool:
+    """A rank that has left `running`, or a row the agent no longer has."""
+    if isinstance(answer, Exception):
+        return False
+    status, payload = answer
+    if status == 404:
+        return True
+    if status != 200 or not isinstance(payload, dict):
+        return False
+    rows = [r for r in payload.get("ranks") or [] if isinstance(r, dict)]
+    return bool(rows) and all(r.get("state") not in RUNNING_STATES for r in rows)
+
+
+def _tail(client: AgentClient, ref: NodeRef, workload_id: str, rank: int) -> str:
+    """The rank's whole log, or the sentence for a node that could not be read."""
+    text = client.tail(ref, workload_id, rank, 2000)
+    return text if text is not None else f"{ref.node_id}: its log could not be read\n"

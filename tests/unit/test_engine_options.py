@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 
 import pytest
 
@@ -23,8 +22,8 @@ from backend.contracts import (
     ParallelismPlan,
     Verdict,
 )
-from backend.models.deploy import recipes
-from backend.models.deploy.flags import (
+from backend.models.Drate_infrince.command import render
+from backend.models.Drate_infrince.flags import (
     HF_ROPE_KEY,
     engine_options_refusal,
     render_engine_options,
@@ -33,6 +32,7 @@ from backend.models.deploy.store import decode, encode
 from backend.models.fit import FitCalculator
 from backend.serving.gateway.internal_api import _parse_engine_options, _without_vision
 from tests.fixtures import SPARK_01
+from tests.unit.fakes import launch_ctx
 
 JSON_GRAMMAR = re.compile(r'^\{[A-Za-z0-9_":.,{}-]*\}$')
 
@@ -125,37 +125,39 @@ def test_prefix_caching_off_renders_the_negative_flag():
     ) == ("--no-enable-prefix-caching",)
 
 
-def test_the_recipe_carries_every_flag_and_the_json_as_quoted_defaults(tmp_path: Path):
-    recipe = recipes.synthesize(
-        _shape(),
-        _plan(),
-        "vllm",
-        4096,
-        2,
-        "qwen3-0.6b",
-        port=8100,
-        gpu_memory_utilization=0.5,
-        recipe_dir=tmp_path,
-        engine_options=EngineOptions(
-            reasoning_parser="qwen3",
-            max_num_batched_tokens=4096,
-            limit_mm_per_prompt=(("image", 2),),
+def test_the_rendered_argv_carries_every_flag_and_the_json_as_single_tokens():
+    argv = render(
+        launch_ctx(
+            shape=_shape(),
+            plan=_plan(),
+            context_length=4096,
+            max_concurrent_seqs=2,
+            served_name="qwen3-0.6b",
+            gpu_memory_utilization=0.5,
+            engine_options=EngineOptions(
+                reasoning_parser="qwen3",
+                max_num_batched_tokens=4096,
+                limit_mm_per_prompt=(("image", 2),),
+            ),
         ),
-    )
-    text = recipe.content
+        0,
+    ).argv
+    text = " ".join(argv)
     assert "--reasoning-parser qwen3" in text
     assert "--max-num-batched-tokens 4096" in text
-    assert "--limit-mm-per-prompt '{limit_mm_per_prompt}'" in text
-    assert '  limit_mm_per_prompt: "{\\"image\\":2}"\n' in text
+    assert argv[argv.index("--limit-mm-per-prompt") + 1] == '{"image":2}'
 
 
-def test_a_custom_command_refuses_engine_options(tmp_path: Path):
+def test_a_custom_command_refuses_engine_options():
     with pytest.raises(ValueError, match="custom command"):
-        recipes.synthesize(
-            _shape(), _plan(), "vllm", 4096, 2, "qwen3-0.6b",
-            port=8100, gpu_memory_utilization=0.5, recipe_dir=tmp_path,
-            custom_command=("--max-model-len", "4096"),
-            engine_options=EngineOptions(async_scheduling=True),
+        render(
+            launch_ctx(
+                shape=_shape(), plan=_plan(), context_length=4096, max_concurrent_seqs=2,
+                served_name="qwen3-0.6b", gpu_memory_utilization=0.5,
+                custom_command=("--max-model-len", "4096"),
+                engine_options=EngineOptions(async_scheduling=True),
+            ),
+            0,
         )
 
 

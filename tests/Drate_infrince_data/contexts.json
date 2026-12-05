@@ -1,0 +1,84 @@
+{
+  "_": "The hermetic matrix of python3 -m tests.Drate_infrince: one column per case, one LaunchContext per engine per variant. Data, not code -- tests/Drate_infrince_data/cases.py::build_context turns a variant's keys into a LaunchContext over the defaults below; a case with no `kind` is a render (argv, env names, refusal) compared against EXPECTED.json, any other `kind` is a check cases.py runs on the engine's spec.",
+  "defaults": {
+    "context_length": 8192,
+    "max_concurrent_seqs": 4,
+    "served_name": "llama",
+    "port": 8100,
+    "gpu_memory_utilization": 0.9,
+    "image": "ghcr.io/example/engine:1.0",
+    "engine_version": "0.11.0",
+    "nodes": 1,
+    "rank": 0
+  },
+  "cases": [
+    {"id": "F1", "title": "baseline argv"},
+    {"id": "F2", "title": "served-name spelling", "kwargs": {"served_name": "my-model"}},
+    {"id": "F3", "title": "expert_parallel=2", "kwargs": {"plan": {"expert_parallel": 2}}},
+    {"id": "F4", "title": "two nodes: tp=2 and dp=2, rank 0 and rank 1", "variants": {
+      "tp2-r0": {"nodes": 2, "plan": {"tensor_parallel": 2}},
+      "tp2-r1": {"nodes": 2, "plan": {"tensor_parallel": 2}, "rank": 1},
+      "dp2-r0": {"nodes": 2, "plan": {"data_parallel": 2}},
+      "dp2-r1": {"nodes": 2, "plan": {"data_parallel": 2}, "rank": 1}
+    }},
+    {"id": "F5", "title": "context 4096 x seqs 2 (llamacpp: shared pool 8192)", "kwargs": {"context_length": 4096, "max_concurrent_seqs": 2}},
+    {"id": "F6", "title": "kv_cache_memory_bytes", "kwargs": {"kv_cache_memory_bytes": 8589934592}},
+    {"id": "F7", "title": "kv_dtype=fp8", "kwargs": {"kv_dtype": "fp8"}},
+    {"id": "F8", "title": "quantization=awq_int4", "kwargs": {"quantization": "awq_int4"}},
+    {"id": "F9", "title": "speculative eagle3 k=3 with a head", "kwargs": {"speculative": {
+      "method": "eagle3", "num_speculative_tokens": 3,
+      "model": "yuhuili/EAGLE3-LLaMA3.3-Instruct-70B", "draft_bytes": 1932735283, "draft_params": 966367641
+    }}},
+    {"id": "F10", "title": "speculative_tokens=4 (MTP)", "kwargs": {"speculative_tokens": 4}},
+    {"id": "F11", "title": "enforce_eager", "kwargs": {"enforce_eager": true}},
+    {"id": "F12", "title": "cudagraph_capture_sizes, and both levers together", "variants": {
+      "sizes": {"cudagraph_capture_sizes": [1, 2, 4]},
+      "both": {"cudagraph_capture_sizes": [1, 2, 4], "enforce_eager": true}
+    }},
+    {"id": "F13", "title": "each EngineOptions field alone", "variants": {
+      "reasoning_parser": {"engine_options": {"reasoning_parser": "deepseek_r1"}},
+      "tool_call_parser": {"engine_options": {"tool_call_parser": "hermes"}},
+      "prefix_caching": {"engine_options": {"prefix_caching": false}},
+      "max_num_batched_tokens": {"engine_options": {"max_num_batched_tokens": 4096}},
+      "async_scheduling": {"engine_options": {"async_scheduling": true}},
+      "limit_mm_per_prompt": {"engine_options": {"limit_mm_per_prompt": [["image", 2]]}},
+      "mm_processor_cache_gb": {"engine_options": {"mm_processor_cache_gb": 2.5}},
+      "language_model_only": {"engine_options": {"language_model_only": true}},
+      "rope_factor": {"engine_options": {"rope_factor": 4.0}, "original_window": 32768},
+      "generation_overrides": {"engine_options": {"generation_overrides": [["temperature", 0.6], ["top_k", 20]]}},
+      "env": {"engine_options": {"env": [["NCCL_MIN_NCHANNELS", "2"]]}}
+    }},
+    {"id": "F14", "title": "nccl_env: one rank, two ranks, an unknown name", "variants": {
+      "one-rank": {"nccl_env": {"NCCL_MIN_NCHANNELS": "2"}},
+      "two-ranks": {"nccl_env": {"NCCL_PROTO": "LL", "NCCL_MIN_NCHANNELS": "2"}, "nodes": 2, "plan": {"tensor_parallel": 2}},
+      "unknown-name": {"nccl_env": {"NCCL_BOGUS": "1"}, "nodes": 2, "plan": {"tensor_parallel": 2}}
+    }},
+    {"id": "F15", "title": "extra_args appended last before the pins", "kwargs": {"extra_args": ["--foo", "1"], "trust_remote_code": true}},
+    {"id": "F16", "title": "extra_args the grammar refuses", "variants": {
+      "trust-remote-code": {"extra_args": ["--trust-remote-code"]},
+      "parser-plugin": {"extra_args": ["--tool-parser-plugin", "x"]}
+    }},
+    {"id": "F17", "title": "custom_command replaces the generated flags; routing last", "kwargs": {"custom_command": ["--max-model-len", "4096", "--seed", "0"]}},
+    {"id": "F18", "title": "custom_command plus an engine option", "kwargs": {"custom_command": ["--max-model-len", "4096"], "engine_options": {"prefix_caching": false}}},
+    {"id": "F19", "title": "trust_remote_code=True", "kwargs": {"trust_remote_code": true}},
+    {"id": "F20", "title": "revision: a 40-hex sha pins, a short one does not", "variants": {
+      "sha": {"revision": "0123456789abcdef0123456789abcdef01234567"},
+      "short": {"revision": "0123456"}
+    }},
+    {"id": "F21", "title": "runtime_api_key: env name per engine, argv only on sglang", "kwargs": {"runtime_api_key": "derate-rt_s3cretkey"}},
+    {"id": "F22", "title": "markers against a captured engine log", "kind": "markers"},
+    {"id": "F23", "title": "health_path and metrics_path", "kind": "paths"},
+    {"id": "F24", "title": "version_probe compiles", "kind": "version_probe"},
+    {"id": "F25", "title": "IMAGE_PROBE / FLAG_PROBE compile", "kind": "probe_scripts"},
+    {"id": "F26", "title": "RENDERED_FLAGS covers every flag F1-F21 rendered", "kind": "rendered_flags"},
+    {"id": "F27", "title": "placement on eight platforms", "kind": "placement", "variants": {
+      "gb10": {"platform": "gb10"}, "h100": {"platform": "h100"}, "rtx4090": {"platform": "rtx4090"},
+      "orin": {"platform": "orin"}, "pi": {"platform": "pi"}, "x86cpu": {"platform": "x86cpu"},
+      "apple": {"platform": "apple"}, "unknown": {"platform": "unknown"}
+    }},
+    {"id": "F28", "title": "sharding_refusal for tp=2", "kind": "sharding"},
+    {"id": "F29", "title": "model argument form", "kind": "model_arg"},
+    {"id": "F30", "title": "container.create_args for the engine's ContainerDefaults", "kind": "container"},
+    {"id": "F31", "title": "catalog.select x platforms, image_for precedence", "kind": "catalog"}
+  ]
+}

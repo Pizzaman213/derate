@@ -1,0 +1,12 @@
+{
+  "engine": "tts",
+  "_": "Read by Drate_infrince/catalog.py. First matching row wins.",
+  "rows": [
+    {
+      "id": "derate-tts-latest",
+      "image": "ghcr.io/pizzaman213/derate/tts:latest",
+      "platform": {"os": "linux", "arch": "arm64", "accel": "cuda", "cc_min": 12.1, "cc_max": 12.1},
+      "note": "not published; built from docker/tts.Dockerfile on each Spark over its local vllm base and tagged with this name locally -- CLAUDE.md 'This box'"
+    }
+  ]
+}

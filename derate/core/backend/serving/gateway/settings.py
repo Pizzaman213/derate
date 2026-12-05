@@ -121,7 +121,7 @@ class GatewaySettings:
     auto_adopt_runtimes: bool = field(
         default_factory=lambda: _env_flag("DERATE_AUTO_ADOPT_RUNTIMES", True)
     )
-    # Reconstructs a deployment record for a sparkrun-launched container that
+    # Reconstructs a deployment record for a derate-launched container that
     # is running but has no matching entry in the deployment store -- e.g. a
     # lost store file, or a launch that raced a coordinator restart
     # (derate/core/backend/models/deploy/manager.py, DeploymentManager._scan_for_orphans).

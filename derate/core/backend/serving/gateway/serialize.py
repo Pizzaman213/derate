@@ -390,9 +390,9 @@ def _launchable(res: Any, shape: Any) -> dict:
     One was a fact about the serve commands -- they took a repository path and
     not a file -- and the other was a fact about this build: "there is no
     llama.cpp runtime here". The second stopped being true, and with it the
-    first: `llamacpp` takes exactly this format, and
-    `flags.llamacpp_model_spec` turns an ``hf://owner/repo/file.gguf``
-    reference into the repository spelling its launcher parses.
+    first: `llamacpp` takes exactly this format -- the node's weights job
+    fetches the one file an ``hf://owner/repo/file.gguf`` reference names
+    and llama-server is handed its path.
 
     What survives is the case neither runtime family can serve: a ``.gguf``
     path on THIS machine. The launch happens on the node the plan placed it

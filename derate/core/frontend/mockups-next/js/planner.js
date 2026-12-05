@@ -4,11 +4,9 @@
    generated onclick= in this file resolves against global scope and
    module scope would break all twelve of them. */
 // ---------- launch command ----------
-// Mirrors _VLLM_COMMAND / _SGLANG_COMMAND in derate/core/backend/models/deploy/flags.py.
-// derate synthesizes a recipe per deployment whose command template
-// references every knob, because a sparkrun flag the template does not mention
-// is a SILENT no-op -- accepted, exit 0, and the setting never applied. Extra
-// flags therefore have to be templated in too, not just passed along.
+// Mirrors the per-engine renderers in derate/core/backend/models/Drate_infrince/engines/.
+// Every knob the planner decides is a flag the renderer emits or a refusal,
+// never a setting silently dropped on the way to the engine.
 const RUNTIMES={
   vllm:{seqKey:'--max-num-seqs',ep:'--enable-expert-parallel',
     img:'ghcr.io/spark-arena/dgx-vllm-eugr-nightly:latest'},

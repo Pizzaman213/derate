@@ -235,7 +235,7 @@ def test_a_definitions_variables_never_reach_the_docker_cli(world, monkeypatch):
     environment of the CLI that holds the key and talks to the daemon."""
     import subprocess
 
-    from backend.serving.apps.docker import SubprocessDocker
+    from backend.cluster.registry.dockercli import SubprocessDocker
 
     seen = {}
 

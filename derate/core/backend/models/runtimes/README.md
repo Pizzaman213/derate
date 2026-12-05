@@ -66,16 +66,16 @@ have.
 
 `FATAL_MARKER = "fatal: the speech server failed to start."` is printed
 immediately before this process gives up, and it is the one line in this file
-another module matches on. A solo sparkrun launch execs this command inside a
-container that sleeps forever, so when the parse-load-build ahead of
-`uvicorn.run` raises — a checkpoint whose remote code answers something else, a
-config with no `codec_sample_rate`, an argv the parser refuses — the process
-exits, the container stays up, `check-job` goes on reporting the workload as
-running, and the launch is watched for the full readiness timeout with nothing
-on screen naming the cause. `deploy/progress.py::_RUNTIME_FATAL` carries a
-verbatim copy of the string — a copy and not an import, because `progress.py`
-runs on a node that must never import this package — and the assertion holding
-the two together is `assert tts.FATAL_MARKER in progress._RUNTIME_FATAL` in
+another module matches on. The engine is PID 1 of its container, so when the
+parse-load-build ahead of `uvicorn.run` raises — a checkpoint whose remote
+code answers something else, a config with no `codec_sample_rate`, an argv the
+parser refuses — the container dies with it and the launch fails on the next
+liveness read; the marker is what puts the *reason* on screen rather than
+"backend exited during startup". `Drate_infrince/engines/tts/__init__.py::
+MARKERS.fatal` carries a verbatim copy of the string — a copy and not an
+import, because the engine table runs on a node that must never import this
+package — and the assertion holding the two together is
+`assert tts.FATAL_MARKER in TTS_MARKERS.fatal` in
 `tests/unit/test_deploy.py`. Follow `tts.py`'s own docstring instead and you will
 look for it in `tests/unit/test_tts_runtime.py`, which does not import `progress`
 and does not check this.
@@ -170,7 +170,7 @@ health check and then fail the first synthesis with an out-of-memory error
 nothing on screen could connect to the launch. It reads `codec_sample_rate`
 off the model config and raises when there is none — "a model without a codec
 is not one" — and clamps `self.window` down to the checkpoint's own
-`max_seq_len`, warning when the recipe asked for more, because the launcher
+`max_seq_len`, warning when the launch asked for more, because the launcher
 chose the first and the second is what will actually refuse a long request.
 `torch.cuda.set_per_process_memory_fraction(gpu_memory_utilization)` is a real
 cap here and not a decoration: this process has no paged KV pool to size, so
@@ -232,16 +232,16 @@ refusal in this project is: it already names what to change.
 
 ### The command line mirrors `vllm serve`, and consumes every flag
 
-`deploy/recipes.py::_serve_command` fills `spec.command_template` from the same
-knob table for every runtime, and a knob whose recipe key is absent from the
-template is dropped in silence. So
+`Drate_infrince/engines/render.py` composes every engine's argv from the same
+`EngineSpec` fields, and a knob whose `*_arg` is `None` on the spec is refused
+by `flags.py` rather than rendered. So
 `build_parser` names all of them, and `config_from_args` refuses
 `--tensor-parallel-size` or `--pipeline-parallel-size` at anything but 1 with a
 `SystemExit` naming the fix — consumed in order to refuse, never accepted and
 ignored. This is one process holding one checkpoint; a `--tp 2` accepted here
 would serve half a model's worth of nothing on a machine the planner had
-already committed, and the refusal lands at startup where sparkrun's liveness
-check turns it into a FAILED deployment with the sentence in the log, rather
+already committed, and the refusal lands at startup where the launcher's
+liveness read turns it into a FAILED deployment with the sentence in the log, rather
 than at the first request. `--voice-dir` defaults to `DERATE_TTS_VOICE_DIR` and
 `--no-default-voices` to `DERATE_TTS_DEFAULT_VOICES=0`.
 
@@ -270,22 +270,19 @@ an empty `__init__` is how the ban is enforced rather than asserted.
 Nothing imports this package. Every seam is a string, a filename or an HTTP
 route, and each one has a test holding the two ends together.
 
-- **`deploy/flags.py`** owns the `tts` `RuntimeSpec`: `command_template`
-  `_TTS_COMMAND` (`python3 -m control_plane.runtimes.tts ...`, the image's module name -- see `docker/tts.Dockerfile`),
-  `custom_command_prefix` `_TTS_CUSTOM_PREFIX`, `max_seqs_key="max_num_seqs"`,
-  `health_path="/health"`, `expert_parallel_arg=None` (no experts, and
-  appending a flag the parser does not take fails the launch at argv),
-  `shards=False`, and the image `ghcr.io/pizzaman213/derate/tts:latest`
-  overridable with `DERATE_TTS_IMAGE`.
-- **`sparkrun_runtime="vllm"` is on purpose.** sparkrun's runtime field picks
-  the orchestration plugin, and every plugin runs an explicit `command:`
-  verbatim. There is no plugin for a runtime sparkrun has never heard of, so
-  this borrows the one whose solo path is exactly "run this container with this
-  command". What comes with it — `HF_HUB_OFFLINE=1` and the vLLM tuning mounts —
-  is correct or inert here.
-- **The voice library travels as an env var**, because `env:` is the only
-  channel that reaches a launched container: the recipe format has no
-  `volumes:` key and the HuggingFace cache is the one writable mount. The spec's
+- **`Drate_infrince/engines/tts/__init__.py`** owns the `tts` `EngineSpec`:
+  `binary=("python3", "-m", "control_plane.runtimes.tts")` (the image's module
+  name -- see `docker/tts.Dockerfile`; it does not follow the source when the
+  source moves), `health_path="/health"`, `expert_parallel_arg=None` (no
+  experts, and appending a flag the parser does not take fails the launch at
+  argv), `shards=False`, and the image `ghcr.io/pizzaman213/derate/tts:latest`
+  overridable with `DERATE_TTS_IMAGE`. Its argv is rendered by
+  `engines/tts/command.py` like every other engine's and the container runs
+  it as PID 1 with `HF_HUB_OFFLINE=1` and the cache mount, which is correct
+  or inert here.
+- **The voice library travels as an env var**, because the env file is the
+  only channel that reaches a launched container: there is no per-engine
+  volume, and the HuggingFace cache is the one writable mount. The spec's
   `cache_env` sends `DERATE_TTS_VOICE_DIR` to
   `/cache/huggingface/derate-runtime-cache/voices` — beside `hub/` and never
   inside it, because `registry/modelcache.py` — it is not in `deploy/`, where
@@ -294,8 +291,8 @@ route, and each one has a test holding the two ends together.
 - **`deploy/health.py`** probes `HEALTH_PATHS = ("/health", "/v1/models")`, in
   that order. `build_app` serves both; a runtime answering neither never leaves
   LAUNCHING.
-- **`deploy/progress.py`** holds the verbatim copy of `FATAL_MARKER` in
-  `_RUNTIME_FATAL`.
+- **`Drate_infrince/engines/tts/__init__.py::MARKERS.fatal`** holds the
+  verbatim copy of `FATAL_MARKER`; `deploy/progress.py` reads it off the spec.
 - **`resolver/support.py`** holds `TTS_ARCHITECTURES`, the claim about what this
   file can drive.
 - **`gateway/openai_api.py`** proxies `POST /v1/audio/speech` and adds
@@ -390,7 +387,7 @@ pitch as well as the rate. The refusal says to change it in the player, which
 does it properly.
 
 **Sharding.** `--tensor-parallel-size` and `--pipeline-parallel-size` exist only
-to refuse anything but 1, and `deploy/flags.py::sharding_refusal` refuses the
+to refuse anything but 1, and `Drate_infrince/flags.py::sharding_refusal` refuses the
 same degrees on `shards=False` before the launch starts, so the launch path and
 the runtime cannot disagree about which are legal. Asked before a launch rather
 than discovered by one: a single-process runtime handed TP=2 passes the fit gate

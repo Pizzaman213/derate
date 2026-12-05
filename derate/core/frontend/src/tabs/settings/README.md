@@ -37,6 +37,33 @@ email it is signed in as.
 | `ClusterCard.tsx` | 42 | five read-only cluster facts, and two rows deliberately absent |
 | `AppearanceCard.tsx` | 29 | the theme select, moved out of the header |
 | `UpdateCard.tsx` / `update.ts` | 98 / 20 | the Update tab: the branch this node follows (read off its image name), whether a newer build exists, and a pull-and-swap button |
+| `EnginesSection.tsx` / `engines.ts` / `engines.check.mjs` | — | the Engines tab: one card per inference engine with its pinned release, the previous one, and the catalog rows that can be pinned (`api/enginesTypes.ts` is the wire shape) |
+
+## `EnginesSection.tsx`
+
+One `.card2` per engine from `GET /api/engines`. A pin is a job, not a write:
+`POST /api/engines/{engine}/pin {id}` answers 202 and the coordinator pulls
+the image on every node, probes its version, checks every flag the engine's
+renderer can emit against the image's own parser, and only then writes
+`data_dir()/engines.json` (current and previous). The card follows the job on
+the next polls -- `useEngines(busy)` runs at 5 s while any job runs and 30 s
+otherwise -- so the Pin buttons read `Pinning…` and are disabled from the
+server's `job.state`, with a local `sending` guard covering the gap before
+the first poll. `Roll back to <previous>` is `POST .../rollback`, the same job
+over the previous row (pulls are no-ops), and is hidden while a job runs.
+
+`engines.ts` is the pure half: `engineState` folds a payload into one of four
+states (`unpinned` / `pinned` / `pinning` / `failed`), the headline sentence,
+`canRollback` and the row views; `platformText` spells a release row's
+platform (`arm64/cuda sm12.1`, `amd64/cuda sm7–12`, `any/cpu`); `nodeProgress`
+is the per-node line while pulling; `driftedDeployments` is the list of
+deployments launched on a version other than the pin. `engines.check.mjs`
+pins all of it from fixture payloads built to the contract.
+
+Shown but never decided here: `problems` (a malformed operator
+`releases.json`, a node no row covers) and each machine's platform key or
+the derive refusal, both through `Verbatim`. The row list is buttons, not a
+picker: `present on N/M nodes` says where a pull would still cost something.
 
 ## `ProvidersCard.tsx`
 

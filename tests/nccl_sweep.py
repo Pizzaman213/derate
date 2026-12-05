@@ -32,7 +32,7 @@ that is the size the TP/PP decision actually turns on. Everything above ~1 MB
 is the prefill and weight-loading regime and is bandwidth-bound, which is the
 regime derate is NOT short of.
 
-**What the sweep is for, and what it must not become.** `deploy/flags.py`
+**What the sweep is for, and what it must not become.** `Drate_infrince/flags.py`
 ships `NCCL_TUNABLES` -- every variable this image's `libnccl.so.2` honours,
 read off its own string table -- and `DERATE_NCCL_ENV` renders chosen ones into
 a launch's `env:` block. It ships NO defaults, deliberately. NCCL already
@@ -159,9 +159,9 @@ class Run:
 
 
 def _docker(image: str, env: dict, args: list[str], *, host_net: bool) -> list[str]:
-    # `--device /dev/infiniband` is what a REAL derate launch gets: sparkrun
-    # runs rootless for derate and its rootless branch maps exactly this
-    # (verified on a live deployment -- `sparkrun_<id>_solo` reads
+    # `--device /dev/infiniband` is what a REAL derate launch gets:
+    # `Drate_infrince/container.py` maps it whenever the node has one
+    # (verified on a live deployment -- `docker inspect` of a rank reads
     # `Devices=[{/dev/infiniband /dev/infiniband rwm}] User=1000:1000`).
     #
     # Without it NCCL reports `NET/IB : No device found` and drops to its TCP
@@ -493,7 +493,7 @@ def main(argv=None) -> int:
         print("loop would rank noise.")
     elif a.sweep:
         print("\nOne knob at a time, against the default:")
-        from backend.models.deploy.flags import NCCL_TUNABLES
+        from backend.models.Drate_infrince.flags import NCCL_TUNABLES
 
         for name, values in SWEEP:
             if name not in NCCL_TUNABLES:

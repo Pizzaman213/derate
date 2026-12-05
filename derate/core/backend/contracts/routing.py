@@ -35,8 +35,8 @@ class RouteTarget:
     admitting: bool  # false when memory critical, draining, or rate limited
     strength: float  # normalized capability score
     cost_per_mtok: float | None
-    # The per-deployment bearer the LOCAL engine requires (deploy/recipes.py
-    # puts it in the runtime's env). None for remote targets and for a
+    # The per-deployment bearer the LOCAL engine requires (the renderer puts
+    # it in the container's env file). None for remote targets and for a
     # deployment launched before keys existed -- no header is sent then.
     # Secret: never serialized, never logged (repr=False; redaction.py names it).
     runtime_api_key: str | None = field(default=None, repr=False)

@@ -46,7 +46,7 @@ from .net import require_host_networking
 from .nodeident import load_or_create_node_id
 from .probe import probe_local
 from .registry import Registry
-from . import shell_config
+from . import modelcache, shell_config
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +64,11 @@ class NodeRuntime:
     registry: Registry | None = None
     telemetry: "object | None" = None
     probe_server: "object | None" = None
+    # The launcher's node-side services, built by the first agent_app() call
+    # and stopped with the runtime. None until then.
+    host_workloads: "object | None" = None
+    image_jobs: "object | None" = None
+    weight_jobs: "object | None" = None
     _stopped: bool = field(default=False, repr=False)
     _rejoin_task: "asyncio.Task | None" = field(default=None, repr=False)
     _announce_task: "asyncio.Task | None" = field(default=None, repr=False)
@@ -83,7 +88,41 @@ class NodeRuntime:
         return f"http://{self.node_agent.profile.address}:{self.config.agent_port}"
 
     def agent_app(self):
-        return create_agent_app(self.node_agent)
+        # Deferred: workloads_api imports the launcher's host module, which
+        # imports this package back; at module scope that is a cycle.
+        from . import workloads_api
+
+        app = create_agent_app(self.node_agent)
+        app.include_router(workloads_api.router(self.node_agent, *self._workload_services()))
+        return app
+
+    def _workload_services(self):
+        """``(host, images, weights)``, built once. The workload table starts
+        following ``docker events`` here, because the app that answers for it
+        is about to be served; ``stop`` ends the subscription."""
+        if self.host_workloads is None:
+            # Deferred, like every launcher import on the worker path.
+            from backend.cluster.registry.dockercli import SubprocessDocker
+            from backend.models.Drate_infrince.host import HostWorkloads
+            from backend.models.Drate_infrince.imagejobs import ImageJobs
+            from backend.models.Drate_infrince.weightjobs import WeightJobs
+
+            hub = modelcache.cache_dir()
+            root = hub.parent if hub is not None and hub.parent.is_dir() else None
+            host = HostWorkloads(
+                SubprocessDocker(),
+                log_dir=self.config.data_dir / "workloads",
+                hf_cache_root=root,
+                journal=lambda kind, detail: self.node_agent.note_action(
+                    kind, "-", "/agent/workloads", **detail
+                ),
+                node_address=self.node_agent.profile.address,
+            )
+            self.host_workloads = host
+            self.image_jobs = ImageJobs(SubprocessDocker())
+            self.weight_jobs = WeightJobs(hub)
+            host.run_events()
+        return self.host_workloads, self.image_jobs, self.weight_jobs
 
     def _agent_credential(self, payload: dict | None = None) -> str | None:
         """What this node's agent accepts on its gated routes.
@@ -299,6 +338,10 @@ class NodeRuntime:
             except (asyncio.CancelledError, Exception):
                 pass
         await self.node_agent.stop()  # also withdraws the advertisement
+        if self.host_workloads is not None:
+            await asyncio.to_thread(self.host_workloads.stop_events)
+        if self.weight_jobs is not None:
+            await asyncio.to_thread(self.weight_jobs.shutdown)
         if self.registry is not None:
             await self.registry.stop()
         if self.telemetry is not None:

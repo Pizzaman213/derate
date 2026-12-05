@@ -1,0 +1,5 @@
+(APIServer pid=93) Traceback (most recent call last):
+(APIServer pid=93)   File "/usr/local/bin/vllm", line 10, in <module>
+(APIServer pid=93)     sys.exit(main())
+(APIServer pid=93) pydantic_core._pydantic_core.ValidationError: 1 validation error for ModelConfig
+(APIServer pid=93)   Value error, User-specified max_model_len (780800) is greater than the derived max_model_len (max_position_embeddings=40960.0 or model_max_length=None in model's config.json).

@@ -1,0 +1,12 @@
+nodes:      spark-26af
+
+--- why it failed ---
+the backend died during startup: 2026-12-04 15:31:46,928 ERROR derate.tts fatal: the speech server failed to start.
+--- backend log tail ---
+rank 0 exited with code 1
+2026-12-04 15:31:42,257 INFO derate.tts default voices: /cache/huggingface/derate-runtime-cache/voices already has 3 voice(s); leaving the library alone
+2026-12-04 15:31:46,928 ERROR derate.tts fatal: the speech server failed to start.
+Traceback (most recent call last):
+  File "/opt/derate/control_plane/runtimes/tts.py", line 1220, in main
+    engine.load()
+--

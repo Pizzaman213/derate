@@ -195,7 +195,7 @@ which of them mean "it is over" is deliberately not answered here — see
 `derived.py`.
 
 `runtime` is a plain `str`, and its annotation named two runtimes long after the
-third shipped. `deploy/flags.py::SUPPORTED_RUNTIMES` is the list that decides
+third shipped. `Drate_infrince/flags.py::SUPPORTED_RUNTIMES` is the list that decides
 (`vllm`, `sglang`, `tts`), and `tests/unit/test_single_source.py` holds
 `resolver/support.py`'s table to the same names.
 
@@ -204,7 +204,7 @@ existed still decodes: `modality`, `extra_args`, `custom_command`, `revision`
 and `speculative_tokens`.
 `extra_args` appends caller-supplied CLI tokens to the generated serve command;
 `custom_command` replaces the plan-derived flags instead of appending, and the
-two are mutually exclusive — `deploy/recipes.py::synthesize` refuses both at
+two are mutually exclusive — `Drate_infrince/command.py::check_context` refuses both at
 once, and both go through `check_extra_args_safe` first. `speculative_tokens`
 (0..8, `MAX_SPECULATIVE_TOKENS`, checked by `check_speculative_tokens`) turns on
 MTP speculative decoding on the vllm runtime; 0 is off.
@@ -312,9 +312,9 @@ being a table.
 The eight rows as they stand: `deployment_terminal_states` and
 `deployment_serving_states` (canonical in `deploy/fsm.py`, copied into
 `gateway/states.py`, because the gateway cannot import the deploy package —
-its `__init__` pulls the manager, the sparkrun adapter and the event bus into a
-request module); `runtime_names` (`deploy/flags.py`, because a runtime without a
-`RuntimeSpec` cannot be launched whatever else claims to know it);
+its `__init__` pulls the manager, the launcher and the event bus into a
+request module); `runtime_names` (`Drate_infrince/engines/`, because a runtime without an
+`EngineSpec` cannot be launched whatever else claims to know it);
 `binary_byte_formatter` (`humanize.py`, copied as `fit/calculator.py::_gib`, and
 kept out of `planner/comm.py` on purpose — that one formats transfer volumes
 beside decimal GB/s and is right to stay decimal); `redacted_placeholder`

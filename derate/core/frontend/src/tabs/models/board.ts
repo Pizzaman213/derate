@@ -226,7 +226,7 @@ function edgeKey(a: string, b: string): string {
 
 /** Why this machine cannot carry a rank of this runtime, or null.
  *
- *  The client's half of `deploy/flags.py::placement_refusal`, and it has to
+ *  The client's half of `Drate_infrince/flags.py::placement_refusal`, and it has to
  *  stay the client's half of exactly that: the tick is withheld here so the
  *  operator is not offered a selection the launch would refuse, which only
  *  works while both sides answer the same question.
@@ -442,7 +442,7 @@ export function toggleGpu(
  *  machine is used.
  *
  *  Once any machine in force has a choice, EVERY machine in force is named:
- *  sparkrun hands one `--gpus` to every host, so a machine left out would be
+ *  one `gpu_ids` set applies to every rank of a plan, so a machine left out would be
  *  narrowed anyway while the screen drew all of its cards ticked. One the
  *  operator did not touch is sent with all of its cards, and if the sets then
  *  differ the coordinator refuses and says so -- shown and sent stay one value.

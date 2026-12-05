@@ -1,9 +1,10 @@
 """The flag catalogue: what the engine says it accepts, and what derate sends.
 
 Hermetic. The catalogue under ``tests/fixtures/engine_flags/`` was produced by
-``flagcatalog.probe()`` against the pinned image and is checked in for the
-reason ``resolver_data/EXPECTED.json`` is: the probe needs a 24 GB container
-and a GPU, and a test that needs those is a test nobody runs.
+running ``engines/vllm/FLAG_PROBE`` inside the pinned image (what the node
+agent's ``POST /agent/images/probe`` does for ``pinjob.verify_image``) and is
+checked in for the reason ``resolver_data/EXPECTED.json`` is: the probe needs
+a 24 GB container and a GPU, and a test that needs those is a test nobody runs.
 
 Regenerate it when the pinned image moves -- the version is recorded in the
 fixture, so a stale one is visible rather than silent.
@@ -16,9 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from backend.models.deploy.flags import VLLM_KV_CACHE_DTYPES
-from backend.models.engines import vllm
-from backend.models.engines.flagcatalog import (
+from backend.models.Drate_infrince.flags import VLLM_KV_CACHE_DTYPES
+from backend.models.Drate_infrince.engines import vllm
+from backend.models.Drate_infrince.engines.flagcatalog import (
     Catalogue,
     flag_name,
     flag_refusal,
@@ -48,21 +49,15 @@ def test_the_image_declares_far_more_flags_than_derate_emits(vllm_flags):
 def test_every_flag_derate_emits_is_one_the_image_declares(vllm_flags):
     """The `--arch` sweep's argument, applied to flags.
 
-    A flag in our template that the image does not have is a launch that
-    clears every gate and dies at argv parsing.
+    A flag in our renderer that the image does not have is a launch that
+    clears every gate and dies at argv parsing. `RENDERED_FLAGS` is every
+    flag `engines/vllm/command.py::argv` can emit, and it is what the
+    pin-time check holds a candidate image to.
     """
-    import re
+    from backend.models.Drate_infrince.engines.vllm.command import RENDERED_FLAGS
 
-    emitted = set(re.findall(r"(?<![\w-])--[a-z0-9][a-z0-9-]*", vllm.SPEC.command_template))
-    for attr in ("expert_parallel_arg", "kv_cache_bytes_arg", "speculative_config_arg",
-                 "enforce_eager_arg", "cudagraph_capture_sizes_arg",
-                 "kv_cache_dtype_arg", "quantization_arg"):
-        value = getattr(vllm.SPEC, attr)
-        if value:
-            emitted |= set(re.findall(r"(?<![\w-])--[a-z0-9][a-z0-9-]*", value))
-    emitted.add(vllm.SPEC.served_name_arg)
-
-    assert emitted, "found no flags in the template; the regex stopped matching"
+    emitted = {flag for flag in RENDERED_FLAGS if flag.startswith("--")}
+    assert emitted, "RENDERED_FLAGS is empty; the renderer declares nothing"
     assert emitted <= vllm_flags.names, sorted(emitted - vllm_flags.names)
 
 
@@ -126,7 +121,7 @@ class TestRefusals:
     def test_an_unreadable_catalogue_refuses_nothing(self):
         """Absence is "could not be asked", never "has no flags".
 
-        The mistake `SparkrunAdapter.is_running` was rewritten to stop making:
+        The mistake `Launcher.is_running` (three-valued) exists to avoid:
         a missing image must not read as a bad request.
         """
         assert flag_refusal(None, ["--anything-at-all"], runtime="vllm") is None

@@ -401,6 +401,36 @@
       "methods": [
         "GET"
       ],
+      "path": "/api/engines"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/engines/{engine}/job"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/engines/{engine}/pin"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/engines/{engine}/rollback"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/engines/{engine}/verify"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
       "path": "/api/enroll"
     },
     {
@@ -1123,6 +1153,36 @@
       "methods": [
         "GET"
       ],
+      "path": "/agent/images"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/agent/images/probe"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/agent/images/prune-cache"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/agent/images/pull"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/agent/images/pull/{job_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
       "path": "/agent/journal"
     },
     {
@@ -1142,6 +1202,12 @@
         "DELETE"
       ],
       "path": "/agent/models/cache/{folder}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/agent/ports/free"
     },
     {
       "methods": [
@@ -1178,6 +1244,84 @@
         "GET"
       ],
       "path": "/agent/telemetry"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/agent/weights"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/agent/weights"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/agent/weights/path"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/agent/weights/{job_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/agent/weights/{job_id}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/agent/weights/{job_id}/pause"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/agent/weights/{job_id}/resume"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/agent/workloads"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/agent/workloads"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/agent/workloads/{workload_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/agent/workloads/{workload_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/agent/workloads/{workload_id}/command"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/agent/workloads/{workload_id}/logs"
     }
   ]
 }

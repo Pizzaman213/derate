@@ -197,6 +197,12 @@ class AuditAction(str, Enum):
     ENROLLMENT_REVOKED = "enrollment_revoked"
     DEPLOYMENT_LAUNCHED = "deployment_launched"
     DEPLOYMENT_STOPPED = "deployment_stopped"
+    #: ``POST /api/engines/{engine}/pin`` or ``/rollback`` was requested;
+    #: ``after`` carries the row id, the pin it replaces and which of the two.
+    ENGINE_PINNED = "engine_pinned"
+    #: ``POST /api/engines/{engine}/verify`` ran an image's probes on a node;
+    #: ``after`` carries the image, the node and the refusal if there was one.
+    ENGINE_VERIFIED = "engine_verified"
     NODE_REMOVED = "node_removed"
     NODE_ADMITTED = "node_admitted"
     NODE_PROCESS_KILLED = "node_process_killed"

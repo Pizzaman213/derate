@@ -1,0 +1,24 @@
+{
+  "engine": "vllm",
+  "_": "Read by Drate_infrince/catalog.py. First matching row wins, so order is preference. An operator adds rows in data_dir()/engines/vllm/releases.json, same schema, merged after these. Upstream tags are kept amd64-only on purpose: the arm64 variant Docker Hub publishes beside each is an sbsa (Grace) build nobody here has run on a GB10 or a Jetson; a row claiming it would be a claim, not evidence. cc ranges are what the image's CUDA build targets, not what derate has measured.",
+  "rows": [
+    {
+      "id": "vllm-audio-latest",
+      "image": "ghcr.io/pizzaman213/derate/vllm-audio:latest",
+      "platform": {"os": "linux", "arch": "arm64", "accel": "cuda", "cc_min": 12.1, "cc_max": 12.1},
+      "note": "GB10 (sm121) build; docker/audio.Dockerfile, one pip layer over the DGX Spark nightly so audio models can decode an upload"
+    },
+    {
+      "id": "upstream-latest",
+      "image": "vllm/vllm-openai:latest",
+      "platform": {"os": "linux", "arch": "amd64", "accel": "cuda", "cc_min": 7.0, "cc_max": 12.0},
+      "note": "upstream vLLM, moving tag; no audio decoder, text is unaffected"
+    },
+    {
+      "id": "upstream-v0.34.0",
+      "image": "vllm/vllm-openai:v0.34.0",
+      "platform": {"os": "linux", "arch": "amd64", "accel": "cuda", "cc_min": 7.0, "cc_max": 12.0},
+      "note": "upstream vLLM v0.34.0, the newest release tag on Docker Hub on 2026-12-04 (pushed 2026-11-16); a tag that does not move, for a pin that should not either"
+    }
+  ]
+}

@@ -18,10 +18,10 @@ import { useBackend } from '../state/backend'
  *  **The cost of the answer decides how it is asked for.** `GET
  *  /api/deployments/{id}/logs` reports its own `source`: `buffer` is the
  *  coordinator repeating lines it is already streaming, which is free and
- *  polled here; `read` is one bounded `sparkrun logs` against a deployment
- *  nothing is following any more — that command tails *and follows*, so it
- *  has to be cut off rather than waited out, and putting it on a timer would
- *  mean a subprocess every two seconds for as long as a sheet is open. It is
+ *  polled here; `read` is one bounded GET of the node agent's log tail against
+ *  a deployment nothing is following any more — cheap on the agent, but a
+ *  cross-node request per call, and putting it on a timer would mean one
+ *  every two seconds for as long as a sheet is open. It is
  *  fetched once and refreshed by hand.
  *
  *  That cost is why `autoOpen` exists rather than the pane simply always
@@ -104,8 +104,8 @@ export function DeploymentLog({
     return (
       <>
         <div className="unit" style={{ marginBottom: 'var(--space-8)' }}>
-          Nothing is following this deployment any more, so reading its log runs one command on
-          the machine. Ask for it and it is read once.
+          Nothing is following this deployment any more, so reading its log asks the node agent
+          holding it. Ask for it and it is read once.
         </div>
         <button type="button" onClick={() => setOpen(true)}>Read it</button>
       </>

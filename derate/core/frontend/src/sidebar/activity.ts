@@ -78,8 +78,8 @@ function downloadRow(d: DownloadActivity): ActivityRow {
  *
  *  This function used to be the constant `null`, on the reasoning that the
  *  weights are downloaded inside a container the control plane cannot see
- *  into. The container turned out to be readable -- `sparkrun logs` reaches
- *  it and the manager reads it while the launch is still in flight -- and
+ *  into. The container turned out to be readable -- the node agent follows its
+ *  log and the manager reads it while the launch is still in flight -- and
  *  during exactly one step of a launch the runtime counts its own checkpoint
  *  shards and prints "5/11". That pair is a measurement somebody else made.
  *
@@ -98,7 +98,7 @@ function launchRow(l: LaunchActivity): ActivityRow {
     kind: 'launch',
     title: l.served_name,
     target: l.node_ids.join(', '),
-    // What sparkrun or the runtime said it was doing, and only the FSM state
+    // What the launcher or the runtime said it was doing, and only the FSM state
     // ("launching") when neither has said anything yet. Verbatim either way:
     // "Pulling image: ghcr.io/..." and "Loading safetensors checkpoint
     // shards: 5/11" are more precise than any sentence written here, which is

@@ -50,7 +50,7 @@ class EngineOptions:
     Every field defaults to "the engine's own default"; the three maps are
     tuples of pairs so the record stays frozen and hashable (the wire form
     uses JSON objects, converted at parse time). Rendered and refused by
-    deploy/flags.py::render_engine_options / engine_options_refusal.
+    Drate_infrince/flags.py::render_engine_options / engine_options_refusal.
     """
 
     reasoning_parser: str | None = None
@@ -88,7 +88,7 @@ class Deployment:
     plan: ParallelismPlan
     fit: FitResult
     # "vllm" | "sglang" | "tts". The third is derate's own, and the annotation
-    # here named two long after it shipped -- deploy/flags.py::SUPPORTED_RUNTIMES
+    # here named two long after it shipped -- Drate_infrince/flags.py::SUPPORTED
     # is the list that decides, and tests/unit/test_single_source.py holds
     # resolver/support.py's table to the same names.
     runtime: str
@@ -102,16 +102,16 @@ class Deployment:
     # every record written before this field existed still decodes.
     modality: Modality = Modality.TEXT
     # Caller-supplied CLI tokens appended to the generated serve command,
-    # each one already passed through deploy/recipes.py::check_extra_args_safe.
+    # each one already passed through Drate_infrince/command.py::check_extra_args_safe.
     # Empty for every deployment launched before this field existed.
     extra_args: tuple[str, ...] = ()
     # Caller-supplied CLI tokens that REPLACE the plan-derived flags in the
     # generated serve command, rather than appending to them -- mutually
-    # exclusive with extra_args (deploy/recipes.py::synthesize refuses both
+    # exclusive with extra_args (Drate_infrince/command.py::check_context refuses both
     # at once). Same M-22 safety check as extra_args. Empty for every
     # deployment launched before this field existed.
     custom_command: tuple[str, ...] = ()
-    # Speculative decoding, as the fit gate charged it and the recipe rendered
+    # Speculative decoding, as the fit gate charged it and the renderer rendered
     # it. Stored rather than re-derived, for the reason `fit` is stored: this
     # is what the launch was judged against, and a later resolve of the same
     # model can offer a different figure once the checkpoint or this build's
@@ -175,8 +175,8 @@ class Deployment:
     serving: bool = True
     # The container image this deployment was launched with, exactly as the
     # operator chose it. `None` means the runtime's own pinned default, which
-    # is resolved at synthesis time by `deploy/recipes.py::container_image`
-    # (`DERATE_<RUNTIME>_IMAGE`, else `RuntimeSpec.default_image`) -- and is
+    # is resolved at launch by `Drate_infrince/images.py::image_for`
+    # (`DERATE_<RUNTIME>_IMAGE`, else `EngineSpec.default_image`) -- and is
     # what every deployment launched before this field existed got.
     #
     # Stored rather than re-derived, for the reason `fit` and `kv_dtype` are

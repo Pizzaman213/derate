@@ -560,7 +560,7 @@ def weight_bytes_per_rank(
     and by nothing else, so an EP plan was charged the entire checkpoint on
     every rank: DeepSeek-V4-Flash measured 276.0 GiB per rank at ``ep=8, dp=8``
     across eight nodes and 276.0 GiB at ``ep=1`` on one -- byte-identical --
-    while ``deploy/recipes.py`` passed ``--enable-expert-parallel`` on exactly
+    while the command renderer passed ``--enable-expert-parallel`` on exactly
     those plans and the engine really did place ``num_experts/ep`` of them per
     rank. The planner emits that candidate for every MoE checkpoint
     (``legality.py``'s cross-node EP, and ``planner.py``'s single-node

@@ -1,8 +1,8 @@
-"""Deployment manager and sparkrun adapter (Agent F).
+"""Deployment manager over the Drate_infrince launcher.
 
     from backend.models.deploy import DeploymentManager, StubDeploymentManager
 
-Both satisfy DeploymentPort plus reconcile(), render_command() and events().
+Both satisfy DeploymentPort plus reconcile(), preview_launch() and events().
 Swap the stub for the manager at integration; nothing downstream changes.
 """
 
@@ -27,15 +27,6 @@ from .events import (
 from .fsm import LEGAL, SERVING, TERMINAL, IllegalTransition
 from .health import probe
 from .manager import DeploymentManager, DuplicateDeployment, LaunchRefused
-from .recipes import RecipeSpec, synthesize
-from .sparkrun import (
-    LaunchError,
-    LaunchResult,
-    SparkrunAdapter,
-    SparkrunNotInstalled,
-    backend_origin,
-    default_served_name,
-)
 from .store import DeploymentStore
 from .stub import StubDeploymentManager
 
@@ -61,15 +52,7 @@ __all__ = [
     "DuplicateDeployment",
     "EventBus",
     "IllegalTransition",
-    "LaunchError",
     "LaunchRefused",
-    "LaunchResult",
-    "RecipeSpec",
-    "SparkrunAdapter",
-    "SparkrunNotInstalled",
     "StubDeploymentManager",
-    "backend_origin",
-    "default_served_name",
     "probe",
-    "synthesize",
 ]

@@ -11,13 +11,15 @@ who did it would have no way to connect the 502s to their own click. So a
 process we can name a deployment for is not killable from here at all: the
 deployment's own Stop is the correct verb, and it drains first.
 
-Attribution is by evidence on the command line -- the deployment's sparkrun
-cluster id, or the port the manager allocated for it -- because that is what we
-actually have. We never recorded the backend's PID; sparkrun launches it on the
-far side of an SSH hop and only ever hands back a cluster id. An unmatched
-process is reported unattributed rather than guessed at, which is the safe
-direction: the worst case is a Kill button on something we launched, guarded by
-a confirm dialog, rather than a missing one on a stray holding the whole pool.
+Attribution is by the label the launcher put on the container
+(``io.derate.workload``), which the node agent reads back and reports on each
+process row as ``workload_id``; the command line and the port the manager
+allocated are the fallback for a process whose container could not be
+labelled (``backend.core.procmatch`` holds the rule). We never recorded the
+backend's PID. An unmatched process is reported unattributed rather than
+guessed at, which is the safe direction: the worst case is a Kill button on
+something we launched, guarded by a confirm dialog, rather than a missing one
+on a stray holding the whole pool.
 """
 
 from __future__ import annotations
@@ -55,7 +57,10 @@ def attribute(
         for dep in here:
             handle = handles.get(dep.deployment_id) or {}
             if matches_deployment(
-                command, handle.get("cluster_id"), handle.get("port")
+                command,
+                handle.get("workload_id"),
+                handle.get("port"),
+                container_workload_id=proc.get("workload_id"),
             ):
                 matched = dep
                 break

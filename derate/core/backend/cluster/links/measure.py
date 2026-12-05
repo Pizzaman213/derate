@@ -34,6 +34,8 @@ from .qsfp import PortStatus, inspect_ports
 from .record import IB_TO_NCCL_RATIO, AnnotatedLink, LinkAnnotation
 from .runner import BackgroundCommand, CommandRunner, SubprocessRunner
 
+from backend.models.Drate_infrince.agentclient import AgentClient, AgentError, NodeRef
+
 log = logging.getLogger(__name__)
 
 NCCL_TEST_DIRS = (
@@ -56,6 +58,18 @@ class Endpoint:
     """Where to dial. The data-plane address when we know one, management otherwise."""
 
     is_local: bool = False
+
+
+def node_refs(agent: AgentClient, *endpoints: Endpoint) -> list[NodeRef]:
+    """The agent refs for *endpoints*, dialled at the endpoint's own address.
+
+    `AgentClient.refs` answers the registry's management address; the
+    endpoint's host is the data-plane one `LinkService._endpoint` chose, and
+    that is the address the collective's rendezvous has to use. Raises
+    `AgentError` for a node the registry cannot address.
+    """
+    refs = agent.refs([e.node_id for e in endpoints])
+    return [replace(ref, host=endpoint.host) for ref, endpoint in zip(refs, endpoints)]
 
 
 class Measurer(Protocol):
@@ -275,10 +289,20 @@ class TorchNcclMeasurer:
     #: the notes can show the curve rather than two endpoints.
     SIZES = (8, 8192, 1 << 20, 64 << 20)
 
-    def __init__(self, runner: CommandRunner | None = None, clock=None, *, image: str | None = None) -> None:
+    def __init__(
+        self,
+        runner: CommandRunner | None = None,
+        clock=None,
+        *,
+        image: str | None = None,
+        agent: AgentClient | None = None,
+    ) -> None:
         self._runner = runner or SubprocessRunner()
         self._clock = clock or time.time
         self._image = image
+        #: How both ranks are started: through each node's agent. Without one
+        #: there is nobody to ask, so the rung reports itself unavailable.
+        self._agent = agent
 
     def available(self) -> bool:
         """Whether the serving image is here to run the collective in.
@@ -287,7 +311,7 @@ class TorchNcclMeasurer:
         complete a collective -- is what `measure` answers, and answering it
         twice would double the cost of every ladder descent.
         """
-        if self._runner.which("docker") is None:
+        if self._agent is None or self._runner.which("docker") is None:
             return False
         try:
             proc = self._runner.run(
@@ -300,26 +324,31 @@ class TorchNcclMeasurer:
     def _resolved_image(self) -> str:
         if self._image:
             return self._image
-        from backend.models.deploy.flags import runtime_spec
+        from backend.models.Drate_infrince.engines import spec_for
 
-        return os.environ.get("DERATE_VLLM_IMAGE") or runtime_spec("vllm").default_image
+        return os.environ.get("DERATE_VLLM_IMAGE") or spec_for("vllm").default_image
 
     def measure(self, a: Endpoint, b: Endpoint) -> AnnotatedLink | None:
         from backend.cluster.links import collective
 
         local, peer = (a, b) if a.is_local else (b, a)
-        if not local.is_local:
+        if not local.is_local or self._agent is None:
             # Neither end is this host, so this coordinator cannot be rank 0
             # and has nothing honest to say about the pair.
             return None
 
         started = time.monotonic()
+        try:
+            local_ref, peer_ref = node_refs(self._agent, local, peer)
+        except AgentError as exc:
+            log.info("nccl-torch measure %s/%s: %s", a.node_id, b.node_id, exc)
+            return None
         result = collective.run_collective(
             image=self._resolved_image(),
             sizes=list(self.SIZES),
-            master_addr=local.host,
-            peer_host=peer.host,
-            iface=collective.local_interface_for(local.host),
+            local=local_ref,
+            peer=peer_ref,
+            client=self._agent,
         )
         if not result.ok:
             log.info("nccl-torch measure %s/%s: %s", a.node_id, b.node_id, result.error)
@@ -612,14 +641,16 @@ class LadderMeasurer:
         return None
 
 
-def default_measurer(runner: CommandRunner | None = None, clock=None) -> LadderMeasurer:
+def default_measurer(
+    runner: CommandRunner | None = None, clock=None, *, agent: AgentClient | None = None
+) -> LadderMeasurer:
     runner = runner or SubprocessRunner()
     return LadderMeasurer(
         [
             NcclMeasurer(runner, clock),
             # Below nccl-tests so a box that has it keeps the reference, above
             # ib_write_bw because an estimate must never beat a measurement.
-            TorchNcclMeasurer(runner, clock),
+            TorchNcclMeasurer(runner, clock, agent=agent),
             IbWriteBwMeasurer(runner, clock),
             TcpMeasurer(runner, clock),
         ]

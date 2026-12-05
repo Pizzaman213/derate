@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { DeploymentWithEngine } from '../../api/enginesTypes'
 import type { DeploymentDTO, HistoryEvent } from '../../api/types'
 import { Lamp } from '../../components/Lamp'
 import { Verbatim } from '../../components/Verbatim'
@@ -72,8 +73,11 @@ function HistoryRow({ d, onAgain }: { d: DeploymentDTO; onAgain: () => void }) {
     }
   }
 
+  // `engine_version` is the pin the launch ran on; Settings -> Engines lists
+  // the deployments whose version differs from the current pin.
+  const engineVersion = (d as DeploymentWithEngine<DeploymentDTO>).engine_version
   const sub = [
-    d.runtime,
+    engineVersion ? `${d.runtime} ${engineVersion}` : d.runtime,
     d.node_ids.join(', '),
     `${d.context_length?.toLocaleString()} context`,
     `${d.max_concurrent_seqs} seqs`,

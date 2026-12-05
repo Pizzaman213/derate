@@ -25,24 +25,24 @@ const py = (name) => {
   const m = progress.match(new RegExp(`^${name} = "(.*)"$`, 'm'))
   return m ? m[1].replaceAll('\\n', '\n') : null
 }
-check(py('SPARKRUN_OUTPUT_MARK') === F.SPARKRUN_OUTPUT_MARK, 'sparkrun mark matches progress.py')
+check(py('LAUNCHER_OUTPUT_MARK') === F.LAUNCHER_OUTPUT_MARK, 'launcher mark matches progress.py')
 check(py('BACKEND_LOG_MARK') === F.BACKEND_LOG_MARK, 'backend log mark matches progress.py')
 
 const why = 'backend did not answer within 1800s: EngineCore failed to start.'
 const tail = '(APIServer pid=93) RuntimeError: Engine core initialization failed.'
 
-// The case the node panel hit: no sparkrun output, a post-mortem tail.
+// The case the node panel hit: no launcher output, a post-mortem tail.
 const postMortem = F.splitLaunchFailure(`${why}${F.BACKEND_LOG_MARK}${tail}`)
 check(postMortem.head === why, 'a post-mortem tail is not part of the head')
 check(postMortem.output === tail, 'the tail is the output, verbatim')
 
 // Both dumps: split at the FIRST, and the second stays inside the output.
-const both = F.splitLaunchFailure(`${why}${F.SPARKRUN_OUTPUT_MARK}sparkrun said${F.BACKEND_LOG_MARK}${tail}`)
+const both = F.splitLaunchFailure(`${why}${F.LAUNCHER_OUTPUT_MARK}the agent said${F.BACKEND_LOG_MARK}${tail}`)
 check(both.head === why, 'two dumps: the head ends at the first marker')
-check(both.output === `sparkrun said${F.BACKEND_LOG_MARK}${tail}`, 'two dumps: the second marker is kept in the output')
+check(both.output === `the agent said${F.BACKEND_LOG_MARK}${tail}`, 'two dumps: the second marker is kept in the output')
 
 // The order the markers are listed in is not the order they are found in.
-const reversed = F.splitLaunchFailure(`${why}${F.BACKEND_LOG_MARK}a${F.SPARKRUN_OUTPUT_MARK}b`)
+const reversed = F.splitLaunchFailure(`${why}${F.BACKEND_LOG_MARK}a${F.LAUNCHER_OUTPUT_MARK}b`)
 check(reversed.head === why, 'whichever marker comes first in the text wins')
 
 // No dump: the whole text is the head. A refusal is never cut.

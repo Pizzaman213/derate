@@ -18,12 +18,13 @@ from dataclasses import replace
 
 from backend.contracts.hardware import LinkMeasurement
 
-from .measure import Endpoint, LadderMeasurer, default_measurer
+from .measure import Endpoint, LadderMeasurer, default_measurer, node_refs
 from .record import AnnotatedLink, LinkAnnotation, annotate, pair_key
 from .store import LinkStore
 
 from backend.core.paths import CONTAINER_DATA_DIR, data_dir
 from backend.cluster.registry.net import valid_host
+from backend.models.Drate_infrince.agentclient import AgentClient, AgentError
 
 log = logging.getLogger(__name__)
 
@@ -56,17 +57,26 @@ class LinkService:
         data_plane_addresses: dict[str, str] | None = None,
         auto_calibrate: bool | None = None,
         collective_fn=None,
+        agent: AgentClient | None = None,
     ) -> None:
         self._store = LinkStore(path or _default_store_path())
         self._registry = registry
-        self._measurer = measurer or default_measurer(clock=clock)
+        #: How both ranks of a collective are started: through each node's
+        #: agent, the way a launch is. Built once here and handed to the
+        #: ladder's nccl-torch rung; None without a registry, in which case
+        #: that rung reports itself unavailable and `calibrate` writes nothing.
+        self._agent = agent if agent is not None else (
+            AgentClient(registry) if registry is not None else None
+        )
+        self._measurer = measurer or default_measurer(clock=clock, agent=self._agent)
         self._clock = clock
         self._local_node_id = local_node_id or os.environ.get("DERATE_NODE_ID")
         self._data_plane = dict(data_plane_addresses or {})
         #: How a calibration actually times a collective. Injectable for the
-        #: same reason `measurer` and `clock` are: the real one starts two
-        #: containers and ssh's to a peer, and a unit test that did that would
-        #: be a test whose answer depends on what else is on the machine.
+        #: same reason `measurer` and `clock` are: the real one starts a
+        #: container on each node through its agent, and a unit test that did
+        #: that would be a test whose answer depends on what else is on the
+        #: machine.
         self._collective_fn = collective_fn
         #: Whether a measurement of a never-calibrated pair also calibrates it.
         #: On by default -- the whole point is that it is automatic -- and off
@@ -237,9 +247,16 @@ class LinkService:
             # rank 0 and has nothing honest to say about the pair.
             log.debug("calibrate %s/%s: neither node is local, skipping", a, b)
             return 0
+        if self._agent is None:
+            log.debug("calibrate %s/%s: no agent client to start the ranks with", a, b)
+            return 0
+        try:
+            local_ref, peer_ref = node_refs(self._agent, local, peer)
+        except AgentError as exc:
+            log.info("calibrate %s/%s: %s", a, b, exc)
+            return 0
 
         img = image or os.environ.get("DERATE_VLLM_IMAGE") or _DEFAULT_IMAGE
-        iface = collective.local_interface_for(local.host)
         sizes = [M.DECODE_COLLECTIVE_BYTES, M.BULK_COLLECTIVE_BYTES]
         key = pair_key(a, b)
         written = 0
@@ -251,8 +268,8 @@ class LinkService:
                 stamp = self._clock()
                 for env in self.CALIBRATION_ENVS:
                     result = run(
-                        image=img, sizes=sizes, master_addr=local.host,
-                        peer_host=peer.host, iface=iface, env=env,
+                        image=img, sizes=sizes, local=local_ref, peer=peer_ref,
+                        env=env, client=self._agent,
                     )
                     if not result.ok:
                         log.info("calibrate %s/%s env=%s: %s", a, b, env or "default", result.error)
@@ -361,9 +378,10 @@ class LinkService:
             # than to refuse to measure over a naming detail.
             log.debug("no address known for %s; dialling the node id directly", node_id)
             host = node_id
-        # The host becomes an ssh target. A node's hostname arrives unvalidated
-        # from its own profile, and the id from a request body: anything that is
-        # not an address or a DNS name (a leading "-" is an ssh option) stops here.
+        # The host becomes the perftest rungs' ssh target and the collective's
+        # rendezvous address. A node's hostname arrives unvalidated from its own
+        # profile, and the id from a request body: anything that is not an
+        # address or a DNS name (a leading "-" is an ssh option) stops here.
         if not valid_host(host):
             raise ValueError(f"no usable address for {node_id!r}")
         return Endpoint(node_id=node_id, host=host, is_local=self._is_local(node_id, host))

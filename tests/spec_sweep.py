@@ -41,10 +41,12 @@ import time
 import concurrent.futures as cf
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from urllib import error, parse, request
 
+from backend.models.Drate_infrince.engines import spec_for
 from backend.models.bench import head_scan, measurements, metrics_scrape
 from backend.models.fit.calculator import speculative_best_k, speculative_overhead
 
@@ -61,7 +63,7 @@ READY_TIMEOUT_S = 900.0
 #: recording because both looked fine to every gate derate has:
 #:
 #:   katuni4ka/tiny-random-deepseek-v3   1.7M params, declares an `auto_map`.
-#:       sparkrun runs the container with HF_HUB_OFFLINE=1, so transformers
+#:       the container runs with HF_HUB_OFFLINE=1, so transformers
 #:       could not fetch the custom modeling module and died with "We couldn't
 #:       connect to huggingface.co".
 #:   tiny-random/glm-4-moe-lite          5.8M params, no remote code, and still
@@ -167,48 +169,45 @@ def launch(
     return _call(base, "/api/deployments", body=body, method="POST")
 
 
-def engine_died(base: str, deployment_id: str) -> str | None:
+def engine_died(base: str, deployment_id: str, engine: str = "vllm") -> str | None:
     """The runtime's own line saying it failed to start, if it said one.
 
-    A solo launch execs the serve command inside a container that sleeps
-    forever, so an engine that dies leaves the record reading `launching` and
-    the port refusing -- CLAUDE.md's "a dead engine does not kill its
-    container". Waiting that out costs this tool the full readiness timeout per
-    drafted-token count, which on a ten-step walk down is hours.
-
-    The markers are imported from `deploy/progress.py` rather than copied. That
-    list is maintained against real vLLM output and a copy here would be one
-    more thing to update on a version bump -- and the failure of a stale copy
-    is silent, which is the whole reason that module keeps them in one place.
+    The engine is PID 1 of its container and its death is a `die` event the
+    coordinator reads; this is a faster read of the same fact, because the
+    record can sit at `launching` for a liveness poll or two after the fatal
+    line, and a sweep pays that per drafted-token count. The markers are the
+    engine spec's own (`Markers.fatal`), never a copy that could go stale.
     """
-    try:
-        from backend.models.deploy.progress import _RUNTIME_FATAL
-    except Exception:
-        return None
+    fatal = spec_for(engine).markers.fatal
     try:
         body = _call(base, f"/api/deployments/{deployment_id}/logs", timeout=30.0)
     except SweepError:
         return None
     for line in reversed([str(l) for l in (body.get("lines") or [])]):
-        if any(marker in line for marker in _RUNTIME_FATAL):
+        if any(marker in line for marker in fatal):
             return line.strip()
     return None
 
 
-def wait_ready(base: str, deployment_id: str, *, timeout: float = READY_TIMEOUT_S) -> dict:
+def wait_ready(
+    base: str, deployment_id: str, *, timeout: float = READY_TIMEOUT_S, engine: str = "vllm",
+    on_poll: Callable[[], None] | None = None,
+) -> dict:
     """Poll until READY, or fail with the runtime's own words.
 
     Three ways out. The record going READY is the good one; the record going
     FAILED carries `last_error`, which for this tool is usually the refusal
     saying a drafted-token count is out of range. The third is
-    :func:`engine_died` -- the record still says `launching` and the engine has
-    already exited, which is the case that would otherwise cost the whole
-    timeout.
+    :func:`engine_died` -- the engine's fatal line, read ahead of the record.
+    *on_poll* runs once per poll (the conformance harness collects the
+    launch's phases off `/api/activity` with it).
     """
     deadline = time.time() + timeout
     polls = 0
     while time.time() < deadline:
         row = _call(base, f"/api/deployments/{deployment_id}")
+        if on_poll is not None:
+            on_poll()
         state = row.get("state")
         if state == "ready":
             return row
@@ -219,7 +218,7 @@ def wait_ready(base: str, deployment_id: str, *, timeout: float = READY_TIMEOUT_
         # is busy starting something. Often enough that a dead engine costs
         # half a minute instead of the full timeout.
         if polls % 10 == 0:
-            fatal = engine_died(base, deployment_id)
+            fatal = engine_died(base, deployment_id, engine)
             if fatal:
                 raise SweepError(fatal)
         time.sleep(3.0)
@@ -340,13 +339,11 @@ def _one(
     that was not answering, and the tool had the reason in hand and threw it
     away.
 
-    *base* is the deployment's own ``backend_url``, NOT the coordinator. Going
-    through the gateway would route by served name, and a served name can have
-    more than one target -- this box has carried two `Qwen3-8B` deployments at
-    once -- so the requests could land on a deployment other than the one being
-    measured, while the counters were read from this one. Talking to the engine
-    directly also takes the proxy out of a decode-rate measurement, which it
-    has no business being in.
+    *base* is the coordinator's ``/v1`` (the opener ``access.sign_in``
+    installs carries the key): every engine holds a runtime key the coordinator
+    alone knows, so its own ``/v1`` answers a direct caller 401. The served name
+    is unique to this run, so the gateway has one target for it; the COUNTERS
+    still come straight off the engine's open ``/metrics``.
 
     Streamed rather than a single JSON response because the two clocks matter
     separately: prefill is not decode, and a rate that counts it is not the
@@ -401,8 +398,12 @@ def _one(
 # -- the sweep --------------------------------------------------------------
 
 
-def _await_backend(backend: str, *, tries: int = 10, delay: float = 3.0) -> str | None:
-    """None once the engine answers `/v1/models`, else the last reason.
+def _await_backend(
+    backend: str, *, engine: str = "vllm", tries: int = 10, delay: float = 3.0,
+) -> str | None:
+    """None once the engine answers its own health path (open, unlike its keyed
+    `/v1`), else the last reason. The path is the engine spec's `health_path`,
+    the way `deploy/health.py` reads it, never a restated `/health`.
 
     A few short retries rather than one probe: a server that has just bound its
     port can refuse a connection for a moment, and failing the whole method for
@@ -411,7 +412,8 @@ def _await_backend(backend: str, *, tries: int = 10, delay: float = 3.0) -> str 
     last = "not attempted"
     for _ in range(max(1, tries)):
         try:
-            with request.urlopen(backend.rstrip("/") + "/models", timeout=10.0) as r:
+            health = backend.rstrip("/").removesuffix("/v1") + spec_for(engine).health_path
+            with request.urlopen(health, timeout=10.0) as r:
                 if r.status == 200:
                     return None
                 last = f"HTTP {r.status}"
@@ -502,12 +504,13 @@ def sweep_method(
     # went READY on a port a just-stopped deployment had been using, and every
     # request against it failed. Ports are reused. Ask the engine itself before
     # attributing three workloads' worth of failures to the model.
-    reachable = _await_backend(backend)
+    reachable = _await_backend(backend, engine=deployment.get("runtime") or "vllm")
     if reachable is not None:
         print(f"    the backend at {backend} never answered: {reachable}")
         stop(base, deployment["deployment_id"])
         return records
     print(f"    launched at k={launched_k} ({served})")
+    gateway = base.rstrip("/") + "/v1"
     try:
         for workload in workloads:
             prompts = load_workload(workload)
@@ -518,10 +521,10 @@ def sweep_method(
             # Both are inside the same before/after read, so the counters cover
             # every round either phase caused.
             drive_concurrent(
-                backend, served, prompts, timeout=timeout, max_tokens=max_tokens
+                gateway, served, prompts, timeout=timeout, max_tokens=max_tokens
             )
             driven = drive_stream(
-                backend, served, prompts[:2], timeout=timeout, max_tokens=max_tokens
+                gateway, served, prompts[:2], timeout=timeout, max_tokens=max_tokens
             )
             after = metrics_scrape.read(backend)
             if before is None or after is None:
@@ -753,6 +756,17 @@ def run_scan(args) -> tuple[int, list]:
     return (0 if scored else 1), picked
 
 
+def _gated(base: str) -> bool:
+    """Whether *base* has an admin (`GET /api/auth/state`, open by name). The
+    environment alone is the wrong test: this box exports the check
+    credentials for :8088, and signing in with them to a throwaway with no
+    admin is a 401 that also counts against the login lockout."""
+    try:
+        return bool(_call(base, "/api/auth/state", timeout=10.0).get("admin_exists"))
+    except SweepError:
+        return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base", default=DEFAULT_BASE, help="coordinator base URL")
@@ -807,6 +821,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--verbose", "-v", action="store_true",
                         help="print tok/s at every k, not only the best")
     args = parser.parse_args(argv)
+    if _gated(args.base):
+        # The coordinator has an admin, so /api wants a session and /v1 a key:
+        # the opener `sign_in` installs adds both to every urlopen below. One
+        # with no admin yet answers bare calls, and gets them.
+        from tests.Drate_infrince_data.access import LiveError, sign_in
+
+        try:
+            sign_in(args.base)
+        except LiveError as exc:
+            print(exc, file=sys.stderr)
+            return 2
 
     model_id = args.model or (SMOKE_MODEL if args.smoke else None)
     if not model_id:
@@ -932,10 +957,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _safe_name(raw: str) -> str:
-    """A served name the recipe grammar will accept.
+    """A served name the command grammar will accept.
 
-    `deploy/recipes.py::_COMMAND_SAFE` admits letters, digits and
-    ``. _ - : / ~``, and this name reaches a shell command, so anything else is
+    `Drate_infrince/command.py::_COMMAND_SAFE` admits letters, digits and
+    ``. _ - : / ~``, and this name reaches a command line, so anything else is
     replaced rather than passed along to be refused later.
     """
     cleaned = re.sub(r"[^A-Za-z0-9._:/~-]+", "-", raw).strip("-")
@@ -959,7 +984,7 @@ def _measure_baseline(args, model_id: str, workloads: list[str]) -> float | None
             started = launch(args.base, model_id, args.context, None, args.node)
         ready = wait_ready(args.base, started["deployment_id"])
         driven = drive_stream(
-            ready.get("backend_url") or args.base, ready["served_name"],
+            args.base.rstrip("/") + "/v1", ready["served_name"],
             load_workload(workloads[0])[:3],
             timeout=args.timeout, max_tokens=args.max_tokens,
         )

@@ -181,6 +181,8 @@
         "ENROLLMENT_REVOKED": "enrollment_revoked",
         "DEPLOYMENT_LAUNCHED": "deployment_launched",
         "DEPLOYMENT_STOPPED": "deployment_stopped",
+        "ENGINE_PINNED": "engine_pinned",
+        "ENGINE_VERIFIED": "engine_verified",
         "NODE_REMOVED": "node_removed",
         "NODE_ADMITTED": "node_admitted",
         "NODE_PROCESS_KILLED": "node_process_killed",
@@ -2863,7 +2865,6 @@
       "copies": [],
       "restated_at": [
         "derate/core/backend/serving/gateway/main.py",
-        "derate/core/backend/models/deploy/sparkrun.py",
         "install.sh",
         "compose.yaml"
       ]
@@ -2886,7 +2887,7 @@
         "failed",
         "stopped"
       ],
-      "why": "a judgement about DeploymentState rather than part of it, and it belongs beside the transition table that enforces it. The gateway cannot import it -- the deploy package __init__ pulls the manager, the sparkrun adapter and the event bus into a request module -- so gateway/states.py holds the gateway's one spelling and this holds the two together",
+      "why": "a judgement about DeploymentState rather than part of it, and it belongs beside the transition table that enforces it. The gateway cannot import it -- the deploy package __init__ pulls the manager, the launcher and the event bus into a request module -- so gateway/states.py holds the gateway's one spelling and this holds the two together",
       "copies": [
         "backend.serving.gateway.states:TERMINAL"
       ],
@@ -3006,14 +3007,14 @@
       "restated_at": []
     },
     "runtime_names": {
-      "canonical": "backend.models.deploy.flags:SUPPORTED_RUNTIMES",
+      "canonical": "backend.models.Drate_infrince.engines:SUPPORTED",
       "value": [
         "vllm",
         "sglang",
         "tts",
         "llamacpp"
       ],
-      "why": "the launcher owns which runtimes exist, because a runtime without a RuntimeSpec cannot be launched whatever else claims to know it",
+      "why": "the engine table owns which runtimes exist, because a runtime without an EngineSpec cannot be launched whatever else claims to know it",
       "copies": [
         "backend.models.resolver.support:RUNTIMES"
       ],
@@ -3069,7 +3070,7 @@
     "DERATE_AUTO_ADOPT_CONTAINERS": {
       "default": "1",
       "owner": "derate/core/backend/serving/gateway/settings.py",
-      "note": "0 disables the background scan that reconstructs a deployment record for a derate-launched sparkrun container running with no matching entry in the deployment store"
+      "note": "0 disables the background scan that reconstructs a deployment record for a derate-launched container running with no matching record in the deployment store"
     },
     "DERATE_AUTO_ADOPT_RUNTIMES": {
       "default": "1",
@@ -3233,8 +3234,8 @@
     },
     "DERATE_LLAMACPP_IMAGE": {
       "default": null,
-      "owner": "derate/core/backend/models/deploy/flags.py",
-      "note": "the CPU runtime's image; the default is a CPU build, so a CUDA llama.cpp tag has to be named here to be used"
+      "owner": "derate/core/backend/models/Drate_infrince/images.py",
+      "note": "bypasses the release catalog and the pin; the catalog's default is a CPU build, so a CUDA llama.cpp tag has to be named here (or pinned) to be used"
     },
     "DERATE_LOAD_LOGS": {
       "default": null,
@@ -3311,6 +3312,11 @@
       "owner": "derate/core/backend/cluster/registry/config.py",
       "note": "unset: derived from the hostname"
     },
+    "DERATE_NODE_IFACE": {
+      "default": null,
+      "owner": "derate/core/backend/models/Drate_infrince/host.py",
+      "note": "never set by anyone: `${DERATE_NODE_IFACE}` is the placeholder value a WorkloadStart's env carries, which the node agent replaces with the name of the interface carrying its own address before the container starts"
+    },
     "DERATE_OFFLINE": {
       "default": null,
       "owner": "derate/core/backend/models/resolver/resolver.py",
@@ -3348,8 +3354,8 @@
     },
     "DERATE_SGLANG_IMAGE": {
       "default": null,
-      "owner": "derate/core/backend/models/deploy/flags.py",
-      "note": ""
+      "owner": "derate/core/backend/models/Drate_infrince/images.py",
+      "note": "bypasses the release catalog and the pin"
     },
     "DERATE_SHELL": {
       "default": "0",
@@ -3380,11 +3386,6 @@
       "default": null,
       "owner": "derate/core/backend/cluster/registry/shell.py",
       "note": "set by the server into the session it spawns; not operator-facing"
-    },
-    "DERATE_SPARKRUN_BIN": {
-      "default": null,
-      "owner": "derate/core/backend/models/deploy/sparkrun.py",
-      "note": "unset: whatever `sparkrun` resolves to on PATH"
     },
     "DERATE_TELEMETRY": {
       "default": "1",
@@ -3448,8 +3449,8 @@
     },
     "DERATE_TTS_IMAGE": {
       "default": null,
-      "owner": "derate/core/backend/models/deploy/flags.py",
-      "note": ""
+      "owner": "derate/core/backend/models/Drate_infrince/images.py",
+      "note": "bypasses the release catalog and the pin"
     },
     "DERATE_TTS_VOICE_DIR": {
       "default": null,
@@ -3463,13 +3464,8 @@
     },
     "DERATE_VLLM_IMAGE": {
       "default": null,
-      "owner": "derate/core/backend/models/deploy/flags.py",
-      "note": ""
-    },
-    "DERATE_VLLM_IMAGE_AMD64": {
-      "default": null,
-      "owner": "derate/core/backend/models/deploy/flags.py",
-      "note": "the vllm image for an x86 (amd64) machine; DERATE_VLLM_IMAGE is the arm64 one the DGX Sparks run"
+      "owner": "derate/core/backend/models/Drate_infrince/images.py",
+      "note": "a developer's override: bypasses the release catalog (engines/vllm/releases.json) and the pin (Settings -> Engines)"
     }
   }
 }

@@ -1231,7 +1231,7 @@ class ModelResolver:
                 # estimated. The repository-level rows below stay refused for
                 # the opposite reason -- a repository holding nine
                 # quantizations does not say which one a launch would get, and
-                # sparkrun would pick the lexicographically first, which is a
+                # a launcher that globbed would pick the lexicographically first, which is a
                 # choice nobody made.
                 launchable=True,
                 note="; ".join(notes),

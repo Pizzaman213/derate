@@ -1,15 +1,15 @@
 """Which flags an engine actually accepts, asked of the engine itself.
 
-``flags.py``'s own header states the failure this exists to end: *a knob whose
-recipe_key is absent from the template is dropped in silence*. That is the
-``--kv-cache-dtype`` bug -- sized narrow, budgeted narrow, served wide, with
-nothing on screen to say so -- and the template is only half of it. The other
-half is ``extra_args``, which reaches the runtime through a REGEX
+``flags.py``'s own header states the failure this exists to end: *a flag the
+engine's table does not have must be refused, never dropped in silence*. That
+is the ``--kv-cache-dtype`` bug -- sized narrow, budgeted narrow, served wide,
+with nothing on screen to say so -- and the table is only half of it. The
+other half is ``extra_args``, which reaches the runtime through a REGEX
 (``_EXTRA_ARG_SAFE``) that knows the SHAPE of a flag and nothing about whether
 the engine has ever heard of it. ``--max-len 4096`` passes that grammar; vLLM
 exits on it.
 
-Measured against the pinned image on 2026-09-11: derate's template emits 16
+Measured against the pinned image on 2026-09-11: derate's renderer emits 16
 distinct vLLM flags and the image's own parser offers **400** names across 295
 options. The other 384 are reachable only as unvalidated ``extra_args``.
 
@@ -26,14 +26,19 @@ hand-kept list rather than a footnote to it.
 **A catalogue that could not be read is ``None``, never an empty one.** An
 engine whose image is absent, or whose probe fails, must not have every flag
 refused as unknown; absence is "could not be asked", exactly as
-``imageprobe.probed()`` and ``SparkrunAdapter.is_running()`` treat it.
+``imageprobe.probed()`` and ``Launcher.is_running()`` treat it.
+
+Nothing here runs docker. The probe script is ``engines/<name>/FLAG_PROBE``,
+the node agent runs it (``POST /agent/images/probe``, ``imagejobs.probe``) and
+``pinjob.verify_image`` hands the output to ``parse_probe_output``; vLLM's
+probe needs ``--gpus all`` because it builds its parser through device-aware
+config (``FLAG_PROBE_NEEDS_GPU``).
 """
 
 from __future__ import annotations
 
 import difflib
 import json
-import subprocess
 from dataclasses import dataclass
 
 #: What a probe prints, so its JSON can be found in output that also carries
@@ -123,7 +128,7 @@ def flag_refusal(
     ``None`` when the catalogue could not be read. An engine nobody could ask
     must not have every flag refused -- that would turn a missing image into
     what looks like a bad request, which is the mistake
-    ``SparkrunAdapter.is_running`` was rewritten to stop making.
+    ``Launcher.is_running`` (three-valued; unreachable is ``None``) avoids.
     """
     if catalogue is None:
         return None
@@ -181,25 +186,3 @@ def _nearest(name: str, names) -> str | None:
     """
     close = difflib.get_close_matches(name, sorted(names), n=1, cutoff=0.72)
     return close[0] if close else None
-
-
-def probe(image: str, script: str, *, gpus: bool, docker: str = "docker",
-          timeout: float = 300.0) -> Catalogue | None:
-    """Run *script* inside *image* and read the catalogue back.
-
-    Never raises: a missing docker, a missing image and a probe that crashed
-    are all "could not be asked".
-
-    *gpus* is not a preference. vLLM builds its parser through device-aware
-    config and raises ``Failed to infer device type`` without a visible GPU, so
-    the probe that reads its flags needs one even though it loads no model.
-    """
-    argv = [docker, "run", "--rm"]
-    if gpus:
-        argv += ["--gpus", "all"]
-    argv += ["--entrypoint", "python3", image, "-c", script]
-    try:
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return parse_probe_output(done.stdout) or parse_probe_output(done.stderr)

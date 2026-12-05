@@ -19,7 +19,7 @@ Every value that crosses the wire as a string.
 
 | Type | Values | Defined in |
 |---|---|---|
-| `AuditAction` | `login`, `login_failed`, `logout`, `password_changed`, `admin_added`, `admin_removed`, `setup_admin_created`, `org_created`, `org_updated`, `org_deleted`, `key_created`, `key_updated`, `key_disabled`, `key_enabled`, `key_rotated`, `key_deleted`, `limit_changed`, `limit_raised`, `cycle_reset`, `pricing_changed`, `api_write`, `shell_opened`, `shell_closed`, `provider_created`, `provider_updated`, `provider_deleted`, `settings_changed`, `enrollment_minted`, `enrollment_revoked`, `deployment_launched`, `deployment_stopped`, `node_removed`, `node_admitted`, `node_process_killed`, `routing_changed`, `storage_deleted`, `sessions_revoked`, `node_joined`, `provider_signed_in`, `profile_changed`, `download_changed`, `benchmark_changed`, `login_locked`, `key_refused`, `session_refused`, `setup_refused`, `join_rejected`, `cross_origin_refused`, `edge_refused`, `session_ip_changed`, `audit_chain_broken`, `agent_refused`, `cluster_token_rotated`, `node_runtime_model_changed` | `backend.contracts.auth` |
+| `AuditAction` | `login`, `login_failed`, `logout`, `password_changed`, `admin_added`, `admin_removed`, `setup_admin_created`, `org_created`, `org_updated`, `org_deleted`, `key_created`, `key_updated`, `key_disabled`, `key_enabled`, `key_rotated`, `key_deleted`, `limit_changed`, `limit_raised`, `cycle_reset`, `pricing_changed`, `api_write`, `shell_opened`, `shell_closed`, `provider_created`, `provider_updated`, `provider_deleted`, `settings_changed`, `enrollment_minted`, `enrollment_revoked`, `deployment_launched`, `deployment_stopped`, `engine_pinned`, `engine_verified`, `node_removed`, `node_admitted`, `node_process_killed`, `routing_changed`, `storage_deleted`, `sessions_revoked`, `node_joined`, `provider_signed_in`, `profile_changed`, `download_changed`, `benchmark_changed`, `login_locked`, `key_refused`, `session_refused`, `setup_refused`, `join_rejected`, `cross_origin_refused`, `edge_refused`, `session_ip_changed`, `audit_chain_broken`, `agent_refused`, `cluster_token_rotated`, `node_runtime_model_changed` | `backend.contracts.auth` |
 | `AuthErrorCode` | `missing_api_key`, `invalid_api_key`, `api_key_disabled`, `api_key_expired`, `session_required`, `invalid_credentials`, `login_locked`, `setup_closed`, `auth_unavailable`, `limit_exceeded`, `max_output_tokens_exceeded`, `max_prompt_tokens_exceeded`, `limit_exceeds_org`, `allowlist_exceeds_org`, `model_not_allowed`, `setup_local_only`, `not_found`, `edge_client_unknown`, `media_url_refused`, `invalid_host` | `backend.contracts.auth` |
 | `ContextBucket` | `0-8k`, `8-32k`, `32-128k`, `128k+` | `backend.contracts.telemetry` |
 | `CostBasis` | `metered`, `estimated`, `unpriced` | `backend.contracts.telemetry` |
@@ -658,7 +658,7 @@ the canonical value.
 
 - **Canonical**: `backend.cluster.registry.config:DEFAULT_COORDINATOR_PORT` = `8080`
 - **Why not in `contracts/`**: the coordinator's own default, same reason
-- **Restated (not checkable)**: `derate/core/backend/serving/gateway/main.py`, `derate/core/backend/models/deploy/sparkrun.py`, `install.sh`, `compose.yaml`
+- **Restated (not checkable)**: `derate/core/backend/serving/gateway/main.py`, `install.sh`, `compose.yaml`
 
 ### `deployment_serving_states`
 
@@ -669,7 +669,7 @@ the canonical value.
 ### `deployment_terminal_states`
 
 - **Canonical**: `backend.models.deploy.fsm:TERMINAL` = `failed`, `stopped`
-- **Why not in `contracts/`**: a judgement about DeploymentState rather than part of it, and it belongs beside the transition table that enforces it. The gateway cannot import it -- the deploy package __init__ pulls the manager, the sparkrun adapter and the event bus into a request module -- so gateway/states.py holds the gateway's one spelling and this holds the two together
+- **Why not in `contracts/`**: a judgement about DeploymentState rather than part of it, and it belongs beside the transition table that enforces it. The gateway cannot import it -- the deploy package __init__ pulls the manager, the launcher and the event bus into a request module -- so gateway/states.py holds the gateway's one spelling and this holds the two together
 - **Checked copies**: `backend.serving.gateway.states:TERMINAL`
 
 ### `derate_key_pattern`
@@ -704,13 +704,13 @@ the canonical value.
 
 ### `runtime_names`
 
-- **Canonical**: `backend.models.deploy.flags:SUPPORTED_RUNTIMES` = `vllm`, `sglang`, `tts`, `llamacpp`
-- **Why not in `contracts/`**: the launcher owns which runtimes exist, because a runtime without a RuntimeSpec cannot be launched whatever else claims to know it
+- **Canonical**: `backend.models.Drate_infrince.engines:SUPPORTED` = `vllm`, `sglang`, `tts`, `llamacpp`
+- **Why not in `contracts/`**: the engine table owns which runtimes exist, because a runtime without an EngineSpec cannot be launched whatever else claims to know it
 - **Checked copies**: `backend.models.resolver.support:RUNTIMES`
 
 ## HTTP surface
 
-### Coordinator gateway (184 routes)
+### Coordinator gateway (189 routes)
 
 | Method | Path |
 |---|---|
@@ -780,6 +780,11 @@ the canonical value.
 | DELETE | `/api/downloads/{download_id}` |
 | POST | `/api/downloads/{download_id}/pause` |
 | POST | `/api/downloads/{download_id}/resume` |
+| GET | `/api/engines` |
+| GET | `/api/engines/{engine}/job` |
+| POST | `/api/engines/{engine}/pin` |
+| POST | `/api/engines/{engine}/rollback` |
+| POST | `/api/engines/{engine}/verify` |
 | GET | `/api/enroll` |
 | POST | `/api/enroll` |
 | DELETE | `/api/enroll/{token_id}` |
@@ -899,22 +904,41 @@ the canonical value.
 | GET | `/v1/models` |
 | WEBSOCKET | `/v1/realtime` |
 
-### Node agent (12 routes)
+### Node agent (31 routes)
 
 | Method | Path |
 |---|---|
 | GET | `/agent/containers` |
 | GET | `/agent/health` |
+| GET | `/agent/images` |
+| POST | `/agent/images/probe` |
+| POST | `/agent/images/prune-cache` |
+| POST | `/agent/images/pull` |
+| GET | `/agent/images/pull/{job_id}` |
 | GET | `/agent/journal` |
 | GET | `/agent/logs` |
 | GET | `/agent/models/cache` |
 | DELETE | `/agent/models/cache/{folder}` |
+| GET | `/agent/ports/free` |
 | GET | `/agent/processes` |
 | POST | `/agent/processes/{pid}/kill` |
 | GET | `/agent/profile` |
 | POST | `/agent/reach` |
 | GET | `/agent/storage` |
 | GET | `/agent/telemetry` |
+| GET | `/agent/weights` |
+| POST | `/agent/weights` |
+| GET | `/agent/weights/path` |
+| DELETE | `/agent/weights/{job_id}` |
+| GET | `/agent/weights/{job_id}` |
+| POST | `/agent/weights/{job_id}/pause` |
+| POST | `/agent/weights/{job_id}/resume` |
+| GET | `/agent/workloads` |
+| POST | `/agent/workloads` |
+| DELETE | `/agent/workloads/{workload_id}` |
+| GET | `/agent/workloads/{workload_id}` |
+| GET | `/agent/workloads/{workload_id}/command` |
+| GET | `/agent/workloads/{workload_id}/logs` |
 
 ## Environment
 
@@ -933,7 +957,7 @@ default. A blank default means absence is itself the answer.
 | `DERATE_AUDIT_LOG_DAYS` | `400` | `derate/core/backend/access/auditlog.py` — days of logs/audit/*.jsonl kept on disk |
 | `DERATE_AUDIT_SINK` | `` | `derate/core/backend/access/auditlog.py` — remote copy of every audit row: udp://host:port or tcp://host:port (RFC 5424 syslog), http(s)://... (NDJSON POST); empty = no remote copy |
 | `DERATE_AUDIT_SINK_TOKEN` | `` | `derate/core/backend/access/auditlog.py` — bearer token sent to an http(s) audit sink; never rendered |
-| `DERATE_AUTO_ADOPT_CONTAINERS` | `1` | `derate/core/backend/serving/gateway/settings.py` — 0 disables the background scan that reconstructs a deployment record for a derate-launched sparkrun container running with no matching entry in the deployment store |
+| `DERATE_AUTO_ADOPT_CONTAINERS` | `1` | `derate/core/backend/serving/gateway/settings.py` — 0 disables the background scan that reconstructs a deployment record for a derate-launched container running with no matching record in the deployment store |
 | `DERATE_AUTO_ADOPT_RUNTIMES` | `1` | `derate/core/backend/serving/gateway/settings.py` — 0 disables the background scan that registers a detected external runtime (e.g. Ollama) as a provider without a human clicking Adopt; the manual POST /api/nodes/{id}/runtime route is unaffected either way |
 | `DERATE_BASE_URL` | `http://localhost:8088` | `tests/load/loadtest.py` |
 | `DERATE_BUILD` |  | `derate/core/backend/core/version.py` — stamped into the image; absent means a source checkout |
@@ -966,7 +990,7 @@ default. A blank default means absence is itself the answer.
 | `DERATE_IMAGE_DIGEST` |  | `derate/core/backend/serving/gateway/enroll_api.py` — the sha256 digest this node's image was installed by; install.sh --digest sets it, and the join command then pins it |
 | `DERATE_INSTALL_SH` |  | `derate/core/backend/serving/gateway/enroll_api.py` — override the installer script the coordinator serves |
 | `DERATE_JOIN` |  | `derate/core/backend/cluster/registry/config.py` — unset: find the coordinator over mDNS |
-| `DERATE_LLAMACPP_IMAGE` |  | `derate/core/backend/models/deploy/flags.py` — the CPU runtime's image; the default is a CPU build, so a CUDA llama.cpp tag has to be named here to be used |
+| `DERATE_LLAMACPP_IMAGE` |  | `derate/core/backend/models/Drate_infrince/images.py` — bypasses the release catalog and the pin; the catalog's default is a CPU build, so a CUDA llama.cpp tag has to be named here (or pinned) to be used |
 | `DERATE_LOAD_LOGS` |  | `tests/load/harness.py` |
 | `DERATE_LOG_BACKUPS` | `LOG_BACKUPS` | `derate/core/backend/core/logfiles.py` — rotated files kept, per file |
 | `DERATE_LOG_DIR` |  | `derate/core/backend/core/paths.py` — where node.log, proxy.log and audit/ are written; unset means <data dir>/logs, which is on the volume and survives docker rm |
@@ -982,6 +1006,7 @@ default. A blank default means absence is itself the answer.
 | `DERATE_NCCL_PORT` | `29555` | `tests/nccl_sweep.py` — rendezvous port for the same; not a served port |
 | `DERATE_NCCL_TESTS_DIR` |  | `derate/core/backend/cluster/links/measure.py` |
 | `DERATE_NODE_ID` |  | `derate/core/backend/cluster/registry/config.py` — unset: derived from the hostname |
+| `DERATE_NODE_IFACE` |  | `derate/core/backend/models/Drate_infrince/host.py` — never set by anyone: `${DERATE_NODE_IFACE}` is the placeholder value a WorkloadStart's env carries, which the node agent replaces with the name of the interface carrying its own address before the container starts |
 | `DERATE_OFFLINE` |  | `derate/core/backend/models/resolver/resolver.py` — answer from cache and fixtures, never reach the network |
 | `DERATE_PORT` | `8080` | `derate/core/backend/serving/gateway/main.py` — the coordinator's HTTP port; DEFAULT_COORDINATOR_PORT is the same number |
 | `DERATE_PUBLIC_ORIGIN` | `` | `derate/core/backend/serving/gateway/settings.py` — the origin browsers use when a TLS terminator fronts the gateway, e.g. https://derate.example; drives the cookie's Secure flag and CSRF |
@@ -989,14 +1014,13 @@ default. A blank default means absence is itself the answer.
 | `DERATE_REQUESTS_RETENTION_DAYS` | `90` | `derate/core/backend/cluster/telemetry/config.py` — days the archive keeps requests and access rows; not scaled by DERATE_TELEMETRY_RETENTION_DAYS |
 | `DERATE_RESOLVER_TTL` | `24 * 3600` | `derate/core/backend/models/resolver/cache.py` — seconds; a pinned commit sha never expires whatever this says |
 | `DERATE_ROLE` | `auto` | `derate/core/backend/cluster/registry/config.py` — auto | coordinator | worker; auto becomes coordinator when none is found |
-| `DERATE_SGLANG_IMAGE` |  | `derate/core/backend/models/deploy/flags.py` |
+| `DERATE_SGLANG_IMAGE` |  | `derate/core/backend/models/Drate_infrince/images.py` — bypasses the release catalog and the pin |
 | `DERATE_SHELL` | `0` | `derate/core/backend/cluster/registry/shell_config.py` — off unless explicitly enabled |
 | `DERATE_SHELL_BINARY` | `DEFAULT_SHELL` | `derate/core/backend/cluster/registry/shell_config.py` |
 | `DERATE_SHELL_IDLE_S` | `1800` | `derate/core/backend/cluster/registry/shell_config.py` |
 | `DERATE_SHELL_KEY` | `` | `derate/core/backend/cluster/registry/shell_config.py` |
 | `DERATE_SHELL_ORIGINS` | `` | `derate/core/backend/cluster/registry/shell_config.py` |
 | `DERATE_SHELL_SESSION` |  | `derate/core/backend/cluster/registry/shell.py` — set by the server into the session it spawns; not operator-facing |
-| `DERATE_SPARKRUN_BIN` |  | `derate/core/backend/models/deploy/sparkrun.py` — unset: whatever `sparkrun` resolves to on PATH |
 | `DERATE_TELEMETRY` | `1` | `derate/core/backend/cluster/telemetry/config.py` — 0 switches metrics, events and log capture off; /v1 request rows and access rows are evidence and are still recorded |
 | `DERATE_TELEMETRY_LOG_LEVEL` | `LOG_SHIP_LEVEL` | `derate/core/backend/cluster/telemetry/config.py` |
 | `DERATE_TELEMETRY_MAX_BYTES` |  | `derate/core/backend/cluster/telemetry/config.py` |
@@ -1009,8 +1033,7 @@ default. A blank default means absence is itself the answer.
 | `DERATE_TRUSTED_PROXIES` | `` | `derate/core/backend/serving/gateway/settings.py` — comma-separated IPs/CIDRs allowed to set X-Forwarded-For/-Proto; empty = proxy headers ignored and the peer address is the client |
 | `DERATE_TTS_API_KEY` |  | `derate/core/backend/models/runtimes/tts.py` — set by the recipe: the bearer the tts runtime requires on /v1; unset means the runtime answers unauthenticated |
 | `DERATE_TTS_DEFAULT_VOICES` | `1` | `derate/core/backend/models/runtimes/tts.py` — 0 leaves an empty voice directory empty instead of fetching a starter library |
-| `DERATE_TTS_IMAGE` |  | `derate/core/backend/models/deploy/flags.py` |
+| `DERATE_TTS_IMAGE` |  | `derate/core/backend/models/Drate_infrince/images.py` — bypasses the release catalog and the pin |
 | `DERATE_TTS_VOICE_DIR` |  | `derate/core/backend/models/runtimes/tts.py` — read inside the model container, not on the node |
 | `DERATE_UI_DIR` |  | `derate/core/backend/serving/gateway/settings.py` — the built UI to serve; absent means the API answers and no screen does |
-| `DERATE_VLLM_IMAGE` |  | `derate/core/backend/models/deploy/flags.py` |
-| `DERATE_VLLM_IMAGE_AMD64` |  | `derate/core/backend/models/deploy/flags.py` — the vllm image for an x86 (amd64) machine; DERATE_VLLM_IMAGE is the arm64 one the DGX Sparks run |
+| `DERATE_VLLM_IMAGE` |  | `derate/core/backend/models/Drate_infrince/images.py` — a developer's override: bypasses the release catalog (engines/vllm/releases.json) and the pin (Settings -> Engines) |

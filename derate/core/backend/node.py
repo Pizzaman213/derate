@@ -82,8 +82,13 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
     from backend.cluster.links.service import LinkService
     from backend.models.planner.planner import Planner
     from backend.serving.providers.service import ProviderService
-    from backend.models.deploy.flags import RUNTIMES as RUNTIME_SPECS
-    from backend.models.deploy.recipes import container_image
+    from backend.models.Drate_infrince.agentclient import AgentClient
+    from backend.models.Drate_infrince.engines import ENGINES as RUNTIME_SPECS
+    from backend.models.Drate_infrince.images import image_source
+    from backend.models.Drate_infrince.launcher import Launcher
+    from backend.models.Drate_infrince.pinjob import PinJobs
+    from backend.models.Drate_infrince.pins import EnginePinStore
+    from backend.models.Drate_infrince.platform import derive
     from backend.models.resolver import imageprobe
     from backend.models.resolver.resolver import ModelResolver
 
@@ -95,17 +100,27 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
         )
 
     links = LinkService(registry=registry, local_node_id=runtime.profile.node_id)
+    # One pin store and one agent client, shared by the launcher (which image
+    # a node gets, which version a handle records) and the pin jobs behind
+    # /api/engines (which write the store), so the two cannot disagree.
+    pins = EnginePinStore(config.data_dir / "engines.json")
+    agent = AgentClient(registry)
+    launcher = Launcher(registry, agent=agent, pins=pins)
+    engines = PinJobs(registry=registry, client=agent, pins=pins, local_node_id=runtime.profile.node_id)
     # The composition root is the only thing that knows both which images
     # this build launches and which component needs to ask them what they
     # can load. Handing them over here is what lets the support table stop
     # being a hand-copied list of somebody else's architectures -- see
     # resolver/imageprobe.py. An image that is not on this machine is not
-    # pulled and not waited for; the static table answers instead.
+    # pulled and not waited for; the static table answers instead. The image
+    # asked about is the one THIS node would launch: its platform, its pin.
+    here = derive(runtime.profile)
     resolver = ModelResolver(
         runtime_images={
-            name: container_image(spec)
+            name: choice.image
             for name, spec in RUNTIME_SPECS.items()
             if name in imageprobe.SCRIPTS
+            and (choice := image_source(spec, None if isinstance(here, str) else here, pins=pins)) is not None
         }
     )
     fit = FitCalculator()
@@ -114,7 +129,7 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
     # FitCalculator does not implement. The no-arg default resolves to
     # backend.models.fit's module-level helpers when they exist.
     planner = Planner()
-    deployments = DeploymentManager(registry=registry, state_dir=config.data_dir)
+    deployments = DeploymentManager(adapter=launcher, registry=registry, state_dir=config.data_dir)
     providers = ProviderService(data_path=config.data_dir)
     # The log files opened in main() started with a fresh Redactor, which knows
     # the vendor key shapes but no actual value. This is the first moment a
@@ -155,6 +170,7 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
         providers=providers,
         strict=True,
         settings=settings,
+        engines=engines,
     )
 
 

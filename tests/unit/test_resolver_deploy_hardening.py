@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.models.deploy.recipes import check_extra_args_safe, synthesize
+from backend.models.Drate_infrince.command import check_extra_args_safe, render
 from backend.models.deploy.store import safe_deployment_id
 from backend.serving.gateway import create_app
 from backend.cluster.registry import shell_config
@@ -22,8 +22,9 @@ from backend.models.resolver.cache import ShapeCache
 from backend.models.resolver.hf import is_hub_id
 from backend.models.resolver.types import ModelNotFound
 from tests import fixtures as fx
-from tests.unit.test_deploy import FakeAdapter, make_manager, wait_for
+from tests.unit.test_deploy import FakeLauncher, make_manager, wait_for
 from tests.unit.test_gateway import FakeDeployments, build_deps
+from tests.unit.fakes import launch_ctx
 
 DATA = Path(__file__).resolve().parents[1] / "resolver_data"
 
@@ -32,36 +33,30 @@ def _config(name: str) -> dict:
     return json.loads((DATA / f"{name}.config.json").read_text())
 
 
-def _synth(tmp_path, **kw):
-    return synthesize(
-        fx.GPT_OSS_120B, fx.pp2_plan(), kw.pop("runtime", "vllm"), 8192, 8,
-        "m", port=8100, gpu_memory_utilization=0.5, recipe_dir=tmp_path, **kw,
-    )
+def _argv(**kw):
+    return render(
+        launch_ctx(
+            kw.pop("runtime", "vllm"), shape=fx.GPT_OSS_120B, max_concurrent_seqs=8,
+            served_name="m", gpu_memory_utilization=0.5, **kw,
+        ),
+        0,
+    ).argv
 
 
 # -- R2: --trust-remote-code is opt-in -------------------------------------
 
 
 @pytest.mark.parametrize("runtime", ["vllm", "sglang", "tts"])
-def test_serve_command_has_no_remote_code_flag_unless_set(tmp_path, runtime):
-    plan = fx.single_node_plan()
-    off = synthesize(
-        fx.GPT_OSS_120B, plan, runtime, 8192, 8, "m", port=8100,
-        gpu_memory_utilization=0.5, recipe_dir=tmp_path,
-    )
-    on = synthesize(
-        fx.GPT_OSS_120B, plan, runtime, 8192, 8, "m", port=8100,
-        gpu_memory_utilization=0.5, recipe_dir=tmp_path, trust_remote_code=True,
-    )
-    assert "--trust-remote-code" not in off.content
-    assert "--trust-remote-code" in on.content
+def test_serve_command_has_no_remote_code_flag_unless_set(runtime):
+    assert "--trust-remote-code" not in _argv(runtime=runtime)
+    assert "--trust-remote-code" in _argv(runtime=runtime, trust_remote_code=True)
 
 
-def test_custom_command_gets_the_flag_only_from_the_field(tmp_path):
-    off = _synth(tmp_path, custom_command=("--max-model-len", "4096"))
-    on = _synth(tmp_path, custom_command=("--max-model-len", "4096"), trust_remote_code=True)
-    assert "--trust-remote-code" not in off.content
-    assert "--trust-remote-code" in on.content
+def test_custom_command_gets_the_flag_only_from_the_field():
+    off = _argv(custom_command=("--max-model-len", "4096"))
+    on = _argv(custom_command=("--max-model-len", "4096"), trust_remote_code=True)
+    assert "--trust-remote-code" not in off
+    assert "--trust-remote-code" in on
 
 
 @pytest.mark.parametrize("token", ["--trust-remote-code", "--trust-remote-code=true"])
@@ -233,18 +228,15 @@ def test_launch_body_trust_remote_code_must_be_a_bool():
     assert deployments.launched == []
 
 
-class _RecordingAdapter(FakeAdapter):
+class _RecordingLauncher(FakeLauncher):
     def launch(self, *args, trust_remote_code=False, **kw):
         self.trusted = trust_remote_code
-        return super().launch(*args, **kw)
+        return super().launch(*args, trust_remote_code=trust_remote_code, **kw)
 
 
-def test_manager_records_flag_image_and_id(tmp_path, monkeypatch):
-    from backend.models.deploy import manager as manager_mod
-
-    monkeypatch.setattr(manager_mod.imageprobe, "image_id", lambda image, **kw: "sha256:abc")
+def test_manager_records_flag_image_and_id(tmp_path):
     manager = make_manager(tmp_path)
-    manager.adapter.__class__ = _RecordingAdapter
+    manager.adapter.__class__ = _RecordingLauncher
     # The gateway in front of it, so the id reaches the audit chain (SC-05a):
     # the deployment record below is purged after hours, the chain is not.
     with TestClient(create_app(build_deps(deployments=manager))) as client:
@@ -254,11 +246,13 @@ def test_manager_records_flag_image_and_id(tmp_path, monkeypatch):
         )
         assert dep.trust_remote_code is True
         assert dep.image  # the reference the launch will run
-        assert wait_for(lambda: manager.get(dep.deployment_id).image_id == "sha256:abc")
+        # The id is the node agent's answer, carried in the launch result;
+        # the coordinator shells out to nothing to learn it.
+        assert wait_for(lambda: manager.get(dep.deployment_id).image_id == "sha256:fake")
         assert manager.adapter.trusted is True
         stored = json.loads(next(tmp_path.rglob(f"{dep.deployment_id}.json")).read_text())
         assert stored["deployment"]["trust_remote_code"] is True
-        assert stored["deployment"]["image_id"] == "sha256:abc"
+        assert stored["deployment"]["image_id"] == "sha256:fake"
 
         def image_rows():
             entries = client.get(
@@ -270,7 +264,7 @@ def test_manager_records_flag_image_and_id(tmp_path, monkeypatch):
         row = image_rows()[0]
     assert row["actor"] == "system:launch"
     assert row["after"]["image"] == dep.image
-    assert row["after"]["image_id"] == "sha256:abc"
+    assert row["after"]["image_id"] == "sha256:fake"
     assert row["after"]["node_id"] == fx.pp2_plan().node_ids[0]
 
 

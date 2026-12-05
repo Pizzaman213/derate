@@ -53,9 +53,9 @@ class ComputeResult:
 
 def resolved_image() -> str:
     """The serving image, resolved exactly as the collective probe resolves it."""
-    from backend.models.deploy.flags import runtime_spec
+    from backend.models.Drate_infrince.engines import spec_for
 
-    return os.environ.get("DERATE_VLLM_IMAGE") or runtime_spec("vllm").default_image
+    return os.environ.get("DERATE_VLLM_IMAGE") or spec_for("vllm").default_image
 
 
 def docker_argv(image: str) -> list[str]:

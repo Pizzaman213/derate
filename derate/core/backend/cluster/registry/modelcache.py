@@ -8,8 +8,8 @@ repositories, and a single one of them -- `openai/gpt-oss-120b` -- was 182 GiB.
 
 **The control plane does not download these and never will.** `resolver/hf.py`
 reads metadata and byte ranges, never shards. The weights are pulled by the
-vLLM or SGLang container `sparkrun` starts, which mounts the host's HF cache
-and sets `HF_HOME` to it. That is the whole reason this module can exist: the
+node agent's weights job (`Drate_infrince/weightjobs.py`) into the host's HF
+cache, which every model container then mounts with `HF_HOME` set to it. That is the whole reason this module can exist: the
 runtime and the node agent are looking at the same directory on the same host,
 so what the runtime downloaded, the agent can measure and delete.
 

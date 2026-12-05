@@ -75,7 +75,7 @@ const someNode = topology?.nodes?.[0]?.node_id ?? null
 // log filling the right one -- and like the node sheet it is a sheet over a
 // destination rather than a destination, so neither comes from routes.ts.
 // A live row is preferred: the sheet of a stopped one is mostly dashes, and
-// asking a stopped one for its log costs a `sparkrun logs` on the machine.
+// asking a stopped one for its log costs a cross-node read of the agent's log.
 const depRank = (s) =>
   s === 'ready' ? 0 : s === 'degraded' ? 1 : s === 'launching' || s === 'planned' ? 2 : 3
 const depRows = Array.isArray(deployments) ? deployments : (deployments?.deployments ?? [])

@@ -4,6 +4,11 @@ Measurement is inherently a two-machine operation, and the two machines are
 reached differently: one by fork, one by ssh. Everything that shells out goes
 through this seam, which is also what makes the whole component testable without
 a pair of Sparks on the desk.
+
+ssh is here for the `ib_write_bw` and nccl-tests rungs only -- the binaries
+they drive live on the peer's host, not in a container. The nccl-torch rung
+(`collective.py`) does not use `run_on`: it starts one ephemeral workload on
+each node through that node's agent, the way a launch does.
 """
 
 from __future__ import annotations

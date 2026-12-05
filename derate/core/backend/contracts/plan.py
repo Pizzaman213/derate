@@ -82,7 +82,7 @@ class SpeculativeSpec:
     #: is unchanged, and typed as a plain id because that is what reaches the
     #: runtime: it is substituted into ``--speculative-config``'s ``model``
     #: field and therefore passes the same command-safety grammar a model_id
-    #: does (deploy/recipes.py::_check_command_safe).
+    #: does (Drate_infrince/command.py::_check_command_safe).
     model: str | None = None
     #: The draft's own KV cache as a fraction of the target's, at the same
     #: context. Zero for ngram (no model) and for an in-checkpoint MTP module,
@@ -110,8 +110,8 @@ class ParallelismPlan:
     measured_link_gbps: float  # what the decision was based on
     rejected: list[str]  # e.g. ["TP=2: link 10.2 GB/s below 40 GB/s threshold"]
     #: Which GPUs of each node the launch may use, by nvidia-smi index; None is
-    #: every GPU. One set for every node, because sparkrun applies one
-    #: ``--gpus`` setting to every host of a recipe. Added 2026-12-03.
+    #: every GPU. One set for every node: the launcher renders the same
+    #: ``--gpus`` set into every rank's container. Added 2026-12-03.
     gpu_ids: tuple[int, ...] | None = None
 
     @property

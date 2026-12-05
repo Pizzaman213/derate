@@ -1,0 +1,18 @@
+{
+  "engine": "llamacpp",
+  "_": "Read by Drate_infrince/catalog.py. First matching row wins. arch null = a multi-arch manifest that runs on arm64 and amd64 alike.",
+  "rows": [
+    {
+      "id": "ggml-server",
+      "image": "ghcr.io/ggml-org/llama.cpp:server",
+      "platform": {"os": "linux", "arch": null, "accel": "cpu", "cc_min": null, "cc_max": null},
+      "note": "upstream CPU build, multi-arch; llama-server lives at /app (ContainerDefaults.path_env), not on PATH"
+    },
+    {
+      "id": "ggml-server-cuda",
+      "image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+      "platform": {"os": "linux", "arch": "amd64", "accel": "cuda", "cc_min": 5.0, "cc_max": 12.0},
+      "note": "upstream CUDA build for the small-card tier. memory_pool=\"host\" keeps flags.placement_refusal refusing llamacpp on any GPU node, so this row is reachable by the catalog seam and not by a launch; lifting that is the allocatable_bytes change CLAUDE.md describes"
+    }
+  ]
+}

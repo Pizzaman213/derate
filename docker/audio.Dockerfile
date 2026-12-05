@@ -64,6 +64,6 @@ sys.exit('resampled to %s at %s, wanted 16000 samples at 16000' % (y.shape, sr))
 
 # No ENTRYPOINT and no CMD, deliberately, and unlike docker/tts.Dockerfile
 # there is not even a --help default: the base image already has whatever it
-# has, and sparkrun runs the recipe's `command` -- `vllm serve ...` with the
+# has, and the launcher runs the rendered argv -- `vllm serve ...` with the
 # knobs the planner and the fit gate decided on. Overriding either here would
 # be a second opinion about how to start a server this file did not write.

@@ -80,7 +80,8 @@ export function UpdateCard() {
         </>
       ) : status.error ? (
         <div className="label" role="alert" style={{ color: 'var(--fault)' }}>
-          Could not read update status: {status.error.message}
+          Could not read update status
+          <Verbatim text={status.error.message} size="label" />
         </div>
       ) : (
         <div className="unit" aria-busy="true" aria-live="polite">Reading…</div>

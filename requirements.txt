@@ -1,5 +1,4 @@
 # Runtime dependencies for the derate node image.
-# sparkrun is pinned here too, so its transitives are hash-locked with the rest.
 #
 # This is the human-edited input. The image and CI install requirements.lock,
 # which pins every transitive with its sha256 and is regenerated from this file:
@@ -44,10 +43,8 @@ argon2-cffi==25.1.0
 PyJWT[crypto]==2.15.1
 # PyJWT's RS256/ES256 verification backend for that same ID-token check.
 cryptography==50.0.0
-# Weight prefetch (derate/core/backend/models/deploy/prefetch_worker.py) calls the same
-# snapshot_download sparkrun does, into the same cache. Already a sparkrun
-# transitive; named because derate imports it directly.
+# Weight prefetch (derate/core/backend/models/deploy/prefetch_worker.py) and the
+# node agent's weight jobs call snapshot_download into the node's own cache, and
+# the launcher reads the cache back for a GGUF's path. Named because derate
+# imports it directly.
 huggingface-hub==1.8.0
-# NVIDIA's cluster launcher (derate/core/backend/models/deploy/sparkrun.py). Bump only after
-# re-checking derate/core/backend/models/deploy/flags.py against the new version.
-sparkrun==0.2.40

@@ -24,8 +24,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import dataclasses
 import secrets
-import tempfile
 import threading
 import time
 import uuid
@@ -53,7 +53,6 @@ from backend.contracts import (
     SpeculativeSpec,
     Verdict,
 )
-from backend.core.netports import port_is_free
 from backend.core.sigprobe import accepts_kwarg
 from backend.core.procmatch import matches_deployment
 
@@ -64,21 +63,20 @@ from .fsm import SERVING, TERMINAL, check as fsm_check
 from .health import HEALTH_PATHS, probe, wrong_model
 from .progress import (
     BACKEND_LOG_MARK,
+    LAUNCHER_OUTPUT_MARK,
     MAX_LINE_CHARS,
-    SPARKRUN_OUTPUT_MARK,
     LaunchProgress,
     advance as advance_progress,
     clean_lines,
     collapse_frames,
     explain_failure,
     frame_slot,
-    from_launcher,
     from_runtime_log,
-    not_in_sparkrun_dump,
+    not_in_launcher_dump,
 )
-from .flags import (
+from backend.models.Drate_infrince.engines import spec_for
+from backend.models.Drate_infrince.flags import (
     graph_capture_refusal,
-    image_for_arch,
     kv_cache_dtype_refusal,
     llamacpp_model_refusal,
     quantization_refusal,
@@ -86,52 +84,28 @@ from .flags import (
     engine_options_set_fields,
     nccl_env_refusal,
     parse_nccl_env,
-    runtime_spec,
     speculative_refusal,
 )
-from .recipes import check_extra_args_safe, check_recipe_identifiers
-from .sparkrun import LaunchError, SparkrunAdapter, default_served_name, is_oom
+from backend.models.Drate_infrince.command import check_extra_args_safe, check_identifiers
+from backend.models.Drate_infrince.launcher import (
+    LaunchError,
+    Launcher,
+    default_served_name,
+    is_oom,
+)
+from .legacy import sparkrun_cutover_error
 from .utilization import utilization_for
 from .store import TERMINAL_RECORDS_KEPT, DeploymentStore, safe_deployment_id
 
 from backend.core.paths import data_dir
-from backend.models.resolver import imageprobe
 
 from backend.core.redaction import REDACTED
 
 _SHA = re.compile(r"[0-9a-f]{40}")
 
 
-def _image_for(runtime: str, arch: str = "") -> str:
-    """The image reference a launch on *runtime* will run on a machine of
-    *arch*, or "" for a runtime this build has no spec for (the adapter
-    refuses those itself) or no image for that architecture (the plan path
-    refuses those first, `flags.arch_refusal`)."""
-    try:
-        return image_for_arch(runtime_spec(runtime), arch) or ""
-    except ValueError:
-        return ""
-
-
-def _plan_arch(registry, node_ids) -> str:
-    """The one architecture the plan's machines share, or "" when unknown.
-    The plan path has already refused a set that mixes them."""
-    if registry is None:
-        return ""
-    arches = set()
-    for node_id in node_ids:
-        try:
-            state = registry.get_node(node_id)
-        except Exception:
-            state = None
-        arch = getattr(getattr(state, "profile", None), "arch", "") if state else ""
-        if arch:
-            arches.add(arch)
-    return arches.pop() if len(arches) == 1 else ""
-
-
 def _scrub_key(record: "_Record", text: str) -> str:
-    """The record's runtime API key, replaced wherever sparkrun or the
+    """The record's runtime API key, replaced wherever the launcher or the
     runtime prints it, before the text is kept, shown or archived."""
     key = (getattr(record, "handle", None) or {}).get("runtime_api_key")
     return text.replace(key, REDACTED) if key and text else text
@@ -151,19 +125,11 @@ POLL_INTERVAL_S = 5.0
 HEALTH_FAIL_THRESHOLD = 2
 READY_TIMEOUT_S = 1800.0
 READY_POLL_INTERVAL_S = 3.0
-#: How many readiness polls between `sparkrun cluster check-job` calls.
-#:
-#: Every one of them is a subprocess, and off-host an SSH round trip to the
-#: node that is busy loading the model. At a 3s poll that was some six hundred
-#: of them across a long launch, serialized with the probe and the sleep, to
-#: catch a case the runtime's own words already cover on every pass
-#: (`progress.py::_RUNTIME_FATAL`). What is left for this check is the rarer
-#: one -- the container itself going away -- which is worth noticing in
-#: fifteen seconds rather than paying for every three.
-#:
-#: The first pass always checks, so a launch into a container that is already
-#: gone still fails at once, and a test with a millisecond poll still sees it.
-READY_CHECK_JOB_EVERY = 5
+#: How many readiness polls between liveness checks of the container. One: the
+#: check is a dictionary read on the node agent (its workload table is fed by
+#: `docker events`), so it costs nothing to ask on every pass, and a container
+#: that dies during load is noticed within one poll rather than five.
+READY_LIVENESS_EVERY = 1
 #: Lines of existing log to take before following. Everything after this
 #: arrives as it is printed, so this number only has to cover the gap between
 #: the container starting and the subscription -- but the gap is where a
@@ -178,7 +144,7 @@ READY_CHECK_JOB_EVERY = 5
 #: once.
 LOG_TAIL_LINES = 300
 #: How long to wait before starting the follower again after it dies. The
-#: container may not be exec-able the instant sparkrun returns.
+#: node agent's follower may not be attached the instant the container starts.
 LOG_STREAM_RETRY_S = 6.0
 #: How many times. A runtime whose log cannot be followed at all is a caption
 #: this launch does without, not a subprocess started every few seconds for
@@ -199,10 +165,8 @@ LOG_BUFFER_LINES = 500
 #:
 #: The buffer above is per deployment and a retry is a NEW deployment with its
 #: own, so a relaunch does not overwrite it -- what loses it is this process
-#: restarting. The runtime's own copy is worse off: a solo launch writes to
-#: /tmp/sparkrun_serve.log inside a container the relaunch reuses by name, so
-#: attempt N's traceback is truncated away by attempt N+1. Between the two,
-#: the reason a launch failed survived only as long as the coordinator did.
+#: restarting. Between the two, the reason a launch failed survived only as
+#: long as the coordinator did.
 #:
 #: Which mattered on the first real launch from a containerized node: three
 #: attempts, the first two `RuntimeError: Engine core initialization failed.
@@ -217,45 +181,6 @@ FAILED_LOG_DIR = "failed-launches"
 #: How many of them to keep. A box that fails a lot is exactly the box you
 #: want the last few from, and 500 lines each is not a disk decision.
 FAILED_LOGS_KEPT = 50
-#: Where a SERVING deployment's own log is mirrored while it is still up, so
-#: a crash concurrent with this process dying does not cost the evidence too.
-#:
-#: log_lines (see _Record) stops being fed at the READY transition -- see
-#: log_tail's own docstring -- so without this, everything the backend prints
-#: for however long it serves is gone the moment nobody is left to run
-#: _post_mortem's one bounded read after the fact. One file per deployment,
-#: overwritten each snapshot rather than appended: this is a rolling tail,
-#: never a growing log.
-SERVING_LOG_DIR = "serving-logs"
-#: How often a SERVING deployment's log is snapshotted to disk. Slower than
-#: the 5s health tick on purpose -- this is a `sparkrun logs` round trip to
-#: the node, not a socket probe, and every deployment pays it.
-SERVING_LOG_SNAPSHOT_S = 60.0
-
-
-def _atomic_log_write(path: Path, text: str) -> None:
-    """Write a kept log so no reader ever sees it half-formed.
-
-    Same shape as `deploy/store.py::_atomic_write` and here for the same
-    reason: `log_tail` reads these files from a request thread while the
-    snapshot timer rewrites them from its own, and `Path.write_text` creates
-    the file empty and fills it afterwards -- a reader landing in that window
-    gets a truncated log and no indication that is what happened.
-
-    The temp file is deliberately NOT named `*.log`: `_prune_serving_logs`
-    globs that pattern and would count a half-written temporary as one of the
-    snapshots it keeps.
-    """
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-", suffix=".part")
-    try:
-        with os.fdopen(fd, "w") as fh:
-            fh.write(text)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
 STOP_CONFIRM_TIMEOUT_S = 30.0
 #: Per-request budget when talking to a node agent during a forced stop.
 #: Long enough to cover the agent's own SIGTERM grace plus SIGKILL wait.
@@ -387,21 +312,19 @@ class _Record:
     #: kept so a person can read what a launch actually did.
     #:
     #: Free: these are the same lines the progress classifier is already being
-    #: handed. Asking for them again would not be -- `sparkrun logs` follows,
-    #: so a "fetch the tail" request cannot return until it is cut off, which
-    #: is no way to serve a screen. Bounded, because a startup log is not a
-    #: durable record and this one lives in the coordinator's memory.
+    #: handed. Bounded, because a startup log is not a durable record and this
+    #: one lives in the coordinator's memory.
     log_lines: deque[str] = field(default_factory=lambda: deque(maxlen=LOG_BUFFER_LINES))
-    #: clock() time of the last serving-log snapshot written for this
-    #: deployment, or 0.0 for one never taken. Watch-thread only, so no lock
-    #: is needed to read it -- only the compare-and-set in
-    #: _maybe_snapshot_log takes one, to keep two ticks from both deciding a
-    #: snapshot is due and racing the same file.
-    log_snapshot_at: float = 0.0
+    #: Set by `stop()` BEFORE the launcher is asked to tear a LAUNCHING record
+    #: down. The ready-waiter reads the SIGTERM traceback as a fatal marker
+    #: and the liveness read sees the exit; with this set, `_fail_launch`
+    #: records the operator's request rather than a crash, so the restart
+    #: policy (which keys on the reason) leaves it alone.
+    stop_requested: bool = False
 
     @property
-    def cluster_id(self) -> str | None:
-        return self.handle.get("cluster_id")
+    def workload_id(self) -> str | None:
+        return self.handle.get("workload_id")
 
     @property
     def hosts(self) -> list[str]:
@@ -422,11 +345,11 @@ class _Record:
 
 
 class DeploymentManager:
-    """DeploymentPort over sparkrun."""
+    """DeploymentPort over the Drate_infrince launcher."""
 
     def __init__(
         self,
-        adapter: SparkrunAdapter | None = None,
+        adapter: Launcher | None = None,
         registry: RegistryPort | None = None,
         *,
         state_dir: Path | str | None = None,
@@ -439,15 +362,13 @@ class DeploymentManager:
         clock: Callable[[], float] = time.time,
         id_factory: Callable[[], str] | None = None,
         probe_fn: Callable[..., tuple[bool, str | None]] = probe,
-        port_free_fn: Callable[[int], bool] = port_is_free,
         autostart: bool = True,
     ) -> None:
         state_dir = Path(state_dir) if state_dir is not None else data_dir()
-        self.adapter = adapter or SparkrunAdapter(registry, recipe_dir=state_dir / "recipes")
+        self.adapter = adapter or Launcher(registry)
         self.registry = registry
         self.store = DeploymentStore(state_dir / "deployments")
         self.failed_log_dir = state_dir / FAILED_LOG_DIR
-        self.serving_log_dir = state_dir / SERVING_LOG_DIR
         #: Nodes with an engine between `docker run` and ready. See
         #: _hold_starting: two vLLM startups on one node bill each other's
         #: allocations to their own memory budget, so they are serialised.
@@ -476,7 +397,6 @@ class DeploymentManager:
         # Same rule for the runtime key (H3): a probe double that predates it
         # is probed without one rather than raising TypeError on every call.
         self._probe_accepts_api_key = accepts_kwarg(probe_fn, "api_key")
-        self._port_free = port_free_fn
 
         self._lock = threading.RLock()
         self._records: dict[str, _Record] = {}
@@ -520,7 +440,7 @@ class DeploymentManager:
         state_changed event.
         """
         if fit.verdict is Verdict.WONT_FIT:
-            # Nothing is started. Not a subprocess, not a recipe file.
+            # Nothing is started. Not a container, not a record.
             self.bus.emit(
                 ev.LAUNCH_REFUSED,
                 served_name=served_name or default_served_name(shape),
@@ -533,11 +453,6 @@ class DeploymentManager:
             )
             raise LaunchRefused(fit)
 
-        self.adapter.require()
-        # Duck-typed like router.rebuild: test adapters need not grow one.
-        preflight = getattr(self.adapter, "preflight", None)
-        if callable(preflight):
-            preflight()
         name = served_name or default_served_name(shape)
         self._refuse(
             shape,
@@ -590,7 +505,7 @@ class DeploymentManager:
                 trust_remote_code=bool(trust_remote_code),
                 # The reference this launch will run (env override included);
                 # its local id is filled in once the launch has pulled it.
-                image=_image_for(runtime, _plan_arch(self.registry, plan.node_ids)),
+                image=self.adapter.image_for(runtime, plan.node_ids),
                 engine_options=engine_options,
                 lifecycle=lifecycle,
                 original_window=original_window,
@@ -638,18 +553,18 @@ class DeploymentManager:
         """Every synchronous launch refusal, raised as ValueError before any
         record exists. Shared by `launch` and the command preview so both
         refuse the same requests with the same words."""
-        # M-22: run the same model_id/served_name safety check synthesize()
+        # M-22: run the same model_id/served_name safety check the renderer
         # runs, but here -- synchronously, before any record or launch
         # worker thread exists. Without this, a hostile (or merely
         # malformed) model_id or served_name still produced a LAUNCHING
         # deployment: the launch worker only discovers the ValueError when
-        # it calls synthesize() on its own thread, several steps later, and
+        # the launcher renders on its own thread, several steps later, and
         # reports it as an ordinary launch failure rather than refusing the
         # request up front the way the WONT_FIT check above does.
-        check_recipe_identifiers(shape.model_id, name)
+        check_identifiers(shape.model_id, name)
         # Same reasoning, for the caller's own extra CLI tokens: refuse before
         # any record exists rather than discovering an unsafe token only when
-        # the launch worker calls synthesize() on its own thread.
+        # the launcher renders on its own thread.
         check_extra_args_safe(extra_args)
         check_extra_args_safe(custom_command, field="custom_command")
         if extra_args and custom_command:
@@ -845,38 +760,35 @@ class DeploymentManager:
         share = self._launch_utilization(record)
         kv_bytes = self._launch_kv_cache_bytes(record)
         nccl_env = self._nccl_env_for(plan, name, dict(engine_options.env))
-        port = 8000
-        common = dict(
+        starts = self.adapter.preview(
+            plan, shape, runtime, ctx, max_seqs,
             served_name=name,
-            port=port,
+            port=self.adapter.base_port,
             gpu_memory_utilization=share,
             kv_cache_memory_bytes=kv_bytes,
             speculative=speculative,
             extra_args=tuple(extra_args),
+            custom_command=tuple(custom_command),
             enforce_eager=enforce_eager,
             cudagraph_capture_sizes=deployment.cudagraph_capture_sizes,
             kv_dtype=kv_dtype or None,
             quantization=quantization or None,
             nccl_env=nccl_env,
+            runtime_api_key=None,
+            revision=revision,
             speculative_tokens=speculative_tokens,
             trust_remote_code=bool(trust_remote_code),
             engine_options=engine_options,
             original_window=original_window,
+            image=self.adapter.image_for(runtime, plan.node_ids) or None,
         )
-        recipe = self.adapter.recipe_for(
-            plan, shape, runtime, ctx, max_seqs,
-            custom_command=tuple(custom_command),
-            runtime_api_key=None,
-            revision=revision,
-            image=_image_for(runtime, _plan_arch(self.registry, plan.node_ids)) or None,
-            **common,
-        )
-        argv = self.adapter.render_command(
-            plan, shape, runtime, ctx, max_seqs, recipe=recipe, **common
-        )
+        head = starts[0]
         return {
-            "argv": list(argv),
-            "recipe": recipe.content,
+            "argv": list(head.argv),
+            # Names only: the key, and anything an operator put in `env`,
+            # never leave the record this way.
+            "env_names": sorted(name for name, _ in head.env),
+            "image": head.image,
             "gpu_memory_utilization": share,
             "kv_cache_memory_bytes": kv_bytes,
             "nccl_env": dict(nccl_env),
@@ -887,7 +799,7 @@ class DeploymentManager:
         }
 
     def stop(self, deployment_id: str, *, reason: str | None = None) -> None:
-        """Tear down through sparkrun and wait for confirmation.
+        """Tear down through the node agents and wait for confirmation.
 
         A stop that does not confirm inside the budget escalates: the record
         goes to STOPPED because we are no longer tracking it, but last_error
@@ -903,7 +815,7 @@ class DeploymentManager:
             launching = record.deployment.state is S.LAUNCHING
             if not launching:
                 self._transition(record, S.STOPPING)
-            cluster_id = record.cluster_id
+            workload_id = record.workload_id
             hosts = record.hosts
 
         if launching:
@@ -912,53 +824,53 @@ class DeploymentManager:
             # because the diagram has no arrow for it would orphan a workload,
             # which is worse than any labelling question. So tear it down and
             # land in FAILED, which is legal, with a last_error that says this
-            # was a request rather than a crash.
-            if cluster_id:
-                self.adapter.stop(cluster_id, hosts=hosts)
+            # was a request rather than a crash. The intent is written first:
+            # the stop itself makes the engine print a traceback the ready-
+            # waiter reads as fatal, and that path must find the flag set.
+            with self._lock:
+                record.stop_requested = True
+            if workload_id:
+                self.adapter.stop(workload_id, hosts=hosts)
             with self._lock:
                 if record.deployment.state is S.LAUNCHING:
-                    record.deployment.last_error = (
-                        "stop requested while the backend was still loading; "
-                        "the launch was torn down"
-                    )
-                    self._transition(
-                        record, S.FAILED, reason="stopped during launch"
-                    )
+                    record.deployment.last_error = ev.STOP_DURING_LAUNCH_ERROR
+                    self._transition(record, S.FAILED, reason=ev.OPERATOR_STOP_REASON)
             return
 
         left_behind: str | None = None
         kill_detail: str | None = None
-        if cluster_id:
-            ok, output = self.adapter.stop(cluster_id, hosts=hosts)
+        if workload_id:
+            ok, output = self.adapter.stop(workload_id, hosts=hosts)
             deadline = self._clock() + self.stop_confirm_timeout_s
             # M-16: is_running() is three-valued. "confirmed" means we have
             # positive evidence of a stop -- an explicit False -- not merely
-            # the absence of a True. An unknown (sparkrun could not answer)
-            # must keep us in the retry loop rather than declaring victory.
-            confirmed = ok and self.adapter.is_running(cluster_id, hosts=hosts) is False
+            # the absence of a True. An unknown (a node that could not be
+            # asked) must keep us in the retry loop rather than declaring victory.
+            confirmed = ok and self.adapter.is_running(workload_id, hosts=hosts) is False
             while not confirmed and self._clock() < deadline:
                 time.sleep(1.0)
-                confirmed = self.adapter.is_running(cluster_id, hosts=hosts) is False
+                confirmed = self.adapter.is_running(workload_id, hosts=hosts) is False
             if not confirmed:
-                # Second tier. sparkrun has said what it can and the workload is
-                # still holding the pool; the node agents are the only thing left
-                # that can reach the processes directly. This fires only on an
+                # Second tier. The agents have said what they can and the
+                # workload is still holding the pool; signalling its processes
+                # directly is the only thing left. This fires only on an
                 # explicit operator stop -- the rule at the top of this file, that
                 # memory pressure never kills, is about the watch loop and still
                 # stands.
-                killed, kill_detail = self._kill_through_agents(record, cluster_id)
+                killed, kill_detail = self._kill_through_agents(record, workload_id)
                 if killed:
-                    confirmed = self.adapter.is_running(cluster_id, hosts=hosts) is not True
+                    confirmed = self.adapter.is_running(workload_id, hosts=hosts) is not True
 
             if not confirmed:
                 left_behind = (
-                    "sparkrun stop did not confirm within %.0fs. Workload %s may still be "
-                    "running on %s. Check with: sparkrun cluster check-job %s\n%s"
+                    "the node agents did not confirm the stop within %.0fs. Workload %s "
+                    "may still be running on %s: docker ps --filter "
+                    "label=io.derate.workload=%s\n%s"
                     % (
                         self.stop_confirm_timeout_s,
-                        cluster_id,
+                        workload_id,
                         ", ".join(hosts) or "its hosts",
-                        cluster_id,
+                        workload_id,
                         output.strip(),
                     )
                 )
@@ -968,7 +880,7 @@ class DeploymentManager:
                     ev.STOP_ESCALATED,
                     deployment_id=deployment_id,
                     served_name=record.deployment.served_name,
-                    cluster_id=cluster_id,
+                    workload_id=workload_id,
                     hosts=hosts,
                     detail=left_behind,
                 )
@@ -978,15 +890,15 @@ class DeploymentManager:
                 # teardown is where a half-written cache or a wedged driver
                 # comes from, and this is the only record that it did.
                 left_behind = (
-                    "sparkrun stop did not confirm within %.0fs, so the backend "
-                    "was killed on its nodes. %s"
+                    "the node agents did not confirm the stop within %.0fs, so the "
+                    "backend was killed on its nodes. %s"
                     % (self.stop_confirm_timeout_s, kill_detail)
                 )
                 self.bus.emit(
                     ev.STOP_ESCALATED,
                     deployment_id=deployment_id,
                     served_name=record.deployment.served_name,
-                    cluster_id=cluster_id,
+                    workload_id=workload_id,
                     hosts=hosts,
                     detail=left_behind,
                 )
@@ -995,12 +907,9 @@ class DeploymentManager:
             if left_behind:
                 record.deployment.last_error = left_behind
             self._transition(record, S.STOPPED, reason=reason)
-        # An orderly stop, not a crash: nothing about this deployment's log is
-        # a question anybody will ask once it is confirmed down.
-        self._delete_serving_log(deployment_id)
 
     def _kill_through_agents(
-        self, record: _Record, cluster_id: str | None
+        self, record: _Record, workload_id: str | None
     ) -> tuple[bool, str | None]:
         """Last resort: signal this deployment's processes on their own nodes.
 
@@ -1009,7 +918,7 @@ class DeploymentManager:
         operator already asked for, and a traceback would replace a partial
         result with none at all.
 
-        Reached only from :meth:`stop`, after ``sparkrun stop`` has had its full
+        Reached only from :meth:`stop`, after the agents' stop has had its full
         confirmation budget. ``registry`` is None in unit tests and stub wiring,
         which skips the tier entirely and leaves the old behaviour exactly as it
         was.
@@ -1064,7 +973,10 @@ class DeploymentManager:
                 targets = [
                     p
                     for p in processes
-                    if matches_deployment(p.get("command") or "", cluster_id, port)
+                    if matches_deployment(
+                        p.get("command") or "", workload_id, port,
+                        container_workload_id=p.get("workload_id"),
+                    )
                 ]
                 if not targets:
                     notes.append("%s: nothing matched this deployment" % node_id)
@@ -1170,21 +1082,22 @@ class DeploymentManager:
             return deployment
 
     def handles(self) -> dict[str, dict]:
-        """The sparkrun handle behind each record, for callers that must match
-        a running process back to a deployment.
+        """The launcher's handle behind each record, for callers that must
+        match a running container back to a deployment.
 
         Deliberately not on ``DeploymentPort``: section 4.7's protocol is
         frozen at launch/stop/list/get, and the gateway reaches this through a
         ``getattr`` so a port without it (the stubs) degrades to "nothing is
         attributable" rather than failing. Only the fields an outside caller
-        can act on -- we do not hand out the recipe path.
+        can act on -- never the runtime key.
         """
         with self._lock:
             return {
                 deployment_id: {
-                    "cluster_id": record.handle.get("cluster_id"),
+                    "workload_id": record.handle.get("workload_id"),
                     "port": record.handle.get("port"),
                     "hosts": list(record.handle.get("hosts") or []),
+                    "engine_version": record.handle.get("engine_version"),
                 }
                 for deployment_id, record in self._records.items()
             }
@@ -1223,13 +1136,10 @@ class DeploymentManager:
         Called on the way into FAILED, so the launch's own lines are still in
         the buffer -- but that buffer stops being FED at the READY transition
         (see log_tail's own docstring), not cleared, so for a deployment that
-        crashed after reaching READY it holds only stale launch-time output,
-        nothing about the crash itself. `_maybe_snapshot_log` has been
-        keeping a separate, rolling account of what the backend printed while
-        it was serving, on disk rather than in this buffer, specifically so
-        it survives a crash concurrent with this process dying; appended
-        after the buffer's own lines, it is the one place the crash itself
-        shows up.
+        crashed after reaching READY it holds only stale launch-time output;
+        the crash itself is in the post-mortem tail `_post_mortem` appends to
+        `last_error` from the node's own log file, which outlives the
+        container.
 
         The file is self-contained -- what was being launched, what killed it,
         then every line -- because the person opening it has a deployment id
@@ -1243,21 +1153,13 @@ class DeploymentManager:
         with self._lock:
             lines = list(record.log_lines)
             last_error = _scrub_key(record, deployment.last_error or "")
-        snapshot_lines = self._serving_log_lines(deployment.deployment_id, limit=LOG_BUFFER_LINES)
-        if snapshot_lines:
-            lines = lines + snapshot_lines
-        # Whatever this deployment had going into FAILED, the rolling snapshot
-        # is spent: a retry is a new deployment id with its own, and keeping a
-        # stale one around under the old id answers a question nobody can ask
-        # any more.
-        self._delete_serving_log(deployment.deployment_id)
         if not lines and not last_error:
             return
-        # sparkrun's output, once: it is already under "why it failed".
-        rest = not_in_sparkrun_dump(last_error, lines)
+        # The launcher's output, once: it is already under "why it failed".
+        rest = not_in_launcher_dump(last_error, lines)
         heading = (
             "--- the launch, as it was printed ---" if len(rest) == len(lines)
-            else "--- printed besides sparkrun's output above ---"
+            else "--- printed besides the launcher's output above ---"
         )
         lines = rest
         header = [
@@ -1303,29 +1205,6 @@ class DeploymentManager:
         except Exception:
             logger.warning("could not read the kept log %s", path, exc_info=True)
             return []
-
-    def _maybe_snapshot_log(self, record: _Record) -> None:
-        """Dispatch a bounded read of a SERVING deployment's log, at most once
-        every SERVING_LOG_SNAPSHOT_S per deployment.
-
-        Called from tick(). Dispatched onto its own thread, the same way
-        _post_mortem_and_keep is: an SSH round trip to a wedged host must
-        never hold up this tick's health probing or state transitions for
-        every other deployment.
-        """
-        if not record.cluster_id:
-            return
-        now = self._clock()
-        with self._lock:
-            if now - record.log_snapshot_at < SERVING_LOG_SNAPSHOT_S:
-                return
-            record.log_snapshot_at = now
-        threading.Thread(
-            target=self._snapshot_serving_log,
-            args=(record,),
-            name="derate-logsnap-%s" % record.deployment.deployment_id,
-            daemon=True,
-        ).start()
 
     @staticmethod
     def _nccl_env_for(
@@ -1396,119 +1275,25 @@ class DeploymentManager:
         }
         return merged
 
-    def _snapshot_serving_log(self, record: _Record) -> None:
-        """The same bounded read _post_mortem does after a failure, taken
-        early and kept on disk, so the file is never more than
-        SERVING_LOG_SNAPSHOT_S stale. Never raises."""
-        cluster_id = record.cluster_id
-        if not cluster_id:
-            return
-        # log_snapshot, never logs(): this runs on a SERVING_LOG_SNAPSHOT_S
-        # timer, and `sparkrun logs` follows for ever, so polling it stranded
-        # one `tail -f` per minute per deployment inside the container. See
-        # SparkrunAdapter.log_snapshot for the measurement.
-        tail = self.adapter.log_snapshot(
-            cluster_id, hosts=record.hosts, tail=200, timeout=POST_MORTEM_READ_S
-        )
-        lines = [ln for ln in (tail or "").splitlines() if ln.strip()]
-        if not lines:
-            return
-        with self._lock:
-            # This runs in its own thread and the read above takes real time,
-            # so the deployment can reach FAILED while it is in flight --
-            # after `_archive_log` has already folded the snapshot into the
-            # archive and DELETED it. Writing now would resurrect the file it
-            # just consumed, and `log_tail` prefers a snapshot over an
-            # archive, so the answer would silently go back to being the
-            # rolling serving log instead of the post-mortem.
-            #
-            # A snapshot is only ever meaningful for a deployment that is
-            # still serving. Once it is not, the archive is the record.
-            if record.deployment.state in TERMINAL:
-                return
-        try:
-            self.serving_log_dir.mkdir(parents=True, exist_ok=True)
-            path = self.serving_log_dir / ("%s.log" % record.deployment.deployment_id)
-            # Atomically, like deploy/store.py writes a record, and for the
-            # same reason: `log_tail` reads this file from another thread on
-            # any request for a serving deployment's log, and `write_text`
-            # creates it empty and fills it afterwards -- so a reader that
-            # arrives in between gets a truncated log and no error. The
-            # rename makes the old contents visible until the new ones are
-            # complete.
-            _atomic_log_write(path, "\n".join(lines) + "\n")
-            self._prune_serving_logs()
-        except Exception:
-            logger.warning(
-                "could not keep the serving log for %s",
-                record.deployment.deployment_id,
-                exc_info=True,
-            )
-
-    def _prune_serving_logs(self) -> None:
-        """Newest FAILED_LOGS_KEPT, by the time each was written.
-
-        The regular exit -- _archive_log deletes a deployment's own snapshot
-        once it has read it -- does not cover every path in: reconcile()
-        resolves a record straight to FAILED or STOPPED on the evidence
-        alone (see _evidence) without ever calling _archive_log, so a
-        snapshot orphaned that way outlives its deployment until this catches
-        it.
-        """
-        kept = sorted(
-            self.serving_log_dir.glob("*.log"), key=lambda p: p.stat().st_mtime, reverse=True
-        )
-        for stale in kept[FAILED_LOGS_KEPT:]:
-            stale.unlink(missing_ok=True)
-
-    def _delete_serving_log(self, deployment_id: str) -> None:
-        """Drop deployment_id's rolling snapshot. Never raises."""
-        try:
-            (self.serving_log_dir / ("%s.log" % deployment_id)).unlink(missing_ok=True)
-        except Exception:
-            logger.debug(
-                "could not remove the serving log for %s", deployment_id, exc_info=True
-            )
-
-    def _serving_log_lines(self, deployment_id: str, *, limit: int) -> list[str]:
-        """The kept serving-time snapshot for *deployment_id*, or none. Never
-        raises."""
-        path = self.serving_log_dir / ("%s.log" % deployment_id)
-        try:
-            return path.read_text().splitlines()[-limit:]
-        except FileNotFoundError:
-            return []
-        except Exception:
-            logger.warning("could not read the serving log %s", path, exc_info=True)
-            return []
-
     def log_tail(self, deployment_id: str, *, limit: int = LOG_BUFFER_LINES) -> dict[str, Any]:
         """What this deployment's launcher and backend have said.
 
-        Four sources, and the caller is told which one it got:
+        Three sources, and the caller is told which one it got:
 
         ``"buffer"`` -- the lines the manager already streamed while the
         launch was in flight, served straight out of memory. Free, live, and
         safe to poll.
 
-        ``"snapshot"`` -- the rolling, serving-time log _maybe_snapshot_log
-        keeps on disk. Reached when a deployment crashed after reaching
-        READY and this process has restarted since -- the buffer stops being
-        fed at that transition (see the note below) and is empty on a fresh
-        record, and _archive_log never ran for it (reconcile() resolves a
-        record from evidence alone; see _evidence). Without this a crash
-        concurrent with the control plane going down would leave nothing.
-
         ``"archive"`` -- the file written on the way into FAILED, for a
         launch that failed before this process last restarted. The buffer is
-        memory and the runtime's own log is truncated by the next attempt, so
-        for a failure older than the coordinator this is the only copy.
+        memory, so for a failure older than the coordinator this is the only
+        copy here.
 
-        ``"read"`` -- a bounded `sparkrun logs` for a deployment we are no
-        longer following. That command tails and follows, so it does not
-        return on its own; the tail arrives at once and the call is cut off.
-        Costly enough that it belongs behind a person clicking something, not
-        behind a timer, which is what ``source`` is for.
+        ``"read"`` -- the node agent's own tail of the container log, for a
+        deployment we are no longer following. One bounded GET, read off the
+        file the agent keeps beside the container (it outlives the container
+        itself), so a serving deployment answers with what it is printing
+        now rather than a recording of how it started.
 
         Reached through a ``getattr`` from the gateway like ``handles`` and
         ``progress``: §4.7's DeploymentPort is frozen, and a port without this
@@ -1519,23 +1304,17 @@ class DeploymentManager:
             if record is None:
                 # No record and possibly still a kept log: the records are
                 # swept after a week and the file outlives nothing, but the
-                # order of the two is not this method's business. The two
-                # are mutually exclusive in practice -- _archive_log deletes
-                # a deployment's snapshot once it has folded it in -- so
-                # which is checked first only matters when neither exists.
-                snapped = self._serving_log_lines(deployment_id, limit=limit)
-                if snapped:
-                    return {"lines": snapped, "source": "snapshot", "cluster_id": None}
+                # order of the two is not this method's business.
                 kept = self._archived_log(deployment_id, limit=limit)
                 if kept:
-                    return {"lines": kept, "source": "archive", "cluster_id": None}
-                return {"lines": [], "source": "none", "cluster_id": None}
+                    return {"lines": kept, "source": "archive", "workload_id": None}
+                return {"lines": [], "source": "none", "workload_id": None}
             lines = list(record.log_lines)[-limit:]
-            cluster_id = record.cluster_id
+            workload_id = record.workload_id
             hosts = record.hosts
             # Only while we are actually following it. The buffer stops at the
             # READY transition, so for a serving deployment it is a frozen
-            # snapshot of how it started -- and answering "what is my backend
+            # picture of how it started -- and answering "what is my backend
             # logging" with a recording of twenty minutes ago is worse than
             # spending a bounded read on the truth. A deployment that has
             # finished badly is the exception: its buffer holds the death, and
@@ -1548,52 +1327,30 @@ class DeploymentManager:
         # or adopted by reconcile() and not yet refilled -- so a screen keeps
         # polling for free rather than freezing on `none` or paying a `read`.
         if following or (lines and terminal):
-            return {"lines": lines, "source": "buffer", "cluster_id": cluster_id}
+            return {"lines": lines, "source": "buffer", "workload_id": workload_id}
         # The buffer is memory, so a coordinator that has restarted since the
-        # failure has the record and none of the lines -- and, for a
-        # deployment reconcile() resolved to FAILED/STOPPED straight from
-        # evidence, no failed-launches archive either, because _archive_log
-        # never ran for it. The rolling snapshot is what survives that: at
-        # most SERVING_LOG_SNAPSHOT_S stale, and written while the deployment
-        # was still up rather than after the fact.
-        snapped = self._serving_log_lines(deployment_id, limit=limit)
-        if snapped:
-            return {"lines": snapped, "source": "snapshot", "cluster_id": cluster_id}
-        # `sparkrun logs` below cannot help either -- the container is gone,
-        # or the relaunch truncated its log -- so the file written on the way
-        # into FAILED is the only copy left, and it is named as its own
-        # source rather than passed off as the live read it is not.
+        # failure has the record and none of the lines. The file written on
+        # the way into FAILED is named as its own source rather than passed
+        # off as the live read it is not.
         kept = self._archived_log(deployment_id, limit=limit)
         if kept:
-            return {"lines": kept, "source": "archive", "cluster_id": cluster_id}
-        if not cluster_id:
-            return {"lines": [], "source": "none", "cluster_id": None}
+            return {"lines": kept, "source": "archive", "workload_id": workload_id}
+        if not workload_id:
+            return {"lines": [], "source": "none", "workload_id": None}
         try:
             tail = _scrub_key(record, self.adapter.logs(
-                cluster_id, hosts=hosts, tail=limit, timeout=POST_MORTEM_READ_S
+                workload_id, hosts=hosts, tail=limit, timeout=POST_MORTEM_READ_S
             ) or "")
         except Exception:
             logger.debug("could not read the log for %s", deployment_id, exc_info=True)
-            return {"lines": [], "source": "none", "cluster_id": cluster_id}
+            return {"lines": [], "source": "none", "workload_id": workload_id}
         return {
             "lines": [ln for ln in (tail or "").splitlines() if ln.strip()][-limit:],
             "source": "read",
-            "cluster_id": cluster_id,
+            "workload_id": workload_id,
         }
 
     # -- the rest of the deployment manager's surface ---------------------
-
-    def render_command(
-        self,
-        plan: ParallelismPlan,
-        shape: ModelShape,
-        runtime: str,
-        ctx: int,
-        max_seqs: int,
-        **kwargs: Any,
-    ) -> list[str]:
-        """Pure. Runs nothing. Safe for the UI to display before committing."""
-        return self.adapter.render_command(plan, shape, runtime, ctx, max_seqs, **kwargs)
 
     async def events(self) -> AsyncIterator[dict]:
         """State changes and OOM warnings. ``async for e in mgr.events():``"""
@@ -1670,7 +1427,7 @@ class DeploymentManager:
         backend_url: str,
         context_length: int,
         max_concurrent_seqs: int,
-        cluster_id: str,
+        workload_id: str,
         node_address: str,
         port: int,
         modality: Modality = Modality.TEXT,
@@ -1698,7 +1455,7 @@ class DeploymentManager:
         ``started_at``.
         """
         with self._lock:
-            if any(h.get("cluster_id") == cluster_id for h in self.handles().values()):
+            if any(h.get("workload_id") == workload_id for h in self.handles().values()):
                 return None
             deployment = Deployment(
                 deployment_id=self._id_factory(),
@@ -1716,7 +1473,7 @@ class DeploymentManager:
                 modality=modality,
                 origin=DeploymentOrigin.ADOPTED,
             )
-            handle = {"cluster_id": cluster_id, "hosts": [node_address], "port": port}
+            handle = {"workload_id": workload_id, "hosts": [node_address], "port": port}
             record = _Record(deployment=deployment, handle=handle)
             self._records[deployment.deployment_id] = record
             self.store.save(deployment, handle)
@@ -1754,7 +1511,7 @@ class DeploymentManager:
             self._watch_thread.start()
 
     def close(self, timeout: float = 5.0) -> None:
-        """Stop watching. Does not stop deployments; sparkrun owns those."""
+        """Stop watching. Does not stop deployments; the node agents own those."""
         self._stop_event.set()
         thread = self._watch_thread
         if thread is not None:
@@ -1796,7 +1553,7 @@ class DeploymentManager:
         it. Blank lines -- tqdm's spacers between frames -- are not kept, and
         tqdm's cursor-up ends a line (`progress.clean_lines`).
         """
-        # sparkrun echoes its `docker run -e ...` line; the runtime key is in it.
+        # A runtime may echo its own environment; the key is in it.
         # Capped first: a runtime can print one unbounded line (R-4).
         for piece in clean_lines(line[:MAX_LINE_CHARS]):
             piece = _scrub_key(record, piece)
@@ -1898,8 +1655,8 @@ class DeploymentManager:
         0.05`, sized against the ~120.6 GiB total, left sglang only a sliver of
         its own ~21.6 GiB in-container free memory to work with, which went
         negative once weights were subtracted and crashed in
-        `init_memory_pool` with "Not enough memory." (`deploy/progress.py`'s
-        `_RUNTIME_FATAL` previously had no marker for that crash either; fixed
+        `init_memory_pool` with "Not enough memory." (the sglang engine's
+        `Markers.fatal` previously had no marker for that crash either; fixed
         separately, and the two fixes are meant to land together -- better
         sizing makes this far less likely, the marker makes it visible if it
         still happens.)
@@ -2028,11 +1785,11 @@ class DeploymentManager:
         test needs, and `.runtime` is not always one of them. A missing
         runtime degrades exactly like an unrecognised one, below.
 
-        `RuntimeSpec.health_path` was dead data until this existed -- every
+        `EngineSpec.health_path` was dead data until this existed -- every
         runtime's value is `"/health"` today, matching `HEALTH_PATHS[0]`
         exactly, so wiring it in changes no launch's behavior now and stops a
         future runtime with a genuinely different liveness endpoint from
-        being silently ignored the way this one was. `runtime_spec` raises
+        being silently ignored the way this one was. `spec_for` raises
         `ValueError` on an unrecognised name; degrading to no override here
         follows the same rule as the probe call sites themselves -- a lookup
         failure must not crash the watch thread, only fall back to the old
@@ -2044,7 +1801,7 @@ class DeploymentManager:
         if not runtime:
             return {}
         try:
-            return {"health_path": runtime_spec(runtime).health_path}
+            return {"health_path": spec_for(runtime).health_path}
         except ValueError:
             return {}
 
@@ -2189,13 +1946,14 @@ class DeploymentManager:
                 # Off the record for the same reason, and more so: this is the
                 # width the WEIGHTS were priced at.
                 quantization=deployment.quantization,
-                # The image picked for these machines' architecture when the
-                # record was made. Only when it is not the runtime's default --
-                # the same rule as the fields below, so an adapter (or a test
-                # double) that predates the field is called as before.
+                # The image picked for these machines when the record was
+                # made. Only when it is not what the launcher would pick now
+                # -- the same rule as the fields below, so an adapter (or a
+                # test double) that predates the field is called as before.
                 **(
                     {"image": deployment.image}
-                    if deployment.image and deployment.image != _image_for(deployment.runtime)
+                    if deployment.image
+                    and deployment.image != self.adapter.image_for(deployment.runtime, deployment.plan.node_ids)
                     else {}
                 ),
                 # Recomputed here rather than stored: these are an operator's
@@ -2207,11 +1965,12 @@ class DeploymentManager:
                     dict(deployment.engine_options.env),
                 ),
                 # Everything before the container exists is inside this call:
-                # the image pull and the weights. Read it as it is printed or
-                # it is not readable at all -- the output is in a pipe until
-                # the process exits, which on a cold launch is the twenty
-                # minutes somebody is sitting through.
-                on_output=lambda line: self._note_line(record, line, from_launcher),
+                # the image pull and the weights on every node. The launcher
+                # reports each change as a line (kept) and as a reading (the
+                # phase), so the record reads the way a person waits.
+                on_output=lambda line: self._note_line(record, line, lambda _text: None),
+                on_progress=lambda reading: self._note_progress(record, reading),
+                deployment_id=deployment.deployment_id,
                 extra_args=deployment.extra_args,
                 custom_command=deployment.custom_command,
                 runtime_api_key=record.handle.get("runtime_api_key"),
@@ -2234,33 +1993,35 @@ class DeploymentManager:
         except LaunchError as exc:
             self._fail_launch(record, exc)
             return
-        except Exception as exc:  # sparkrun missing, permissions, anything else
+        except Exception as exc:  # a node unreachable, permissions, anything else
             self._fail_launch(record, LaunchError(str(exc), raw=""))
             return
 
         with self._lock:
             record.handle.update(
                 {
-                    "cluster_id": result.cluster_id,
+                    "workload_id": result.workload_id,
                     "hosts": result.hosts,
                     "head_host": result.head_host,
+                    # The node that binds the port chose it; the pre-allocated
+                    # hint above is overwritten by its answer.
                     "port": result.port,
-                    "recipe_path": str(result.recipe_path),
-                    "argv": result.argv,
+                    "ranks": result.ranks,
+                    "image": result.image,
+                    "image_id": result.image_id,
+                    "engine_version": result.engine_version,
+                    "rendezvous": (
+                        dataclasses.asdict(result.rendezvous) if result.rendezvous else None
+                    ),
                 }
             )
             deployment.backend_url = result.backend_url
+            # What the image name resolved to on the head node, as the agent
+            # reported it once the launch had pulled it (SC-05): "" when it
+            # could not say.
+            deployment.image_id = result.image_id or ""
             self.store.save(deployment, record.handle)
-
-        # What the image name resolved to on this box, now that the launch has
-        # pulled it (SC-05): "" when it is not local here. After the handle is
-        # recorded, so a stop arriving meanwhile can still find the container,
-        # and outside the lock, because it shells out to docker.
         if deployment.image:
-            image_id = imageprobe.image_id(deployment.image, timeout=10.0) or ""
-            with self._lock:
-                deployment.image_id = image_id
-                self.store.save(deployment, record.handle)
             # The record above is purged after hours; the gateway writes this
             # into the audit chain, beside the launch row (SC-05a).
             node_ids = list(getattr(deployment.plan, "node_ids", None) or [])
@@ -2269,7 +2030,7 @@ class DeploymentManager:
                 deployment_id=deployment.deployment_id,
                 served_name=deployment.served_name,
                 image=deployment.image,
-                image_id=image_id,
+                image_id=deployment.image_id,
                 node_id=node_ids[0] if node_ids else None,
             )
 
@@ -2312,22 +2073,25 @@ class DeploymentManager:
         only for a post-mortem after a launch died, which is the one moment
         the information no longer helps anybody.
 
-        A subscription rather than a poll because `sparkrun logs` follows: it
-        is a `tail -f` and does not return, so every "read" would cost a whole
-        timeout and still see one snapshot.
+        A subscription rather than a poll: the node agent follows the
+        container's log and streams each line as it is printed, so a reading
+        is current rather than a tail taken every few seconds.
         """
-        cluster_id = record.cluster_id
-        if not cluster_id:
+        workload_id = record.workload_id
+        if not workload_id:
             return None
         stream = getattr(self.adapter, "stream_logs", None)
         if not callable(stream):
             return None
+        markers = spec_for(record.deployment.runtime).markers
         try:
             return stream(
-                cluster_id,
+                workload_id,
                 hosts=record.hosts,
                 tail=LOG_TAIL_LINES,
-                on_line=lambda line: self._note_line(record, line, from_runtime_log),
+                on_line=lambda line: self._note_line(
+                    record, line, lambda text: from_runtime_log(text, markers)
+                ),
             )
         except Exception:
             logger.debug("could not follow the launch log", exc_info=True)
@@ -2344,7 +2108,7 @@ class DeploymentManager:
             deadline = self._clock() + self.ready_timeout_s
         url = deployment.backend_url or ""
         last_reason = "no backend url"
-        # The container exists, so sparkrun's half of the story is over. Say
+        # The container exists, so the launcher's half of the story is over. Say
         # so before the first log read: the runtime spends its first seconds
         # importing torch without printing anything we know how to read, and
         # leaving the phase on "Preparing the machine" through that would
@@ -2366,8 +2130,8 @@ class DeploymentManager:
                 if deployment.state is not S.LAUNCHING:
                     return  # stopped or failed out from under us
                 # Subscribe, or subscribe again if the follower died -- the
-                # container is not always exec-able the instant sparkrun
-                # returns. Bounded, and before the probe because starting it
+                # agent's follower is not always attached the instant the
+                # container starts. Bounded, and before the probe because starting it
                 # does not block: a log that cannot be followed at all costs
                 # this launch a caption, not a subprocess every few seconds
                 # for the next half hour.
@@ -2399,15 +2163,10 @@ class DeploymentManager:
                         self._transition(record, S.READY)
                     return
                 last_reason = reason or last_reason
-                # The runtime saying it died. A solo launch execs the serve
-                # command inside a container that sleeps forever, so the
-                # container check below is False only when the whole workload
-                # is gone -- an engine that failed to start leaves the
-                # container up, the port refusing, and this loop waiting out
-                # the full ready timeout for a process that has already
-                # exited. The reason is the runtime's own line, which names
-                # what to change; "backend did not answer within 1800s" does
-                # not.
+                # The runtime saying it died. Caught from its own words before
+                # the container check below sees the exit: the reason is the
+                # runtime's own line, which names what to change; "backend did
+                # not answer within 1800s" does not.
                 died = record.progress
                 if died is not None and died.fatal:
                     self._fail_launch(
@@ -2422,19 +2181,15 @@ class DeploymentManager:
                     return
                 # The container dying during load is the common failure. Catch
                 # it here rather than waiting out the full ready timeout.
-                # M-16: only a definite False is death. None (sparkrun could
-                # not answer -- e.g. check-job timed out on a wedged host) is a
-                # miss at most; fall through and keep polling instead of
-                # failing the launch out from under a host that may still come
-                # back. Every READY_CHECK_JOB_EVERY passes rather than every
-                # one: it is a subprocess, and the engine dying -- the case
-                # this used to be relied on for -- is caught above from the
-                # runtime's own words on every pass.
+                # M-16: only a definite False is death. None (a node that
+                # could not be asked) is a miss at most; fall through and keep
+                # polling instead of failing the launch out from under a host
+                # that may still come back.
                 if (
-                    record.cluster_id
-                    and polls % READY_CHECK_JOB_EVERY == 0
+                    record.workload_id
+                    and polls % READY_LIVENESS_EVERY == 0
                     and self.adapter.is_running(
-                        record.cluster_id, hosts=record.hosts, timeout=10.0
+                        record.workload_id, hosts=record.hosts, timeout=10.0
                     )
                     is False
                 ):
@@ -2470,17 +2225,24 @@ class DeploymentManager:
         self, record: _Record, exc: LaunchError, *, post_mortem: bool = False
     ) -> None:
         deployment = record.deployment
+        if record.stop_requested:
+            # The operator asked for this. Whatever the engine printed on its
+            # way out is not the reason, and nothing is left to post-mortem.
+            exc, post_mortem = LaunchError(ev.STOP_DURING_LAUNCH_ERROR, raw=""), False
+            reason = ev.OPERATOR_STOP_REASON
+        else:
+            reason = str(exc)
         detail = str(exc)
         raw = collapse_frames(exc.raw or "")
         if raw:
-            detail = "%s%s%s" % (detail, SPARKRUN_OUTPUT_MARK, _scrub_key(record, raw))
+            detail = "%s%s%s" % (detail, LAUNCHER_OUTPUT_MARK, _scrub_key(record, raw))
         why = explain_failure(raw)
         if why:
             detail = f"{why}\n{detail}"
         with self._lock:
             deployment.last_error = detail
             if deployment.state in (S.LAUNCHING, S.READY, S.DEGRADED):
-                self._transition(record, S.FAILED, reason=str(exc))
+                self._transition(record, S.FAILED, reason=reason)
         self.bus.emit(
             ev.LAUNCH_FAILED,
             deployment_id=deployment.deployment_id,
@@ -2496,32 +2258,40 @@ class DeploymentManager:
         self._archive_log(record)
 
     def _post_mortem(self, record: _Record) -> None:
-        """Pull the container log tail and look for an OOM signature.
+        """Pull every rank's log tail and look for an OOM signature.
 
-        Runs after the FAILED transition, never before it, so a slow SSH does
-        not delay the state change the gateway is waiting on.
-
-        Bounded, because `sparkrun logs` follows: it is `tail -f` inside the
-        container, so against a container that is still up -- an engine that
-        died inside one that sleeps forever -- this call does not return on
-        its own. The tail arrives in the first moment and the rest of the wait
-        buys nothing, so it is cut short deliberately and the partial output
-        is the whole answer, not a truncated one.
+        Runs after the FAILED transition, never before it, so a slow node does
+        not delay the state change the gateway is waiting on. The read is the
+        agent's file beside the container, so it answers after the container
+        itself is gone. Rank 0 first, then each other rank under its own
+        heading, because a multi-node death is usually written on the worker
+        that died first.
         """
-        cluster_id = record.cluster_id
-        if not cluster_id:
+        workload_id = record.workload_id
+        if not workload_id:
             return
-        # SGLang prints its ServerArgs, api_key included (R-2).
-        tail = _scrub_key(record, self.adapter.logs(
-            cluster_id, hosts=record.hosts, tail=200, timeout=POST_MORTEM_READ_S
-        ) or "")
+        tails = self.adapter.post_mortem(workload_id, hosts=record.hosts, tail=200)
+        if not tails:
+            return
+        hosts = record.hosts
+        sections: list[str] = []
+        for rank in sorted(tails):
+            # SGLang prints its ServerArgs, api_key included (R-2).
+            text = _scrub_key(record, tails[rank]).strip()
+            if not text:
+                continue
+            if rank > 0:
+                host = hosts[rank] if rank < len(hosts) else "?"
+                sections.append("--- rank %d on %s ---" % (rank, host))
+            sections.append(text)
+        tail = "\n".join(sections)
         if not tail:
             return
         with self._lock:
             record.deployment.last_error = "%s%s%s" % (
                 record.deployment.last_error or "",
                 BACKEND_LOG_MARK,
-                tail.strip(),
+                tail,
             )
         if is_oom(tail):
             self._emit_fit_miss(record, tail)
@@ -2529,8 +2299,8 @@ class DeploymentManager:
     def _post_mortem_and_keep(self, record: _Record) -> None:
         """The post-mortem, then the log. One thread, in that order.
 
-        `finally`, because a post-mortem that raises -- an SSH to a host that
-        has gone away -- is exactly when the lines already in the buffer are
+        `finally`, because a post-mortem that raises -- a node that has gone
+        away -- is exactly when the lines already in the buffer are
         the only account of what happened.
         """
         try:
@@ -2619,12 +2389,6 @@ class DeploymentManager:
             self._check_memory(record, nodes)
             self._apply_backend_probe(record, probe_results.get(record.deployment.deployment_id))
             self._settle_state(record)
-            # After the probe, not before: a record _apply_backend_probe just
-            # failed out has nothing worth snapshotting, and its own log is
-            # already being kept by the post-mortem thread that transition
-            # started.
-            if record.deployment.state in SERVING:
-                self._maybe_snapshot_log(record)
 
     def _ready_probe_timeout(self) -> float:
         """Per-path budget for the probe inside the readiness loop.
@@ -2992,47 +2756,32 @@ class DeploymentManager:
                 return d, "model"
         return (name_clash, "served_name") if name_clash is not None else None
 
-    # How far past the base port to look before giving up and handing one out
-    # anyway. A bound rather than an open loop: the caller is holding the
-    # manager lock, and a machine where two hundred consecutive ports are
-    # occupied has a problem this function is not going to solve.
-    _PORT_SEARCH = 200
-
     def _allocate_port(self) -> int:
+        """The START of the head node's search, not the port. Our own records
+        are not the whole truth about a port -- a runtime somebody else left
+        running, or one of ours orphaned by a restart that forgot it, is
+        invisible here -- so the node that binds it answers from this hint
+        (`GET /agent/ports/free?start=`) and its answer is what the handle
+        stores."""
         taken = {
             r.handle.get("port")
             for r in self._records.values()
             if r.deployment.state not in TERMINAL
         }
-        base = self.adapter.base_port
-        port = base
+        port = self.adapter.base_port
         while port in taken:
             port += 1
-        # Our own records are not the whole truth about a port. The counter
-        # above knows only what THIS control plane started, so a runtime
-        # somebody else left running -- or one of ours orphaned by a restart
-        # that forgot it -- was invisible, and the port got handed out on top
-        # of it. The launch then adopted the stranger as its own backend.
-        first = port
-        while port < first + self._PORT_SEARCH:
-            if port not in taken and self._port_free(port):
-                return port
-            port += 1
-        # Nothing free in the window. Hand out the counter's answer rather
-        # than refusing the launch: this check is an improvement on a guess,
-        # not a gate, and the identity probe is what actually protects the
-        # deployment.
-        logger.warning(
-            "no free port between %d and %d; falling back to %d",
-            first, first + self._PORT_SEARCH, first,
-        )
-        return first
+        return port
 
     def _evidence(self, record: _Record) -> tuple[S, str | None]:
         """What state does the world say this persisted record is in?"""
         deployment = record.deployment
         if deployment.state in TERMINAL:
             return deployment.state, None
+        if "cluster_id" in record.handle:
+            # A record from before derate launched its own containers. Nothing
+            # here can reach what the old launcher started; the operator can.
+            return S.FAILED, sparkrun_cutover_error(record.handle)
 
         url = deployment.backend_url
         if url:
@@ -3061,8 +2810,8 @@ class DeploymentManager:
                 # sends the operator to the server actually holding the port.
                 return S.FAILED, why
 
-        cluster_id = record.cluster_id
-        # No cluster id is UNKNOWN, not dead. `is_running` is three-valued and
+        workload_id = record.workload_id
+        # No workload id is UNKNOWN, not dead. `is_running` is three-valued and
         # says so in as many words -- "None is absence of evidence, not evidence
         # of death; callers must treat it as unknown, never as False" -- and a
         # record with no handle yet is the youngest one there is: the launch was
@@ -3070,14 +2819,14 @@ class DeploymentManager:
         # likely to still be starting, not the least.
         #
         # Read as False it took the FAILED branch below and reported "launch did
-        # not survive the control plane restart" about a sparkrun process that
+        # not survive the control plane restart" about a container that
         # was alive and still loading. The control plane then forgot the port it
         # was on, so nothing would ever stop it: an orphan holding GPU memory
         # that only shows up in nvidia-smi, on a machine whose aggregate memory
         # reads N/A. Observed on the live box, which is why this is one token.
         running = (
-            self.adapter.is_running(cluster_id, hosts=record.hosts)
-            if cluster_id
+            self.adapter.is_running(workload_id, hosts=record.hosts)
+            if workload_id
             else None
         )
         if running:
@@ -3086,8 +2835,8 @@ class DeploymentManager:
             # Container up, backend silent: still loading, or just restarted.
             return S.LAUNCHING, "adopted mid-startup after a control plane restart"
         if running is None:
-            # M-16: sparkrun could not confirm liveness either way (e.g.
-            # check-job timed out on a wedged host). That is absence of
+            # M-16: the node agents could not confirm liveness either way (a
+            # node that could not be asked). That is absence of
             # evidence, not evidence of death -- unlike a definite False it
             # must not retire what may still be a live deployment. Adopt as
             # LAUNCHING so a ready-waiter keeps asking instead of declaring
@@ -3096,8 +2845,8 @@ class DeploymentManager:
                 return S.STOPPING, "stop was in flight when the control plane restarted"
             return (
                 S.LAUNCHING,
-                "sparkrun could not confirm liveness after a control plane "
-                "restart (check-job did not answer); treating as still starting",
+                "the node agents could not confirm liveness after a control "
+                "plane restart; treating as still starting",
             )
 
         if deployment.state is S.LAUNCHING:

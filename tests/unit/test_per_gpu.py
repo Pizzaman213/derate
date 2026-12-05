@@ -318,14 +318,21 @@ def test_a_node_from_an_older_agent_cannot_have_cards_chosen():
 # the launch
 
 
-def test_the_recipe_hands_docker_the_chosen_devices(tmp_path):
-    from backend.models.deploy.recipes import synthesize
+def test_the_rendered_start_hands_docker_the_chosen_devices():
+    from pathlib import Path
 
-    common = dict(port=8100, gpu_memory_utilization=0.8, recipe_dir=tmp_path)
-    picked = synthesize(QWEN3_30B_A3B, _plan(tp=2, gpu_ids=(0, 2)), "vllm", 8192, 1, "q", **common).content
-    assert 'gpus: "\\"device=0,2\\""' in picked
-    every = synthesize(QWEN3_30B_A3B, _plan(tp=2), "vllm", 8192, 1, "q", **common).content
-    assert "gpus:" not in every
+    from backend.models.Drate_infrince.command import render
+    from backend.models.Drate_infrince.container import create_args
+    from tests.unit.fakes import launch_ctx
+
+    def docker_args(plan):
+        start = render(launch_ctx(shape=QWEN3_30B_A3B, plan=plan, max_concurrent_seqs=1, served_name="q"), 0)
+        return create_args(start, hf_cache_root=Path("/cache"), uid_gid=(1000, 1000), infiniband=False)
+
+    picked = docker_args(_plan(tp=2, gpu_ids=(0, 2)))
+    assert picked[picked.index("--gpus") + 1] == '"device=0,2"'
+    every = docker_args(_plan(tp=2))
+    assert every[every.index("--gpus") + 1] == "all"
 
 
 def test_a_plan_record_keeps_its_selection_and_an_old_record_has_none():
