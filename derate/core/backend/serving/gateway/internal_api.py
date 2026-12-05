@@ -4588,9 +4588,9 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             not isinstance(contexts, list)
             or not 1 <= len(contexts) <= 4
             or not all(isinstance(c, int) and not isinstance(c, bool) for c in contexts)
-            or any(c < 512 for c in contexts)
+            or any(c < 1 for c in contexts)  # whisper's own window is 448: a floor above it refused the model's only context
         ):
-            return bad("contexts must be a list of 1 to 4 whole numbers, each at least 512.")
+            return bad("contexts must be a list of 1 to 4 positive whole numbers.")
         max_users = payload.get("max_users", 64)
         if isinstance(max_users, bool) or not isinstance(max_users, int) or not 1 <= max_users <= 256:
             return bad("max_users must be a whole number from 1 to 256.")

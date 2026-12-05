@@ -239,9 +239,24 @@ class Router:
         return block
 
     def index(self) -> TargetIndex:
-        if time.monotonic() - self._index_at >= self._settings.index_ttl_s:
+        if time.monotonic() - self._index_at >= self._settings.index_ttl_s or self._pending_became_routable():
             return self.rebuild()
         return self._index
+
+    def _pending_became_routable(self) -> bool:
+        """A deployment the index holds as pending that is now routable.
+
+        The index keeps the deployments themselves, whose state moves under
+        it, so this is a look at a handful of fields rather than a rebuild.
+        Without it, for up to ``index_ttl_s`` after READY, /v1 answered 503
+        "not ready to serve. Current state: ready" -- the record and the
+        refusal contradicting each other to a client that waited for READY.
+        """
+        return any(
+            d.state in ROUTABLE_STATES and d.serving and d.backend_url
+            for pending in self._index.pending.values()
+            for d in pending
+        )
 
     def _refresh_live(self, targets: list[RouteTarget]) -> None:
         """Per-request refresh of the two fields that must never be stale."""

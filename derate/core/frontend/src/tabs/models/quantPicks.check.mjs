@@ -299,6 +299,13 @@ check(M.defaultVariant(LADDER, 'vllm', 'Q4_K_M')?.label === 'Q4_K_M', 'a preferr
 check(M.defaultVariant(LADDER, 'vllm', 'Q4_K_XL')?.label === 'UD-Q4_K_XL', 'a link label without UD- finds the Dynamic row')
 check(M.defaultVariant(LADDER, 'llamacpp', null)?.label === LADDER.recommended.label, 'no preference selects the recommendation where it is servable')
 check(M.defaultVariant(null, 'vllm', null) === null, 'no ladder, no selection')
+// The page's own repository wins over the family recommendation when it fits.
+const repoRow = (repo_id, label, fits) => ({ ...LADDER.variants.find((x) => x.gguf_file == null), repo_id, label, gguf_file: null, fits })
+const family = { ...LADDER, model_id: 'Qwen/Qwen3-4B', recommended: { repo_id: 'Qwen/Qwen3-4B-FP8', label: 'FP8' },
+  variants: [repoRow('Qwen/Qwen3-4B-FP8', 'FP8', true), repoRow('Qwen/Qwen3-4B-AWQ', 'AWQ', true), repoRow('Qwen/Qwen3-4B', 'BF16', false)] }
+check(M.defaultVariant(family, 'vllm', null, 'Qwen/Qwen3-4B-AWQ')?.repo_id === 'Qwen/Qwen3-4B-AWQ', 'opening a quantized repo selects that repo, not the family pick')
+check(M.defaultVariant(family, 'vllm', null, 'Qwen/Qwen3-4B')?.repo_id === 'Qwen/Qwen3-4B-FP8', 'a repo that does not fit falls back to the recommendation')
+check(M.defaultVariant(family, 'vllm', null, null)?.repo_id === 'Qwen/Qwen3-4B-FP8', 'with no subject the recommendation stands')
 
 const groups = M.repoGroups(LADDER, 'vllm')
 check(groups[0]?.repo === 'Qwen/Qwen3-8B', 'the base repo is the first group')

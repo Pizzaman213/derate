@@ -117,11 +117,17 @@ export function recommendedPicks(ladder: VariantLadder, runtime: Runtime): Pick[
 }
 
 /** The row selected before the operator picks one. `preferLabel` comes from a
- *  pasted `repo:QUANT` link, which usually omits Unsloth's `UD-` prefix. */
+ *  pasted `repo:QUANT` link, which usually omits Unsloth's `UD-` prefix.
+ *  `subject` is the repository the page was opened on: a row of it that this
+ *  runtime serves and that is not known not to fit wins over the family-wide
+ *  recommendation. Without it, opening `Qwen/Qwen3-4B-AWQ` served
+ *  `Qwen/Qwen3-4B-FP8`, and a GPTQ-Int4 page served somebody else's 8-bit
+ *  upload -- a download nobody asked for. */
 export function defaultVariant(
   ladder: VariantLadder | null,
   runtime: Runtime,
   preferLabel: string | null,
+  subject: string | null = null,
 ): QuantVariant | null {
   if (!ladder) return null
   const { servable, reference } = partitionForRuntime(ladder.variants, runtime)
@@ -133,7 +139,10 @@ export function defaultVariant(
     })
     if (hit) return hit
   }
+  const own = servable.filter((v) => v.repo_id === subject && v.fits !== false)
   return (
+    own.find((v) => isRecommended(ladder, v)) ??
+    own[0] ??
     // The recommendation only when this runtime can serve it: it is
     // runtime-blind, and a default that opens on a refusal is a dead end.
     servable.find((v) => isRecommended(ladder, v)) ??

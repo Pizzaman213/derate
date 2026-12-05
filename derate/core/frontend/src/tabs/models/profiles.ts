@@ -115,14 +115,18 @@ export function profileSummary(req: LaunchRequest): string[] {
 export type PreloadSource = 'default' | 'last-run'
 
 /** What the Advanced tab opens with: the starred profile, else this model's
- *  newest auto-saved run profile, else planner defaults (null). */
+ *  newest auto-saved run profile whose run did not fail, else planner
+ *  defaults (null). A failed run is skipped for the reason the Setup picker
+ *  disables it: preloading the settings that killed a launch makes the next
+ *  Serve die the same way. */
 export function preloadChoice(
   profiles: Profile[],
+  deployments: Pick<DeploymentDTO, 'deployment_id' | 'state'>[] = [],
 ): { source: PreloadSource | null; request: LaunchRequest | null } {
   const star = profiles.find((p) => p.is_default)
   if (star) return { source: 'default', request: star.request }
   const newest = profiles
-    .filter((p) => p.kind === 'run')
+    .filter((p) => p.kind === 'run' && profilePill(p, deployments) !== 'failed run')
     .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0]
   if (newest) return { source: 'last-run', request: newest.request }
   return { source: null, request: null }

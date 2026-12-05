@@ -439,8 +439,8 @@ export function useModelSession(p: {
   const variant = useMemo(
     () =>
       ladder?.variants.find((v) => variantKey(v) === variantKeyChosen) ??
-      defaultVariant(ladder, runtime, p.preferQuant ?? null),
-    [ladder, variantKeyChosen, runtime, p.preferQuant],
+      defaultVariant(ladder, runtime, p.preferQuant ?? null, modelId),
+    [ladder, variantKeyChosen, runtime, p.preferQuant, modelId],
   )
   const subjectId = variant ? launchId(variant) : modelId
 
@@ -581,6 +581,8 @@ export function useModelSession(p: {
     return {
       model_id: subjectId,
       target,
+      // The picked engine; absent, `/api/plan` judges for vllm and a tts model gets no Serve.
+      runtime,
       // Spread, never sent as null: absence is the contract for "the
       // planner picks", and an explicit null is a different request.
       ...(context ? { context } : {}),
@@ -600,7 +602,7 @@ export function useModelSession(p: {
       // tokens, the processor cache), so the plan sees what launch sends.
       ...(engine ? { engine_options: engine } : {}),
     }
-  }, [subjectId, target, context, concurrency, nodeIds, sentGpus, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson])
+  }, [subjectId, target, runtime, context, concurrency, nodeIds, sentGpus, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson])
 
   const noLocalVerdict = detailError != null && servedBy.length > 0
   const planSeq = useRef(0)
@@ -947,7 +949,7 @@ export function useModelSession(p: {
     if (profilesRes.data == null && profilesRes.error == null) return
     if (cluster == null) return
     preloaded.current = true
-    const choice = preloadChoice(profiles)
+    const choice = preloadChoice(profiles, deployments)
     if (choice.request && choice.source) {
       const star = choice.source === 'default' ? (profiles.find((x) => x.is_default) ?? null) : null
       applyRequest(choice.request, star, choice.source)
