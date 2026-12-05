@@ -350,7 +350,8 @@ degrees, the verdict and Serve. The union lived in five places as a bare
 `shardsAcrossNodes` is false for `tts` -- one process, one checkpoint, so TP and
 PP are not degrees it has and `Drate_infrince/flags.py::sharding_refusal` refuses a plan
 carrying them. The fields are hidden rather than shown and then rejected.
-`runtimeFor(modality)` picks `tts` for speech; `asRuntime` narrows anything
+Which engine a model gets is the server's call (`backend/models/autotune/engine.py`,
+`runtime` + `auto[]` on `/api/plan`), not this module's; `asRuntime` narrows anything
 arriving from outside the type system and falls back to `vllm`, because every
 caller needs *a* runtime and a null would render an empty picker.
 

@@ -13,7 +13,7 @@ is for:
 | `contracts/` | the frozen types, enums and constants. Changed in one place, announced |
 | `core/` | the leaves any package may import, and which import none of them back |
 | `cluster/` | `registry/` (the node agent, its `workloads_api.py` launcher verbs and the `dockercli.py` seam every docker call on a node goes through), `inventory/`, `links/`, `telemetry/`, `alerts.py` -- the machines and the wire |
-| `models/` | `resolver/`, `fit/`, `planner/`, `deploy/`, `Drate_infrince/` (the launcher and its `engines/`), `runtimes/`, `bench/` -- what to run and how |
+| `models/` | `resolver/`, `fit/`, `planner/`, `deploy/`, `Drate_infrince/` (the launcher and its `engines/`), `runtimes/`, `bench/`, `autotune/` (what is chosen when a request leaves it open, and why) -- what to run and how |
 | `access/` | `auth/`, `keys/`, `limits/`, `auditlog.py`, `forensics.py` -- who may call, and the record of it |
 | `serving/` | `gateway/`, `providers/` -- the HTTP surface and the upstreams it routes to |
 

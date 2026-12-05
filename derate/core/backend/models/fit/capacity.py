@@ -68,6 +68,11 @@ class CapacityRow:
     #: in it.
     context: int = 0
     max_seqs: int = 1
+    #: How many sequences of `context` the budget holds: `max_seqs` plus what
+    #: the headroom buys at the KV cost of one. 0 when it does not fit. What
+    #: `autotune.variant` weighs a quantization's throughput by -- a smaller
+    #: checkpoint's speed is mostly the users its freed memory seats.
+    users_fit: int = 0
 
     @property
     def fits(self) -> bool:
@@ -557,6 +562,12 @@ def _walk(
 def _row(
     shape, label, native, dtype, requantized, result, extra, context, max_seqs
 ) -> CapacityRow:
+    kv = getattr(result.breakdown, "kv_cache", 0) or 0
+    per_seq = kv // max_seqs if max_seqs and kv else 0
+    spare = int(result.headroom or 0)
+    users = 0
+    if result.verdict is not Verdict.WONT_FIT:
+        users = max_seqs + (spare // per_seq if per_seq and spare > 0 else 0)
     return CapacityRow(
         model_id=shape.model_id,
         label=label,
@@ -572,4 +583,5 @@ def _row(
         warnings=list(result.warnings) + list(extra),
         context=context,
         max_seqs=max_seqs,
+        users_fit=users,
     )

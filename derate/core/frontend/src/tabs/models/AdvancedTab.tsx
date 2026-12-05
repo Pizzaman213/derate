@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { Disclosure } from '../../components/Panel'
 import { Select, type SelectOption } from '../../components/Select'
+import type { Goal } from '../../api/autoTypes'
 import { Verbatim } from '../../components/Verbatim'
 import { useBackend } from '../../state/backend'
 import { useRuntimes } from '../../state/resources'
@@ -30,9 +31,10 @@ import {
   YarnField,
 } from './AdvancedSections'
 
-const TARGET_OPTIONS: SelectOption<'throughput' | 'latency'>[] = [
-  { value: 'throughput', label: 'throughput' },
-  { value: 'latency', label: 'latency' },
+const TARGET_OPTIONS: SelectOption<Goal>[] = [
+  { value: 'throughput', label: 'throughput — most tokens across users' },
+  { value: 'latency', label: 'latency — fastest single answer' },
+  { value: 'quality', label: 'quality — highest precision that fits' },
 ]
 
 /** What each engine is for, said once. Fixed copy, not a verdict: whether one
@@ -147,7 +149,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
   return (
     <div className="mdl-adv">
       <ProfileBar s={s} />
-      <Disclosure summary={`Engine — ${s.runtime}`} open={open.engine === true} onToggle={() => flip('engine')}>
+      <Disclosure summary={`Engine — ${s.runtime}${s.runtimeAuto ? ' (chosen for you)' : ''}`} open={open.engine === true} onToggle={() => flip('engine')}>
         <div className="mdl-engines" role="radiogroup" aria-label="Engine">
           {RUNTIME_OPTIONS.map((o) => {
             const id = `${uid}-rt-${o.value}`
@@ -179,6 +181,13 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                 {s.runtime === o.value && s.runtimeBecause ? (
                   <div className="mdl-engine-because">
                     <Verbatim text={s.runtimeBecause} size="unit" />
+                  </div>
+                ) : s.runtime === o.value && !s.runtimeAuto ? (
+                  <div className="mdl-engine-because unit">
+                    You picked this engine.{' '}
+                    <button type="button" className="ghost" onClick={() => s.setRuntimeAuto(true)}>
+                      Let derate choose
+                    </button>
                   </div>
                 ) : null}
                 {s.runtime === o.value && o.value === 'ollama' ? (

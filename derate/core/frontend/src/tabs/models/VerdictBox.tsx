@@ -12,6 +12,7 @@ import { partitionForRuntime } from './ollamaTarget'
 import { isUnslothDynamic } from './quantPicks'
 import { TERMINAL } from './rows'
 import type { ModelSession } from './useModelSession'
+import { ChosenForYou } from './ChosenForYou'
 import { degreeText } from './ladder'
 import { gib, planWord } from './verdictView'
 
@@ -314,6 +315,7 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
 
       {s.pulled && !onCluster ? <Pulled reply={s.pulled} /> : null}
 
+      {onCluster && !s.routing && !running ? <ChosenForYou s={s} /> : null}
       {onCluster && !s.routing && !running ? <NodeBars s={s} /> : null}
     </section>
   )

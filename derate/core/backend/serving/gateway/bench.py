@@ -247,6 +247,9 @@ class BenchRunner:
             self._save(record)
 
             dep = await self._until_ready(deployment_id)
+            # The engine it ran on, which the request may have left to the
+            # chooser: `autotune.engine.bench_tps` reads this field back.
+            record.runtime = getattr(dep, "runtime", None) or record.runtime
             record.state = "measuring"
             self._save(record)
 
