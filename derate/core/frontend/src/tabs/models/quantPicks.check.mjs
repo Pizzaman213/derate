@@ -312,6 +312,15 @@ const ggufFamily = { ...family, variants: [...family.variants, { ...repoRow('org
 check(M.defaultVariant(ggufFamily, 'vllm', null, 'org/m-GGUF')?.repo_id !== 'org/m-GGUF', 'under vllm a GGUF page cannot default to its GGUF')
 check(M.defaultVariant(ggufFamily, null, null, 'org/m-GGUF')?.repo_id === 'org/m-GGUF', 'with the engine left to the server it does')
 
+// Dimming: a row is dimmed exactly when it cannot run here.
+const row16 = repoRow('org/m', 'bf16', true)
+const gg = { ...repoRow('org/m-GGUF', 'Q4_K_M', true), gguf_file: 'm-Q4_K_M.gguf' }
+check(M.cannotRun(row16, 'vllm') === null, 'a fitting safetensors row runs under vllm: not dimmed')
+check(M.cannotRun({ ...row16, fits: false }, 'vllm') === "doesn't fit", 'a row that does not fit is dimmed, saying so')
+check(M.cannotRun({ ...row16, fits: null }, 'vllm') === null, 'an unjudged row is not dimmed: unknown is not no')
+check(/vllm/.test(M.cannotRun(gg, 'vllm') ?? ''), 'a GGUF under a picked vllm is dimmed, naming the engine')
+check(M.cannotRun(gg, null) === null, 'with the engine left to derate, a GGUF that fits is runnable')
+
 const groups = M.repoGroups(LADDER, 'vllm')
 check(groups[0]?.repo === 'Qwen/Qwen3-8B', 'the base repo is the first group')
 check(groups.find((g) => g.repo === 'unsloth/Qwen3-8B-GGUF')?.variants.length === 5, 'rows group by repository')
