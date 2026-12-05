@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Runtime } from './runtime'
+import type { Goal } from '../api/autoTypes'
 
 /** One launch's custom command, remembered so the same one -- a
  *  quantization flag, a memory tuning knob, anything the standard recipe
@@ -13,7 +14,7 @@ import type { Runtime } from './runtime'
 export interface CustomServe {
   modelId: string
   runtime: Runtime
-  target: 'throughput' | 'latency'
+  target: Goal
   command: string
   lastUsed: number
 }
@@ -74,7 +75,7 @@ function sameServe(
 export function recordCustomServe(entry: {
   modelId: string
   runtime: Runtime
-  target: 'throughput' | 'latency'
+  target: Goal
   command: string
 }): void {
   const rest = load().filter((s) => !sameServe(s, entry))
