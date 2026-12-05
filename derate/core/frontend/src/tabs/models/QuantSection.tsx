@@ -4,10 +4,11 @@ import { Lamp } from '../../components/Lamp'
 import { Verbatim } from '../../components/Verbatim'
 import { servesOnCluster } from '../../state/runtime'
 import { fitLamp, sizedOnCaption } from './ladder'
-import { partitionForRuntime, variantKey } from './ollamaTarget'
+import { variantKey } from './ollamaTarget'
 import { OwnerMark } from './OwnerMark'
 import { ownerOf } from './owner'
 import {
+  cannotRun,
   formatOf,
   isUnslothDynamic,
   recommendedPicks,
@@ -53,9 +54,8 @@ export function QuantSection({ s }: { s: ModelSession }) {
   // picks -- a quant named on a pasted link should be visible, selected.
   const [tabChosen, setTab] = useState<Tab | null>(null)
 
-  const { servableKeys, picks, formats, byTier } = useMemo(() => {
-    if (!ladder) return { servableKeys: new Set<string>(), picks: [], formats: [], byTier: new Map<Tier, QuantVariant[]>() }
-    const keys = new Set(partitionForRuntime(ladder.variants, runtime).servable.map(variantKey))
+  const { picks, formats, byTier } = useMemo(() => {
+    if (!ladder) return { picks: [], formats: [], byTier: new Map<Tier, QuantVariant[]>() }
     const fmts = new Set(ladder.variants.map(formatOf))
     const tiers = new Map<Tier, QuantVariant[]>()
     for (const v of ladder.variants) {
@@ -66,7 +66,6 @@ export function QuantSection({ s }: { s: ModelSession }) {
       else tiers.set(t, [v])
     }
     return {
-      servableKeys: keys,
       picks: recommendedPicks(ladder, runtime),
       formats: [...fmts],
       byTier: tiers,
@@ -190,7 +189,10 @@ export function QuantSection({ s }: { s: ModelSession }) {
           {tierRows.map((v) => {
             const key = variantKey(v)
             const lamp = fitLamp(v, onCluster)
-            const loadable = servableKeys.has(key)
+            // Dimmed when it cannot run here: it does not fit, or the engine
+            // cannot load it (any engine, while the engine is derate's choice).
+            const why = cannotRun(v, s.runtimeAuto ? null : runtime)
+            const loadable = why === null
             const id = `${uid}-q-${key}`
             return (
               <label key={key} htmlFor={id} className={`mdl-qrow${loadable ? '' : ' unloadable'}`}>
@@ -209,7 +211,7 @@ export function QuantSection({ s }: { s: ModelSession }) {
                   </span>
                   <span className="unit" title={v.repo_id}>
                     {`${ownerOf(v.repo_id)} · ${formatOf(v) === 'gguf' ? 'GGUF' : 'safetensors'}`}
-                    {loadable ? '' : ` · not loadable by ${runtime}`}
+                    {why ? ` · ${why}` : ''}
                   </span>
                 </span>
                 <span className="mono unit">{gib(v.file_bytes)}</span>
