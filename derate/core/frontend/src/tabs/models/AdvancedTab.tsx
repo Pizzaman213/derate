@@ -82,7 +82,7 @@ const CONTEXT_CHIPS: { label: string; value: number }[] = [
   { label: '128k', value: 131072 },
 ]
 
-type Group = 'engine' | 'speed' | 'memory' | 'context' | 'parallel' | 'multimodal' | 'api' | 'lifecycle' | 'flags'
+type Group = 'weights' | 'engine' | 'speed' | 'memory' | 'context' | 'parallel' | 'multimodal' | 'api' | 'lifecycle' | 'flags'
 
 /** An example capture list that never suggests a size above `concurrency`
  *  itself -- doubling from 1 up to it, then the exact value. Illustrative
@@ -103,7 +103,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
   const { route, navigate } = useRouter()
   const { backend, invalidate } = useBackend()
   const uid = useId()
-  const [open, setOpen] = useState<Partial<Record<Group, boolean>>>({ engine: true })
+  const [open, setOpen] = useState<Partial<Record<Group, boolean>>>({ weights: true, engine: true })
   const flip = (g: Group) => setOpen((o) => ({ ...o, [g]: !o[g] }))
   const [measuring, setMeasuring] = useState<Record<string, boolean>>({})
   const [measureError, setMeasureError] = useState<Record<string, string>>({})
@@ -150,6 +150,17 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
   return (
     <div className="mdl-adv">
       <ProfileBar s={s} />
+      {/* The same quantization list the Serve tab draws, first because the
+          weights decide which engines can load them; one session, one selection. */}
+      {!s.routing ? (
+        <Disclosure
+          summary={`Weights — ${s.variant?.label ?? 'choosing'}${s.variantAuto ? ' (chosen for you)' : ''}`}
+          open={open.weights === true}
+          onToggle={() => flip('weights')}
+        >
+          <QuantSection s={s} />
+        </Disclosure>
+      ) : null}
       <Disclosure summary={`Engine — ${s.runtime}${s.runtimeAuto ? ' (chosen for you)' : ''}`} open={open.engine === true} onToggle={() => flip('engine')}>
         <div className="mdl-engines" role="radiogroup" aria-label="Engine">
           {RUNTIME_OPTIONS.map((o) => {
@@ -210,10 +221,6 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
           <Select id={`${uid}-target`} value={s.target} options={TARGET_OPTIONS} onChange={s.setTarget} />
         </div>
       </Disclosure>
-
-      {/* The same quantization list the Serve tab draws, so the engine and the
-          weights it loads are chosen side by side; one session, one selection. */}
-      {!s.routing ? <QuantSection s={s} /> : null}
 
       {onCluster ? (
         <Disclosure
