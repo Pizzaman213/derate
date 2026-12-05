@@ -306,6 +306,11 @@ const family = { ...LADDER, model_id: 'Qwen/Qwen3-4B', recommended: { repo_id: '
 check(M.defaultVariant(family, 'vllm', null, 'Qwen/Qwen3-4B-AWQ')?.repo_id === 'Qwen/Qwen3-4B-AWQ', 'opening a quantized repo selects that repo, not the family pick')
 check(M.defaultVariant(family, 'vllm', null, 'Qwen/Qwen3-4B')?.repo_id === 'Qwen/Qwen3-4B-FP8', 'a repo that does not fit falls back to the recommendation')
 check(M.defaultVariant(family, 'vllm', null, null)?.repo_id === 'Qwen/Qwen3-4B-FP8', 'with no subject the recommendation stands')
+// Left to the server (runtime null), the engine follows the row: a GGUF page
+// defaults to its GGUF, which vllm would have filtered out.
+const ggufFamily = { ...family, variants: [...family.variants, { ...repoRow('org/m-GGUF', 'Q4_K_M', true), gguf_file: 'm-Q4_K_M.gguf' }] }
+check(M.defaultVariant(ggufFamily, 'vllm', null, 'org/m-GGUF')?.repo_id !== 'org/m-GGUF', 'under vllm a GGUF page cannot default to its GGUF')
+check(M.defaultVariant(ggufFamily, null, null, 'org/m-GGUF')?.repo_id === 'org/m-GGUF', 'with the engine left to the server it does')
 
 const groups = M.repoGroups(LADDER, 'vllm')
 check(groups[0]?.repo === 'Qwen/Qwen3-8B', 'the base repo is the first group')

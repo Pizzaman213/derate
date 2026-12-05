@@ -122,15 +122,20 @@ export function recommendedPicks(ladder: VariantLadder, runtime: Runtime): Pick[
  *  runtime serves and that is not known not to fit wins over the family-wide
  *  recommendation. Without it, opening `Qwen/Qwen3-4B-AWQ` served
  *  `Qwen/Qwen3-4B-FP8`, and a GPTQ-Int4 page served somebody else's 8-bit
- *  upload -- a download nobody asked for. */
+ *  upload -- a download nobody asked for. `runtime` null is an engine left to
+ *  the server: every launchable row is a candidate, and the engine follows
+ *  the row (a GGUF page plans its GGUF, which the server sends to llama.cpp)
+ *  rather than the row following a guessed engine. */
 export function defaultVariant(
   ladder: VariantLadder | null,
-  runtime: Runtime,
+  runtime: Runtime | null,
   preferLabel: string | null,
   subject: string | null = null,
 ): QuantVariant | null {
   if (!ladder) return null
-  const { servable, reference } = partitionForRuntime(ladder.variants, runtime)
+  const { servable, reference } = runtime
+    ? partitionForRuntime(ladder.variants, runtime)
+    : { servable: ladder.variants.filter((v) => v.launchable), reference: ladder.variants.filter((v) => !v.launchable) }
   if (preferLabel) {
     const want = preferLabel.toUpperCase()
     const hit = [...servable, ...reference].find((v) => {

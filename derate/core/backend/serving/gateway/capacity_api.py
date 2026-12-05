@@ -738,6 +738,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         context: int | None = None,
         concurrency: int | None = None,
         on: str = "",
+        goal: str = "quality",
     ) -> Response:
         """Every obtainable quantization of a model, and which one to pick.
 
@@ -854,7 +855,14 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         rows, sized_on = await asyncio.to_thread(
             _variant_verdicts, ctx, model_id, variants, context, max_seqs, on
         )
-        recommended = _recommend(rows)
+        from backend.models.autotune.engine import has_gpu_memory
+
+        profiles = _profiles_of(ctx)
+        gpu_name = next((p.gpu_name for p in profiles if getattr(p, "gpu_name", None)), None)
+        recommended = await asyncio.to_thread(
+            _recommend, rows, goal if goal in ("throughput", "latency") else "quality", gpu_name,
+            has_gpu_memory(profiles),
+        )
         return JSONResponse(
             {
                 "model_id": model_id,
@@ -1577,6 +1585,8 @@ def _variant_verdicts(
                 # whose question is not on screen beside it is not checkable.
                 "context": row.context if row else None,
                 "max_seqs": row.max_seqs if row else None,
+                # How many sequences of `context` it seats (`CapacityRow`).
+                "users_fit": row.users_fit if row else None,
                 # The same row against the static ceiling. Additive, and never
                 # the governing answer: `verdict`/`fits` above keep meaning
                 # exactly what they meant, so nothing that reads them flips.
@@ -1647,29 +1657,15 @@ def _ranked(rows: list[dict]) -> list[dict]:
     return rows
 
 
-def _recommend(rows: list[dict]) -> dict | None:
-    """The largest variant that both fits and can be served here.
+def _recommend(
+    rows: list[dict], goal: str = "quality", gpu_name: str | None = None, gpu: bool = True
+) -> dict | None:
+    """`autotune.variant.recommend` over the rows in the order the list is
+    drawn in (`_rank_key`), so the quality answer is the row at the top of the
+    table and cannot disagree with it."""
+    from backend.models.autotune.variant import recommend
 
-    Two filters, and the second is the one that matters. Picking the biggest
-    thing that fits would recommend a GGUF file on every Unsloth repository,
-    and nothing in this cluster can load one -- a recommendation you cannot act
-    on is worse than none. Size is the quality proxy: among variants of one
-    model, more bytes is less lossy.
-
-    It reads the same order the list is drawn in rather than re-deriving a
-    maximum, so the recommendation cannot disagree with the row sitting at the
-    top of the table.
-    """
-    usable = [r for r in rows if r.get("fits") and r.get("launchable")]
-    if not usable:
-        return None
-    best = min(usable, key=_rank_key)
-    return {
-        "repo_id": best["repo_id"],
-        "label": best["label"],
-        "dtype": best["dtype"],
-        "reason": best.get("reason") or "",
-    }
+    return recommend(sorted(rows, key=_rank_key), goal, gpu_name, gpu=gpu)
 
 
 def _profiles_of(ctx: GatewayContext) -> list:

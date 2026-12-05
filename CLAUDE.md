@@ -217,6 +217,9 @@ backend/models/            what to run and how
   bench/                   measured records and what produces them:
                            measurements, metrics_scrape, head_scan,
                            computeprobe, and the prompt sets in bench_data/
+  autotune/                what derate chooses when a request leaves it open
+                           (engine, weights for a goal), each with its reason
+                           and whether a benchmark here or a rule decided it
 backend/access/            who may call
   auth/                    admins (argon2id), sessions, login lockout, audit log
   keys/                    orgs and derate- API keys; keys/format.py is the key shape
