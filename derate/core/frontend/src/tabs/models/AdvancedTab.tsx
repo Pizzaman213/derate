@@ -30,6 +30,7 @@ import {
   SchedulerFields,
   YarnField,
 } from './AdvancedSections'
+import { QuantSection } from './QuantSection'
 
 const TARGET_OPTIONS: SelectOption<Goal>[] = [
   { value: 'throughput', label: 'throughput — most tokens across users' },
@@ -209,6 +210,10 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
           <Select id={`${uid}-target`} value={s.target} options={TARGET_OPTIONS} onChange={s.setTarget} />
         </div>
       </Disclosure>
+
+      {/* The same quantization list the Serve tab draws, so the engine and the
+          weights it loads are chosen side by side; one session, one selection. */}
+      {!s.routing ? <QuantSection s={s} /> : null}
 
       {onCluster ? (
         <Disclosure
