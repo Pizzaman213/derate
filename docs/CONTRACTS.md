@@ -992,6 +992,15 @@ default. A blank default means absence is itself the answer.
 | `DERATE_JOIN` |  | `derate/core/backend/cluster/registry/config.py` — unset: find the coordinator over mDNS |
 | `DERATE_LLAMACPP_IMAGE` |  | `derate/core/backend/models/Drate_infrince/images.py` — bypasses the release catalog and the pin; the catalog's default is a CPU build, so a CUDA llama.cpp tag has to be named here (or pinned) to be used |
 | `DERATE_LOAD_LOGS` |  | `tests/load/harness.py` |
+| `DERATE_LOGIN_APP_ID` |  | `derate/core/backend/serving/apps/standalone_login.py` — required in an enabled wrapper env file; app-scoped session identity |
+| `DERATE_LOGIN_ENABLED` | `false` | `derate/core/backend/serving/apps/standalone_login.py` — read only from --env-file; exactly true opts into plaintext LAN app login |
+| `DERATE_LOGIN_HOST` |  | `derate/core/backend/serving/apps/standalone_login.py` — required DNS hostname, not an IP or URL; wrapper env file only |
+| `DERATE_LOGIN_PASSWORD` |  | `derate/core/backend/serving/apps/standalone_login.py` — required app-only password; wrapper env file only; never logged |
+| `DERATE_LOGIN_PORT` |  | `derate/core/backend/serving/apps/standalone_login.py` — required public HTTP port; wrapper env file only |
+| `DERATE_LOGIN_STATE_DIR` |  | `derate/core/backend/serving/apps/standalone_login.py` — required absolute owned 0700 state directory; wrapper env file only |
+| `DERATE_LOGIN_TITLE` |  | `derate/core/backend/serving/apps/standalone_login.py` — required in an enabled wrapper env file; displayed software title |
+| `DERATE_LOGIN_UPSTREAM` |  | `derate/core/backend/serving/apps/standalone_login.py` — required fixed http://127.0.0.1:<port> target; wrapper env file only |
+| `DERATE_LOGIN_USERNAME` |  | `derate/core/backend/serving/apps/standalone_login.py` — required app-only username; wrapper env file only |
 | `DERATE_LOG_BACKUPS` | `LOG_BACKUPS` | `derate/core/backend/core/logfiles.py` — rotated files kept, per file |
 | `DERATE_LOG_DIR` |  | `derate/core/backend/core/paths.py` — where node.log, proxy.log and audit/ are written; unset means <data dir>/logs, which is on the volume and survives docker rm |
 | `DERATE_LOG_FILES` | `1` | `derate/core/backend/core/logfiles.py` — 0 to write no files at all -- stderr and the telemetry journal are unaffected either way |

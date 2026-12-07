@@ -202,6 +202,12 @@ types, and `npm run screens` drives a real browser over every destination and
 writes a PNG — the only thing here that sees what shipped rather than inferring
 it from source.
 
+An optional [standalone app-login wrapper](derate/core/backend/serving/apps/README.md#optional-login-for-independently-hosted-software)
+uses the same branded form for independently hosted, loopback-only software.
+It is explicitly enabled by a private env file, not by catalog settings, and
+does not change existing apps. This mode is plaintext LAN HTTP, not encrypted
+remote access; operators must remove upstream public listeners themselves.
+
 ## Operating: investigation-ready
 
 derate records who did what -- every admin action in a hash-chained audit

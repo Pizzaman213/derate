@@ -7,8 +7,8 @@
 // WCAG 2.2 relative luminance and contrast ratio. A translucent colour is
 // composited over its background first (and a translucent background over
 // `panel`, or over the pair's `over` token), because that is what the eye
-// measures. Also fails when tokens.css / tokens.ts / tokens.flat.json are
-// stale against tokens.json -- rebuild to memory and byte-compare.
+// measures. Also fails when generated CSS/TS/flat JSON and the standalone
+// CADAM CSS snapshot are stale -- rebuild to memory and byte-compare.
 
 import { readFileSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'

@@ -1715,14 +1715,43 @@
       "icons": []
     },
     {
+      "name": "AppGate",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/app-gate/AppGate.tsx",
+      "states": ["loading", "bootstrap-refresh", "sign-in", "refused", "locked", "account", "network-error", "expired-session"],
+      "tokens": [],
+      "icons": [],
+      "tests": "derate/core/frontend/src/components/login.check.mjs",
+      "spec": "DESIGN.md#standalone-app-login"
+    },
+    {
+      "name": "LoginPage",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/LoginForm.tsx",
+      "props": ["title", "description", "where", "children"],
+      "states": ["loading", "error", "sign-in", "account"],
+      "tokens": [],
+      "icons": ["derate-mark", "lock"],
+      "tests": "derate/core/frontend/src/components/login.check.mjs",
+      "spec": "DESIGN.md#loginpage--loginform"
+    },
+    {
+      "name": "LoginForm",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/LoginForm.tsx",
+      "props": ["onLogin", "refusalOf", "usernameLabel", "disabled", "notice"],
+      "states": ["empty", "busy", "refused", "locked", "network-error"],
+      "tokens": [],
+      "icons": [],
+      "tests": "derate/core/frontend/src/components/login.check.mjs",
+      "spec": "DESIGN.md#loginpage--loginform"
+    },
+    {
       "name": "LoginTab",
       "kind": "screen",
       "path": "derate/core/frontend/src/tabs/login/LoginTab.tsx",
       "tokens": [],
-      "icons": [
-        "derate-mark",
-        "lock"
-      ]
+      "icons": []
     },
     {
       "name": "BackendPicker",

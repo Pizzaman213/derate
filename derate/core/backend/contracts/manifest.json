@@ -3242,6 +3242,51 @@
       "owner": "tests/load/harness.py",
       "note": ""
     },
+    "DERATE_LOGIN_APP_ID": {
+      "default": null,
+      "owner": "derate/core/backend/serving/apps/standalone_login.py",
+      "note": "required in an enabled wrapper env file; app-scoped session identity"
+    },
+    "DERATE_LOGIN_ENABLED": {
+      "default": "false",
+      "owner": "derate/core/backend/serving/apps/standalone_login.py",
+      "note": "read only from --env-file; exactly true opts into plaintext LAN app login"
+    },
+    "DERATE_LOGIN_HOST": {
+      "default": null,
+      "owner": "derate/core/backend/serving/apps/standalone_login.py",
+      "note": "required DNS hostname, not an IP or URL; wrapper env file only"
+    },
+    "DERATE_LOGIN_PASSWORD": {
+      "default": null,
+      "owner": "derate/core/backend/serving/apps/standalone_login.py",
+      "note": "required app-only password; wrapper env file only; never logged"
+    },
+    "DERATE_LOGIN_PORT": {
+      "default": null,
+      "owner": "derate/core/backend/serving/apps/standalone_login.py",
+      "note": "required public HTTP port; wrapper env file only"
+    },
+    "DERATE_LOGIN_STATE_DIR": {
+      "default": null,
+      "owner": "derate/core/backend/serving/apps/standalone_login.py",
+      "note": "required absolute owned 0700 state directory; wrapper env file only"
+    },
+    "DERATE_LOGIN_TITLE": {
+      "default": null,
+      "owner": "derate/core/backend/serving/apps/standalone_login.py",
+      "note": "required in an enabled wrapper env file; displayed software title"
+    },
+    "DERATE_LOGIN_UPSTREAM": {
+      "default": null,
+      "owner": "derate/core/backend/serving/apps/standalone_login.py",
+      "note": "required fixed http://127.0.0.1:<port> target; wrapper env file only"
+    },
+    "DERATE_LOGIN_USERNAME": {
+      "default": null,
+      "owner": "derate/core/backend/serving/apps/standalone_login.py",
+      "note": "required app-only username; wrapper env file only"
+    },
     "DERATE_LOG_BACKUPS": {
       "default": "LOG_BACKUPS",
       "owner": "derate/core/backend/core/logfiles.py",

@@ -1,0 +1,10 @@
+CADAM standalone adaptation for derate, version 0.1.0.
+Not an official Adam CAD distribution.
+Upstream: https://github.com/Adam-CAD/CADAM
+Revision: 03323af4a2b7bad6cd460fd4193a4ce5a8654ffd
+License: GPL-3.0; see LICENSE and src/vendor/openscad-wasm/SOURCE-OFFER.txt.
+Build from the derate checkout:
+  docker build --platform linux/arm64 -f docker/cadam/Dockerfile docker/cadam
+Build from the extracted corresponding-source archive root:
+  docker build --platform linux/arm64 -f build/Dockerfile build
+The authenticated About page offers the corresponding application source archive.

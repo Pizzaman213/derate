@@ -29,10 +29,11 @@ import logging
 import time
 from urllib.parse import urlencode, urlparse, urlunparse
 
-from starlette.websockets import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocket
 
 from backend.contracts import TargetKind
 from backend.contracts.auth import KeyStatus
+from .socket_relay import ClientSide, UpstreamSide, pump
 
 log = logging.getLogger("gateway.realtime")
 
@@ -74,59 +75,6 @@ def realtime_url(base_url: str, model: str) -> str:
     return urlunparse((scheme, parsed.netloc, path, "", query, ""))
 
 
-async def _pump(source, sink, label: str) -> None:
-    """Copy frames one way until either end goes.
-
-    Text and binary are forwarded as themselves: a realtime protocol carries
-    JSON events as text and audio as binary, and collapsing the two would
-    corrupt one of them.
-    """
-    try:
-        while True:
-            message = await source.receive()
-            kind = message.get("type", "")
-            if kind in ("websocket.disconnect", "websocket.close"):
-                break
-            if (text := message.get("text")) is not None:
-                await sink.send(text)
-            elif (data := message.get("bytes")) is not None:
-                await sink.send(data)
-    except (WebSocketDisconnect, RuntimeError):
-        pass  # one side hung up; the other is closed by the caller
-    except Exception:
-        log.debug("realtime pump ended: %s", label, exc_info=True)
-
-
-class _ClientSide:
-    """Adapts Starlette's WebSocket to the two calls _pump needs."""
-
-    def __init__(self, ws: WebSocket) -> None:
-        self._ws = ws
-
-    async def receive(self) -> dict:
-        return await self._ws.receive()
-
-    async def send(self, payload) -> None:
-        if isinstance(payload, bytes):
-            await self._ws.send_bytes(payload)
-        else:
-            await self._ws.send_text(payload)
-
-
-class _UpstreamSide:
-    """Adapts a `websockets` client connection to the same two calls."""
-
-    def __init__(self, conn) -> None:
-        self._conn = conn
-
-    async def receive(self) -> dict:
-        frame = await self._conn.recv()
-        if isinstance(frame, bytes):
-            return {"type": "websocket.receive", "bytes": frame}
-        return {"type": "websocket.receive", "text": frame}
-
-    async def send(self, payload) -> None:
-        await self._conn.send(payload)
 
 
 def key_active(stores, key_id: str, *, now: float | None = None) -> bool:
@@ -251,13 +199,13 @@ async def relay(ctx, websocket: WebSocket, *, still_valid=None) -> str | None:
         return
 
     await websocket.accept()
-    client, upstream = _ClientSide(websocket), _UpstreamSide(connection)
+    client, upstream = ClientSide(websocket), UpstreamSide(connection)
     # Both directions run until either ends. The first to finish cancels the
     # other: a half-open relay would leave a client waiting on a socket whose
     # far end is already gone.
     tasks = {
-        asyncio.create_task(_pump(client, upstream, "client->upstream")): "client",
-        asyncio.create_task(_pump(upstream, client, "upstream->client")): "upstream",
+        asyncio.create_task(pump(client, upstream, "client->upstream")): "client",
+        asyncio.create_task(pump(upstream, client, "upstream->client")): "upstream",
     }
     ended_by: str | None = None
     close_code, close_reason = 1000, ""

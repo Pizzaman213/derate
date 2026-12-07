@@ -29,7 +29,7 @@ Rules that are not obvious from the Protocol:
   ``gateway.security`` warning and nothing else. ``reauthenticate`` runs the
   same path without minting a session.
 * A session's ``last_seen_at`` is written at most once per
-  ``_TOUCH_INTERVAL_S``, so a busy UI does not cost a write per request; idle
+  ``TOUCH_INTERVAL_S``, so a busy UI does not cost a write per request; idle
   expiry is therefore accurate to that interval.
 * ``change_password``, ``remove_admin`` and ``revoke_all`` revoke every
   session of that admin, including the one that made the change; the UI logs
@@ -42,7 +42,6 @@ Rules that are not obvious from the Protocol:
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import re
 import secrets
@@ -61,10 +60,7 @@ from backend.core.redaction import printable
 from backend.contracts.auth import (
     EMAIL_MAX_LEN,
     LOGIN_DELAY_MAX_S,
-    LOGIN_LOCK_BASE_S,
-    LOGIN_LOCK_MAX_S,
     LOGIN_LOCK_THRESHOLD,
-    LOGIN_LOCK_USERNAME_MAX_S,
     LOGIN_LOCK_WINDOW_S,
     LOGIN_PASSWORD_MAX_LEN,
     PASSWORD_MIN_LEN,
@@ -81,6 +77,8 @@ from backend.contracts.auth import (
 )
 
 from . import store
+from .auth_primitives import TOUCH_INTERVAL_S, hash_cookie, valid_username
+from .login_policy import capped_backoff, login_lock_state
 
 if TYPE_CHECKING:
     from backend.access.auditlog import AuditMirror, AuditSink
@@ -88,13 +86,6 @@ if TYPE_CHECKING:
 security_log = logging.getLogger("gateway.security")
 log = logging.getLogger("auth")
 
-#: ``last_seen_at`` is rewritten no more often than this.
-_TOUCH_INTERVAL_S = 60.0
-USERNAME_MAX_LEN = 64
-#: Printable ASCII, any punctuation (``! # $ % & * + ? ~ ^``...), but no space
-#: and no ``/``: a username is one path segment in ``DELETE
-#: /api/admins/{username}``, and a slash would make it two.
-_USERNAME_RE = re.compile(r"^[!-.0-~]+$")
 #: A shape check, not RFC 5322: one ``@``, a dot after it, no whitespace and
 #: no ``/``. Whether the mailbox exists is not something this service can know.
 _EMAIL_RE = re.compile(r"^[^\s@/]+@[^\s@/]+\.[^\s@/]+$")
@@ -131,21 +122,6 @@ _DENYLIST = frozenset(
 )
 
 
-def hash_cookie(cookie_value: str) -> str:
-    return hashlib.sha256(cookie_value.encode("utf-8")).hexdigest()
-
-
-def _valid_username(username: str) -> str:
-    name = (username or "").strip()
-    if not name:
-        raise ValueError("username must not be empty")
-    if len(name) > USERNAME_MAX_LEN:
-        raise ValueError(f"username must be at most {USERNAME_MAX_LEN} characters")
-    if not _USERNAME_RE.match(name):
-        raise ValueError(
-            "username may contain letters, digits and punctuation, but no spaces or /"
-        )
-    return name
 
 
 def _valid_password(
@@ -418,7 +394,7 @@ class AuthService:
         session_id: str | None,
         first: bool,
     ) -> Admin:
-        name = _valid_username(username)
+        name = valid_username(username)
         email = _valid_email(email)
         password_hash = self._ph.hash(_valid_password(password, username=name, email=email))
         now = self._clock()
@@ -550,27 +526,7 @@ class AuthService:
             " WHERE ok=0 AND ts>? AND username=? GROUP BY ip",
             (now - LOGIN_LOCK_WINDOW_S, key),
         ).fetchall()
-        pair, failures = 0.0, 0
-        spread_n, spread_last = 0, 0.0
-        for row in rows:
-            n, last = row["n"], row["last"]
-            if row["ip"] == ip:
-                failures = n
-            if n >= LOGIN_LOCK_THRESHOLD:
-                if row["ip"] == ip:
-                    hold = min(LOGIN_LOCK_MAX_S, LOGIN_LOCK_BASE_S * 2 ** (n - LOGIN_LOCK_THRESHOLD))
-                    pair = max(pair, last + hold - now)
-            else:
-                spread_n += n
-                spread_last = max(spread_last, last)
-        username = 0.0
-        if spread_n >= LOGIN_LOCK_THRESHOLD:
-            hold = min(
-                LOGIN_LOCK_USERNAME_MAX_S,
-                LOGIN_LOCK_BASE_S * 2 ** (spread_n - LOGIN_LOCK_THRESHOLD),
-            )
-            username = spread_last + hold - now
-        return max(0.0, pair), max(0.0, username), failures
+        return login_lock_state(rows, ip, now)
 
     def login_delay_s(self, ip: str | None, username: str | None = None) -> float:
         """How long the gateway sleeps before answering a login from *ip*.
@@ -590,7 +546,7 @@ class AuthService:
                     (now - LOGIN_LOCK_WINDOW_S, ip),
                 ).fetchone()[0]
                 if n >= LOGIN_LOCK_THRESHOLD:
-                    delay += float(min(2 ** (n - LOGIN_LOCK_THRESHOLD), LOGIN_DELAY_MAX_S))
+                    delay += capped_backoff(n, LOGIN_DELAY_MAX_S, base=1)
             name = (username or "").strip() if isinstance(username, str) else ""
             if name and len(name) <= EMAIL_MAX_LEN:
                 _, held, _ = self._lock_state(conn, _lock_key(name), ip, now)
@@ -770,7 +726,7 @@ class AuthService:
             if now >= row["expires_at"] or now - row["last_seen_at"] > SESSION_IDLE_S:
                 conn.execute("DELETE FROM sessions WHERE sid_hash=?", (sid,))
                 return None
-            if now - row["last_seen_at"] >= _TOUCH_INTERVAL_S:
+            if now - row["last_seen_at"] >= TOUCH_INTERVAL_S:
                 conn.execute("UPDATE sessions SET last_seen_at=? WHERE sid_hash=?", (now, sid))
                 row = conn.execute("SELECT * FROM sessions WHERE sid_hash=?", (sid,)).fetchone()
         return _session(row)

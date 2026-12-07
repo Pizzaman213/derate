@@ -24,6 +24,10 @@ containers on the coordinator host, and gives each one a key of its own.
 | `cli.py`, `__main__.py` | `python3 -m backend.serving.apps new / check / render / shots` -- the developer's loop, over this same code |
 | `errors.py` | `AppError`, the one refusal every module raises |
 | `manager.py` | `AppManager`: jobs and lifecycle, the one object `gateway/apps_api.py` calls |
+| `standalone_login.py` | explicit env-file opt-in login for independently hosted loopback software; not part of AppManager |
+| `gate_config.py`, `gate_runtime.py` | standalone target/config validation and the one listener's lifetime |
+| `gate.py`, `gate_access.py`, `gate_sessions.py` | app-only login/CSRF, lazy private auth ownership and transport revocation |
+| `gate_proxy.py`, `gate_headers.py` | streamed HTTP/WebSocket forwarding without shared browser cookies or credential forwarding |
 
 ## Rules that are not style
 
@@ -110,3 +114,67 @@ from its own header; a name that disagrees with the bytes is refused. The URL
 carries the content hash (`?v=`), which is what makes the year-long immutable
 cache safe. SVG is allowed for the icon only and goes out under `CSP_SVG`.
 Uploads are custom apps only: a built-in app's pictures change through a PR.
+
+## Optional login for independently hosted software
+
+The standalone wrapper starts only its own login/proxy listener. It does not
+start software, call Docker, change daemon policy, certify isolation or alter
+managed catalog apps. **First bind the software ONLY to `127.0.0.1` and remove
+every other public listener/publication. An env flag cannot hide an existing
+public upstream.** Independently operated Docker software must publish its
+upstream on loopback only; a host-network listener is not private.
+
+This mode deliberately uses plaintext LAN HTTP: “Unsecured connection —
+passwords and app traffic are not encrypted. Use only on a trusted private
+network.” The warning is printed and displayed on the login page. Use a
+dedicated DNS hostname, not the coordinator hostname (cookies are host-scoped,
+not port-scoped), resolving to this machine. The listener binds IPv4
+`0.0.0.0`; restrict exposure to the trusted LAN yourself. No TLS downgrade,
+managed-app activation or process-environment activation is provided.
+
+Build the login assets with `npm --prefix derate/core/frontend run build`.
+Create a private `.env` (`chmod 600 .env`) and replace the example password:
+
+```dotenv
+DERATE_LOGIN_ENABLED=true
+DERATE_LOGIN_APP_ID=my-software
+DERATE_LOGIN_TITLE="My software"
+DERATE_LOGIN_HOST=software.lan
+DERATE_LOGIN_PORT=18940
+DERATE_LOGIN_UPSTREAM=http://127.0.0.1:18941
+DERATE_LOGIN_USERNAME=derate
+DERATE_LOGIN_PASSWORD="replace-with-a-long-unique-password"
+DERATE_LOGIN_STATE_DIR=/absolute/private/my-software-login
+```
+
+From the repository root run:
+
+```sh
+PYTHONPATH=derate/core python3 -m backend.serving.apps.standalone_login --env-file .env
+```
+
+Open `http://software.lan:18940/` for login, or `/_derate/account` on that origin
+for Open app / Sign out. Use one wrapper, app identity, state directory and
+public port per software instance. Existing state directories must be owned
+by the invoking user, non-symlink directories with mode 0700; new ones are
+created private. The app-only password uses the existing auth password bounds
+and is hashed in private SQLite, never forwarded upstream. The env file
+remains the operator's plaintext secret. Every boot invalidates old sessions,
+even with an unchanged password. SIGINT/SIGTERM closes listener and active
+transports before the auth store; the software stays running and private.
+
+Absent `DERATE_LOGIN_ENABLED` or exactly `false` exits successfully without
+starting a listener or passthrough. Other flag spellings and missing/invalid
+enabled configuration fail closed. The fixed upstream must be exactly
+`http://127.0.0.1:<different-port>` without credentials, path, query or fragment;
+the proxy never follows redirects. Browser authorization and derate cookies
+are stripped; app cookies and streamed uploads/responses/WebSockets remain
+app-scoped. Unsafe requests and sockets require the exact configured Origin.
+
+The bounded UTF-8 file accepts blank lines, full-line `#` comments and unique
+`KEY=VALUE` assignments; complete single/double quotes permit spaces. No
+`export`, inline comments, multiline values, escapes, interpolation or shell
+execution: `$VAR` and `$(command)` are literal text. Maximum size is 64 KiB.
+Unknown `DERATE_LOGIN_` settings and malformed keys fail closed. Other
+well-formed keys may coexist but are ignored; nothing is exported to the
+process environment. Settings are read from this file only.

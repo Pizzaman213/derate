@@ -4,6 +4,12 @@ One image, `ghcr.io/pizzaman213/derate/node`, on every machine. Role is resolved
 There is no coordinator image and no worker image, and there is no second
 service for the UI.
 
+Optional software has its own image: [`cadam/README.md`](cadam/README.md)
+documents the standalone CADAM build and Compose deployment against `/v1`.
+It supplies an app-local sign-in page, private project storage and derate
+light/dark login themes. It is not part of the node image or a managed Apps
+catalog installation. Plain HTTP prominently warns that traffic is unencrypted.
+
 ## Run it
 
 ```bash

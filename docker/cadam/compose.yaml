@@ -1,0 +1,36 @@
+services:
+  cadam:
+    image: derate-cadam:local
+    pull_policy: never
+    platform: linux/arm64
+    build:
+      context: .
+      target: runtime
+    network_mode: host
+    restart: unless-stopped
+    cap_drop: [NET_RAW]
+    security_opt: [no-new-privileges:true]
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "${CADAM_PORT:-3094}"
+      CADAM_USER: "${CADAM_USER:?Set CADAM_USER in the private env file}"
+      CADAM_PASSWORD: "${CADAM_PASSWORD:?Set CADAM_PASSWORD in the private env file}"
+      CADAM_BASE_URL: "${CADAM_BASE_URL:-http://127.0.0.1:8088/v1}"
+      CADAM_API_KEY: "${CADAM_API_KEY:?Set a valid derate CADAM_API_KEY in the private env file}"
+      CADAM_DEFAULT_MODEL: "${CADAM_DEFAULT_MODEL:?Set an exact served CADAM_DEFAULT_MODEL in the private env file}"
+      CADAM_VISION: "${CADAM_VISION:-false}"
+    volumes:
+      - data:/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:'+process.env.PORT+'/cadam/api/health').then(async r=>{if(!r.ok||(await r.json()).ok!==true)process.exit(1)}).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  data:

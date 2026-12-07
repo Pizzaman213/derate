@@ -13,6 +13,14 @@ npm run check      # the *.check.mjs suite -- this UI has no other test runner
 npm run screens    # derate/core/frontend/screens/<dest>.png, one per destination, no assertions
 ```
 
+The production build also writes the isolated standalone app-login entry into
+`dist/app-gate`, with assets under `/_derate/assets/`. Its view shares the
+registered `LoginPage`/`LoginForm` presentation with admin sign-in, but has its
+own same-origin client and never mounts the coordinator shell or calls admin
+APIs. `vite.app-login.config.ts` empties only that nested output, after the
+ordinary coordinator build. Activation and plaintext-LAN limitations are in
+`backend/serving/apps/README.md` under Optional login.
+
 `npm run check` discovers the verifiers rather than listing them, and reads what
 each one needs off its `// requires:` line -- a live coordinator, python, a
 browser, captured fixtures, or nothing. **An unmet requirement is a SKIP, named

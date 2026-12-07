@@ -5,6 +5,8 @@
 .login-form { display: grid; gap: var(--space-16); max-width: 40ch; margin-top: var(--space-24); }
 .login-form label { display: grid; gap: var(--space-8); }
 .login-title { display: flex; align-items: center; gap: var(--space-8); }
+.login-title > span { min-width: 0; overflow-wrap: anywhere; }
+.login-title > svg { flex: none; width: var(--space-24); height: var(--space-24); }
 .login-wait { color: var(--ink); font-weight: 500; }
 
 /* The account forms (first admin, sign-in) sit in the middle of the page;

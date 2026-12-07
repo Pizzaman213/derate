@@ -15,7 +15,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import threading
 import math
 from urllib.parse import urlsplit
 
@@ -23,16 +22,15 @@ from fastapi import APIRouter, Request
 from starlette.responses import JSONResponse, Response
 
 from backend.contracts.auth import (
-    LOGIN_INFLIGHT_PER_IP,
     SESSION_COOKIE,
     SESSION_COOKIE_SECURE,
     SESSION_MAX_S,
-    VERIFY_INFLIGHT_MAX,
     AuditAction,
     AuthErrorCode,
     InvalidCredentials,
     LoginLocked,
 )
+from backend.access.auth.password_work import VerifySlots
 
 from . import authz
 from . import body as _body
@@ -81,39 +79,9 @@ def _secure(request: Request) -> bool:
     return request.url.scheme == "https"
 
 
-class _VerifySlots:
-    """How many password verifications are in flight, per address and in
-    total (GA-2). Each is an argon2id hash on a worker thread; without a cap
-    a flood of fresh ``(username, ip)`` pairs -- which lockout never sees --
-    fills the thread pool that audit writes and every other ``to_thread``
-    caller share. Counters, not semaphores: a request over the cap is
-    refused, never queued."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._total = 0
-        self._per_ip: dict[str, int] = {}
-
-    def take(self, ip: str) -> bool:
-        with self._lock:
-            held = self._per_ip.get(ip, 0)
-            if held >= LOGIN_INFLIGHT_PER_IP or self._total >= VERIFY_INFLIGHT_MAX:
-                return False
-            self._per_ip[ip] = held + 1
-            self._total += 1
-            return True
-
-    def give(self, ip: str) -> None:
-        with self._lock:
-            self._total -= 1
-            held = self._per_ip.get(ip, 0) - 1
-            if held <= 0:
-                self._per_ip.pop(ip, None)
-            else:
-                self._per_ip[ip] = held
 
 
-_verify_slots = _VerifySlots()
+_verify_slots = VerifySlots()
 
 
 def _too_many_in_flight(request: Request) -> Response:

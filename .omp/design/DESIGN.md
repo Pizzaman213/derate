@@ -61,6 +61,13 @@ the list. Dark inverts the surface ramp as a whole so "raised" still means
 lighter-than-page. High contrast is 7:1 for text, 3:1 for UI, a 3px focus ring
 and a hard outline where the other themes use a shadow.
 
+CADAM's native script-free login/account pages consume the identical generated
+CSS in `docker/cadam/overlay/src/server/localThemeTokens.ts`. `tokens:build`
+writes it and `tokens:check` byte-compares it, keeping the Docker context at
+`docker/cadam` without copying a palette by hand. Native login/account use the
+system light/dark media queries only: no picker, preference cookie or scripts.
+Login and logout remain CSRF-protected POSTs.
+
 ### Vocabulary
 
 The brief's generic roles map onto derate's existing names. The CSS names were
@@ -628,6 +635,47 @@ its ladder loads. When one is built: `--skeleton-bg` with a
 `--skeleton-shimmer` sweep (`--dur-sweep`), `aria-busy="true"` on the
 container and a visually hidden "loading" sentence; reduced motion shows the
 static bar.
+
+### LoginPage / LoginForm
+
+`components/LoginForm.tsx` shares the existing admin sign-in presentation with
+the standalone app login. `LoginPage` takes `title`, `description`, `where` and
+`children`; it owns the derate header, lock heading and centered setup column.
+`LoginForm` takes async `onLogin(username,password)`, `refusalOf(error)`,
+`usernameLabel`, `disabled` and optional `notice`. Neither knows an auth API.
+Both use existing setup/login styles, icons and tokens.
+
+**States:** empty credentials disable submit; busy prevents duplicate submissions;
+refusal clears the password and focuses it; timed lock disables submit until the
+server retry deadline. Errors render verbatim in one alert associated with the
+inputs. Refreshing CSRF disables the form. Account/loading states use the same
+page without a credential form. No secret is persisted in browser storage.
+**Keyboard/mobile:** native labelled inputs, autocomplete, autofocus,
+`PasswordField` show/hide, Enter submits, visible focus, flexible setup rows.
+Heading text wraps anywhere while the lock retains its token-sized box.
+The app page distinguishes app-only from coordinator credentials and prominently
+shows the server's plaintext-HTTP warning. Failure and expired-session states
+have a retry/sign-in action. `components/login.check.mjs` exercises the real
+shared form and gate view in Chromium, including keyboard, lock, network retry,
+CSRF refresh and desktop/mobile heading bounds, using fixture-only HTTP.
+The separate Vite entry builds into `dist/app-gate` at `/_derate/`, never mounts
+the coordinator shell/auth providers, and serves no coordinator bundle fallback.
+Login and account use the system light/dark media queries directly, with no
+picker, persisted preference or browser-storage access. The browser verifier
+exercises both OS appearances on login and account with storage unavailable.
+
+### Standalone app login
+
+`src/app-gate/AppGate.tsx` is the standalone wrapper screen, not an
+administrator sign-in surface. It composes `LoginPage`, `LoginForm`,
+`IssueList` and `Verbatim`; their registered tokens and icons supply the mark,
+lock, warning and controls, with no screen-local palette or icons.
+Loading/bootstrap refresh, refusal/lockout, network retry, expired-session
+guidance and authenticated account/logout states retain explicit text and
+keyboard access. The server-owned unencrypted-HTTP warning remains visible
+before credentials and on the account screen. The isolated production entry
+follows system appearance without reading the coordinator's saved preference.
+`components/login.check.mjs` covers both system appearances on the real screen.
 
 ### PasswordField
 
