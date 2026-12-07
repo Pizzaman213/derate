@@ -106,6 +106,25 @@ def test_only_blobs_are_counted(tmp_path):
     assert sorted(repo["revisions"]) == ["r1", "r2"]
 
 
+def test_a_blob_linked_into_the_shared_store_is_measured_at_its_target(tmp_path):
+    """huggingface_hub 1.x lands a finished blob as a link into hub/blobs/<xx>/.
+    Measured by lstat a 0.5 GB GGUF read as 79 bytes, and the Models screen
+    offered "Download and serve" for weights already on disk. A link that
+    leaves the cache is still the link it is: nothing outside is ours."""
+    store = tmp_path / "blobs" / "06"
+    store.mkdir(parents=True)
+    (store / "sha").write_bytes(b"x" * 8192)
+    outside = tmp_path.parent / f"{tmp_path.name}-outside"
+    outside.write_bytes(b"x" * 65536)
+    repo = make_repo(tmp_path, "models--org--gguf", blob_sizes=(16,))
+    (repo / "blobs" / "linked").symlink_to(Path("../..") / "blobs" / "06" / "sha")
+    (repo / "blobs" / "escape").symlink_to(outside)
+
+    out = modelcache.scan(tmp_path)
+
+    repo_row = next(r for r in out["repos"] if r["repo_id"] == "org/gguf")
+    assert 16 + 8192 <= repo_row["bytes"] < 16 + 8192 + 1024
+
 def test_repos_come_back_largest_first(tmp_path):
     make_repo(tmp_path, "models--a--small", blob_sizes=(10,))
     make_repo(tmp_path, "models--b--huge", blob_sizes=(9999,))

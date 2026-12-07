@@ -299,6 +299,27 @@ check(M.defaultVariant(LADDER, 'vllm', 'Q4_K_M')?.label === 'Q4_K_M', 'a preferr
 check(M.defaultVariant(LADDER, 'vllm', 'Q4_K_XL')?.label === 'UD-Q4_K_XL', 'a link label without UD- finds the Dynamic row')
 check(M.defaultVariant(LADDER, 'llamacpp', null)?.label === LADDER.recommended.label, 'no preference selects the recommendation where it is servable')
 check(M.defaultVariant(null, 'vllm', null) === null, 'no ladder, no selection')
+// The page's own repository wins over the family recommendation when it fits.
+const repoRow = (repo_id, label, fits) => ({ ...LADDER.variants.find((x) => x.gguf_file == null), repo_id, label, gguf_file: null, fits })
+const family = { ...LADDER, model_id: 'Qwen/Qwen3-4B', recommended: { repo_id: 'Qwen/Qwen3-4B-FP8', label: 'FP8' },
+  variants: [repoRow('Qwen/Qwen3-4B-FP8', 'FP8', true), repoRow('Qwen/Qwen3-4B-AWQ', 'AWQ', true), repoRow('Qwen/Qwen3-4B', 'BF16', false)] }
+check(M.defaultVariant(family, 'vllm', null, 'Qwen/Qwen3-4B-AWQ')?.repo_id === 'Qwen/Qwen3-4B-AWQ', 'opening a quantized repo selects that repo, not the family pick')
+check(M.defaultVariant(family, 'vllm', null, 'Qwen/Qwen3-4B')?.repo_id === 'Qwen/Qwen3-4B-FP8', 'a repo that does not fit falls back to the recommendation')
+check(M.defaultVariant(family, 'vllm', null, null)?.repo_id === 'Qwen/Qwen3-4B-FP8', 'with no subject the recommendation stands')
+// Left to the server (runtime null), the engine follows the row: a GGUF page
+// defaults to its GGUF, which vllm would have filtered out.
+const ggufFamily = { ...family, variants: [...family.variants, { ...repoRow('org/m-GGUF', 'Q4_K_M', true), gguf_file: 'm-Q4_K_M.gguf' }] }
+check(M.defaultVariant(ggufFamily, 'vllm', null, 'org/m-GGUF')?.repo_id !== 'org/m-GGUF', 'under vllm a GGUF page cannot default to its GGUF')
+check(M.defaultVariant(ggufFamily, null, null, 'org/m-GGUF')?.repo_id === 'org/m-GGUF', 'with the engine left to the server it does')
+
+// Dimming: a row is dimmed exactly when it cannot run here.
+const row16 = repoRow('org/m', 'bf16', true)
+const gg = { ...repoRow('org/m-GGUF', 'Q4_K_M', true), gguf_file: 'm-Q4_K_M.gguf' }
+check(M.cannotRun(row16, 'vllm') === null, 'a fitting safetensors row runs under vllm: not dimmed')
+check(M.cannotRun({ ...row16, fits: false }, 'vllm') === "doesn't fit", 'a row that does not fit is dimmed, saying so')
+check(M.cannotRun({ ...row16, fits: null }, 'vllm') === null, 'an unjudged row is not dimmed: unknown is not no')
+check(/vllm/.test(M.cannotRun(gg, 'vllm') ?? ''), 'a GGUF under a picked vllm is dimmed, naming the engine')
+check(M.cannotRun(gg, null) === null, 'with the engine left to derate, a GGUF that fits is runnable')
 
 const groups = M.repoGroups(LADDER, 'vllm')
 check(groups[0]?.repo === 'Qwen/Qwen3-8B', 'the base repo is the first group')

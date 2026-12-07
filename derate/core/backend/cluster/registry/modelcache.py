@@ -86,16 +86,24 @@ def repo_from_folder(folder: str) -> str:
     return f"{org}/{name}" if sep else org
 
 
-def _blob_bytes(repo: Path, *, follow_symlinks: bool = False) -> tuple[int, int, float | None]:
+def _blob_bytes(
+    repo: Path, *, follow_symlinks: bool = False, within: Path | None = None
+) -> tuple[int, int, float | None]:
     """(bytes, blob count, newest mtime) for one repository.
 
     Only ``blobs/`` is measured, and it is a flat directory, so this is one
     ``scandir`` per repository however many revisions are cached. Measured at
     6 ms for 51 repositories holding 894 GiB.
 
-    ``follow_symlinks`` is for a progress reading of one repo: huggingface_hub
-    1.x can land a finished blob as a link into a shared ``hub/blobs/`` store,
-    and a download measured by lstat then reads ~0 bytes once it completes.
+    huggingface_hub 1.x can land a finished blob as a link into a shared
+    ``hub/blobs/<xx>/`` store. Measured by lstat such a repository reads as
+    its links -- 79 bytes for a 0.5 GB GGUF, 3.8 MB for a 13.8 GB checkpoint --
+    and every screen that asks "is this downloaded" said no and offered to
+    download it again. ``within`` is the cache root: a blob link whose target
+    resolves inside it is that blob and is measured at its target; one that
+    leaves the cache is still counted as the link it is, so nothing outside is
+    attributed here. ``follow_symlinks`` follows every link, for a progress
+    reading of one repo.
     """
     blobs = repo / "blobs"
     if not blobs.is_dir():
@@ -106,10 +114,11 @@ def _blob_bytes(repo: Path, *, follow_symlinks: bool = False) -> tuple[int, int,
     try:
         with os.scandir(blobs) as entries:
             for entry in entries:
+                follow = follow_symlinks or (
+                    within is not None and entry.is_symlink() and _resolves_within(entry.path, within)
+                )
                 try:
-                    # lstat by default, so a symlinked blob counts as the link
-                    # it is and its target is not attributed here twice.
-                    stat = entry.stat(follow_symlinks=follow_symlinks)
+                    stat = entry.stat(follow_symlinks=follow)
                 except OSError:
                     continue
                 total += stat.st_size
@@ -119,6 +128,13 @@ def _blob_bytes(repo: Path, *, follow_symlinks: bool = False) -> tuple[int, int,
     except OSError:
         return 0, 0, None
     return total, count, newest
+
+
+def _resolves_within(path: str, root: Path) -> bool:
+    try:
+        return Path(path).resolve(strict=True).is_relative_to(root)
+    except (OSError, RuntimeError):
+        return False
 
 
 def _revisions(repo: Path) -> list[str]:
@@ -175,12 +191,13 @@ def scan(directory: Path | str | None = None) -> dict:
             "reason": f"{path} could not be read: {exc.strerror or exc}.",
         }
 
+    root = path.resolve()
     for entry in entries:
         if not entry.name.startswith(FOLDER_PREFIX) or not entry.is_dir():
             continue
         if entry.is_symlink():
             continue
-        size, blob_count, newest = _blob_bytes(entry)
+        size, blob_count, newest = _blob_bytes(entry, within=root)
         repos.append(
             {
                 "folder": entry.name,

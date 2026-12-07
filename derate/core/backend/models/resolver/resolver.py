@@ -674,11 +674,17 @@ class ModelResolver:
         cache. A shape that was never resolved here -- a fixture, say -- reports
         no architecture, and the support check says unverified rather than
         inventing a verdict.
+
+        A hub GGUF is cached under ``hf://owner/repo/file.gguf`` while its shape
+        drops the scheme, so both spellings are tried; no other key starts with
+        ``hf://``. Without the second, every hub GGUF launch was refused "no
+        architecture on record" before placement was asked.
         """
-        for dtype in (None, shape.dtype):
-            cached = self.cache.get(shape.model_id, "main", dtype)
-            if cached is not None and cached.architectures:
-                return cached.architectures
+        for model_id in (shape.model_id, "hf://" + shape.model_id):
+            for dtype in (None, shape.dtype):
+                cached = self.cache.get(model_id, "main", dtype)
+                if cached is not None and cached.architectures:
+                    return cached.architectures
         return ()
 
     # ---- quantization variants -------------------------------------------

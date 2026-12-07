@@ -2,6 +2,8 @@
 // These describe the gateway's HTTP surface only. Nothing here is invented: every
 // field appears in the architecture doc or in one of its example payloads.
 
+import type { AutoChoice, VariantPick } from './autoTypes'
+
 export type DeviceClass = 'gb10' | 'discrete' | 'apple' | 'cpu' | 'unknown'
 export type NodeRole = 'coordinator' | 'worker'
 export type NodeHealth = 'healthy' | 'degraded' | 'unreachable'
@@ -949,6 +951,9 @@ export interface PlanResponse {
    *  YaRN is on -- and the model's trained one. Absent on an older gateway. */
   native_window?: number | null
   original_window?: number | null
+  /** The engine this verdict is for, and what was chosen without being asked (`api/autoTypes.ts`). */
+  runtime?: string
+  auto?: AutoChoice[]
 }
 
 export interface LaunchRequest {
@@ -2435,9 +2440,9 @@ export interface LadderBasis {
 export interface VariantLadder {
   model_id: string
   variants: QuantVariant[]
-  /** The largest variant that both fits and can be served here, or null when
-   *  nothing does. */
-  recommended: { repo_id: string; label: string; dtype: string; reason: string } | null
+  /** The variant to serve for the `goal` asked (default quality: the largest
+   *  that fits and loads), with why; null when nothing does. */
+  recommended: VariantPick | null
   /** Always true, and shown: names are the only signal most quantizers leave. */
   heuristic: boolean
   note: string

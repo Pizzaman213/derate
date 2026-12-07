@@ -248,6 +248,13 @@ class _PlanOutcome:
     original_window: int | None = None
     #: The window the plan sized against: the trained one, times rope_factor.
     native_window: int | None = None
+    #: The engine this plan was taken for: the request's, or the one
+    #: `autotune` chose when it named none. The launch uses this, never the
+    #: request field, so a plan and its launch cannot pick differently.
+    runtime: str = "vllm"
+    #: Every setting chosen on the operator's behalf, each with its reason
+    #: (`autotune.choice.Choice.as_dict`). Empty when the request named all.
+    auto: list = dataclasses.field(default_factory=list)
 
 _ENGINE_ENV_VALUE = re.compile(r"^[A-Za-z0-9_.,:/=+-]*$")
 _MM_KEYS = ("image", "video", "audio")
@@ -1636,7 +1643,9 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     target = payload.get("target") or "throughput"
     kv_dtype = payload.get("kv_dtype") or ctx.settings.default_kv_dtype
     dtype = payload.get("dtype")
-    runtime = payload.get("runtime") or "vllm"
+    # Absent means "choose for me" (`autotune/engine.py`), decided below once
+    # the resolution says what the checkpoint is.
+    requested_runtime = payload.get("runtime") or None
     requested_nodes = _parse_node_ids(payload)
     requested_gpus = _parse_gpu_ids(payload)
     requested_degrees = _parse_degrees(payload)
@@ -1740,6 +1749,23 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             "speculative decoding needs a resolver that reports what a "
             "checkpoint declares, and this one does not"
         )
+    runtime_supported_by = getattr(ctx.deps.resolver, "supported_by", None)
+    try:
+        nodes = [n.profile for n in ctx.deps.registry.healthy_nodes()]
+    except Exception:
+        log.exception("registry unavailable while planning")
+        nodes = []
+    runtime_choice = None
+    if requested_runtime is not None:
+        runtime = requested_runtime
+    else:
+        from backend.models.autotune.engine import choose_engine_for
+
+        runtime_choice = await asyncio.to_thread(
+            choose_engine_for, shape, modality, nodes, runtime_supported_by,
+            requested_speculative is not None or speculative_tokens > 0,
+        )
+        runtime = runtime_choice.value
     if speculative is not None:
         refusal = speculative_refusal(runtime, speculative.method.value)
         if refusal is not None:
@@ -1750,18 +1776,11 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     # architecture the runtime does not implement at all. Without this the
     # fit box only learns the launch was hopeless from the 400 the click
     # itself produces, and the Serve button never stops offering it.
-    runtime_supported_by = getattr(ctx.deps.resolver, "supported_by", None)
     runtime_ok, runtime_unsupported_reason = True, None
     if callable(runtime_supported_by):
         runtime_ok, runtime_unsupported_reason = await asyncio.to_thread(
             runtime_supported_by, shape, runtime
         )
-
-    try:
-        nodes = [n.profile for n in ctx.deps.registry.healthy_nodes()]
-    except Exception:
-        log.exception("registry unavailable while planning")
-        nodes = []
 
     # Narrow here, before the link lookup, so `worst_all_reduce` measures
     # only the path this deployment will actually cross. Filtering later
@@ -2074,6 +2093,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         engine_options=engine_options,
         original_window=original_window,
         native_window=native_window,
+        runtime=runtime,
+        auto=[runtime_choice.as_dict()] if runtime_choice is not None else [],
     )
 
 
@@ -4468,6 +4489,10 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 # it were actually computed under.
                 "speculative_options": out.speculative_options,
                 "speculative": serialize.speculative_payload(out.speculative),
+                # The engine this verdict is for, and every setting chosen on
+                # the operator's behalf with its reason (`autotune/`).
+                "runtime": out.runtime,
+                "auto": out.auto,
             }
         )
 
@@ -4539,7 +4564,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                     out.shape,
                     out.plan,
                     fit,
-                    payload.get("runtime") or "vllm",
+                    out.runtime,
                     out.context_length,
                     out.concurrency,
                     modality=out.modality,
@@ -4588,9 +4613,9 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             not isinstance(contexts, list)
             or not 1 <= len(contexts) <= 4
             or not all(isinstance(c, int) and not isinstance(c, bool) for c in contexts)
-            or any(c < 512 for c in contexts)
+            or any(c < 1 for c in contexts)  # whisper's own window is 448: a floor above it refused the model's only context
         ):
-            return bad("contexts must be a list of 1 to 4 whole numbers, each at least 512.")
+            return bad("contexts must be a list of 1 to 4 positive whole numbers.")
         max_users = payload.get("max_users", 64)
         if isinstance(max_users, bool) or not isinstance(max_users, int) or not 1 <= max_users <= 256:
             return bad("max_users must be a whole number from 1 to 256.")
@@ -5068,7 +5093,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 "server_error", "fit_unavailable",
             )
 
-        runtime = payload.get("runtime") or "vllm"
+        runtime = out.runtime
         supported_by = getattr(ctx.deps.resolver, "supported_by", None)
         if callable(supported_by):
             ok, reason = await asyncio.to_thread(supported_by, shape, runtime)

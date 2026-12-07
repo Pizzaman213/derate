@@ -160,3 +160,16 @@ function against `tests/Drate_infrince_data/EXPECTED.json`), `--image REF`
 to verify an image before pinning it, `--live` to launch each engine against
 a running coordinator and exercise it end to end. A `SKIP` or a `REFUSED` is
 printed as its own column and is never a `PASS`.
+
+`tests/Drate_infrince_data/stub_engine/` is an engine image that answers to
+all four engines' argv and infers nothing: it reads the launch's weights off
+the mounted cache, prints each engine's own markers paced so the phases are
+visible, and serves every `/v1` endpoint family with the runtime key
+enforced. A bed started with `TESTBED_ENGINE_IMAGE=derate-local/stub-engine:latest`
+(`.omp/skills/derate-testbed/SKILL.md`) runs `--live` in minutes and
+`--types` -- one model per type (`tests/Drate_infrince_data/types.json`:
+dense, GPTQ, AWQ, MoE, vision, embedding, transcription, speech, GGUF, and an
+engine that dies at load) from launch to an answer on each of its endpoints;
+`derate/core/frontend/src/check/launchwalk.mjs` drives the same table
+through the UI. `tests/unit/test_Drate_infrince_stub.py` holds the stub's
+lines to each engine's `MARKERS` and its parser to every rendered argv.

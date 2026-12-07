@@ -21,7 +21,8 @@ import type {
 } from '../../api/types'
 import { ApiError } from '../../api/client'
 import type { Runtime } from '../../state/runtime'
-import { runtimeFor, servesOnCluster } from '../../state/runtime'
+import { servesOnCluster } from '../../state/runtime'
+import type { Goal } from '../../api/autoTypes'
 import { useBackend } from '../../state/backend'
 import { usePlacement } from '../../state/placement'
 import { useRouter } from '../../state/router'
@@ -71,17 +72,25 @@ export interface ModelSession {
   /** The ladder row the verdict is taken for: the one picked, else
    *  `defaultVariant`. Null until the ladder lands, or when it has no rows. */
   variant: QuantVariant | null
-  selectVariant: (key: string) => void
+  /** A row's `variantKey`, or null to go back to the default. */
+  selectVariant: (key: string | null) => void
   /** The id the plan and the launch are sent: the variant's own (`launchId`),
    *  or the model id while there is no variant. */
   subjectId: string
+  /** True while no quant row has been picked by hand: the variant is the default. */
+  variantAuto: boolean
 
   // ── How ───────────────────────────────────────────────────────────────────
   runtime: Runtime
   setRuntime: (r: Runtime) => void
+  /** True while the engine is left to the server (`autotune/engine.py`):
+   *  the plan is sent without `runtime` and `runtime` above is its answer. */
+  runtimeAuto: boolean
+  setRuntimeAuto: (auto: boolean) => void
+  /** The server's reason for the engine it chose; null once somebody chose. */
   runtimeBecause: string | null
-  target: 'throughput' | 'latency'
-  setTarget: (t: 'throughput' | 'latency') => void
+  target: Goal
+  setTarget: (t: Goal) => void
   pullTargets: Provider[]
   /** Resolved: the picked provider, else the first configured one, else ''. */
   providerId: string
@@ -246,12 +255,11 @@ export function useModelSession(p: {
   // Owned here because the plan call and the launch have to agree about them:
   // `target` changes what the planner ranks, and two copies of it would let
   // the verdict describe one shape while the Serve button starts another.
-  const [target, setTarget] = useState<'throughput' | 'latency'>('throughput')
+  const [target, setTarget] = useState<Goal>('throughput')
   const [runtime, setRuntimeState] = useState<Runtime>('vllm')
-  // Why the runtime above is what it is, when the answer was not the default.
-  // Rendered next to the picker rather than inferred from it: a control that
-  // moved on its own has to say what moved it, or it reads as a bug.
-  const [runtimeBecause, setRuntimeBecause] = useState<string | null>(null)
+  // Left to the server until somebody picks an engine; reset per model.
+  const [runtimeAuto, setRuntimeAuto] = useState(true)
+  useEffect(() => setRuntimeAuto(true), [modelId])
   // The provider a pull would land on. Empty means "the first configured
   // target", resolved at the point of use rather than seeded, so a provider
   // appearing after this mounted is still offered.
@@ -378,7 +386,7 @@ export function useModelSession(p: {
       backend
         // The ticked machines go with the question, so every row is sized
         // where the Serve button would launch it.
-        .modelVariants(modelId, { context, concurrency, nodeIds })
+        .modelVariants(modelId, { context, concurrency, nodeIds, goal: target })
         .then((l) => {
           if (fetchSeq.current === mine) setLadder(l)
         })
@@ -396,14 +404,6 @@ export function useModelSession(p: {
       .then((d) => {
         if (fetchSeq.current === mine) {
           setDetail(d)
-          // The runtime follows the model, once, when the model changes. A
-          // speech checkpoint cannot load on vllm at all, and on a box with no
-          // GPU every CUDA runtime is refused on every machine -- so the
-          // default is picked on arrival, with its reason, and never re-picked
-          // by a poll: choosing vllm to read its refusal is legitimate.
-          const pick = runtimeFor(d.modality, cluster?.nodes)
-          setRuntimeState(pick.runtime)
-          setRuntimeBecause(pick.because)
         }
         return true
       })
@@ -424,11 +424,11 @@ export function useModelSession(p: {
         else setLoadingLadder(false)
       })
     }
-    // `cluster` is read once, inside the resolve, on purpose: the roster
-    // refreshes on a timer and re-running this would overwrite a runtime
-    // somebody had picked.
+    // `nodeIds` is keyed by `nodeKey`: the roster refreshes on a timer, and
+    // its identity changing must not refetch the hub. `target` refetches: the
+    // ladder's recommendation is for a goal.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [backend, modelId, context, concurrency, nodeKey, servedBy.length])
+  }, [backend, modelId, context, concurrency, nodeKey, servedBy.length, target])
 
   // ── The variant ───────────────────────────────────────────────────────────
   //
@@ -439,8 +439,8 @@ export function useModelSession(p: {
   const variant = useMemo(
     () =>
       ladder?.variants.find((v) => variantKey(v) === variantKeyChosen) ??
-      defaultVariant(ladder, runtime, p.preferQuant ?? null),
-    [ladder, variantKeyChosen, runtime, p.preferQuant],
+      defaultVariant(ladder, runtimeAuto ? null : runtime, p.preferQuant ?? null, modelId),
+    [ladder, variantKeyChosen, runtime, runtimeAuto, p.preferQuant, modelId],
   )
   const subjectId = variant ? launchId(variant) : modelId
 
@@ -581,6 +581,8 @@ export function useModelSession(p: {
     return {
       model_id: subjectId,
       target,
+      // Only a picked engine is sent; absent, the server chooses (`autotune`).
+      ...(runtimeAuto ? {} : { runtime }),
       // Spread, never sent as null: absence is the contract for "the
       // planner picks", and an explicit null is a different request.
       ...(context ? { context } : {}),
@@ -600,7 +602,7 @@ export function useModelSession(p: {
       // tokens, the processor cache), so the plan sees what launch sends.
       ...(engine ? { engine_options: engine } : {}),
     }
-  }, [subjectId, target, context, concurrency, nodeIds, sentGpus, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson])
+  }, [subjectId, target, runtime, runtimeAuto, context, concurrency, nodeIds, sentGpus, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson])
 
   const noLocalVerdict = detailError != null && servedBy.length > 0
   const planSeq = useRef(0)
@@ -629,6 +631,8 @@ export function useModelSession(p: {
         .then((r) => {
           if (planSeq.current !== mine) return
           setResult(r)
+          // The server's engine becomes this screen's while nobody has picked.
+          if (runtimeAuto && r.runtime) setRuntimeState(r.runtime as Runtime)
           setError(null)
         })
         .catch((e: unknown) => {
@@ -877,11 +881,13 @@ export function useModelSession(p: {
   const applyRequest = (req: LaunchRequest, source: Profile | null, how: 'loaded' | 'default' | 'last-run' = 'loaded') => {
     const { knobs, route: fields, variant: v } = knobsFromRequest(req, ladder)
     if (v) setVariantKeyChosen(variantKey(v))
-    setTarget(knobs.target === 'latency' ? 'latency' : 'throughput')
-    if (knobs.runtime && knobs.runtime !== runtime) {
-      keepTrust.current = true
-      setRuntimeState(knobs.runtime as Runtime)
-      setRuntimeBecause(null)
+    setTarget(knobs.target === 'latency' || knobs.target === 'quality' ? knobs.target : 'throughput')
+    if (knobs.runtime) {
+      setRuntimeAuto(false)
+      if (knobs.runtime !== runtime) {
+        keepTrust.current = true
+        setRuntimeState(knobs.runtime as Runtime)
+      }
     }
     setCustomCommand(knobs.customCommand)
     setCustomCommandText(knobs.customCommandText)
@@ -903,6 +909,7 @@ export function useModelSession(p: {
 
   const resetToDefaults = () => {
     setVariantKeyChosen(null)
+    setRuntimeAuto(true)
     setTarget('throughput')
     setCustomCommand(false)
     setCustomCommandText('')
@@ -947,7 +954,7 @@ export function useModelSession(p: {
     if (profilesRes.data == null && profilesRes.error == null) return
     if (cluster == null) return
     preloaded.current = true
-    const choice = preloadChoice(profiles)
+    const choice = preloadChoice(profiles, deployments)
     if (choice.request && choice.source) {
       const star = choice.source === 'default' ? (profiles.find((x) => x.is_default) ?? null) : null
       applyRequest(choice.request, star, choice.source)
@@ -978,14 +985,15 @@ export function useModelSession(p: {
     variant,
     selectVariant: setVariantKeyChosen,
     subjectId,
+    variantAuto: variantKeyChosen === null,
     runtime,
     setRuntime: (r) => {
       setRuntimeState(r)
-      // The note explains a default this screen chose. Once somebody has
-      // chosen for themselves it describes a decision no longer in force.
-      setRuntimeBecause(null)
+      setRuntimeAuto(false)
     },
-    runtimeBecause,
+    runtimeAuto,
+    setRuntimeAuto,
+    runtimeBecause: runtimeAuto ? (result?.auto?.find((a) => a.field === 'runtime')?.reason ?? null) : null,
     target,
     setTarget,
     pullTargets,
