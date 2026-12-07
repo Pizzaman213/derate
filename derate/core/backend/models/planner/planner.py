@@ -616,10 +616,10 @@ class Planner:
             facts.capacity_floor,
             facts.cross_node_ep_allowed,
         )
+        if facts.shape.qwen4_cache is not None:
+            cands = [c for c in cands if c.tp == c.pp == c.ep == c.dp == 1]
         if not cands:
-            # Only reachable when the group has no usable node count at all.
             cands = [Candidate(tp=1, pp=1, ep=1, dp=1)]
-
         scored = []
         for cand in cands:
             kind = _kind_of(cand)
@@ -650,7 +650,7 @@ class Planner:
         head = scored[0]
         if head.kind is ParallelismKind.SINGLE_NODE:
             gpus = max(1, facts.group.exemplar.gpu_count)
-            if gpus > 1:
+            if gpus > 1 and facts.shape.qwen4_cache is None:
                 # Route through the same legality rules as every other
                 # candidate rather than assuming ``gpus`` itself divides the
                 # model: a 6-GPU node with a 64-head/8-KV-head dense model

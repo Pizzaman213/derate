@@ -2604,7 +2604,7 @@ def test_a_model_with_no_kv_cache_asks_for_nothing(tmp_path):
     manager = make_manager(tmp_path, probe=FakeProbe())
     fit = fx.fits()
     fit.breakdown.kv_cache = 0
-    record = type("R", (), {"deployment": type("D", (), {"fit": fit})()})()
+    record = type("R", (), {"deployment": type("D", (), {"fit": fit, "shape": fx.LLAMA_3_3_70B})()})()
 
     assert manager._launch_kv_cache_bytes(record) is None
 

@@ -1318,6 +1318,7 @@ def _shape_from(model_id: str, mapped: Mapped, accounting, dtype: str) -> ModelS
         vision_params=accounting.vision_params,
         is_encoder_decoder=mapped.is_encoder_decoder,
         routed_expert_params=accounting.routed_expert_params,
+        qwen4_cache=mapped.qwen4_cache,
     )
 
 

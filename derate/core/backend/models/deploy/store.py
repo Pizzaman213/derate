@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.contracts.deployment import EngineOptions, Lifecycle
+from backend.models.resolver.qwen4_layout import from_json
 from backend.contracts import (
     Deployment,
     DeploymentOrigin,
@@ -274,6 +275,7 @@ def encode(d: Deployment) -> dict[str, Any]:
         "engine_options": asdict(d.engine_options),
         "lifecycle": asdict(d.lifecycle),
         "original_window": d.original_window,
+        "qwen4_cache_required": d.shape.qwen4_cache is not None,
     }
 
 
@@ -287,11 +289,15 @@ def decode(raw: dict[str, Any]) -> Deployment:
     fit_raw.pop("ok", None)
     breakdown_raw = dict(fit_raw.pop("breakdown"))
     breakdown_raw.pop("total", None)
+    shape = dict(raw["shape"])
+    shape["qwen4_cache"] = from_json(shape.get("qwen4_cache"), shape["num_layers"])
+    if raw.get("qwen4_cache_required") and shape["qwen4_cache"] is None:
+        raise ValueError("required Qwen4 cache profile is missing")
 
     return Deployment(
         deployment_id=raw["deployment_id"],
         served_name=raw["served_name"],
-        shape=ModelShape(**raw["shape"]),
+        shape=ModelShape(**shape),
         plan=ParallelismPlan(
             **{**plan_raw, "kind": ParallelismKind(plan_raw["kind"])}
         ),

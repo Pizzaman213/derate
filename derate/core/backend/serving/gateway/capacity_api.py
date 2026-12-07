@@ -1413,7 +1413,7 @@ def _variant_verdicts(
     # is free this second. Empty when there is no second question to ask: no
     # live budget (the one walk already IS the static one), or `host_basis`.
     static_verdicts: dict[str, Any] = {}
-    if base_shape is not None and profiles:
+    if base_shape is not None and base_shape.qwen4_cache is None and profiles:
         # One placement for the whole ladder, so the rows can be read against
         # each other -- and one the planner ranked, so the rows use its group
         # and its split. The caption names it, because the card may pick fewer.

@@ -61,6 +61,10 @@ class ModelShape:
     # is real memory it does not count.
     is_encoder_decoder: bool = False
 
+    #: (full_layers, linear_layers, conv_bytes, temporal_bytes, index_head_dim,
+    #: index_compress_ratio, ple_layers, ple_bytes); None for other layouts.
+    qwen4_cache: tuple[int, ...] | None = None
+
     @property
     def is_moe(self) -> bool:
         return self.num_experts > 0

@@ -1609,28 +1609,16 @@ def _launch_options(payload: dict) -> dict:
 
 
 async def _plan_and_fit(ctx: GatewayContext, payload: dict):
-    """Resolve, plan, check fit. Launches nothing.
+    """Resolve, plan and check fit without launching.
 
-    Every port call here is potentially slow (network resolution, a
-    planner search, a fit calculation) and this runs inside an async
-    route, so each one is pushed to a worker thread rather than blocking
-    the event loop -- and with it every other in-flight request and
-    stream (M-14).
+    Slow port calls run in worker threads so active streams keep progressing.
     """
     model_id = payload.get("model_id")
     if not isinstance(model_id, str) or not model_id:
         raise ValueError("model_id is required")
-    # Absent is not 8192. Absent means "choose one", and the choice is
-    # made below, once the plan and the machines it lands on are known --
-    # a context picked before the placement is a number, not a fit.
+    # Derive absent context/concurrency only after placement and live budgets.
     raw_context = payload.get("context")
     context_length = int(raw_context) if raw_context else None
-    # Absent is not 1, for the same reason absent is not 8192 above. Until
-    # 2026-09-11 this line read `int(payload.get("concurrency") or 1)`, three
-    # lines under a comment explaining why that is the wrong shape of answer --
-    # so every deployment on this cluster launched `--max-num-seqs 1` and each
-    # decode step's weight read produced one token. Resolved below, once the
-    # plan and the machines it lands on are known.
     raw_concurrency = payload.get("concurrency")
     concurrency = int(raw_concurrency) if raw_concurrency else None
     target = payload.get("target") or "throughput"
@@ -1663,7 +1651,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     modality = Modality.TEXT
     remote_code = False
     if callable(resolve_full):
-        resolution = await asyncio.to_thread(resolve_full, model_id, dtype)
+        revision_args = {"revision": payload["revision"]} if payload.get("revision") else {}
+        resolution = await asyncio.to_thread(resolve_full, model_id, dtype, **revision_args)
         shape = resolution.shape
         resolver_warnings = list(resolution.warnings)
         remote_code = bool(getattr(resolution, "remote_code", False))
@@ -1676,8 +1665,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
                     f"{model_id} carries no multi-token-prediction module; "
                     "speculative decoding has nothing to draft with."
                 )
-            # The resolver excluded the module from the charge because no
-            # runtime loads it by default; speculative decoding does load it.
+            # The launch loads the MTP module that resolution excluded.
             total = shape.total_params
             if weight_bytes and total:
                 weight_bytes = int(weight_bytes * (total + mtp) / total)
@@ -1688,8 +1676,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     else:
         shape = await asyncio.to_thread(ctx.deps.resolver.resolve, model_id, dtype)
 
-    # Skipping the vision tower is sized BEFORE planning, so the planner, the
-    # fit and the decode prediction all see the smaller shape.
+    # Shrink before both planning and fit.
     if engine_options.language_model_only:
         shape, weight_bytes = _without_vision(shape, weight_bytes)
 
@@ -1708,11 +1695,6 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             )
         native_window = int(native_window * engine_options.rope_factor)
 
-    # What this checkpoint could be served with, and what the operator asked
-    # for out of that set. Both need the resolution: the options are read off
-    # it, and the price of the one chosen comes from it rather than from the
-    # request. A port with no `resolve_full` offers nothing, which is honest --
-    # it never told us what the model declares.
     speculative_options = [
         opt.as_dict() for opt in getattr(resolution, "speculators", ()) or ()
     ] if callable(resolve_full) else []
@@ -1730,9 +1712,6 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         if callable(resolve_full)
         else (None, None)
     )
-    # A named head joins the offered list, so the screen can name what it found
-    # -- the class, the measured size, the target width it matches -- instead of
-    # showing generic copy beside a head it has already priced.
     if head_option is not None:
         speculative_options = speculative_options + [head_option.as_dict()]
     if requested_speculative is not None and not callable(resolve_full):
@@ -1745,11 +1724,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         if refusal is not None:
             raise ValueError(refusal)
 
-    # Same question `create_deployment` asks before it will launch --
-    # asked here too so a dry run cannot say "fits, click Serve" about an
-    # architecture the runtime does not implement at all. Without this the
-    # fit box only learns the launch was hopeless from the 400 the click
-    # itself produces, and the Serve button never stops offering it.
+    # Preview must refuse architectures the runtime cannot serve.
     runtime_supported_by = getattr(ctx.deps.resolver, "supported_by", None)
     runtime_ok, runtime_unsupported_reason = True, None
     if callable(runtime_supported_by):
@@ -1763,10 +1738,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         log.exception("registry unavailable while planning")
         nodes = []
 
-    # Narrow here, before the link lookup, so `worst_all_reduce` measures
-    # only the path this deployment will actually cross. Filtering later
-    # would leave `plan.measured_link_gbps` describing a link the plan
-    # never uses.
+    # Measure only links between the requested nodes.
     placement_warnings: list[str] = []
     if requested_nodes is not None:
         nodes = _select_nodes(
@@ -1774,9 +1746,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             pins=getattr(ctx.engines, "pins", None),
         )
     else:
-        # The planner's own pick: leave out every machine this runtime has no
-        # image for, said once, rather than hand it a node the launch would
-        # die on at `exec format error`.
+        # Leave machines without an engine image out of automatic placement.
         pins = getattr(ctx.engines, "pins", None)
         runnable = [n for n in nodes if platform_refusal(runtime, n, pins=pins) is None]
         if len(runnable) < len(nodes):
@@ -1793,11 +1763,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
 
     link = worst_link(ctx.deps.links, [n.node_id for n in nodes])
 
-    # The operator named the set, so the set is the request: plan across it
-    # as given rather than narrowing to the strongest homogeneous group.
-    # Whether pooling unlike hardware is *allowed to launch* is a separate
-    # question, answered by the serve gate below -- a dry run starts
-    # nothing, so it owes an honest answer about the set it was handed.
+    # An explicitly named node set is the planning request, not a suggestion.
     pool = requested_nodes is not None
     extra_replicated = (
         int(engine_options.mm_processor_cache_gb * 2**30)
@@ -1819,18 +1785,12 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             nodes,
             link,
             target,
-            # Provisional when the caller named none: the real figure is
-            # derived below, against the plan this call produces. The order
-            # cannot be the other way round -- `concurrency_for` needs a plan
-            # and a set of machines to ask its question of.
+            # Provisional until a plan exists to derive concurrency against.
             concurrency or 1,
             context_length=context_length,
             kv_dtype=kv_dtype,
             allow_mixed_hardware=pool,
-            # k+1 positions go through the model per step, not one, and every
-            # byte of them crosses the wire. The fit gate has charged them
-            # since speculation landed; the planner costed every plan as if a
-            # single token crossed until 2026-09-11.
+            # Each speculative position crosses the wire and is priced.
             speculative_window=window,
             memory=charges,
         )
@@ -1842,9 +1802,6 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     else:
         plan_for = getattr(ctx.deps.planner, "plan_for", None)
         if not callable(plan_for):
-            # The honest degrade. This planner cannot author a reason for
-            # the operator's shape, and a gateway-written `reason` would be
-            # rendered verbatim and persisted on the deployment forever.
             raise _PlacementRefused(
                 501,
                 "this planner cannot plan operator-chosen degrees: it "
@@ -1894,17 +1851,31 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     if gpu_ids is not None:
         plan = dataclasses.replace(plan, gpu_ids=gpu_ids)
 
+    if shape.qwen4_cache is not None:
+        from backend.models.fit.qwen4_cache import require_qwen4_launch
+        from backend.models.resolver import support
+
+        launch_options = _launch_options(payload)
+        adapter = ctx.deps.deployments.adapter
+        image = adapter.image_for(runtime, plan.node_ids)
+        if payload.get("image") not in (None, image):
+            raise ValueError("image overrides are unsupported by this API; configure the selected engine image")
+        image_id = await asyncio.to_thread(adapter.image_id_for, image, list(plan.node_ids))
+        require_qwen4_launch(
+            shape, plan, runtime, image_id, kv_dtype, engine_options,
+            speculative, speculative_tokens, launch_options["extra_args"],
+            launch_options["custom_command"],
+        )
+        found = support.probed(runtime)
+        if (found is None or found.image != image or found.image_id != image_id
+                or "Qwen4MoeForConditionalGeneration" not in found.architectures):
+            raise ValueError("Qwen4 requires verifying the selected engine image via /api/engines/vllm/verify; retry afterward")
+        runtime_ok, runtime_unsupported_reason = support.evaluate_runtime(runtime, resolution.architectures, shape.dtype).as_tuple()
+        if not runtime_ok:
+            raise ValueError(runtime_unsupported_reason)
+
     plan_nodes = [n for n in nodes if n.node_id in set(plan.node_ids)] or nodes
 
-    # The live budget. Two checks, not one widened verdict: the breakdown
-    # is identical under both budgets and only the budget-dependent terms
-    # differ, so two internally consistent FitResults beat one object whose
-    # `reason` would have to describe two budgets in one sentence.
-    #
-    # Computed before the FitRequest, not after, because a context nobody
-    # named is derived against this budget: choosing it off the static
-    # ceiling would offer a window the machine cannot actually hold right
-    # now, which is the whole reason the live budget exists.
     budgets, excluded, live_reason = livefit.allocatable_map(
         ctx.deps.registry, [n.node_id for n in plan_nodes], gpu_ids
     )
@@ -1913,14 +1884,6 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     if not budgets and live_reason is None:
         live_reason = "every node was excluded from the live memory budget"
 
-    # Derived here, and in this order, for the reason `context_length` is:
-    # the question is "how many sequences will this plan hold on these
-    # machines right now", and neither the plan nor the live budget existed
-    # further up. Derived AFTER the plan rather than before it on purpose --
-    # asking the planner for a node count at a concurrency nobody has agreed
-    # to yet would demand machines to serve a batch that was never requested,
-    # and could refuse a launch that fits. This way the batch is whatever the
-    # chosen plan has room for.
     if concurrency is None:
         concurrency = await asyncio.to_thread(
             partial(
@@ -1930,10 +1893,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
                 plan,
                 plan_nodes,
                 kv_dtype=kv_dtype,
-                # A latency-targeted request is asking for the single-stream
-                # regime, and the planner already has a constant that says
-                # where that stops. Deriving 16 for it would hand back a plan
-                # chosen for batch 1.
+                # Keep the latency-targeted plan in its single-stream regime.
                 ceiling=(
                     LATENCY_CONCURRENCY_CEILING
                     if target == "latency"
@@ -1977,11 +1937,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     fit, fit_live, unavailable = await asyncio.to_thread(
         livefit.dual_check, ctx.deps.fit, req, plan_nodes, budgets
     )
-    # Pooling unlike hardware is a permission, not a fit failure: the
-    # memory can be there and the machines still not belong in one pool.
-    # It therefore rides as a serve gate rather than as `allowed: false`,
-    # and the plan above was computed across the set as given so the
-    # operator can see what they are agreeing to before agreeing to it.
+    # Mixed hardware is a permission gate separate from memory fit.
     groups = homogeneous_groups(plan_nodes)
     mixed = requested_nodes is not None and len(groups) > 1
     gates = []
@@ -1993,9 +1949,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     serve = livefit.serve_decision(
         fit, fit_live, unavailable or live_reason, extra_gates=gates
     )
-    # An unsupported architecture is a refusal no tick can unblock -- it
-    # overrides whatever the fit gate decided, never merges with it. `fit`
-    # can still pass and the model still never load.
+    # Unsupported architecture overrides fit; no memory override can fix it.
     if not runtime_ok:
         serve = {
             **serve,
@@ -2012,9 +1966,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         "mode": "operator" if requested_nodes is not None else "planner",
         "requested_node_ids": requested_nodes,
         "node_ids": list(plan.node_ids),
-        # Named but carrying no rank. Only reachable when the operator left
-        # the degrees to the planner -- naming both and under-filling is
-        # refused outright by `_check_every_node_used`.
+        # Unused named nodes are allowed only with planner-selected degrees.
         "unused_node_ids": [
             n.node_id for n in nodes if n.node_id not in used
         ],
@@ -4643,6 +4595,15 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 wall = max(0, int((fit.usable_per_node - fixed) // kv_seq))
             else:
                 wall = max_users
+            if shape.qwen4_cache is not None:
+                resolved = await asyncio.to_thread(
+                    ctx.deps.resolver.resolve_full, shape.model_id, revision=out.revision,
+                )
+                wall = await asyncio.to_thread(
+                    ctx.deps.fit.max_seqs, shape, plan, profiles, context, out.kv_dtype,
+                    max_users, weight_bytes=resolved.effective_weight_bytes(),
+                    allocatable={node_id: fit.usable_per_node for node_id in plan.node_ids},
+                )
             users = set()
             n = 1
             while n <= max_users:
@@ -5070,7 +5031,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
 
         runtime = payload.get("runtime") or "vllm"
         supported_by = getattr(ctx.deps.resolver, "supported_by", None)
-        if callable(supported_by):
+        if callable(supported_by) and shape.qwen4_cache is None:
             ok, reason = await asyncio.to_thread(supported_by, shape, runtime)
             if not ok:
                 return errors.error_response(

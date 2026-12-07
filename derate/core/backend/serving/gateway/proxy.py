@@ -51,6 +51,7 @@ from backend.serving.providers.adapters.usage import (
 from .errors import error_response
 from .settings import GatewaySettings
 from .stats import StatsRegistry
+from .upstream_client import OriginClient, join_cleanup
 
 log = logging.getLogger("gateway.proxy")
 
@@ -651,9 +652,8 @@ _UNSTARTED_GRACE_S = 30.0
 class _OpenUpstream:
     """One upstream response this proxy opened and has not yet closed.
 
-    ``started`` flips the first time the body generator yields a chunk. It is
-    the whole point of the record: a generator that started owns its own
-    cleanup, and one that never started has no ``finally`` to run.
+    ``started`` means forward or the body generator owns cleanup. Only a
+    response handed off to a generator that never starts needs age-based cleanup.
     """
 
     response: object
@@ -664,10 +664,8 @@ class _OpenUpstream:
     #: ever awaits it: it keeps the response alive and, left alone, retires with
     #: an exception nothing retrieves. Reaping cancels it first.
     pending: object = None
-    #: Settles the attempt as abandoned: the janitor calls it, because a
-    #: generator that never started never reaches the `finally` that would
-    #: release its KV commitment and the request's limit reservation.
     abandon: object = None
+    closing: asyncio.Task | None = None
 
 
 def _origin_of(url: str) -> str:
@@ -739,7 +737,7 @@ async def _drain_for_usage(chunks, accounting) -> None:
                 read += len(chunk)
                 if read >= USAGE_DRAIN_MAX_BYTES:
                     break
-        except Exception:
+        except (Exception, asyncio.CancelledError):
             log.debug("could not read the rest of an abandoned body", exc_info=True)
 
 
@@ -799,9 +797,8 @@ class UpstreamProxy:
         self._owns_client = client is None
         self._breaker = breaker
         self._sink = sink or NULL_SINK
-        # origin -> (client, last used). One pool per origin, so a backend that
-        # exhausts its slots cannot take the others with it.
-        self._clients: dict[str, tuple[httpx.AsyncClient, float]] = {}
+        # One pool per origin; ownership covers header waits and bodies.
+        self._clients: dict[str, tuple[OriginClient, float]] = {}
         # Every upstream response this proxy has opened and not yet closed.
         # `close_quietly` covers the response whose body generator ran and was
         # cancelled; this covers the one whose generator was never started at
@@ -822,7 +819,7 @@ class UpstreamProxy:
                 pass
             self._janitor = None
         for entry in list(self._open.values()):
-            await close_quietly(entry.response)
+            await self._close_abandoned(entry)
         self._open.clear()
         for client, _ in self._clients.values():
             await client.aclose()
@@ -848,21 +845,7 @@ class UpstreamProxy:
         if existing is not None:
             self._clients[origin] = (existing[0], now)
             return existing[0]
-        timeout = httpx.Timeout(
-            connect=self._settings.upstream_connect_timeout_s,
-            read=self._settings.upstream_read_timeout_s,
-            write=self._settings.upstream_connect_timeout_s,
-            pool=self._settings.upstream_connect_timeout_s,
-        )
-        limits = httpx.Limits(
-            max_connections=self._settings.upstream_per_origin_limit,
-            max_keepalive_connections=self._settings.upstream_per_origin_limit,
-        )
-        # identity: an upstream error body is scrubbed for key material before
-        # a client sees it, and a scrubber cannot read gzip (finding K4).
-        client = httpx.AsyncClient(
-            timeout=timeout, limits=limits, headers={"accept-encoding": "identity"}
-        )
+        client = OriginClient(self._settings, clock=time.monotonic)
         self._clients[origin] = (client, now)
         return client
 
@@ -887,6 +870,24 @@ class UpstreamProxy:
 
     def _release(self, response) -> None:
         self._open.pop(id(response), None)
+
+    async def _close_abandoned(self, entry: _OpenUpstream) -> None:
+        if entry.closing is None:
+            entry.closing = asyncio.create_task(self._finish_abandoned(entry))
+        await join_cleanup(entry.closing)
+
+    async def _finish_abandoned(self, entry: _OpenUpstream) -> None:
+        with anyio.CancelScope(shield=True):
+            if entry.pending is not None:
+                entry.pending.cancel()
+                await asyncio.gather(entry.pending, return_exceptions=True)
+            if entry.abandon is not None:
+                try:
+                    entry.abandon()
+                except Exception:
+                    log.exception("could not settle an abandoned upstream response")
+            await close_quietly(entry.response)
+        self._release(entry.response)
 
     async def _janitor_loop(self) -> None:
         while True:
@@ -918,18 +919,11 @@ class UpstreamProxy:
                 "closing an upstream response whose body was never read (%.0fs)",
                 now - entry.opened_at,
             )
-            if entry.pending is not None:
-                entry.pending.cancel()
-            if entry.abandon is not None:
-                try:
-                    entry.abandon()
-                except Exception:
-                    log.exception("could not settle a reaped upstream response")
-            await close_quietly(entry.response)
+            await self._close_abandoned(entry)
 
         idle = self._settings.upstream_client_idle_s
         for origin, (client, last_used) in list(self._clients.items()):
-            if now - last_used < idle:
+            if not client.idle(now, idle, last_used):
                 continue
             self._clients.pop(origin, None)
             try:
@@ -1156,14 +1150,21 @@ class UpstreamProxy:
             raise
 
         tracked = self._track(response)
+        tracked.started = True  # forward owns cleanup until downstream handoff
         tracked.abandon = lambda: settle(None, failed=True, error_class="Reaped")
 
         # It answered, so the transport is fine whatever it went on to say.
         self._note_transport_success(target.target_id)
+        if response.status_code >= 400:
+            try:
+                captured = _scrub_upstream_body(await _read_bounded(response), api_key)
+            except BaseException:
+                settle(None, failed=True, error_class="Discarded")
+                raise
+            finally:
+                self._release(response)
 
         if response.status_code >= 500:
-            captured = _scrub_upstream_body(await _read_bounded(response), api_key)
-            self._release(response)
             settle(
                 None,
                 failed=True,
@@ -1192,8 +1193,6 @@ class UpstreamProxy:
             # shape rule 3 actually has to catch: a 401 that echoes "Invalid
             # API key sk-..." would otherwise stream straight through
             # unredacted, since only >=500 was ever captured before now.
-            captured = _scrub_upstream_body(await _read_bounded(response), api_key)
-            self._release(response)
             settle(
                 accounting.finish(time.monotonic()),
                 failed=False,
@@ -1219,6 +1218,7 @@ class UpstreamProxy:
         # handed to the generator below.
         stream = response.aiter_raw()
         pending = asyncio.ensure_future(anext(stream))
+        tracked.pending = pending
         # asyncio.wait rather than wait_for: a timeout must leave the read
         # running. wait_for would cancel it mid-read and corrupt the stream,
         # and a slow first token is a long prefill, not a failure.
@@ -1231,11 +1231,8 @@ class UpstreamProxy:
             # chunk that is never going to be wanted. The upstream is already
             # open and tracked, and nothing downstream will ever start the body
             # generator that would settle it, so the cleanup has to happen here
-            # or the attempt strands its KV commitment and its connection.
-            pending.cancel()
-            settle(None, failed=True, error_class="Discarded")
-            self._release(response)
-            await close_quietly(response)
+            tracked.abandon = lambda: settle(None, failed=True, error_class="Discarded")
+            await self._close_abandoned(tracked)
             raise
 
         first: bytes | None = None
@@ -1396,14 +1393,17 @@ class UpstreamProxy:
                     error_class="ClientDisconnected",
                     truncated=True,
                 )
-                self._release(response)
-                await close_quietly(response)
+                try:
+                    await close_quietly(response)
+                finally:
+                    self._release(response)
 
         async def discard() -> None:
             """Undo an attempt nobody will read. See `Attempt.discard`."""
-            settle(None, failed=True, error_class="Discarded")
-            self._release(response)
-            await close_quietly(response)
+            tracked.abandon = lambda: settle(None, failed=True, error_class="Discarded")
+            await self._close_abandoned(tracked)
+
+        tracked.started, tracked.opened_at = False, time.monotonic()  # handoff grace
 
         return Attempt(
             response=StreamingResponse(

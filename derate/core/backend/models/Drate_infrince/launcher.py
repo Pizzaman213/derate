@@ -1,19 +1,9 @@
 """The coordinator's launcher: start, watch, read and stop a model on its nodes.
 
-Exactly the surface ``deploy/manager.py`` drives, so swapping the sparkrun
-adapter out is a rename. Every method is HTTP to node agents through
-:mod:`agentclient` -- no subprocess, no ssh, no docker on this side -- fanned
-out under one deadline per phase, so a launch across N nodes costs the slowest
-node rather than the sum.
-
-A launch is seven steps and says which one it is on through ``on_progress``:
-refuse before anything starts (architecture, placement, the command's own
-grammar); pull the image and download the weights on every node at once
-(:mod:`prepare`); let the head node pick the ports it will bind; resolve a
-GGUF's path inside the cache; render one :class:`WorkloadStart` per node
-(:mod:`cluster`); post them all; return the handle. Anything that fails after
-a rank has started tears the started ranks down before raising, because a
-launch that cannot be addressed is a launch nothing can stop.
+Every operation uses node-agent HTTP with one deadline per fan-out, never
+coordinator-local Docker or SSH. Launch refuses, prepares image/weights,
+allocates ports, resolves GGUF paths, renders ranks, posts them and returns
+the handle. Partial starts are torn down before a refusal escapes.
 
 Liveness is three-valued and the head decides: ``None`` is a node that could
 not be asked, never ``False``.
@@ -231,6 +221,35 @@ class Launcher:
         head = self._profile(node_ids[0]) if node_ids else None
         return self._image_choice(spec, head).image
 
+    def image_id_for(self, image: str, node_ids: list[str]) -> str:
+        """Present content identity from the selected node, never local Docker."""
+        try:
+            refs = self.agent.refs(node_ids)
+            row = self.agent.images_present(refs[0], [image]).get(image, {}) if refs else {}
+        except AgentError as exc:
+            raise ValueError(str(exc)) from exc
+        if not row.get("present") or not row.get("image_id"):
+            raise ValueError("Qwen4 requires a present, verified engine image on the selected node")
+        return row["image_id"]
+
+    def _qualify_qwen4(self, ctx: "_command.LaunchContext") -> str | None:
+        if ctx.shape.qwen4_cache is None:
+            return None
+        from backend.models.fit.qwen4_cache import qwen4_allocation, require_qwen4_launch
+
+        ident = self.image_id_for(ctx.image, list(ctx.plan.node_ids))
+        require_qwen4_launch(
+            ctx.shape, ctx.plan, ctx.engine.name, ident, ctx.kv_dtype,
+            ctx.engine_options, ctx.speculative, ctx.speculative_tokens,
+            ctx.extra_args, ctx.custom_command,
+        )
+        allocation = qwen4_allocation(
+            ctx.shape, ctx.plan, ctx.context_length, ctx.max_concurrent_seqs, ctx.kv_dtype,
+        )
+        if ctx.kv_cache_memory_bytes != allocation.total_bytes or ctx.nccl_env:
+            raise ValueError("Qwen4 requires the exact physical KV reservation and no environment overrides")
+        return ident
+
     def _pinned_image_id(self, runtime: str) -> str | None:
         """The image id the current pin verified, for the check in
         `prepare.prepare_node`; None when unpinned or unrecorded."""
@@ -349,12 +368,8 @@ class Launcher:
         original_window: int | None = None,
         image: str | None = None,
     ) -> list[WorkloadStart]:
-        """What `launch` would post, one start per node. Pure: no agent is
-        asked, so the port is the caller's or the base port, and a plan across
-        several hosts gets the FIRST candidates for its rendezvous ports
-        (`MASTER_PORT_START`, `DP_RPC_PORT_START`) where the launch would ask
-        the head node for free ones. ``ValueError`` with the grammar's own
-        sentence when the request is refused."""
+        """Render the launch, using placeholder ports. Qwen4 also verifies the
+        selected node's image identity; ordinary previews ask no agent."""
         launch_ctx = self._context(
             plan, shape, runtime, ctx, max_seqs,
             served_name=served_name, port=port,
@@ -369,6 +384,9 @@ class Launcher:
             workload_id=PREVIEW_WORKLOAD_ID, deployment_id=PREVIEW_DEPLOYMENT_ID,
             engine_version=self.engine_version(runtime),
         )
+        ident = self._qualify_qwen4(launch_ctx)
+        if ident is not None:
+            launch_ctx = dataclasses.replace(launch_ctx, image=ident)
         if len(launch_ctx.hosts) > 1:
             head = launch_ctx.hosts[0]
             launch_ctx = dataclasses.replace(
@@ -453,6 +471,7 @@ class Launcher:
                 deployment_id=deployment_id or workload_id,
                 engine_version=self.engine_version(runtime),
             )
+            approved_image_id = self._qualify_qwen4(launch_ctx)
             # The command's own grammar, before a single byte is pulled: a
             # refusal here is the same sentence render would give at step 5.
             _command.check_context(launch_ctx)
@@ -486,6 +505,10 @@ class Launcher:
             if isinstance(outcome, Exception):
                 raise LaunchError(_said(ref, outcome)) from outcome
         image_id = prepared[0]
+        if approved_image_id is not None:
+            if any(ident != approved_image_id for ident in prepared):
+                raise LaunchError("Qwen4 prepared image identity changed; verify the engine image and retry")
+            launch_ctx = dataclasses.replace(launch_ctx, image=approved_image_id)
 
         # 3. Ports, picked by the node that binds them.
         chosen_port = self._free_port(head, launch_ctx.port)

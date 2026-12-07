@@ -271,6 +271,26 @@ class AdmissionController:
             return AdmissionDecision(
                 ok=False, status=400, code="invalid_request", message=str(exc),
             )
+        physical = deployment.shape.qwen4_cache is not None
+        if physical:
+            from backend.models.fit.qwen4_cache import qwen4_allocation, require_qwen4_launch
+
+            try:
+                require_qwen4_launch(
+                    deployment.shape, deployment.plan, deployment.runtime, deployment.image_id,
+                    deployment.kv_dtype, deployment.engine_options, deployment.speculative,
+                    deployment.speculative_tokens, deployment.extra_args, deployment.custom_command,
+                )
+                allocation = qwen4_allocation(
+                    deployment.shape, deployment.plan, deployment.context_length,
+                    deployment.max_concurrent_seqs, deployment.kv_dtype,
+                )
+                if allocation.total_bytes != deployment.fit.breakdown.kv_cache:
+                    raise ValueError("stored physical cache reservation does not match the configured slots")
+            except (ValueError, TypeError, AttributeError) as exc:
+                return AdmissionDecision(
+                    ok=False, status=503, code="physical_cache_unverified", message=str(exc),
+                )
         context_limit = deployment.context_length
         # A /v1/completions batch is one sequence per prompt, and the engine
         # checks the context per prompt: the context test reads the longest
@@ -320,8 +340,11 @@ class AdmissionController:
         kv_cost = int(per_token * requested / self.kv_divisor(deployment))
 
         budget = self.kv_budget(deployment)
+        if physical:
+            kv_cost = min(copies, deployment.max_concurrent_seqs) * allocation.sequence_bytes
+            budget = max(0, self.kv_budget(deployment) - allocation.shared_bytes)
         used = self.committed(deployment.deployment_id)
-        if budget > 0 and used + kv_cost > budget:
+        if (physical or budget > 0) and used + kv_cost > budget:
             return AdmissionDecision(
                 ok=False,
                 status=429,
