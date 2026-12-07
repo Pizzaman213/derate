@@ -28,6 +28,7 @@ from backend.contracts import ModelShape
 from backend.core.paths import data_dir
 
 from .speculators import SpeculativeOption
+from .qwen4_layout import from_json
 from .types import (
     ParamSource,
     QuantRequirement,
@@ -75,7 +76,7 @@ from .types import (
 #: half its weights uncounted and its 51B n-gram table missing -- and would be
 #: served for a day after the fix that corrects both. A cached under-charge is
 #: the one stale value that can OOM a launch, so it is invalidated, not aged.
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 
@@ -152,8 +153,15 @@ def to_dict(res: Resolution) -> dict[str, Any]:
 
 def from_dict(data: dict[str, Any]) -> Resolution:
     support = data.get("support", {})
+    shape = dict(data["shape"])
+    shape["qwen4_cache"] = from_json(shape.get("qwen4_cache"), shape["num_layers"])
+    if shape["qwen4_cache"] is None and (
+        data.get("model_type") == "qwen4_moe_text"
+        or "Qwen4MoeForConditionalGeneration" in data.get("architectures", ())
+    ):
+        raise ValueError("Qwen4 cache profile is missing")
     return Resolution(
-        shape=ModelShape(**data["shape"]),
+        shape=ModelShape(**shape),
         revision=data.get("revision", "main"),
         param_source=ParamSource(data["param_source"]),
         quant_source=QuantSource(data["quant_source"]),

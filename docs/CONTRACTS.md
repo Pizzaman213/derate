@@ -348,6 +348,7 @@ Every value that crosses the wire as a string.
 | `vision_params` | `int` | yes |
 | `routed_expert_params` | `int` | yes |
 | `is_encoder_decoder` | `bool` | yes |
+| `qwen4_cache` | `tuple[int, ...] | None` | yes |
 
 ### `NodeProfile`
 

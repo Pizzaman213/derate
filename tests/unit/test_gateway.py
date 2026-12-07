@@ -6942,11 +6942,8 @@ def test_close_quietly_never_raises():
 def test_the_janitor_closes_an_upstream_whose_body_was_never_read():
     """The second leak path: a generator that never started has no `finally`.
 
-    Starlette sends the response line before it first iterates a
-    StreamingResponse, so a client that vanishes in between leaves the body
-    generator constructed and never started -- and an unstarted async generator
-    runs no cleanup when it is collected. Shielding cannot help there, because
-    there is nothing to shield.
+    Starlette sends headers before iterating the body. A client vanishing
+    between them leaves an unstarted generator with no cleanup to run.
     """
     import anyio
 
@@ -6965,6 +6962,9 @@ def test_the_janitor_closes_an_upstream_whose_body_was_never_read():
     class Peek:
         def cancel(self):
             cancelled.append(True)
+
+        def __await__(self):
+            return iter(())
 
     proxy = UpstreamProxy(GatewaySettings())
     stranded, streaming = Upstream(), Upstream()

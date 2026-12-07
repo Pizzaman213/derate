@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import qwen4_layout
+
 # Sub-config keys that hold the language model when the top level is a wrapper
 # around a multimodal composite (Gemma 3, Llama 4, Llava, Qwen-Omni).
 #
@@ -334,11 +336,8 @@ class Mapped:
     architectures: tuple[str, ...] = ()
     warnings: list[str] = field(default_factory=list)
 
-    # Encoder-decoder (Whisper family). KV-cache math downstream only charges
-    # the decoder's self-attention -- see kv.py -- so this flags shapes where
-    # that figure is a floor, not the real number: cross-attention over the
-    # encoder's own output is real cache memory this shape does not count.
-    is_encoder_decoder: bool = False
+    is_encoder_decoder: bool = False  # fit/kv.py omits encoder cross-attention.
+    qwen4_cache: tuple[int, ...] | None = None
 
     @property
     def is_moe(self) -> bool:
@@ -551,6 +550,8 @@ def map_config(config: dict[str, Any]) -> Mapped:
         warnings=warnings,
         is_encoder_decoder=is_encoder_decoder,
     )
+    if cfg.get("model_type") == "qwen4_moe_text" or "Qwen4MoeForConditionalGeneration" in (root.get("architectures") or ()):
+        mapped.qwen4_cache = qwen4_layout.from_config(cfg, num_layers)
 
     _map_moe(cfg, mapped)
     _map_sliding_window(cfg, mapped)

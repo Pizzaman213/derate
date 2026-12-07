@@ -54,6 +54,7 @@ from .kv import (
     kv_elem_bytes,
     stage_fraction,
 )
+from .qwen4_cache import qwen4_allocation
 
 GIB = 1024**3
 MIB = 1024**2
@@ -415,14 +416,11 @@ def speculative_kv_bytes_per_rank(
 
 
 def _candidate_shards(n: int, shape: ModelShape) -> list[ParallelismPlan]:
-    """Every way to split a model across n ranks, as synthetic plans.
-
-    Both degrees have to be tried. Tensor parallel cannot shard the cache past
-    ``num_kv_heads``, so on a model with 8 KV heads a pure TP split stops
-    helping at TP=8 no matter how many nodes are added; pipeline parallel keeps
-    shedding cache by layer past that point. Searching only TP reports
-    "impossible" for configurations that a pipeline split holds comfortably.
+    """Synthetic TP/PP shards; TP stops shedding cache at the KV-head count.
+    Qwen4's verified physical pool has no multi-rank policy.
     """
+    if shape.qwen4_cache is not None and n != 1:
+        return []
     plans: list[ParallelismPlan] = []
     for tp in range(1, n + 1):
         if n % tp:
@@ -473,33 +471,11 @@ def min_nodes_required(
     extra_replicated_bytes: int = 0,
     chunk_tokens: int | None = None,
 ) -> int:
-    """Fewest nodes of this kind that hold the model at this context and
-    concurrency, under the most memory-efficient shard available at each size.
+    """Fewest nodes fitting the full gate charges; -1 if none fits the search.
 
-    A memory question only. Whether that shard is a *good* plan at the measured
-    link bandwidth is the planner's call, not this function's.
-
-    ``weight_bytes``, when given, is the resolver's measured on-disk total
-    (``FitRequest.weight_bytes``) -- forwarded to :func:`memory_breakdown` so
-    the search is run on the same basis the caller will actually launch
-    against, never a formula estimate that names a node count the measured
-    checkpoint would not actually fit into.
-
-    Returns -1 when no configuration up to ``MAX_SEARCH_NODES`` fits, which
-    means the answer is a different machine or a smaller quantization, not more
-    Sparks.
-
-    ``usable``, when given, replaces the static ceiling as the per-node budget.
-    A caller gating on live allocatable memory must pass it: otherwise the
-    node count comes back computed against memory that is not available, and
-    "spread it over 5 nodes" names a number that would still OOM.
-
-    ``speculative``, ``extra_replicated_bytes`` and ``chunk_tokens`` are the
-    rest of what the gate charges (the draft head's weights and cache, the
-    multimodal processor cache, the prefill chunk); a count that left them out
-    kept a plan on one node the gate then refused for want of a second.
-
-    Exported for the planner.
+    Measured ``weight_bytes`` and live per-rank ``usable`` override estimates.
+    Forward speculative, replicated and chunk charges to keep this search on
+    the launch gate's budget. Link performance remains the planner's decision.
     """
     if usable is None:
         usable = node_profile.rank_memory(guardrail)
@@ -663,11 +639,8 @@ def memory_breakdown(
     :func:`weight_bytes_per_rank`; ``None`` (the default) prices weights from
     the dtype formula instead.
 
-    ``speculative`` adds the draft's weights and the cache for its drafted
-    positions to the existing terms rather than to new ones. That is the whole
-    reason it is charged here: every refusal string, ``_largest_context``,
-    ``max_context_that_fits`` and the headroom arithmetic downstream then work
-    unchanged, instead of each needing to learn about a second kind of memory.
+    ``speculative`` adds draft weights and positions to the existing terms,
+    keeping context/concurrency searches and refusal strings on one budget.
     """
     warnings: list[str] = []
 
@@ -735,7 +708,11 @@ def memory_breakdown(
                 f"PP={plan.pipeline_parallel}"
             )
 
-    kv_total = kv_cache_bytes(shape, context, max_seqs, kv_dtype)
+    kv_total = (
+        qwen4_allocation(shape, plan, context, max_seqs, kv_dtype).total_bytes
+        if shape.qwen4_cache is not None
+        else kv_cache_bytes(shape, context, max_seqs, kv_dtype)
+    )
     breakdown = MemoryBreakdown(
         weights=int(weight_bytes_per_rank(shape, plan, weight_bytes) + spec_weights),
         kv_cache=int(kv_total / kv_divisor(shape, plan) + spec_kv),

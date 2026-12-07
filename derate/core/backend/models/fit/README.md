@@ -24,6 +24,7 @@ which is the largest of them".
 | `calculator.py` | 1062 | `FitCalculator.check()`, the six memory terms, and every refusal string |
 | `capacity.py` | 505 | the inverse question: what runs here, at which rung of the quantization ladder, at what context |
 | `kv.py` | 137 | KV cache sizing — `num_kv_heads`, sliding windows, MLA, uneven pipeline stages |
+| `qwen4_cache.py` | — | Physical pages/states/rings and the verified single-rank FP8 recipe; preview/start reserve identical bytes and admission holds full-context slots |
 | `stub.py` | 106 | the day-0 `FitPort` stub, still wired into the routes manifest |
 | `catalog.py` | 70 | the four curated shapes, moved server-side out of the browser |
 | `constants.py` | 67 | tuning constants; `contracts/constants.py` wins where it defines one |

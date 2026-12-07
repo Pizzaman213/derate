@@ -197,7 +197,7 @@ for a in p._actions:
     nargs = a.nargs if isinstance(a.nargs, str) else (
         None if a.nargs is None else int(a.nargs))
     flags.append({
-        "names": list(a.option_strings),
+        "names": [name for name, action in p._option_string_actions.items() if action is a],
         "takes_value": kind not in NOVAL and nargs != 0,
         "nargs": nargs,
         "choices": sorted(map(str, a.choices)) if a.choices else None,

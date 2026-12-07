@@ -1394,6 +1394,12 @@
           "type": "bool",
           "optional": true,
           "default": false
+        },
+        {
+          "name": "qwen4_cache",
+          "type": "tuple[int, ...] | None",
+          "optional": true,
+          "default": null
         }
       ]
     },
