@@ -381,20 +381,21 @@ def test_the_served_name_falls_back_to_the_model_id():
     assert config.tensor_parallel_size == 1
 
 
-def test_the_recipes_own_command_line_parses():
-    """The exact argv `deploy/flags.py` renders. If this file and that template
-    ever disagree the launch dies at argument parsing, minutes after the
-    machines were committed."""
-    from backend.models.deploy.flags import runtime_spec
+def test_the_renderers_own_command_line_parses():
+    """The exact argv `engines/tts/command.py` renders. If this file and that
+    renderer ever disagree the launch dies at argument parsing, minutes after
+    the machines were committed."""
+    from backend.models.Drate_infrince.command import render
+    from backend.models.Drate_infrince.engines import spec_for
+    from tests import fixtures as fx
+    from tests.unit.fakes import launch_ctx
 
-    spec = runtime_spec("tts")
-    argv: list[str] = []
-    for token in spec.command_template.replace("\\\n", " ").split():
-        if token in ("python3", "-m", "control_plane.runtimes.tts"):
-            continue
-        argv.append("1" if token.startswith("{") else token)
+    spec = spec_for("tts")
+    start = render(launch_ctx("tts", shape=fx.AUDIO8_TTS_0_6B, max_concurrent_seqs=1), 0)
+    assert list(start.argv[:3]) == ["python3", "-m", "control_plane.runtimes.tts"]
+    argv = list(start.argv[3:])
     config = tts.config_from_args(tts.build_parser().parse_args(argv))
-    # Opt-in since the audit: the template never trusts remote code by itself,
+    # Opt-in since the audit: the renderer never trusts remote code by itself,
     # and the arg the launch appends when the operator ticks the box parses.
     assert config.trust_remote_code is False
     assert config.max_num_seqs == 1
@@ -418,7 +419,7 @@ def test_admission_is_counted_not_queued():
 
 
 def test_a_zero_limit_still_admits_one():
-    """A recipe that sent 0 would otherwise refuse every request while looking
+    """A launch that sent 0 would otherwise refuse every request while looking
     perfectly healthy."""
     assert tts.Admission(0).try_enter()
 

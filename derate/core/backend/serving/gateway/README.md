@@ -540,7 +540,7 @@ top of the table no longer describes every row in it.
 Everything the Models tab's mockup contract needed, all gated, all registered
 above the `StaticFiles` mount.
 
-- **`GET /api/runtimes`** (`capacity_api.py`) -- one row per `flags.RUNTIMES`
+- **`GET /api/runtimes`** (`capacity_api.py`) -- one row per `engines.ENGINES`
   entry: `display_name`, `memory_pool`, `formats` (`gguf` for a host-pool
   runtime, else `safetensors`), `image` and `image_present` (`imageprobe` on the
   COORDINATOR only, cached 60 s), `supports` booleans read off the
@@ -549,7 +549,7 @@ above the `StaticFiles` mount.
   the pinned vLLM `version`.
 - **`POST /api/plan/command`** -- the `/api/plan` body, run through
   `_plan_and_fit` and then `DeploymentManager.preview_launch`, which shares the
-  launch's refusal block. Returns `argv`, `recipe`, the derived
+  launch's refusal block. Returns `argv`, `env_names`, `image`, the derived
   `gpu_memory_utilization`, `kv_cache_memory_bytes`, `nccl_env` and `notes`.
   Starts nothing; refusals are the launch's 400s.
 - **`POST /api/plan/concurrency`** -- the plan body plus `contexts` (1..4, each
@@ -1092,10 +1092,11 @@ READY for two health polls while the process is gone, and the operator who
 clicked has no way to connect the 502s to their own click. The deployment's own
 Stop is the correct verb and it drains first.
 
-Attribution is by evidence on the command line -- the sparkrun cluster id or the
-port the manager allocated -- because that is all there is: the backend's PID was
-never recorded, since sparkrun launches it across an SSH hop and hands back only
-a cluster id. An unmatched process is reported unattributed rather than guessed
+Attribution is by evidence: the container's `io.derate.workload` label when the
+node agent read one, else the workload id or the port the manager allocated on
+the command line -- because the backend's PID was never recorded; the launcher
+hands back a workload id and the node's rank table, not a PID. An unmatched
+process is reported unattributed rather than guessed
 at, which errs toward a Kill button on something we launched (guarded by a
 confirm) rather than a missing one on a stray holding the whole pool. `handles=None`
 means the port exposes no launch handles, as the stubs do not, and every process
@@ -1159,7 +1160,7 @@ telemetry journal is attached to.
 Three frozensets -- `TERMINAL`, `SERVING`, `LIVE` -- so the gateway can spell
 which deployment states mean what without importing `backend.models.deploy`. That
 import is not laziness to avoid: `from backend.models.deploy import fsm` runs the
-package `__init__`, which pulls the deployment manager, the sparkrun adapter and
+package `__init__`, which pulls the deployment manager, the launcher and
 the event bus into a request-handling module to obtain one frozenset. Four
 modules had each arrived at their own spelling -- `internal_api` as a named
 frozenset, `targets` as both a tuple and an inline pair, `gpu_procs` as a
@@ -1222,7 +1223,7 @@ lazily, inside the handlers that reach the hub. It imports
 `internal_api.py` and everything else from `fit` lazily inside the handler that
 needs it. It **never** imports
 `backend.models.deploy` at module scope: `states.py` exists so it does not have
-to, and `_sharding_refusal` reaches for `deploy.flags` inside a `try` at call
+to, and `_sharding_refusal` reaches for `Drate_infrince.flags` inside a `try` at call
 time and degrades to None.
 
 ## Things that look like details and are not
@@ -1262,7 +1263,7 @@ that the app never started.
 
 **`states.py` exists so the gateway can spell terminal and live without
 importing the launcher.** One frozenset is not worth pulling the deployment
-manager, the sparkrun adapter and the event bus into a request-handling module.
+manager, the launcher and the event bus into a request-handling module.
 
 **A separate `APIRouter` is a concurrency decision, not a taste one.** Six of
 them -- `ui_api`, `capacity_api`, `enroll_api`, `runtime_api`, `setup_api`,

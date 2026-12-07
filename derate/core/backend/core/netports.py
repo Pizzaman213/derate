@@ -24,7 +24,7 @@ def port_is_free(port: int) -> bool:
     while a llama-server on the coordinator already held it -- and leaves the
     rest to the identity probe, which catches a stranger wherever it runs.
 
-    Injectable (`DeploymentManager(port_free_fn=)`, `AppManager(port_free=)`)
+    Injectable (`Drate_infrince.host.free_port(is_free=)`, `AppManager(port_free=)`)
     for the same reason a clock is: a test that asks the real machine which
     ports are taken depends on what else is running on the developer's box.
     """

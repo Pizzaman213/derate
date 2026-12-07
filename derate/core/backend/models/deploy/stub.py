@@ -1,7 +1,7 @@
 """Day-0 in-memory deployment manager.
 
 Fakes the lifecycle with timers so the gateway's routing can be built before
-sparkrun is wired: LAUNCHING for three seconds, then READY with a fake backend
+a launcher is wired: LAUNCHING for three seconds, then READY with a fake backend
 URL.
 
 It is a stub in exactly one respect -- nothing is launched. Everything else
@@ -15,7 +15,7 @@ The real manager landed and `node.py` wires it in production behind
 one included -- is still missing. This file stayed anyway: `__init__.py`
 exports `StubDeploymentManager` as this package's public fake, and
 `tests/unit/test_deploy.py` reaches for it wherever a test needs a
-`DeploymentPort` without a real sparkrun behind it.
+`DeploymentPort` without a real launcher behind it.
 """
 
 from __future__ import annotations
@@ -42,13 +42,13 @@ from . import events as ev
 from .events import EventBus
 from .fsm import SERVING, TERMINAL, check as fsm_check
 from .manager import LaunchRefused, _Record
-from .sparkrun import SparkrunAdapter, default_served_name
+from backend.models.Drate_infrince.launcher import Launcher, default_served_name
 
 LAUNCH_SECONDS = 3.0
 
 
 class StubDeploymentManager:
-    """Same surface as DeploymentManager, no sparkrun, no subprocesses."""
+    """Same surface as DeploymentManager, no containers, no node agents."""
 
     def __init__(
         self,
@@ -70,8 +70,9 @@ class StubDeploymentManager:
         self._records: dict[str, _Record] = {}
         self._timers: list[threading.Timer] = []
         # Rendering is real: the stub shows the command the real manager
-        # would run, so the UI is not developed against a fiction.
-        self._adapter = SparkrunAdapter(recipe_dir="/tmp/derate-stub-recipes")
+        # would run, so the UI is not developed against a fiction. No
+        # registry: the plan's node ids stand in for addresses.
+        self._launcher = Launcher(None)
 
     # -- DeploymentPort ---------------------------------------------------
 
@@ -131,7 +132,7 @@ class StubDeploymentManager:
                 custom_command=tuple(custom_command),
                 speculative=speculative,
                 # Recorded even though the stub launches nothing: it renders a
-                # real recipe, and a screen developed against a stub that
+                # real start, and a screen developed against a stub that
                 # drops this would be developed against the very bug the
                 # field closes.
                 kv_dtype=kv_dtype or None,
@@ -185,16 +186,38 @@ class StubDeploymentManager:
 
     # -- rest of the deployment manager's surface --------------------------
 
-    def render_command(
+    def preview_launch(
         self,
-        plan: ParallelismPlan,
         shape: ModelShape,
+        plan: ParallelismPlan,
+        fit: FitResult,
         runtime: str,
         ctx: int,
         max_seqs: int,
+        *,
+        served_name: str | None = None,
+        modality: Modality = Modality.TEXT,
         **kwargs: Any,
-    ) -> list[str]:
-        return self._adapter.render_command(plan, shape, runtime, ctx, max_seqs, **kwargs)
+    ) -> dict:
+        """The real manager's preview shape, rendered by the real launcher,
+        with the stub's fixed utilization and no KV budget."""
+        del fit, modality
+        starts = self._launcher.preview(
+            plan, shape, runtime, ctx, max_seqs,
+            served_name=served_name or default_served_name(shape),
+            port=self.base_port,
+            **kwargs,
+        )
+        head = starts[0]
+        return {
+            "argv": list(head.argv),
+            "env_names": sorted(name for name, _ in head.env),
+            "image": head.image,
+            "gpu_memory_utilization": None,
+            "kv_cache_memory_bytes": None,
+            "nccl_env": {},
+            "notes": ["Rendered by the stub manager; nothing is launched."],
+        }
 
     async def events(self) -> AsyncIterator[dict]:
         async for event in self.bus.subscribe():

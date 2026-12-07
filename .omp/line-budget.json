@@ -1,9 +1,8 @@
 {
   ".omp/design/tokens/tokens.ts": 820,
   "derate/core/backend/access/auth/service.py": 948,
-  "derate/core/backend/models/deploy/flags.py": 1958,
+  "derate/core/backend/models/Drate_infrince/flags.py": 1002,
   "derate/core/backend/models/deploy/manager.py": 3101,
-  "derate/core/backend/models/deploy/sparkrun.py": 1069,
   "derate/core/backend/models/fit/calculator.py": 1767,
   "derate/core/backend/serving/gateway/app.py": 816,
   "derate/core/backend/serving/gateway/authz.py": 1598,
@@ -24,6 +23,7 @@
   "derate/core/backend/models/runtimes/tts.py": 1241,
   "derate/core/backend/cluster/telemetry/archive.py": 1009,
   "install.sh": 929,
+  "tests/Drate_infrince.py": 360,
   "tests/load/loadtest.py": 2339,
   "tests/spec_sweep.py": 990,
   "tests/unit/test_claude_sign_in.py": 1219,

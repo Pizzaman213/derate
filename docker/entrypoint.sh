@@ -17,24 +17,10 @@ export DERATE_DATA_DIR="${DERATE_DATA_DIR:-$DERATE_DATA}"
 
 python3 /opt/derate/docker/preflight.py || exit 1
 
-mkdir -p "$DERATE_DATA"/{deployments,recipes,telemetry}
-
-# sparkrun keeps its job metadata under $HOME/.cache/sparkrun. Persist it in
-# the volume so a container restart can still find, check and stop the
-# workloads this node launched.
+# deployments: the manager's records; workloads: the node agent's per-rank
+# container logs; telemetry: the journal.
+mkdir -p "$DERATE_DATA"/{deployments,workloads,telemetry}
 export HOME="${HOME:-/root}"
-mkdir -p "$HOME/.cache"
-if [ ! -e "$HOME/.cache/sparkrun" ]; then
-    mkdir -p "$DERATE_DATA/sparkrun-cache"
-    ln -s "$DERATE_DATA/sparkrun-cache" "$HOME/.cache/sparkrun"
-fi
-
-if command -v sparkrun >/dev/null 2>&1; then
-    echo "[derate] sparkrun $(sparkrun --version 2>/dev/null | awk '{print $NF}')" >&2
-else
-    echo "[derate] WARNING: sparkrun is not on PATH. Discovery, planning and" >&2
-    echo "[derate] the UI still work; launching a backend will be refused." >&2
-fi
 
 if [ "$#" -gt 0 ]; then
     exec "$@"

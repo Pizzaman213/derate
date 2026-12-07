@@ -9,11 +9,11 @@ the poll -- and it is why nothing in this module touches ``TelemetrySample``,
 
 Two things here are less obvious than they look.
 
-**Several paths are usually one filesystem.** The data root, the resolver cache
-and the sparkrun cache are all under ``/data`` in the container, and on a
-development box they may all be under ``/``. Reporting them as three
-filesystems reports the same bytes three times: a 3.7 TB disk becomes 7.5 TB
-used. They are grouped by ``st_dev``, so a filesystem is counted once no matter
+**Several paths are usually one filesystem.** The data root and the resolver
+cache are both under ``/data`` in the container, and on a development box they
+may all be under ``/``. Reporting them as two filesystems reports the same
+bytes twice: a 3.7 TB disk becomes 7.5 TB used. They are grouped by
+``st_dev``, so a filesystem is counted once no matter
 how many of our paths live on it.
 
 **A path we cannot read reports nothing, not zero.** Free space is the number
@@ -53,16 +53,14 @@ _WALK_MAX_ENTRIES = 20000
 #: is owned by a module in this repo; nothing here guesses at a path somebody
 #: else created. ``dir`` walks, ``file`` stats.
 #:
-#: Deliberately not including /data/sparkrun-cache: entrypoint.sh symlinks it
-#: to $HOME/.cache/sparkrun, and following it would attribute another tool's
-#: bytes to ours. Its filesystem is still measured, because the symlink target
-#: is one of the probe paths.
+#: A symlink under the root is skipped by ``path_bytes``: its bytes belong to
+#: whatever it points at, which is somebody else's accounting.
 ESTATE: tuple[tuple[str, str, str, str], ...] = (
     ("archive", "Telemetry archive", "telemetry/archive.db", "file"),
     ("journal", "Telemetry journal", "telemetry/journal.db", "file"),
     ("resolver_cache", "Resolver shape cache", "cache/resolver", "dir"),
     ("deployments", "Deployment records", "deployments", "dir"),
-    ("recipes", "Sparkrun recipes", "recipes", "dir"),
+    ("workloads", "Workload logs", "workloads", "dir"),
     ("registry", "Roster", "registry.json", "file"),
     ("cluster", "Cluster identity", "cluster.json", "file"),
     ("enrollments", "Enrollment tokens", "enrollments.json", "file"),
@@ -163,7 +161,7 @@ def path_bytes(path: Path) -> int | None:
     try:
         if path.is_symlink():
             # A symlink's bytes belong to whatever it points at, which is
-            # somebody else's accounting. /data/sparkrun-cache is one.
+            # somebody else's accounting.
             return None
         if path.is_file():
             return path.stat().st_size
@@ -221,11 +219,11 @@ def read_estate(root: Path | str) -> list[dict]:
 def probe_paths(root: Path | str) -> list[Path]:
     """The paths worth measuring capacity for on this node.
 
-    The data root always. The resolver cache when it has been pointed somewhere
-    else (DERATE_CACHE_DIR), and the sparkrun cache through its symlink,
-    because on a real install those are where the bytes actually go and neither
-    is guaranteed to share a device with /data. Duplicates are harmless -- they
-    collapse in read_filesystems -- so this errs towards looking.
+    The data root always, plus the resolver cache when it has been pointed
+    somewhere else (DERATE_CACHE_DIR), because on a real install that is
+    where the bytes actually go and it is not guaranteed to share a device
+    with /data. Duplicates are harmless -- they collapse in read_filesystems
+    -- so this errs towards looking.
     """
     base = Path(root)
     paths = [base]
@@ -233,15 +231,6 @@ def probe_paths(root: Path | str) -> list[Path]:
     cache_dir = os.environ.get("DERATE_CACHE_DIR")
     if cache_dir:
         paths.append(Path(cache_dir))
-
-    sparkrun = base / "sparkrun-cache"
-    if sparkrun.exists():
-        # Resolved, so we measure the filesystem it actually lands on rather
-        # than the one holding the link.
-        try:
-            paths.append(sparkrun.resolve())
-        except OSError:
-            pass
     return paths
 
 

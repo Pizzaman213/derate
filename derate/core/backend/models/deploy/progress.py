@@ -1,6 +1,6 @@
-"""What a launch is doing right now, read off the launcher's own words.
+"""What a launch is doing right now, read off the programs' own words.
 
-A deployment sits in LAUNCHING from the moment `sparkrun run` is invoked
+A deployment sits in LAUNCHING from the moment the launcher is invoked
 until the backend answers a health probe, and on a first launch that is
 twenty minutes of one unchanging word. It is not one thing: a 24.4 GB container
 image is pulled, the weights are fetched onto the node, the runtime reads them
@@ -27,38 +27,21 @@ them reports a total, and a bar filling at a rate this file made up is read as
 an estimate and planned around.
 
 One class of line is not progress at all and is read first rather than last:
-the runtime announcing that it is dying. A launch whose engine exits inside a
-container that sleeps forever otherwise looks alive to everything else in the
-system, and is waited out for the full readiness timeout. `_RUNTIME_FATAL`
-below is deliberately short, and every literal in it is cited.
+the runtime announcing that it is dying. A launch whose engine exits would
+otherwise be waited out for the full readiness timeout. Each engine's
+`Markers.fatal` is deliberately short, and every literal in it is cited.
 
-Where the markers come from, so a version bump can be checked rather than
-guessed:
-
-  sparkrun 0.2.40   two sources, and they disagree -- the package's own
-                    format strings (`Pulling image:`, `Ensuring model ...
-                    locally`, `Distributing model`) and the step headers a
-                    real `sparkrun run --dry-run --no-follow` prints on a
-                    non-tty (`[2/6] Building image`, `[5/6] Launching vllm
-                    runtime`). Neither set is in the other. Matching only the
-                    first would report `preparing` through a whole launch.
-  vLLM              read out of the image this project launches,
-                    ghcr.io/spark-arena/dgx-vllm-eugr-nightly (vLLM
-                    0.28.1rc1.dev462, torch 2.13.0+cu130): `Starting to load
-                    model`, `Loading safetensors checkpoint shards`,
-                    `Loading weights took`, `Compiling a graph for compile
-                    range`, `Capturing CUDA graphs`, `Available KV cache
-                    memory`, `init engine (profile, create kv cache, warmup
-                    model)`.
-  SGLang            read out of a real launch, not guessed: Qwen/Qwen3-0.6B
-                    on scitrera/dgx-spark-sglang:0.5.9-t5 (sglang reports its
-                    own version as "0.0.0" -- a vendor-image defect, not a
-                    fact about the launch -- torch 2.10.0, cuda 13.1), on a
-                    DGX Spark, 2026-09-10. The progress markers below are
-                    still absent -- the launch never reached `starting`, so
-                    there was nothing to verify a "loading" or "starting"
-                    phase against -- but the fatal ones are not: see
-                    `_RUNTIME_FATAL`.
+No marker table lives here. Each engine owns its own words --
+`Drate_infrince/engines/<name>/__init__.py::MARKERS`, an `EngineSpec.markers`
+-- and `from_runtime_log` is handed the table for the engine whose log it is
+reading. Where each set came from (the image, the launch, the date) is cited
+beside the table. The launcher's own half -- the image pull and the weight
+download on each node -- is not read off text at all: `Drate_infrince/
+launcher.py` reports it as `LaunchProgress` readings through `on_progress`
+(`prepare.Reporter`), because it is the thing doing the work and knows the
+phase and the fraction without a regex. What stays here is the ladder, the
+reading, the fold (`advance`), the frame collapsing, and the failure dump
+marks the manager and the UI split a `last_error` on.
 """
 
 from __future__ import annotations
@@ -66,6 +49,8 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+
+from backend.models.Drate_infrince.engines.spec import Markers
 
 #: The phases a launch goes through, in order. `serving` is not set from a log
 #: line -- the health probe decides it, and a runtime that says it is ready is
@@ -102,17 +87,18 @@ class LaunchProgress:
     #: extrapolated from a rate it also invented is exactly what the project
     #: refuses -- people plan around it.
     eta_s: float | None = None
-    #: The runtime said it died. Only ever set from a marker that vLLM logs
-    #: immediately before it stops -- see _RUNTIME_FATAL. A launch can fail
+    #: The runtime said it died. Only ever set from a marker the engine logs
+    #: immediately before it stops -- `Markers.fatal`. A launch can fail
     #: without this (the container itself dying is caught elsewhere); nothing
     #: infers it from a line that merely looks alarming.
     fatal: bool = False
-    #: Who said it: "sparkrun" or "runtime" for a line one of them printed,
+    #: Who said it: "launcher" for a reading the launcher made about its own
+    #: work (the pull, the download), "runtime" for a line the engine printed,
     #: "derate" for the one sentence we write ourselves -- the handoff, where
-    #: the container is up and has not said anything yet (manager.py). The two
-    #: programs cover different halves of the window and never overlap:
-    #: sparkrun's output stops at the moment it hands off, which is the moment
-    #: a container log starts existing.
+    #: the container is up and has not said anything yet (manager.py). The
+    #: halves cover different parts of the window and never overlap: the
+    #: launcher's readings stop at the moment it posts the container, which is
+    #: the moment a container log starts existing.
     source: str = "runtime"
 
     def as_dict(self) -> dict[str, object]:
@@ -126,23 +112,13 @@ class LaunchProgress:
         }
 
 
-#: `Loading safetensors checkpoint shards:  45% Completed | 5/11 [00:12<...]`
-#: The pair is the runtime counting its own shards. The percentage beside it
-#: is derived from the same pair and rounded, so the pair is what we read.
-# The count may only start at the beginning of a digit run: without the
-# lookbehind every position inside a long run is retried and backtracked, which
-# is quadratic, under the GIL, on the coordinator's loop (R-4).
-_SHARDS_RE = re.compile(r"checkpoint shards.*?(?<!\d)(\d+)\s*/\s*(\d+)")
-
 #: Longest line read for a phase; a runtime can print anything.
 MAX_LINE_CHARS = 4096
 
 #: `Fetching 16 files:  19%|█▉        | 3/16 [00:45<03:15, 15.0s/it]`
 #:
-#: huggingface_hub's own bar, printed because sparkrun calls
-#: `enable_progress_bars()` before `snapshot_download` (models/download.py).
-#: It goes to stderr, which the launch stream merges, and tqdm writes full
-#: frames through a pipe -- verified, not assumed.
+#: huggingface_hub's own bar, as the download worker prints it. tqdm writes
+#: full frames through a pipe -- verified, not assumed.
 #:
 #: Files, not bytes: this is what the downloader counts, and the line beneath
 #: it on screen says "3/16" so the denominator is never a mystery. The
@@ -155,205 +131,36 @@ _FETCHING_RE = re.compile(r"Fetching \d+ files:\s*(\d+)%")
 #: in `MM:SS` or `H:MM:SS`, and is `?` before there is enough history for one.
 _ETA_RE = re.compile(r"\[\d+:\d+(?::\d+)?<(\d+):(\d+)(?::(\d+))?[,\]]")
 
-# -- the marker tables ----------------------------------------------------
-#
-# Substrings, except where a name sparkrun interpolates forces a pattern.
-# Every one of them is a literal a program prints, and two sources were needed
-# to get them right: the strings in sparkrun's package, and the lines a real
-# `sparkrun run --dry-run --no-follow` actually put on a non-tty. They are not
-# the same set. The step headers a person sees ("[2/6] Building image",
-# "[5/6] Launching vllm runtime") never appear as literals in the source, and
-# the detailed lines from the source ("Pulling image: ...", "Ensuring model
-# ... is available locally") are printed underneath them by code paths a dry
-# run skips. Both belong here: a launch prints the headers always and the
-# detail only when there is work to do, so the headers keep the caption
-# honest through the steps that turn out to be instant.
-
-_SPARKRUN_MARKERS: tuple[tuple[str | re.Pattern[str], str], ...] = (
-    # The weights, which is the long one and the one worth naming.
-    ("Downloading model", "downloading"),
-    ("Downloading GGUF model", "downloading"),
-    ("Ensuring model", "downloading"),
-    ("Distributing model", "downloading"),
-    # huggingface_hub's own progress bar, which is where the only honest
-    # estimate of when a download ends comes from. It arrives on stderr from
-    # inside `sparkrun run`, so it is only readable at all because the launch
-    # output is streamed rather than captured.
-    (_FETCHING_RE, "downloading"),
-    # The container image: 24.4 GB on a cold node (`docker images` on the
-    # shipped tag), and indistinguishable from a
-    # hang until it was named.
-    ("Ensuring container image", "preparing"),
-    ("Pulling image", "preparing"),
-    ("Distributing image", "preparing"),
-    ("Building image", "preparing"),
-    ("Distributing resources", "preparing"),
-    ("Distributing tuning configs", "preparing"),
-    ("Syncing tuning configs", "preparing"),
-    # `[1/6] Preparing`, which is a step header and not a sentence, so it is
-    # anchored rather than matched anywhere in a line.
-    (re.compile(r"^\[\d+/\d+\] Preparing"), "preparing"),
-    # Handing off: everything sparkrun does before the runtime opens the
-    # checkpoint is finished, so this is the load starting, not more
-    # preparation. The container log takes over within seconds either way --
-    # `_wait_for_ready` says the same thing the moment the call returns -- but
-    # a caption that waits for the first log read spends those seconds naming
-    # the step that just ended.
-    ("Launching container", "loading"),
-    (re.compile(r"Launching \w+ runtime"), "loading"),
-    # A sub-step of "Launching <runtime> runtime" and printed after it. Not
-    # loading in any literal sense, but the phase only moves forwards, so
-    # calling it preparation would freeze the caption on the previous line
-    # for as long as it takes -- and what it is really doing is on screen
-    # underneath, in its own words.
-    ("Detecting InfiniBand", "loading"),
-    ("Executing serve command", "loading"),
-    ("Launching Ray", "loading"),
-    ("Starting head node serve", "loading"),
-    ("Starting worker nodes", "loading"),
-)
-
-_RUNTIME_MARKERS: tuple[tuple[str | re.Pattern[str], str], ...] = (
-    ("Loading safetensors checkpoint shards", "loading"),
-    ("Loading pt checkpoint shards", "loading"),
-    ("Starting to load model", "loading"),
-    # Announces that loading FINISHED, so it belongs to what comes next. The
-    # engine work after it -- compile, capture, KV profile -- is minutes on a
-    # cold cache and was the least visible part of the whole launch.
-    ("Loading weights took", "starting"),
-    ("Compiling a graph for compile range", "starting"),
-    ("torch.compile", "starting"),
-    ("Capturing CUDA graphs", "starting"),
-    ("Capturing cudagraphs", "starting"),
-    ("Available KV cache memory", "starting"),
-    ("init engine", "starting"),
-    ("Application startup complete", "starting"),
-    ("Uvicorn running on", "starting"),
-    # llama.cpp's, read off a real launch rather than written from the source:
-    # `ghcr.io/ggml-org/llama.cpp:server` (0.4.0-dev, build 10902, aarch64)
-    # serving unsloth/Qwen3-0.6B-GGUF:Q4_K_M on this box, 2026-09-11. Its log
-    # is prefixed with a timestamp and a severity (`0.06.717.405 I srv
-    # llama_server: model loaded`), so every marker here is matched anywhere in
-    # the line rather than anchored, exactly like the others above.
-    ("load_model: loading model", "loading"),
-    # Same rule as "Loading weights took": this says loading FINISHED, so it
-    # belongs to the step after it. There is very little after it for this
-    # runtime -- no compile, no graph capture -- which is why a llama.cpp
-    # launch goes from `loading` to a port that answers in about a second.
-    ("llama_server: model loaded", "starting"),
-    ("srv    load_model: initializing", "starting"),
-    ("llama_server: listening on", "starting"),
-)
-
-#: The runtime announcing its own death, which is not the same event as the
-#: container dying and is the one the manager could not see.
-#:
-#: A solo launch runs the serve command inside a container that sleeps
-#: forever, so when the engine exits the container stays up: `check-job` says
-#: the workload is running, the port never answers, and the launch waits out
-#: the full READY_TIMEOUT_S. On the box this was written on that is a launch
-#: that died after thirty seconds and was watched for thirty minutes, with the
-#: reason -- vLLM refusing to start because 49.56 of 121.69 GiB were free
-#: against a 0.9 utilization target -- sitting in a log file nothing read.
-#:
-#: The first three are verified terminal in the shipped image: the first two
-#: are logged in `run_engine_core`'s except block, one line above `raise e`,
-#: and the third is the RuntimeError the API server raises when the core
-#: process is gone. The fourth is not a message but the CLI entrypoint's own
-#: frame (`sys.exit(main())` in `/usr/local/bin/vllm`): a config error caught
-#: nowhere else unwinds the traceback all the way back to it, which happens
-#: only when nothing downstream handled the exception and the interpreter is
-#: about to run its default excepthook and exit -- true regardless of which
-#: exception it was. It is what a launch whose `max_model_len` exceeded the
-#: model's own `max_position_embeddings` printed: pydantic rejected the config
-#: inside `create_engine_config`, before `EngineCore` ever forked, so none of
-#: the first three ever fired and the launch waited out the full timeout
-#: watching a container that was never going to answer.
-#:
-#: The fifth is ours, and it is here for the same reason the other four are
-#: rather than by analogy with them. `derate/core/backend/models/runtimes/tts.py` does the
-#: whole of its parse-load-build before `uvicorn.run`, so a checkpoint whose
-#: remote code does not answer the three calls, a config with no codec, or a
-#: `--tp 2` the server refuses all exit the process with no port ever bound --
-#: the exact shape of failure this tuple exists to catch, in the one runtime
-#: this repository writes and therefore the one that had no marker. It is a
-#: verbatim copy of `runtimes.tts.FATAL_MARKER`; a copy rather than an import
-#: because nothing outside a model container may import that module (torch and
-#: transformers are its dependencies), and `tests/unit/test_tts_runtime.py` asserts
-#: the two strings match so the copy cannot drift.
-#:
-#: The sixth and seventh are sglang's, and until 2026-09-10 this tuple had
-#: none: no sglang container had ever been launched on a box that could watch
-#: one die. A solo launch of Qwen/Qwen3-0.6B against
-#: scitrera/dgx-spark-sglang:0.5.9-t5 found the gap directly -- the engine
-#: crashed in `init_memory_pool` (`RuntimeError: Not enough memory. Please try
-#: to increase --mem-fraction-static.`, a sizing bug fixed separately in
-#: `deploy/manager.py::_launch_utilization`) and the deployment sat at
-#: `state=launching, last_error=None` for the full timeout, because nothing in
-#: this tuple matched a single line sglang printed.
-#:
-#: "Received sigquit from a child process. It usually means the child failed."
-#: is sglang's own top-level process saying one of its workers (scheduler,
-#: detokenizer, tokenizer manager) died -- general to WHICH child and WHY, the
-#: same breadth `EngineCore encountered a fatal error.` gives vLLM. "Scheduler
-#: hit an exception:" is narrower and fires first when it is specifically the
-#: scheduler, the process that was dying in this launch -- kept for the same
-#: reason vLLM gets three overlapping markers rather than one.
-#:
-#: Nothing else belongs in this tuple. A marker here ends a launch, so "looks
-#: like an error" is not the bar -- "this line means the process is on its way
-#: out" is.
-_RUNTIME_FATAL: tuple[str, ...] = (
-    "EngineCore failed to start.",
-    "EngineCore encountered a fatal error.",
-    "Engine core initialization failed.",
-    'File "/usr/local/bin/vllm"',
-    "fatal: the speech server failed to start.",
-    "Received sigquit from a child process",
-    "Scheduler hit an exception:",
-    # llama.cpp's, and produced rather than predicted: running the pinned
-    # image with `-m /nope/missing.gguf` prints ten lines of increasingly
-    # general failure and ends with this one, immediately before the process
-    # exits. It is the terminal statement of the set -- `load_model: failed to
-    # load model` and `common_init_: failed to load model` are also printed
-    # and are also terminal, but this is the one that says the server is
-    # leaving rather than that a step failed.
-    #
-    # It matters more here than for the CUDA runtimes, because llama.cpp
-    # reaches a serving port in about a second: a launch that is not going to
-    # answer has already decided that by the time the first log read happens,
-    # and without this marker it would be watched for the full
-    # READY_TIMEOUT_S.
-    "llama_server: exiting due to model loading error",
-)
-
 #: One sentence naming the cause of a launch failure and the fix, chosen by a
-#: literal marker in the launcher's output -- same stance as _RUNTIME_FATAL:
-#: markers, never inference. The output is kept beneath it, frames collapsed.
+#: literal marker in the node agent's refusal -- same stance as `Markers.fatal`:
+#: markers, never inference. The agent's own words are kept beneath it.
 DOCKER_UNREACHABLE = (
-    "Docker is not reachable from this node, so sparkrun cannot start the runtime "
-    "container. In a container, mount the host's socket and restart: "
-    "-v /var/run/docker.sock:/var/run/docker.sock (install.sh does this).")
+    "Docker is not reachable from the node agent, so it cannot start the runtime "
+    "container; the agent answered with docker's own reason above. In a container, "
+    "mount the host's socket and restart: -v /var/run/docker.sock:/var/run/docker.sock "
+    "(install.sh does this).")
 IMAGE_MISSING = (
     "The runtime image is not in any registry this node can reach (manifest unknown). "
     "Pull or build it on this node, or point DERATE_VLLM_IMAGE / DERATE_SGLANG_IMAGE / "
     "DERATE_TTS_IMAGE at one that exists.")
 _FAILURE_EXPLANATIONS: tuple[tuple[str, str], ...] = (
     ("dial unix /var/run/docker.sock", DOCKER_UNREACHABLE),
+    ("Cannot connect to the Docker daemon", DOCKER_UNREACHABLE),
     ("failed to connect to the docker API", DOCKER_UNREACHABLE),
     ("manifest unknown", IMAGE_MISSING),
 )
 
 
 #: The lines `manager.py` writes between its own sentence(s) about a failed
-#: launch and the dump under them: sparkrun's output (`_fail_launch`) and the
-#: container's log tail (`_post_mortem`). Everything before the first one is
-#: derate's to say; everything after is a log, and the archived launch log
-#: carries all of it. The UI splits on the same literals
-#: (`frontend/src/state/launchFailure.ts`), so a change here is a change there.
-SPARKRUN_OUTPUT_MARK = "\n--- sparkrun output ---\n"
+#: launch and the dump under them: the launcher's output -- the node agent's
+#: refusal, verbatim (`_fail_launch`) -- and the container's log tail
+#: (`_post_mortem`). Everything before the first one is derate's to say;
+#: everything after is a log, and the archived launch log carries all of it.
+#: The UI splits on the same literals (`frontend/src/state/launchFailure.ts`),
+#: so a change here is a change there.
+LAUNCHER_OUTPUT_MARK = "\n--- launcher output ---\n"
 BACKEND_LOG_MARK = "\n--- backend log tail ---\n"
-FAILURE_DUMP_MARKS: tuple[str, ...] = (SPARKRUN_OUTPUT_MARK, BACKEND_LOG_MARK)
+FAILURE_DUMP_MARKS: tuple[str, ...] = (LAUNCHER_OUTPUT_MARK, BACKEND_LOG_MARK)
 
 
 def failure_dump_at(text: str) -> tuple[int, str] | None:
@@ -366,7 +173,7 @@ def bound_failure(error: str, limit: int) -> str:
     """*error* cut to about *limit* characters, derate's own sentence kept whole.
 
     A failed launch's `last_error` is derate's sentence(s), then a marker, then
-    a dump -- sparkrun's output or the container's 200-line log tail
+    a dump -- the launcher's output or the container's 200-line log tail
     (FAILURE_DUMP_MARKS). Cutting the whole string from the front
     used to drop the sentence and keep the last 1500 characters of a
     traceback, which for vLLM is `Engine core initialization failed. See root
@@ -420,11 +227,10 @@ def _lines(text: str) -> list[str]:
     return out
 
 
-#: A CSI escape. Forced onto a pipe (`TQDM_POSITION=-1`, sparkrun.py
-#: `_launch_env`), tqdm ends every frame with a cursor-up `\x1b[A` and no
-#: newline, so the next print -- `[3/6] Distributing model` -- lands on the
-#: same line. The cursor-up is therefore a line END, and every other escape
-#: is a stray glyph on a screen.
+#: A CSI escape. Forced onto a pipe (`TQDM_POSITION=-1`, in the env file
+#: `container.py` writes), tqdm ends every frame with a cursor-up `\x1b[A` and
+#: no newline, so the next print lands on the same line. The cursor-up is
+#: therefore a line END, and every other escape is a stray glyph on a screen.
 _CURSOR_UP_RE = re.compile(r"\x1b\[\d*A")
 _CSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -520,9 +326,9 @@ def collapse_frames(text: str) -> str:
     return "\n".join(kept)
 
 
-def _fraction(line: str) -> float | None:
+def _fraction(line: str, shards_re: re.Pattern[str] | None) -> float | None:
     """How far through, when the program printed a count of its own work."""
-    match = _SHARDS_RE.search(line)
+    match = shards_re.search(line) if shards_re is not None else None
     if match:
         done, total = int(match.group(1)), int(match.group(2))
         return max(0.0, min(1.0, done / total)) if total > 0 else None
@@ -554,7 +360,11 @@ def _matches(marker: str | re.Pattern[str], line: str) -> bool:
 
 
 def _classify(
-    text: str, markers: tuple[tuple[str | re.Pattern[str], str], ...], source: str
+    text: str,
+    markers: tuple[tuple[str | re.Pattern[str], str], ...],
+    source: str,
+    *,
+    shards_re: re.Pattern[str] | None = None,
 ) -> LaunchProgress | None:
     """The newest line that matches a marker, or None if none does."""
     for line in reversed(_lines(text)):
@@ -563,20 +373,20 @@ def _classify(
                 return LaunchProgress(
                     phase=phase,
                     status=line,
-                    fraction=_fraction(line),
+                    fraction=_fraction(line, shards_re),
                     eta_s=_eta(line),
                     source=source,
                 )
     return None
 
 
-def from_launcher(text: str) -> LaunchProgress | None:
-    """Read sparkrun's own output: the image, the weights, the handoff."""
-    return _classify(text, _SPARKRUN_MARKERS, "sparkrun")
-
-
-def from_runtime_log(text: str) -> LaunchProgress | None:
+def from_runtime_log(text: str, markers: Markers) -> LaunchProgress | None:
     """Read the container log: the load onto the GPU and the engine start.
+
+    *markers* are the engine's own (`EngineSpec.markers`): which lines mean
+    loading, which mean starting, which mean the engine is dying, and the
+    regex that reads its shard count. This module owns no marker table -- an
+    engine's words belong to the engine, in `Drate_infrince/engines/<name>/`.
 
     A line saying the engine has died wins over any progress line in the same
     text, wherever it sits in it. Progress markers are read newest-first
@@ -584,12 +394,16 @@ def from_runtime_log(text: str) -> LaunchProgress | None:
     end, and a shard count printed after it does not undo it.
     """
     for line in _lines(text):
-        for marker in _RUNTIME_FATAL:
+        for marker in markers.fatal:
             if marker in line:
                 return LaunchProgress(
                     phase="starting", status=line, source="runtime", fatal=True
                 )
-    return _classify(text, _RUNTIME_MARKERS, "runtime")
+    table = tuple((m, "loading") for m in markers.loading) + tuple(
+        (m, "starting") for m in markers.starting
+    )
+    shards_re = re.compile(markers.shards_re) if markers.shards_re else None
+    return _classify(text, table, "runtime", shards_re=shards_re)
 
 
 def advance(
@@ -619,30 +433,24 @@ def advance(
     return reading
 
 
-#: How `manager.py::_fail_launch` and `_post_mortem` head the dumps they append
-#: to a failed launch's `last_error`.
-_SPARKRUN_OUTPUT_MARK = "\n--- sparkrun output ---\n"
-_BACKEND_LOG_MARK = "\n--- backend log tail ---\n"
+def not_in_launcher_dump(last_error: str, lines: list[str]) -> list[str]:
+    """*lines* less every one the `last_error`'s launcher-output dump already holds.
 
-
-def not_in_sparkrun_dump(last_error: str, lines: list[str]) -> list[str]:
-    """*lines* less every one the `last_error`'s sparkrun-output dump already holds.
-
-    A launch sparkrun itself failed is told twice: its output streamed into the
-    log buffer line by line, and the same output handed back as the error's
-    `raw`, which `_fail_launch` puts under the sparkrun-output marker. The
+    A launch the launcher itself refused is told twice: its lines streamed into
+    the log buffer one by one, and the agent's answer handed back as the
+    error's `raw`, which `_fail_launch` puts under `LAUNCHER_OUTPUT_MARK`. The
     archived log carried both, so every such failed launch read as the same
-    50 lines twice. The dump keeps the indentation the buffer's `clean_lines`
+    lines twice. The dump keeps the indentation the buffer's `clean_lines`
     loses, so it is the copy that stays; a buffer line it does not hold -- a
     front the raw was cut from, a line from the container -- is still
     returned, so nothing is dropped. Compared stripped, because only the
     indentation differs.
     """
-    at = last_error.find(_SPARKRUN_OUTPUT_MARK)
+    at = last_error.find(LAUNCHER_OUTPUT_MARK)
     if at < 0:
         return lines
-    dump = last_error[at + len(_SPARKRUN_OUTPUT_MARK):]
-    end = dump.find(_BACKEND_LOG_MARK)
+    dump = last_error[at + len(LAUNCHER_OUTPUT_MARK):]
+    end = dump.find(BACKEND_LOG_MARK)
     if end >= 0:
         dump = dump[:end]
     held = {ln.strip() for ln in dump.splitlines() if ln.strip()}

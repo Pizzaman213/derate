@@ -1,0 +1,61 @@
+{
+  "_": "F27: one profile per machine class the launcher is asked to place on. Memory in bytes; live_budget is the node's own free-memory reading (null = nothing sampled). Read by tests/Drate_infrince_data/cases.py::platform_profile.",
+  "platforms": {
+    "gb10": {
+      "node_id": "spark-01", "label": "DGX Spark GB10 (arm64, sm121, 119.7 GiB unified)",
+      "device_class": "gb10", "arch": "arm64", "compute_capability": "12.1",
+      "gpu_name": "NVIDIA GB10", "gpu_count": 1,
+      "total_memory": 128529203200, "addressable_memory": 128529203200,
+      "memory_bandwidth_gbps": 273.0, "live_budget": 102005473280
+    },
+    "h100": {
+      "node_id": "h100-01", "label": "H100 SXM (amd64, sm90, 80 GiB HBM)",
+      "device_class": "discrete", "arch": "amd64", "compute_capability": "9.0",
+      "gpu_name": "NVIDIA H100 80GB HBM3", "gpu_count": 1,
+      "total_memory": 85899345920, "addressable_memory": 84825604096,
+      "memory_bandwidth_gbps": 3350.0, "live_budget": 83751862272
+    },
+    "rtx4090": {
+      "node_id": "ws-4090", "label": "RTX 4090 (amd64, sm89, 24 GiB)",
+      "device_class": "discrete", "arch": "amd64", "compute_capability": "8.9",
+      "gpu_name": "NVIDIA GeForce RTX 4090", "gpu_count": 1,
+      "total_memory": 25769803776, "addressable_memory": 24696061952,
+      "memory_bandwidth_gbps": 1008.0, "live_budget": 23622320128
+    },
+    "orin": {
+      "node_id": "orin-01", "label": "Jetson AGX Orin (arm64, sm87, 64 GiB unified)",
+      "device_class": "discrete", "arch": "arm64", "compute_capability": "8.7",
+      "gpu_name": "Orin", "gpu_count": 1,
+      "total_memory": 68719476736, "addressable_memory": 67645734912,
+      "memory_bandwidth_gbps": 204.8, "live_budget": 60129542144
+    },
+    "pi": {
+      "node_id": "connor-pi", "label": "Raspberry Pi 4 (arm64, no GPU, 1.9 GiB)",
+      "device_class": "cpu", "arch": "arm64", "compute_capability": "",
+      "gpu_name": "", "gpu_count": 0,
+      "total_memory": 2040109465, "addressable_memory": 0,
+      "memory_bandwidth_gbps": 0.0, "live_budget": 943718400
+    },
+    "x86cpu": {
+      "node_id": "box-01", "label": "x86 server, no GPU, 64 GiB",
+      "device_class": "cpu", "arch": "amd64", "compute_capability": "",
+      "gpu_name": "", "gpu_count": 0,
+      "total_memory": 68719476736, "addressable_memory": 0,
+      "memory_bandwidth_gbps": 0.0, "live_budget": 62277025792
+    },
+    "apple": {
+      "node_id": "mac-01", "label": "Apple Silicon (arm64, Metal, 64 GiB unified)",
+      "device_class": "apple", "arch": "arm64", "compute_capability": "",
+      "gpu_name": "Apple M3 Max", "gpu_count": 1,
+      "total_memory": 68719476736, "addressable_memory": 0,
+      "memory_bandwidth_gbps": 400.0, "live_budget": 55834574848
+    },
+    "unknown": {
+      "node_id": "mystery-01", "label": "no nvidia-smi, architecture unreported",
+      "device_class": "unknown", "arch": "", "compute_capability": "",
+      "gpu_name": "", "gpu_count": 0,
+      "total_memory": 0, "addressable_memory": 0,
+      "memory_bandwidth_gbps": 0.0, "live_budget": null
+    }
+  }
+}

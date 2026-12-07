@@ -69,10 +69,31 @@ def _gateway_app():
 
 
 def _agent_app():
+    import tempfile
+    from pathlib import Path
+
+    from backend.cluster.registry import workloads_api
     from backend.cluster.registry.agent import NodeAgent, create_agent_app
     from backend.cluster.registry.config import RegistryConfig
+    from backend.cluster.registry.dockercli import SubprocessDocker
+    from backend.models.Drate_infrince.host import HostWorkloads
+    from backend.models.Drate_infrince.imagejobs import ImageJobs
+    from backend.models.Drate_infrince.weightjobs import WeightJobs
 
-    return create_agent_app(NodeAgent(RegistryConfig.from_env({})))
+    agent = NodeAgent(RegistryConfig.from_env({}))
+    app = create_agent_app(agent)
+    # Constructed, never started: no events thread, no docker call. Enough
+    # for the router to register its paths.
+    host = HostWorkloads(
+        SubprocessDocker(),
+        log_dir=Path(tempfile.gettempdir()) / "derate-routes",
+        hf_cache_root=None,
+        journal=lambda *a, **k: None,
+    )
+    app.include_router(
+        workloads_api.router(agent, host, ImageJobs(SubprocessDocker()), WeightJobs(None))
+    )
+    return app
 
 
 def _walk(routes, prefix: str, out: list[dict]) -> None:

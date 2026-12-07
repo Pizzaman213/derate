@@ -1228,7 +1228,7 @@ def test_a_worker_does_not_drag_in_the_deployment_manager():
 
     telemetry.service reaches EventBus for the gateway's event bus, and
     importing it at module scope put the whole deploy package -- manager,
-    sparkrun, recipes -- resident in every worker process.
+    launcher, store -- resident in every worker process.
     """
     import subprocess
     import sys

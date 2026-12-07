@@ -47,11 +47,11 @@ check(
 )
 
 // failed
-const dump = 'Docker is not reachable from this node.\nsparkrun exited 1\n--- sparkrun output ---\nError: dial unix /var/run/docker.sock'
+const dump = 'Docker is not reachable from the node agent.\nspark-01: refused rank 0\n--- launcher output ---\nError: dial unix /var/run/docker.sock'
 const failed = D.doneReading(pick, [dep('failed', { last_error: dump })], [])
 check(failed.kind === 'failed', 'failed pick: failed')
 check(failed.model === 'Qwen2.5 0.5B', 'failed names the pick by its label')
-check(failed.why === 'Docker is not reachable from this node.', `why is the first line only (got "${failed.why}")`)
+check(failed.why === 'Docker is not reachable from the node agent.', `why is the first line only (got "${failed.why}")`)
 check(
   D.doneReading(pick, [dep('failed', { last_error: dump })], [served('qwen2.5:0.5b')]).kind === 'failed',
   'pick failed but a provider model is served: failed -- the pick wins',
@@ -71,7 +71,7 @@ check(
 
 // splitLaunchFailure
 const split = D.splitLaunchFailure(dump)
-check(split.head === 'Docker is not reachable from this node.\nsparkrun exited 1', 'head is everything before the dump marker, verbatim')
+check(split.head === 'Docker is not reachable from the node agent.\nspark-01: refused rank 0', 'head is everything before the dump marker, verbatim')
 check(split.output === 'Error: dial unix /var/run/docker.sock', 'output is everything after it, verbatim')
 const plain = D.splitLaunchFailure('Will not fit: 3.2 GiB over budget.')
 check(plain.head === 'Will not fit: 3.2 GiB over budget.' && plain.output === null, 'no marker: the whole text is the head, no output')

@@ -23,7 +23,7 @@ Python plus a new entry in `requirements.txt`.
 | `setup.css` | 331 | the first-run stylesheet, separate from `derate.css` |
 | `AdminStep.tsx` | 175 | the first step: create the first admin, reveal the default key once (`RevealModal`), or say setup was closed by another browser (410 `setup_closed`) and send the person to `/login` |
 | `admin.ts` | 17 | `adminFormProblem`: the only refusals the browser can know for certain (empty name, under `PASSWORD_MIN_LEN`, passwords differ). Gated by `../login/login.check.mjs` |
-| `done.ts` | 66 | `doneReading`: what the done screen says is running, from the deployment records and `/api/chat/models` -- the pick's record wins (best of ready > launching > failed, since relaunches leave dead records listed), else anything served. `splitLaunchFailure`: derate's sentence vs. the launcher dump after `--- sparkrun output ---`, both verbatim |
+| `done.ts` | 66 | `doneReading`: what the done screen says is running, from the deployment records and `/api/chat/models` -- the pick's record wins (best of ready > launching > failed, since relaunches leave dead records listed), else anything served. `splitLaunchFailure`: derate's sentence vs. the launcher dump after `--- launcher output ---`, both verbatim |
 | `done.check.mjs` | 70 | gate on `done.ts`: every reading, "pick failed but a provider serves → failed", and `why` is the first line only. Hermetic |
 
 ## `qr.ts`

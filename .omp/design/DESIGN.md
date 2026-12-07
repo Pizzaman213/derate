@@ -784,7 +784,7 @@ Sentence case everywhere, including buttons and headings. Numbers carry
 their unit in mono (`119.7 GB`, `273 GB/s`). Refusals name what to change.
 No exclamation marks. The vocabulary is *node*, *deployment*, *model*,
 *provider*; a machine is a node, a running model is a deployment. "Spark" is
-NVIDIA's hardware name and never appears bare; `sparkrun` is their binary.
+NVIDIA's hardware name and never appears bare.
 An absent value is an em dash, never 0 and never "N/A".
 
 ## Adding things

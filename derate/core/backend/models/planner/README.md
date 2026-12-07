@@ -4,8 +4,8 @@ Picks tensor, pipeline, expert and data parallel degrees from measured hardware
 facts rather than from a user's guess, and hands back a sentence naming the
 bandwidth and the concurrency the decision turned on. Nothing else in the
 ecosystem chooses: vLLM, SGLang, TensorRT-LLM and Ray take the degrees from the
-user and only check legality at startup, and sparkrun maps `--tp N` straight to
-N hosts without ever picking N.
+user and only check legality at startup, and a launcher maps `--tp N` straight
+to N ranks without ever picking N.
 
 **Nothing here hardcodes a bandwidth.** If a driver update turns GPUDirect RDMA
 on and the measured all-reduce doubles, the answer flips on its own —
@@ -223,7 +223,7 @@ the weights do not fit in it.
 
 `pooled_group` is the explicit override, used whenever the caller named the
 nodes. It preserves the order given, because the first node is the pipeline head
-sparkrun SSHes to first and sorting would silently move it. `NodeGroup.exemplar`
+the launcher's `Launcher.hosts_for` puts first (rank 0, `--master-addr`) and sorting would silently move it. `NodeGroup.exemplar`
 is the **weakest** member, not the first — for a homogeneous group every member
 ties and it is `nodes[0]` as it always was, but a pooled group has to charge its
 capacity floor, its step-time estimate and its prose against the node that will

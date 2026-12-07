@@ -40,6 +40,7 @@ python3 -m tests.model_sweep --arch    # VLLM_ARCHITECTURES against the image's 
 python3 -m tests.spec_sweep --scan --model X   # every published head, ranked, no launch
 python3 -m tests.spec_sweep --smoke   # speculative acceptance: plumbing, ~1 min
 python3 -m tests.spec_sweep --model Qwen/Qwen3-4B   # ...and a real measurement
+python3 -m tests.Drate_infrince   # every engine x every launcher function; --image REF, --live
 ```
 
 `tests/model_sweep.py` is the model tester and `tests/unit/test_model_corpus.py`
@@ -182,7 +183,10 @@ backend/core/              stdlib-only leaf helpers every package imports:
                            providers/state/secrets.py re-exports all of it.
   logfiles.py              node.log and proxy.log, in one folder
 backend/cluster/           the machines and the wire
-  registry/                node agent, discovery, join, health, per-node sampling
+  registry/                node agent, discovery, join, health, per-node sampling;
+                           workloads_api.py is the launcher's /agent/workloads,
+                           /agent/images, /agent/weights and /agent/ports verbs,
+                           dockercli.py the docker CLI seam every node call uses
   inventory/               what models this cluster knows about, merged once
   links/                   measured interconnect bandwidth
   telemetry/               the journal, the archive, retention
@@ -191,8 +195,19 @@ backend/models/            what to run and how
   resolver/                HuggingFace id -> ModelShape, quantization table
   fit/                     the blocking out-of-memory gate
   planner/                 TP/PP/EP from measured facts
-  deploy/                  sparkrun adapter, lifecycle
-  engines/                 the inference engines derate can launch, one module each
+  deploy/                  the deployment lifecycle: manager, store, fsm,
+                           progress, adopt/reap, prefetch. legacy.py is the
+                           one sentence a pre-cutover (schema 3) record gets.
+  Drate_infrince/          derate's own inference launcher -- spelled exactly
+                           so, the operator's name. engines/ is the one engine
+                           table (one subpackage per engine: spec, markers,
+                           probes); flags.py is the render_*/refusal
+                           functions; command.py is WorkloadStart (the wire
+                           shape of one container start), container.py its
+                           docker argv, host.py / imagejobs.py / weightjobs.py
+                           the node side behind registry/workloads_api.py.
+                           README.md there is the layout and the invariants;
+                           tests/Drate_infrince.py is the harness.
   runtimes/                the inference servers derate ships itself. Runs
                            INSIDE a model container (docker/tts.Dockerfile),
                            never in the node image: torch and transformers are
@@ -326,49 +341,44 @@ with no request id, no security headers and no access row.
 node can actually hand out now and falls back to the static ceiling when there
 is no reading. It never refuses for want of a live number.
 
-**The launched container's only writable mount is the HuggingFace cache.**
-`docker inspect` on a running sparkrun container: `HOME=/tmp`, user
-`1000:1000`, one bind mount at `/cache/huggingface`, and `--rm`. Anything a
-runtime should keep between launches has to be pointed in there --
-`RuntimeSpec.cache_env` -> the recipe's `env:` block, which is the only channel
-that exists, because the recipe format has no `volumes:` key. This is why vLLM
-recompiled from cold on every launch until `VLLM_CACHE_ROOT` was set. Put it
-beside `hub/`, never inside: `modelcache.py` measures and deletes
-`hub/models--*` and would count compiled kernels as weights.
-
-**The four slow things are not slow in the order you would guess.** Measured on
-a 0.5B launch with the image and weights already local: CUDA graph capture 40s+,
-python/vLLM import (twice -- APIServer, then the EngineCore fork) ~26s, sparkrun
-prep and `docker run` ~19s, cold `torch.compile` 7.5s, **weight load 5.6s**. The
-shard-counting progress bar covers the cheapest step. `VLLM_CACHE_ROOT` buys back
-the 7.5s and not the 40s -- graph capture is not cached by it. Do not try to seed
-the compile cache from `~/.cache/vllm` or `~/.cache/huggingface/vllm-cache`: the
-key hashes the vLLM/torch build, the current nightly's key is in neither, and it
-is 3.6 GB that will never be read. The only lever on graph capture is
-`enforce_eager` or a trimmed `cudagraph_capture_sizes`, which trade decode
-throughput for startup and so would have to be an option, not a default.
-
-**A launch is four slow things, and it says which one it is on.**
-`deploy/progress.py` classifies it from literal markers sparkrun and the
-runtime print, and shows their line verbatim. Two rules there are load-bearing:
-an unrecognised line changes nothing (the newest line is not necessarily the
-current activity), and the only `fraction` that exists comes from the
-checkpoint loader counting its own shards. When a marker stops matching after a
-version bump, fix the marker -- do not fall back to inferring the phase.
-
-**`--speculative-config` cannot go through `extra_args`, and that is correct.**
-`_EXTRA_ARG_SAFE` (deploy/recipes.py) rejects `{`, `"` and spaces, which is
-right for operator text and is why the control plane builds this one flag
-itself: `flags.py::render_speculative_config` composes the JSON from an enum
-member and an int, then validates the *rendered string* against a whole-string
-grammar -- the thing that actually reaches `bash -c`, not the inputs. Two
-further traps on the way out. The value starts with `{`, so written as a plain
-YAML scalar it parses as a flow mapping and sparkrun substitutes a Python dict
-repr, single quotes and all, into a command already single-quoted -- it is
-`json.dumps`'d into a double-quoted scalar for that reason. And only vllm has
-the flag: `speculative_refusal()` refuses sglang and tts up front, because a
-launch that starts and quietly decodes one token per step while the fit gate
-charged the draft's memory is the failure nobody notices.
+**derate launches its own containers, and `Drate_infrince/README.md` is the
+spec.** The external `sparkrun` CLI was removed on 2026-12-04; what replaced
+it is `backend.models.Drate_infrince`: one engine table (`engines/`), one argv
+renderer per engine (`engines/<name>/command.py`), one container executor on
+every node agent (`host.py`, behind `/agent/workloads`) and one coordinator-
+side `Launcher` that `deploy/manager.py` drives. The nine invariants it keeps
+(no subprocess or ssh on the coordinator's paths, per-node dedup, no `docker
+ps` on a polled path, the engine as PID 1, logs kept on the node, ports chosen
+by the node, images pulled at pin time, compile caches keyed by engine version)
+are listed once, under "Invariants the launcher keeps" in that README; read
+them before touching a launch path. Facts that carried over
+unchanged: the launched container's only writable mount is the HuggingFace
+cache (`/cache/huggingface`, `HOME=/tmp`, the owner's uid) and it runs
+`HF_HUB_OFFLINE=1`, so anything a runtime keeps between launches is pointed in
+there through the env `flags.cache_env_for` renders -- beside `hub/`, never
+inside, because `modelcache.py` measures and deletes `hub/models--*` and would
+count compiled kernels as weights; `--speculative-config` is one argv token
+built by `flags.render_speculative_config` from an enum member and an int and
+validated as the *rendered string* against a whole-string grammar, which is
+why it cannot go through `extra_args` (`command.py::_EXTRA_ARG_SAFE` rejects
+`{`, `"` and spaces, correctly, for operator text) and why
+`speculative_refusal()` refuses sglang and tts up front rather than let a
+launch quietly decode one token per step; the four slow things on a 0.5B
+launch with image and weights local are CUDA graph capture 40s+, python/vLLM
+import ~26s (twice: APIServer, then the EngineCore fork), image/prepare and
+`docker create` well under sparkrun's 19s, cold `torch.compile` 7.5s and
+weight load 5.6s -- the shard-counting progress bar covers the cheapest step,
+the cache env buys back the 7.5s and not the 40s, and the only lever on graph
+capture is `enforce_eager` or a trimmed `cudagraph_capture_sizes`;
+`deploy/progress.py` classifies which of them a launch is on from literal
+markers the engine prints, now per engine in
+`engines/<name>/__init__.py::MARKERS`, showing the line verbatim -- an
+unrecognised line changes nothing, the only `fraction` comes from the
+checkpoint loader counting its own shards, and when a marker stops matching
+after a version bump you fix the marker rather than infer the phase; and
+prefetch runs in the coordinator's own node agent (`deploy/prefetch.py` is a
+client of `/agent/weights`), into the one cache `modelcache.cache_dir()`
+names, so the next launch's download is a no-op.
 
 **A speculative head can ship in its own repository, and most do.** Reading the
 target's `config.json` answers what the *checkpoint* carries (MTP via
@@ -387,7 +397,7 @@ head is a floor and lands ~16% low, which is the wrong direction for a gate.
 evidence rather than a claim.
 
 **A `trust_remote_code` checkpoint can pass every gate and die at load.**
-sparkrun runs the container with `HF_HUB_OFFLINE=1`, so transformers cannot
+The container runs with `HF_HUB_OFFLINE=1`, so transformers cannot
 fetch a checkpoint's custom modeling module at startup. `katuni4ka/tiny-random-
 deepseek-v3` declares an `auto_map`, and the launch failed with *"We couldn't
 connect to huggingface.co ... and couldn't find them in the cached files"* --
@@ -623,16 +633,17 @@ noise, and `NCCL_PROTO` because forcing the small-message protocol costs 6x at
 **Anything timing this fabric must run the container a real launch runs.**
 `--device /dev/infiniband` is not a tuning choice: without it NCCL reports
 `NET/IB : No device found` and drops to TCP over the management LAN with no
-warning -- 243 us for an 8 KB all-reduce against 17 us over RoCE. sparkrun's
-rootless branch maps it for a real launch (`Devices=[{/dev/infiniband ...}]
-User=1000:1000`), so `links/collective.py` does too. And NCCL picks its own
+warning -- 243 us for an 8 KB all-reduce against 17 us over RoCE.
+`Drate_infrince/container.py` maps it whenever the node has it (and runs as
+the cache owner's uid), so `links/collective.py` posts the same `WorkloadStart`
+shape and gets it too. And NCCL picks its own
 bootstrap address: on this estate it chose a stray `10.100.0.2/30` on the
 peer's RoCE NIC that the coordinator cannot route to, and hung until timeout --
 which reads exactly like a fabric fault and is not one. Name the interface.
 
-**NCCL is configured through the recipe's `env:` block, and derate ships no
+**NCCL is configured through the container's env file, and derate ships no
 defaults for it on purpose.** `DERATE_NCCL_ENV` ("NCCL_PROTO=LL,...") is parsed
-per launch and rendered beside `VLLM_CACHE_ROOT`; `NCCL_TUNABLES` is every
+per launch and rendered beside the compile-cache env; `NCCL_TUNABLES` is every
 variable the image's `libnccl.so.2` honours and `nccl_env_refusal` checks each
 name against it, because **NCCL ignores an unknown variable with no warning and
 no error** -- a typo would launch, report as tuned, and run the defaults. Single
@@ -667,15 +678,17 @@ users decode is compute-bound and nothing here models that, which is why the
 response carries its own `caveat` and the chart is labelled an estimate. Do not
 multiply the ceiling into an aggregate throughput claim beyond the wall.
 
-**Prefetch runs on the coordinator because sparkrun downloads there.**
-sparkrun pulls on the coordinator host into the coordinator's hub cache and
-then distributes, and it always calls `snapshot_download`, which skips complete
-blobs -- so `deploy/prefetch.py` downloads into `huggingface_hub`'s own
-`HF_HUB_CACHE` in the coordinator's environment and the next launch's download
-is a no-op. If that is not the folder `modelcache.cache_dir()` measures, start
-refuses and names `DERATE_HF_CACHE` rather than filling a cache nothing reads.
-Pause signals the worker's process group; resume respawns and the hub library
-continues `.incomplete` blobs; cancel never deletes weights.
+**Prefetch runs where the launch will download, and that is every node's own
+agent.** Each node downloads its own weights (`Drate_infrince/weightjobs.py::
+WeightJobs`, behind `/agent/weights`, one job per `(repo, revision,
+patterns)`), always through `snapshot_download`, which skips complete blobs
+-- so a prefetch into the coordinator node's agent makes the next launch's
+download on that node a no-op, and `deploy/prefetch.py` is a client of that
+agent, nothing more. The agent downloads into the one cache
+`modelcache.cache_dir()` measures, by construction, which is why the old
+`DERATE_HF_CACHE` mismatch refusal is gone. Pause signals the worker's process
+group; resume respawns and the hub library continues `.incomplete` blobs;
+cancel never deletes weights.
 
 **Read the library, not the binding.** `torch.cuda.nccl.version()` reports
 **2.29.7** inside the pinned image and every `libnccl.so.2` on its disk is
@@ -742,9 +755,9 @@ reached the second rung. The state is now reused and cleared only on READY,
 which is the only evidence a relaunch worked. Giving up is announced from
 `_handle`, not just `_retry_loop`, because a crash loop's last attempt exits
 through the success path. The underlying launch was never retryable anyway --
-`Errno 98` on a fixed port -- and `port_is_free` is local by design
-(manager.py:267 says so), so the coordinator cannot see a port held on the
-node it is placing on.
+`Errno 98` on a fixed port, chosen by a coordinator-side bind test that could
+not see a port held on the node it was placing on. The node answers
+`GET /agent/ports/free` now, and `_allocate_port` is only the start hint.
 
 **`--ctx-size` is llama.cpp's SHARED pool, and derate multiplies before it
 renders.** Measured on the pinned image, not read: `--ctx-size 2048 --parallel
@@ -752,7 +765,7 @@ renders.** Measured on the pinned image, not read: `--ctx-size 2048 --parallel
 prints `n_ctx_slot = 2048`. vLLM and SGLang do the opposite -- `--max-model-len`
 is per sequence -- and derate's `context_length` is the per-sequence number
 because that is what the fit gate approves and the Verdict card shows. So
-`RuntimeSpec.context_is_shared_pool` makes `recipes.synthesize` emit
+`EngineSpec.context_is_shared_pool` makes `engines/llamacpp/command.py` emit
 `ctx_size = context x concurrency`, and `adopt.py` divides it back out.
 Getting this wrong is the quietest failure available: nothing errors, the
 launch comes up READY, and every request gets a fraction of the approved
@@ -793,56 +806,47 @@ placement predicate. `derate/core/frontend/src/state/runtime.ts::
 canCarryRank` is the client's mirror and `board.ts` must keep agreeing with it,
 or the node board offers a tick the launch answers with 400.
 
-**sparkrun's container defaults assume a GPU, and one of them is fatal
-without one.** `EXECUTOR_DEFAULTS` carries `gpus: "all"`, which on a machine
-with no NVIDIA runtime is a `docker run` that fails outright rather than a
-wasted flag. The recipe's own top-level `executor_config:` block overrides it
-(CLI > recipe > runtime plugin > defaults), and `""` is the documented
-clear-it value -- but it must be QUOTED in the YAML, because a bare `gpus:`
-parses as null, null means "not set", and "not set" falls through to the
-default this exists to remove. The same block clears the image's ENTRYPOINT,
-which a `sleep infinity` container cannot also run; sparkrun's own Atlas
-plugin does exactly this for exactly this reason.
+**A container's defaults assume a GPU, and one of them is fatal without
+one.** `--gpus all` on a machine with no NVIDIA runtime is a `docker create`
+that fails outright rather than a wasted flag, so `ContainerDefaults.needs_gpu`
+is a per-engine fact (`False` for llamacpp) and `container.create_args` emits
+`--gpus` only when it is set. The engine is the container's `--entrypoint`
+(PID 1), so the image's own ENTRYPOINT is never run beside it.
 
-**sparkrun ships a real `llama-cpp` plugin, so this one is not a borrow.**
-Unlike `tts`, which sets `sparkrun_runtime="vllm"` because sparkrun has never
-heard of it, sparkrun's own `runtimes/llama_cpp.py` (that path is in ITS
-package, not derate's -- `derate/core/backend/models/runtimes/` holds only `tts.py`)
-exists with `runtime_name = "llama-cpp"`, renders the recipe's `command:`
-verbatim, and resolves the GGUF into the
-container cache -- rewriting `-hf <repo>` to `-m <path>` on the way, which is
-why `adopt.py` reads both. Its model spelling is `owner/repo:QUANT` and
-derate's is `hf://owner/repo/file.gguf` (the form that names the exact blob, so
-`resolver/gguf.py` can measure its tensor directory); `flags.llamacpp_model_spec`
-is that seam and uses `gguf_names.quant_token`, because sparkrun globs the
-cache for a filename CONTAINING the publisher's own token.
+**A GGUF is named by its blob, and the node turns that into a path.** derate's
+spelling is `hf://owner/repo/file.gguf` (the form that names the exact blob,
+so `resolver/gguf.py` can measure its tensor directory). The launch asks every
+node's agent for the file's host path once its weights job is done
+(`prepare.gguf_container_path`, over `GET /agent/weights/path`), refuses nodes
+that hold different snapshots, and renders `-m <container path>` from it --
+which is why `adopt.py` reads `-m`.
 
 **A RESOLVED id has no scheme, and two functions tested for one.** This is the
 bug the paragraph above was describing while not doing, found 2026-09-11 the
 first time anything actually launched llamacpp here. `hf://owner/repo/file.gguf`
 is what an operator passes; `ModelResolver.resolve_gguf_full` sets
 `name = f"{repo}/{filename}"` and the scheme is GONE from `shape.model_id` --
-which is exactly what `manager.launch` and `recipes.synthesize` pass on. So
+which is exactly what `manager.launch` and the renderer are handed. So
 `llamacpp_model_refusal` read every legitimate hub GGUF as a local path and
-refused it ("that is a path to a file on this machine"), and
-`llamacpp_model_spec` declined to translate and left sparkrun a three-segment
-id whose `parse_gguf_model_spec` finds no colon and takes the whole string as a
-repository that does not exist. One root cause, two symptoms, so one predicate
+refused it ("that is a path to a file on this machine"), and the model-spec
+translation of the day declined to translate and handed the launcher a
+three-segment id naming a repository that does not exist. One root cause,
+two symptoms, so one predicate
 -- `flags.is_hub_gguf_blob` -- and it is narrow on purpose: the thing it must
 not swallow is a genuine local path, which also ends in `.gguf` and also has
 slashes. The leading sigil is the whole distinction. Test both spellings of any
 id function on this path; the `hf://` one alone is what shipped.
 
-**`llama-server` is not on PATH in the image derate defaults to.** sparkrun's
-own `scitrera/dgx-spark-llama-cpp` has it at `/usr/local/bin`, which is why a
-bare binary name looks right -- but derate deliberately does not use that image
-(it links libcuda, and this runtime exists for machines with no CUDA). The
-upstream CPU build `ghcr.io/ggml-org/llama.cpp:server` puts it at
-`/app/llama-server`, as the ENTRYPOINT, NOT on PATH -- and derate then clears
-that entrypoint, because a `sleep infinity` container cannot also run it. So
-the rendered command died with `llama-server: not found`. Both templates carry
-`PATH="/app:$PATH"` now, prepended rather than hardcoded as an absolute path,
-so pointing `DERATE_LLAMACPP_IMAGE` back at sparkrun's CUDA image still works.
+**`llama-server` is not on PATH in the image derate defaults to.** The CUDA
+builds have it at `/usr/local/bin`, which is why a bare binary name looks
+right -- but derate deliberately does not default to one of those (they link
+libcuda, and this runtime exists for machines with no CUDA). The upstream CPU
+build `ghcr.io/ggml-org/llama.cpp:server` puts it at `/app/llama-server`, as
+the ENTRYPOINT, NOT on PATH -- and derate replaces that entrypoint with the
+engine binary itself. So the rendered command died with `llama-server: not
+found`. `ContainerDefaults.path_env` for llamacpp prepends `/app` to a
+standard PATH, rendered as `PATH=` in the env file, so pointing
+`DERATE_LLAMACPP_IMAGE` at a CUDA image with the binary elsewhere still works.
 
 **The llamacpp path cannot be exercised on this estate, and that is two
 constants stacking rather than a bug.** `placement_refusal` refuses a host-pool
@@ -859,14 +863,14 @@ therefore announced, never done to unblock a test.
 halves `kv_bytes_per_token` for `fp8` (`fit/kv.py::KV_ELEM_BYTES`), approves a
 context on that basis, and hands the launch the halved byte budget through
 `--kv-cache-memory-bytes`. Until 2026-09-10 the width itself went nowhere:
-`_VLLM_COMMAND` had no `--kv-cache-dtype`, and `deploy/flags.py`'s own header
-says a knob whose recipe_key is absent from the template is dropped in
-silence. So a request for fp8 sized narrow, budgeted narrow, and then ran
+the vllm command had no `--kv-cache-dtype`, and a knob whose flag is absent
+from the renderer is dropped in silence. So a request for fp8 sized narrow,
+budgeted narrow, and then ran
 fp16 -- the budget honoured, so no OOM, no error, and half the approved
 context served with nothing on screen to say so. Latent only because
 `settings.default_kv_dtype = "fp16"` made gate and engine agree by accident.
 `render_kv_cache_dtype` now renders it and `kv_cache_dtype_refusal` refuses it
-on a runtime whose template has no such flag, the way `speculative_refusal`
+on an engine whose spec has no such flag, the way `speculative_refusal`
 and `graph_capture_refusal` already do -- and this one has to refuse rather
 than drop, because the caller has ALREADY been handed a verdict computed at
 that width. `VLLM_KV_CACHE_DTYPES` was read off the pinned image's own
@@ -885,61 +889,69 @@ derives it from `fit.breakdown.total`, capped by what is free and by
 `DEFAULT_GUARDRAIL`. The denominator is the live sample, because that is what
 the runtime divides by.
 
-**A dead engine does not kill its container.** A solo launch execs the serve
-command inside a container that sleeps forever, so `sparkrun cluster check-job`
-still says "running" after the engine has exited -- which is how a launch that
-died in thirty seconds was watched for the full 1800s. The runtime's own
-`EngineCore failed to start.` is what catches it (`progress.py::_RUNTIME_FATAL`),
-and `sparkrun logs` is the only way to see it: solo output goes to
-`/tmp/sparkrun_serve.log` inside the container, not to `docker logs`. That
-command *follows* -- it is `tail -f` and never returns -- so it is subscribed
-to, never polled.
+**A dead engine is a dead container, and that is by construction.** The
+engine is PID 1 (`--entrypoint`), so its exit is the container's `die` event,
+which the node agent's one `docker events` subscription turns into
+`state="exited", exit_code=N` in its workload table; `Launcher.is_running` is
+a dictionary read of that table over HTTP, three-valued (an unreachable node
+is `None`, never `False`, and a node whose docker is down answers 503
+`docker_unavailable`, which is `None` too), and the head rank decides. The
+runtime's own `EngineCore failed to start.` still marks the phase fatal
+(`engines/vllm/__init__.py::MARKERS`), and the log is `docker logs -f`
+followed into `data_dir()/workloads/<id>/r<rank>.log` on the node -- streamed
+to the coordinator through `GET /agent/workloads/{id}/logs?follow=1`, which is
+subscribed to, never polled. This paragraph is the home of that fact;
+`deploy/README.md` and `Drate_infrince/README.md`'s invariant 4 point here.
 
-**Cross-node expert parallel needs sparkrun >= 0.3.7, and the box has 0.2.40.**
-vLLM is not the problem and never was: handed
-`--enable-expert-parallel --data-parallel-size 2`, 0.28.1rc1 parses both, starts
-its DP coordinator, and serves -- `system_fingerprint` ends `-dp2-ep`, and both
-ranks sit at 13007 MiB. What could not finish is the LAUNCH. sparkrun's cluster
-path execs the head, waits for it to bind the torch-distributed **master port**
-(`vllm_distributed.py` passes `init_port=25000, port_label="Master Port"`), and
-starts the workers only after that wait returns -- while a plan with
-`tp * pp == 1` never emits `--master-port` at all, so nothing binds 25000, the
-wait burns 60x2s, and rank 1 is never started. The head then waits for it
-forever. Upstream calls it issue #292 and fixed it in **0.3.7** via
-`native_rendezvous_port` (found by bisecting the wheels; 0.3.0-0.3.6 lack it).
-`data_parallel_refusal` is the gate, and it is a VERSION gate -- on 0.3.7+ the
-shape launches unchanged, verified through derate's own `/v1` on 0.3.8.
+**Cross-node data parallel is a flag set, not a launcher version.** Handed
+`--enable-expert-parallel --data-parallel-size 2`, vLLM 0.28.1rc1 parses both,
+starts its DP coordinator, and serves (`system_fingerprint` ends `-dp2-ep`).
+`engines/vllm/command.py` renders `--nnodes/--node-rank/--master-addr/
+--master-port` (`--headless` off the head) and the `--data-parallel-*` four
+from `cluster.plan_ranks`, with the rendezvous ports chosen by the head node's
+agent; every rank is posted in one fan-out, because torch's TCPStore client
+retries until its own timeout. The sparkrun-era version gate for this
+(`data_parallel_refusal`, fixed upstream in sparkrun 0.3.7) is gone with it.
 
-**Upgrading sparkrun is cheap and the two things it breaks are both in
-`deploy/`.** The cluster handle gained a second hex segment
-(`sparkrun_<hex>_<hex>`), and `CLUSTER_ID_RE` anchored after the first one
-matched neither version -- a launch whose containers were up on both hosts came
-back "exited 0 but printed no cluster id", was recorded FAILED, and left a
-workload nothing had a handle to stop. And 0.3.8 warns that the recipe's
-`VLLM_CACHE_ROOT` overrides a runtime-cache mount it now manages itself, which
-is a warning rather than a failure but means the compile cache lands somewhere
-sparkrun does not persist; `runtime_cache:` is its suggested key. Everything
-else was checked and is identical -- see `deploy/README.md` under `flags.py`.
+**The deployment handle is `workload_id`, and a record with `cluster_id` is
+from before the cutover.** Store schema 4 writes `{workload_id, port,
+head_host, hosts, ranks, image, image_id, engine_version, rendezvous}`;
+`manager._evidence` detects a schema-3 handle (`handle.cluster_id`,
+`sparkrun_*`) and marks the record FAILED with
+`deploy/legacy.py::sparkrun_cutover_error`'s sentence naming the containers
+to `docker rm -f`. Delete that file and the branch once no such record exists
+under `data_dir()/deployments` on any installation you care about.
+`runtime.identity.cluster_id` -- the registry's cluster id -- is a different
+fact and stays.
 
-**`DERATE_SPARKRUN_BIN` is read now.** It was declared in `envspec.py`,
-published from there into `docs/CONTRACTS.md`, and named in `NOT_INSTALLED`'s
-"point DERATE_SPARKRUN_BIN at it" -- while `SparkrunAdapter.__init__` defaulted
-to the bare constant and nothing anywhere called `os.environ` for it. Setting it
-did nothing, silently. `flags.py::sparkrun_binary` resolves it now, which is
-also how a second sparkrun can be tried against the live coordinator without
-touching the one on PATH that every other session shares.
+**An engine's image is a pinned, proved release, never a tag somebody typed.**
+`Drate_infrince/engines/<name>/releases.json` is the per-engine release
+catalog (one row = one image for one platform: os, arch, accel, a compute-
+capability range; an operator adds rows under `data_dir()/engines/<name>/
+releases.json`), `platform.derive` turns a `NodeProfile` into that key
+(`linux/arm64/cuda/12.1`) or into the refusal -- an agent that reports no
+architecture is refused, not guessed at, which is what the old per-architecture check used
+to do -- and `images.image_source` is the one rule: `DERATE_<ENGINE>_IMAGE`
+(a developer's override, bypasses everything), else the current pin when it
+was verified on this platform, else the first catalog row. A pin is written
+by `pinjob.PinJob` (`POST /api/engines/{engine}/pin`, Settings -> Engines)
+and only after every matching node pulled the image and one node per
+platform ran `verify_image`: the image's version and model registry, and its
+own argparse table held to every flag `RENDERED_FLAGS` can emit -- an image
+missing `--kv-cache-memory-bytes` is refused by that sentence and
+`engines.json` is untouched. `python3 -m tests.Drate_infrince --image REF
+--engine vllm --origin http://localhost:18xxx` is the same check run ahead
+of a pin (`POST /api/engines/{engine}/verify`). `engines.json` keeps current
+and previous per engine; rollback is the previous row through the same job.
+A launch records the pin's `engine_version` in its handle (`GET
+/api/deployments` shows it per row) and keys its compile cache by it. A tag
+that lives only on a node -- the vllm-audio and tts images here -- answers
+`denied` to a pull; the job then verifies the copy the node holds rather
+than failing, so this estate's only matching rows stay pinnable.
 
-**`sparkrun` and "DGX Spark" are external names.** The project renamed
-`sparkplane` -> `derate` on 2026-09-07 as a hard cut, but `sparkrun` is an
-external launcher (parsed with literal regexes) and "Spark" is the hardware.
-Grep for `sparkplane`, never for bare `spark`.
-It is **not NVIDIA's, and not a binary**, which this file said for months and
-which shaped more than one decision: `sparkrun-0.2.40.dist-info/METADATA` names
-scitrera.ai, `License-Expression: Apache-2.0`, `Development Status :: 3 - Alpha`,
-and what installs is 44,294 lines of readable Python under
-`~/.local/share/uv/tools/sparkrun/`. Read it when a regex here stops matching --
-the source is right there, and every one of derate's literal expressions was
-written against it rather than against a documented interface.
+**"DGX Spark" is an external name.** The project renamed `sparkplane` ->
+`derate` on 2026-09-07 as a hard cut, and "Spark" is the hardware. Grep for
+`sparkplane`, never for bare `spark`.
 
 **GB10 unified memory: `nvidia-smi` reports aggregate memory as N/A.** Only
 per-process accounting works, which is why the container runs `--pid=host`. The
@@ -985,9 +997,11 @@ about `derate/core/backend/models/runtimes/tts.py`.** A name belongs in
 never because the model card says TTS -- the server calls exactly
 `processor(...)`, `generate() -> codes`, `decode_audio(codes)`, and a
 checkpoint whose remote code answers something else is a launch that clears
-every gate and dies at load. Its recipe says `runtime: vllm` on purpose:
-sparkrun's runtime field picks its orchestration plugin, and every plugin runs
-an explicit `command:` verbatim.
+every gate and dies at load. Its binary is `python3 -m
+control_plane.runtimes.tts`: that module name is an interface every tts image
+already built on a Spark answers to (`docker/tts.Dockerfile` copies the
+source back to that path), so it does not follow the package when the source
+moves.
 
 ## The UI's URL scheme
 
@@ -1064,7 +1078,7 @@ already do.
   Never `pkill -f backend.node`: the pattern matches the agent's own
   shell.
 - **The tts image is not published, and is faked by a local tag.**
-  `deploy/flags.py` defaults the `tts` runtime to
+  `Drate_infrince/flags.py` defaults the `tts` runtime to
   `ghcr.io/pizzaman213/derate/tts:latest`, which does not exist in the
   registry -- five launches died on `manifest unknown` before anyone noticed.
   It is built from `docker/tts.Dockerfile` on each Spark against that node's

@@ -98,8 +98,8 @@ ollama (CPU)
 The distinction that matters is not the name, it is whether **Serve** goes
 through the launcher:
 
-- **`vllm` and `sglang`** plan a shape, put it through the fit gate, and hand
-  it to `sparkrun` to launch onto machines this cluster owns and has measured.
+- **`vllm` and `sglang`** plan a shape, put it through the fit gate, and start
+  it as a container on machines this cluster owns and has measured.
 - **`tts`** launches here too, on derate's own speech server, because neither
   vLLM nor SGLang answers `/v1/audio/speech` at all. It is one process holding
   one checkpoint, so it cannot shard: the TP and PP fields are not drawn under
@@ -445,7 +445,7 @@ Starting the engine
 Serving
 ```
 
-Beneath the ticked steps is the line `sparkrun` or the runtime itself has
+Beneath the ticked steps is the line the launcher or the runtime itself has
 printed, verbatim — `Pulling image: ghcr.io/...`,
 `Loading safetensors checkpoint shards: 5/11`, `Capturing CUDA graphs`. That
 line is the only thing on the screen that tells one four-minute silence from
@@ -461,7 +461,7 @@ a 0.5B launch with the container image and the weights already on the machine:
 |---|---|
 | CUDA graph capture | 40s+ |
 | python/vLLM import, which happens twice — API server, then the engine fork | ~26s |
-| `sparkrun` preparation and `docker run` | ~19s |
+| image check and `docker create` | a few seconds |
 | cold `torch.compile` | 7.5s |
 | **weight load — the part with the bar** | **5.6s** |
 

@@ -26,24 +26,23 @@ from backend.contracts import (
     ParallelismKind,
     ParallelismPlan,
 )
-from backend.models.deploy import recipes
+from backend.models.Drate_infrince.command import render
+from backend.models.Drate_infrince.container import create_args, env_file
 from backend.models.deploy.adopt import parse_serve_command
-from backend.models.deploy.flags import (
-    RUNTIMES,
-    SUPPORTED_RUNTIMES,
+from backend.models.Drate_infrince.engines import ENGINES, SUPPORTED, spec_for
+from backend.models.Drate_infrince.flags import (
     is_hub_gguf_blob,
     llamacpp_model_refusal,
-    llamacpp_model_spec,
     placement_refusal,
-    runtime_spec,
     sharding_refusal,
 )
+from tests.unit.fakes import GGUF_CONTAINER_PATH, launch_ctx
 
 GGUF_REF = "hf://unsloth/Qwen3-0.6B-GGUF/Qwen3-0.6B-Q4_K_M.gguf"
 #: The SAME blob as GGUF_REF, spelled the way it comes back out of a resolve.
 #: `ModelResolver.resolve_gguf_full` sets `name = f"{repo}/{filename}"`, so the
-#: scheme is gone by the time `manager.launch` and `recipes.synthesize` see it
-#: -- and both of them are what call the two functions below.
+#: scheme is gone by the time `manager.launch` and the renderer see it -- and
+#: both of them are what call the two functions below.
 RESOLVED_GGUF_REF = "unsloth/Qwen3-0.6B-GGUF/Qwen3-0.6B-Q4_K_M.gguf"
 
 
@@ -74,49 +73,39 @@ def _plan(nodes: list[str] | None = None, tp: int = 1, pp: int = 1) -> Paralleli
     )
 
 
-def _recipe(tmp_path: Path, *, context: int = 4096, seqs: int = 2, **kw):
-    return recipes.synthesize(
-        _shape(kw.pop("model_id", GGUF_REF)),
-        kw.pop("plan", _plan()),
-        "llamacpp",
-        context,
-        seqs,
-        "qwen3-0.6b",
-        port=8100,
-        gpu_memory_utilization=0.9,
-        recipe_dir=tmp_path,
-        **kw,
+def _start(*, context: int = 4096, seqs: int = 2, **kw):
+    return render(
+        launch_ctx(
+            "llamacpp",
+            shape=_shape(kw.pop("model_id", RESOLVED_GGUF_REF)),
+            plan=kw.pop("plan", _plan()),
+            context_length=context,
+            max_concurrent_seqs=seqs,
+            served_name="qwen3-0.6b",
+            **kw,
+        ),
+        0,
     )
+
+
+def _argv(**kw) -> list[str]:
+    return list(_start(**kw).argv)
 
 
 # ---- the runtime exists, once ------------------------------------------------
 
 
 def test_the_runtime_is_registered_under_one_name():
-    assert "llamacpp" in SUPPORTED_RUNTIMES
-    assert runtime_spec("llamacpp").sparkrun_runtime == "llama-cpp"
-
-
-def test_it_names_a_sparkrun_plugin_that_exists_rather_than_borrowing_one():
-    """`tts` sets `sparkrun_runtime="vllm"` because sparkrun has no plugin for
-    it and we cannot add one to somebody else's binary. This one does not have
-    to: sparkrun ships `runtimes/llama_cpp.py` with `runtime_name =
-    "llama-cpp"`, which renders the recipe's own `command:` verbatim and
-    additionally resolves the GGUF into the container cache before exec.
-
-    Asserted as a distinct fact from the name itself because the two are easy
-    to conflate and the consequence of being wrong is a launch that reports
-    `unknown runtime` from sparkrun rather than anything derate says.
-    """
-    assert runtime_spec("llamacpp").sparkrun_runtime != "vllm"
+    assert "llamacpp" in SUPPORTED
+    assert spec_for("llamacpp").binary == ("llama-server",)
 
 
 # ---- the context trap --------------------------------------------------------
 
 
-def test_the_context_flag_carries_the_whole_pool_not_one_sequence(tmp_path):
+def test_the_context_flag_carries_the_whole_pool_not_one_sequence():
     """The quietest failure available in this runtime, and the reason
-    `RuntimeSpec.context_is_shared_pool` exists.
+    `EngineSpec.context_is_shared_pool` exists.
 
     llama.cpp divides `--ctx-size` by its slot count. Measured on the pinned
     image: `--ctx-size 2048 --parallel 2` prints `n_slots = 2, n_ctx_slot =
@@ -130,19 +119,13 @@ def test_the_context_flag_carries_the_whole_pool_not_one_sequence(tmp_path):
     deployment record, the card and the gate all agree with each other and
     disagree with the server.
     """
-    body = _recipe(tmp_path, context=4096, seqs=2).content
-
-    assert "ctx_size: 8192" in body
-    # `max_model_len` keeps meaning what it means everywhere else in derate.
-    # Rewriting it instead would have made the deployment record and the
-    # adoption parser disagree with the card.
-    assert "max_model_len: 4096" in body
-    assert "parallel: 2" in body
-    assert "--ctx-size {ctx_size}" in body
+    argv = _argv(context=4096, seqs=2)
+    assert argv[argv.index("--ctx-size") + 1] == "8192"
+    assert argv[argv.index("--parallel") + 1] == "2"
 
 
 @pytest.mark.parametrize("context,seqs", [(4096, 1), (8192, 4), (1024, 16)])
-def test_the_pool_round_trips_through_adoption(tmp_path, context, seqs):
+def test_the_pool_round_trips_through_adoption(context, seqs):
     """The other half of the same fact, and the one a restart depends on.
 
     `deploy/adopt.py` rebuilds a Deployment from a running container's command
@@ -150,29 +133,17 @@ def test_the_pool_round_trips_through_adoption(tmp_path, context, seqs):
     (or sixteen times) the one being served, and the fit record rebuilt from it
     would be priced against that.
     """
-    body = _recipe(tmp_path, context=context, seqs=seqs).content
-    command = body.split("command: |\n", 1)[1]
-    # What sparkrun substitutes, done here by hand: the recipe's own defaults.
-    rendered = (
-        command.replace("{model}", "unsloth/Qwen3-0.6B-GGUF:Q4_K_M")
-        .replace("{served_model_name}", "qwen3-0.6b")
-        .replace("{host}", "0.0.0.0")
-        .replace("{port}", "8100")
-        .replace("{ctx_size}", str(context * seqs))
-        .replace("{parallel}", str(seqs))
-    )
-
-    adopted = parse_serve_command(rendered)
+    adopted = parse_serve_command(" ".join(_argv(context=context, seqs=seqs)))
     assert adopted is not None
     assert adopted.runtime == "llamacpp"
     assert adopted.context_length == context
     assert adopted.max_concurrent_seqs == seqs
 
 
-def test_adoption_survives_sparkruns_own_rewrite_of_the_model_flag():
-    """sparkrun's llama-cpp plugin swaps `-hf <repo>` for `-m <cache path>`
-    once it has resolved the file. A container adopted after that carries the
-    path, and the parser has to find it -- otherwise every llama.cpp
+def test_adoption_reads_the_model_from_either_spelling_of_the_flag():
+    """The launcher renders `-m <container path>` once the node's weights job
+    has placed the file; a container somebody started by hand may carry
+    `-hf <repo>`. The parser has to find both -- otherwise a llama.cpp
     deployment becomes unadoptable the moment the control plane restarts."""
     base = (
         "llama-server {model} --alias q --host 0.0.0.0 --port 8100 "
@@ -200,127 +171,66 @@ def test_a_short_flag_is_not_matched_inside_a_long_one():
 # ---- the container itself ----------------------------------------------------
 
 
-def test_the_recipe_turns_off_the_gpu_request_and_the_image_entrypoint(tmp_path):
-    """Both are `docker run` facts, and one of them is fatal.
+def test_the_start_asks_for_no_gpu_and_finds_the_binary_in_the_image_derate_defaults_to():
+    """Two `docker create` facts, and one of them is fatal.
 
-    sparkrun's executor defaults are written for a DGX Spark GPU workload and
-    include `gpus: "all"`, which on a machine with no NVIDIA runtime is not a
-    wasted flag -- it is a `docker run` that fails outright. The image also
-    ships `ENTRYPOINT ["/app/llama-server"]` (`docker inspect`), and sparkrun
-    starts the container with `sleep infinity` before exec'ing the serve
-    command, so the entrypoint has to go too.
-
-    Both values are QUOTED in the YAML. That is the whole test: plain-scalar
-    YAML reads `gpus:` followed by nothing as null, null means "not set", and
-    "not set" falls through to sparkrun's default -- reinstating the exact flag
-    this block exists to remove, silently.
+    `--gpus` is a `docker create` that FAILS on a machine with no NVIDIA
+    runtime, not a flag that is merely wasted there, so the llamacpp start
+    says `needs_gpu=False` and the executor emits none. And derate does not
+    use the CUDA-linked DGX Spark llama.cpp image -- it cannot run on the
+    machines this runtime exists for -- so the binary is the upstream CPU
+    build's `/app/llama-server`, which is the image ENTRYPOINT and is NOT on
+    PATH; the executor replaces every image's entrypoint with the engine's
+    own argv[0], so a bare `llama-server` resolves against PATH alone and dies
+    with `llama-server: not found` unless `/app` is on it. Prepending rather
+    than hardcoding an absolute path keeps DERATE_LLAMACPP_IMAGE pointed at
+    a CUDA image working, where the binary is at /usr/local/bin.
     """
-    body = _recipe(tmp_path).content
-
-    assert "executor_config:\n" in body
-    assert '  gpus: ""\n' in body
-    assert '  entrypoint: ""\n' in body
-
-
-def test_the_other_runtimes_carry_only_the_hardening_entries(tmp_path):
-    """`()` is a decision, not an omission: sparkrun's defaults were written
-    for the hardware those three run on, so nothing here clears their `gpus`
-    or their image's entrypoint. The one block they do carry is the privilege
-    hardening every runtime gets (M8): no --privileged, IPC_LOCK for pinned
-    memory."""
-    body = recipes.synthesize(
-        _shape("meta-llama/Llama-3.1-8B"),
-        _plan(["spark-01"]),
-        "vllm",
-        4096,
-        2,
-        "llama",
-        port=8100,
-        gpu_memory_utilization=0.9,
-        recipe_dir=tmp_path,
-    ).content
-    assert "executor_config:\n  privileged: false\n  cap_add: [IPC_LOCK]\n" in body
-    assert body.count("executor_config:") == 1
-    assert "gpus:" not in body
-    assert "entrypoint:" not in body
+    start = _start()
+    assert start.needs_gpu is False
+    assert start.path_env is not None and start.path_env.startswith("/app:")
+    args = create_args(start, hf_cache_root=Path("/cache"), uid_gid=(1000, 1000), infiniband=False)
+    assert "--gpus" not in args
+    assert args[args.index("--entrypoint") + 1] == "llama-server"
+    assert b"PATH=/app:" in env_file(start)
 
 
-def test_the_command_names_no_flag_the_binary_does_not_take(tmp_path):
+def test_the_command_names_no_flag_the_binary_does_not_take():
     """llama-server EXITS on an unrecognised argument rather than ignoring it,
-    so a flag borrowed from another runtime's template is a launch that dies at
-    argv parsing. These four are the ones a copy-paste would bring."""
-    body = _recipe(tmp_path).content
-    command = body.split("command: |\n", 1)[1]
-
+    so a flag borrowed from another runtime's renderer is a launch that dies
+    at argv parsing. These four are the ones a copy-paste would bring."""
+    argv = _argv()
     for absent in (
         "--gpu-memory-utilization",
         "--tensor-parallel-size",
         "--served-model-name",
         "--trust-remote-code",
     ):
-        assert absent not in command, absent
+        assert absent not in argv, absent
     # And the one it does spell differently.
-    assert "--alias {served_model_name}" in command
+    assert argv[argv.index("--alias") + 1] == "qwen3-0.6b"
 
 
-def test_the_served_name_flag_is_per_runtime_and_reaches_a_custom_command(tmp_path):
-    """`_custom_serve_command` appends host, port and the served name to an
-    operator's own command. It wrote all three literally, justified by every
+def test_the_served_name_flag_is_per_runtime_and_reaches_a_custom_command():
+    """The renderer appends host, port and the served name to an operator's
+    own command. It used to write all three literally, justified by every
     runtime taking them under the same names -- true of three runtimes and
     false of this one."""
-    body = _recipe(tmp_path, custom_command=("--foo", "1")).content
-    command = body.split("command: |\n", 1)[1]
-
-    assert "--alias {served_model_name}" in command
-    assert "--served-model-name" not in command
+    argv = _argv(custom_command=("--foo", "1"))
+    assert "--alias" in argv
+    assert "--served-model-name" not in argv
 
 
 # ---- the model id ------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "given,expected",
-    [
-        (GGUF_REF, "unsloth/Qwen3-0.6B-GGUF:Q4_K_M"),
-        # The same blob without the scheme, which is the ONLY form that
-        # actually reaches this function on a real launch. Testing just the
-        # `hf://` spelling above is how this shipped translating nothing:
-        # `recipes.synthesize` passes `shape.model_id`, the resolver has
-        # already dropped the scheme, and the untranslated three-segment id
-        # left sparkrun's `parse_gguf_model_spec` treating the whole string as
-        # a repository that does not exist.
-        (RESOLVED_GGUF_REF, "unsloth/Qwen3-0.6B-GGUF:Q4_K_M"),
-        (
-            "unsloth/Qwen3-30B-A3B-GGUF/UD-Q4_K_XL/"
-            "Qwen3-30B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
-            "unsloth/Qwen3-30B-A3B-GGUF:UD-Q4_K_XL",
-        ),
-        # A quant in a subdirectory, sharded. The publisher's own token is
-        # carried -- `UD-Q4_K_XL` rather than the `q4_k_m` derate prices it as
-        # -- because sparkrun globs the cache for a filename CONTAINING it.
-        (
-            "hf://unsloth/Qwen3-30B-A3B-GGUF/UD-Q4_K_XL/"
-            "Qwen3-30B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
-            "unsloth/Qwen3-30B-A3B-GGUF:UD-Q4_K_XL",
-        ),
-        # Already sparkrun's spelling: returned untouched. This must not
-        # paraphrase an id an operator typed.
-        ("unsloth/Qwen3-0.6B-GGUF:Q4_K_M", "unsloth/Qwen3-0.6B-GGUF:Q4_K_M"),
-        ("meta-llama/Llama-3.1-8B", "meta-llama/Llama-3.1-8B"),
-    ],
-)
-def test_the_gguf_reference_becomes_the_spelling_sparkrun_parses(given, expected):
-    """derate resolves `hf://owner/repo/file.gguf` because that names the exact
-    blob, which is what lets `resolver/gguf.py` measure it by summing its
-    tensor directory. sparkrun takes `owner/repo:QUANT`. Same file, two
-    spellings, and the translation is the seam."""
-    assert llamacpp_model_spec(given) == expected
-
-
-def test_the_translated_id_is_what_lands_in_the_recipe(tmp_path):
-    body = _recipe(tmp_path).content
-    assert "model: unsloth/Qwen3-0.6B-GGUF:Q4_K_M\n" in body
-    assert "hf://" not in body
+def test_the_container_path_is_what_lands_in_the_argv():
+    """The node's weights job places the GGUF; the launcher hands the
+    renderer its container-side path, and that -- never the `hf://`
+    reference -- is what follows `-m`."""
+    argv = _argv()
+    assert argv[argv.index("-m") + 1] == GGUF_CONTAINER_PATH
+    assert not any("hf://" in token for token in argv)
 
 
 def test_a_local_gguf_path_is_refused_rather_than_launched():
@@ -329,7 +239,7 @@ def test_a_local_gguf_path_is_refused_rather_than_launched():
     refusal = llamacpp_model_refusal("llamacpp", "/home/somebody/models/x.gguf")
     assert refusal and "repository" in refusal
     # And the refusal is this runtime's, not a general rule: the other three
-    # launch onto machines a model is distributed to first.
+    # launch onto machines a model is downloaded to first.
     assert llamacpp_model_refusal("vllm", "/home/somebody/models/x.gguf") is None
     assert llamacpp_model_refusal("llamacpp", GGUF_REF) is None
     # Relative and home-anchored paths are paths too, and neither carries a
@@ -352,29 +262,10 @@ def test_a_resolved_hub_gguf_is_not_mistaken_for_a_local_path():
     # path. The leading sigil is what separates them.
     assert not is_hub_gguf_blob("/home/somebody/models/x.gguf")
     assert not is_hub_gguf_blob("./a/b/x.gguf")
-    # sparkrun's own two-segment spellings are not blobs and must pass through
+    # Two-segment repository spellings are not blobs and must pass through
     # this predicate untouched.
     assert not is_hub_gguf_blob("unsloth/Qwen3-0.6B-GGUF:Q4_K_M")
     assert not is_hub_gguf_blob("meta-llama/Llama-3.1-8B")
-
-
-def test_the_serve_command_finds_the_binary_in_the_image_derate_defaults_to():
-    """derate does not use sparkrun's llama-cpp image -- that one links libcuda
-    and cannot run on the machines this runtime exists for -- so the binary is
-    the upstream CPU build's `/app/llama-server`, which is the image ENTRYPOINT
-    and is NOT on PATH. derate then clears that entrypoint, because a
-    `sleep infinity` container cannot also run it. A bare `llama-server` then
-    resolves against PATH alone and dies with `llama-server: not found`.
-
-    Prepending rather than hardcoding an absolute path is what keeps
-    DERATE_LLAMACPP_IMAGE pointed back at sparkrun's CUDA image working, where
-    the binary is at /usr/local/bin and PATH already finds it."""
-    spec = runtime_spec("llamacpp")
-    for template in (spec.command_template, spec.custom_command_prefix):
-        assert 'PATH="/app:$PATH"' in template, template
-        # The prefix has to come before the binary, or it is just a variable
-        # nothing reads.
-        assert template.index('PATH="/app:$PATH"') < template.index("llama-server")
 
 
 # ---- placement ---------------------------------------------------------------
@@ -450,11 +341,11 @@ def test_it_refuses_to_shard_rather_than_launching_one_rank_of_two():
 
 
 def test_every_knob_it_cannot_take_refuses_rather_than_being_dropped():
-    """A knob whose recipe_key is absent from a template is dropped in silence.
+    """A flag the engine's table does not have could be dropped in silence.
     For most flags that is merely wasteful; for these the FIT GATE has already
     priced the launch at the value being dropped, so the caller has been handed
     a verdict computed against something that will not happen."""
-    spec = runtime_spec("llamacpp")
+    spec = spec_for("llamacpp")
     for field in (
         "kv_cache_dtype_arg",
         "quantization_arg",
@@ -469,9 +360,9 @@ def test_every_knob_it_cannot_take_refuses_rather_than_being_dropped():
 
 def test_its_cache_is_pointed_at_the_one_writable_mount():
     """Without this every launch re-downloads the GGUF into a container that is
-    removed on exit. `env:` is the only channel that reaches a launched
-    container -- the recipe format has no `volumes:` key."""
-    spec = runtime_spec("llamacpp")
+    removed on exit. The env file is the only channel that reaches a launched
+    container, and the cache is its one writable mount."""
+    spec = spec_for("llamacpp")
     assert dict(spec.cache_env)["LLAMA_CACHE"].startswith(
         "/cache/huggingface/derate-runtime-cache"
     )
@@ -484,4 +375,4 @@ def test_the_flags_table_and_the_resolver_table_know_the_same_runtimes():
     heard of answers `unknown runtime` for every model."""
     from backend.models.resolver.support import RUNTIMES as RESOLVER_RUNTIMES
 
-    assert set(RUNTIMES) == set(RESOLVER_RUNTIMES)
+    assert set(ENGINES) == set(RESOLVER_RUNTIMES)

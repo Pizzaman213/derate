@@ -38,10 +38,10 @@ The state lives in `~/.cache/derate-testbed/<name>/`, mode 0700:
 
 - **Never the live :8088, its data dir, or its containers.** The live
   coordinator, `derate-prodcheck`, `derate-tester`, the `derate-ux-*` set,
-  anyone's `sparkrun_*` and anything named `derate` belong to the operator or
-  to peer sessions. The bed labels everything `derate.testbed=<name>` and
-  touches nothing else. To run a second bed beside it, set `TESTBED_NAME`
-  and `TESTBED_PORT`, and pick another 18xxx port.
+  anyone's `derate-dw-*` model containers and anything named `derate` belong
+  to the operator or to peer sessions. The bed labels everything
+  `derate.testbed=<name>` and touches nothing else. To run a second bed beside
+  it, set `TESTBED_NAME` and `TESTBED_PORT`, and pick another 18xxx port.
 - **Memory is shared with everything else on the box.** The gate plans against
   live MemAvailable, so a launch that fit ten minutes ago can be refused now
   because a peer started a model. That refusal is correct, not a bed bug. Read
@@ -52,20 +52,19 @@ The state lives in `~/.cache/derate-testbed/<name>/`, mode 0700:
   node moves the trough too. Report the node's trough beside what else was
   running, never as the launch's own figure.
 
-## What `up` does, and why each piece is there
+## What `up` does
 
-`docker/README.md`'s run line is enough for a single-node coordinator. It is
-not enough for a multi-node launch from inside a container. Each fix below was
-a failed launch first:
-
-| Symptom (sparkrun output) | Cause | What the bed does |
-|---|---|---|
-| `Bad owner or permissions on /root/.ssh/config` | `~/.ssh` is bind-mounted owned by uid 1000; root's ssh refuses it | mounts it at `/host-ssh` and copies it in root-owned |
-| `root@host: Permission denied (publickey)` | sparkrun builds `user@host` from `$USER`; plain ssh uses root; sparkrun also dials the IB addresses (`10.100.x.x`) | `USER=$SSH_USER`, plus `Host *` / `User $SSH_USER` in root's ssh config |
-| 21 GB of weights in the container's writable layer; then `rsync: mkdir "/root/.cache/huggingface/..." Permission denied` on the hosts | sparkrun derives every cache path from `$HOME`, locally and on the remote end | `HOME=/home/<user>`, with the host's HF cache and sparkrun config mounted at the same paths (ssh still reads `/root/.ssh`, which it gets from passwd, not `$HOME`) |
-| `[Errno 2] No such file or directory: 'rsync'` | sparkrun syncs weights with rsync; the image had none | installed by the wrapper (now also in the `Dockerfile`) |
-| `Head node failed to become ready` after 128 s while vLLM is listening on :25000 | sparkrun checks the master port with `nc -z localhost 25000`. When the head is this machine it runs that LOCALLY, inside the coordinator container, which had no `nc` | installed by the wrapper (now also in the `Dockerfile`) |
-| residency probe: `ValidationError for ModelConfig` | the probe used to bind-mount a temp dir, a container path that does not exist on the docker host | `resolver/residency.py` (planner step 1) must send them on stdin: the coordinator container's temp dir is not a path on the docker host |
+`docker/README.md`'s run line, with this checkout's `derate/` mounted read-only
+over the image's copy so a Python change is live after `restart`. Since the
+Drate_infrince launcher the coordinator reaches the worker over HTTP, so the
+bed mounts no ssh identity and installs nothing into the container: what a
+multi-node launch needs is the docker socket and the HF cache at the host's
+own path (`HF_HOME` names it, as `install.sh` does), so the path the node
+agent hands the daemon as the model container's bind mount is one the daemon
+can see. `sync-code` + `join` give the worker the same code mount. One trap
+that predates the launcher and still holds: the residency probe
+(`resolver/residency.py`, planner step 1) sends its inputs on stdin, because
+the coordinator container's temp dir is not a path on the docker host.
 
 `join` takes a short-lived token from `POST /api/enroll` (`auto_admit`,
 900 s), not the cluster token. The install line that comes with it would
@@ -103,32 +102,38 @@ spark-4d38: start 116.6 GiB available, trough 106.3 (+234s), used at trough 10.4
   replaces them.
 - **On failure:** the tail of `last_error` is printed, and the whole log is
   in the bed at `/data/failed-launches/<id>.log`
-  (`docker exec derate-testbed cat ...`). While sparkrun's containers are up,
-  `docker exec <sparkrun_..._node_0> tail /tmp/sparkrun_serve.log` is the
-  engine's own output: a solo or cluster rank logs there, not to `docker logs`.
+  (`docker exec derate-testbed cat ...`). The engine is PID 1 of its
+  container (`derate-<workload id>-r<rank>`), so `docker logs` on either host
+  is its own output, and the node agent keeps a copy under
+  `/data/workloads/<workload id>/r<rank>.log` after the container is gone.
 - **A failed launch's containers must disappear.** Check with
-  `docker ps | grep sparkrun_` on both hosts. If any survive, that is a
-  teardown bug, and the place to look is the failure path in `deploy/manager.py`.
+  `docker ps -a --filter label=io.derate.workload` on both hosts. If any
+  survive, that is a teardown bug, and the place to look is the failure path
+  in `deploy/manager.py` and `Drate_infrince/launcher.py`.
 
 ## Results so far
 
-Recorded 2026-12-02:
+Recorded 2026-12-04, through the Drate_infrince launcher:
+
+- `python3 -m tests.Drate_infrince --live --nodes spark-26af,spark-4d38`:
+  TP=2 across both Sparks reached READY (L13 PASS), rank 1 with `--headless`,
+  both nodes' workload tables showing a rank, stop removing both.
+
+Recorded 2026-12-02, through sparkrun (before the cutover):
 
 - `Qwen/Qwen3-4B` at TP=2 across spark-26af and spark-4d38 reached READY in
   3m41s and served `/v1` (`-tp2`).
   - The gate charged 20.5 GiB per rank.
   - spark-4d38's trough was 10.4 GiB used.
   - spark-26af's trough was confounded by peers' workloads.
-- Two derate bugs found here:
-  - the image lacked `nc` and rsync, which broke every multi-node launch whose
-    head is the coordinator's own machine (fixed in the `Dockerfile`);
-  - a sparkrun run that exits 1 after printing `Cluster:` leaves both ranks
-    running, because `LaunchError` drops the id. The fix extends the
-    failed-launch teardown in the uncommitted deploy rewrite and lands with it.
+- Two derate bugs found here, both retired with sparkrun: the image lacked
+  `nc` and rsync, and a launch that failed after printing `Cluster:` left both
+  ranks running.
 
 ## Tear down
 
-`$T down` stops every live deployment through derate, so sparkrun removes
-its containers on both hosts. It then removes the coordinator, the worker,
-both volumes and the local state folder. Confirm with `docker ps --filter label=derate.testbed` and
-`docker ps | grep sparkrun_` on both hosts.
+`$T down` stops every live deployment through derate, so the node agents
+remove their containers on both hosts. It then removes the coordinator, the
+worker, both volumes and the local state folder. Confirm with
+`docker ps --filter label=derate.testbed` and
+`docker ps -a --filter label=io.derate.workload` on both hosts.

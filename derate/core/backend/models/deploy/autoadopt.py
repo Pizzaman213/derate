@@ -4,49 +4,59 @@ track of.
 ``manager.py``'s own ``reconcile()`` already rehydrates state for every
 record still on disk after a restart -- but a record that was never written
 in the first place (a store file lost before it was, a launch that raced a
-restart, anything that reached ``sparkrun run``/``docker`` directly) has
-nothing for reconcile to find. sparkrun itself has no "list every cluster"
-command, so the only trace left is the container.
+restart) has nothing for reconcile to find. The container is still there,
+and it still carries the launcher's labels.
 
-This closes that gap by asking each node agent what it can already see:
-``/agent/processes`` (a resident GPU process and its full command line --
-``--pid=host`` is what makes the command line visible from the host at all)
-and ``/agent/containers`` (which container, if any, owns that process, and
-what sparkrun named it). A process already attributable to a known
-deployment (:func:`backend.core.procmatch.matches_deployment`) is not a
-candidate; one whose container name does not look like sparkrun's own is not
-either. What is left is identified before anything is trusted: the parsed
-command line's claimed model must actually answer for itself on
-``/v1/models`` (``deploy/health.py::probe`` -- the same identity check every
-other deployment's health watch already relies on) before
+This closes that gap by asking each node agent for its workload table
+(``GET /agent/workloads``: every container the launcher started on that node,
+read off docker's own events, with the ``io.derate.workload`` label as its
+``workload_id`` and ``ephemeral`` for the ones that are not a deployment --
+a links calibration, the harness -- which are never candidates) and, for a
+running head rank whose workload id no deployment record holds
+(``DeploymentManager.handles()``), the command docker holds for it
+(``GET /agent/workloads/{id}/command?rank=0``). The label is the identity, so
+"already ours" is a set lookup rather than a port match, and a port two nodes
+both allocated cannot alias one node's orphan to the other's record. What is
+left is identified before anything is trusted: the parsed command line's
+claimed model must actually answer for itself on ``/v1/models``
+(``deploy/health.py::probe`` -- the same identity check every other
+deployment's health watch already relies on) before
 :meth:`DeploymentManager.adopt` ever runs. A container that fails that check
 is left exactly as it was found: visible as an unmanaged process
 (``ResidentProcesses.tsx``), never silently claimed.
+
+A workload is adopted on the node its head rank runs on. A multi-node plan's
+other ranks are the same workload id and so are never adopted twice, but the
+reconstructed plan names only the head: nothing on a rank's command line says
+which other nodes it spans, and inventing that would be a guess.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import shlex
+import time
 
 from backend.contracts import FitRequest, Modality, ParallelismKind, ParallelismPlan
-from backend.core.procmatch import matches_deployment
+from backend.models.Drate_infrince.agentclient import AgentClient, AgentError, fan_out
 
-from .adopt import cluster_id_from_container_name, parse_serve_command
+from .adopt import parse_serve_command, workload_id_from_container
 from .health import probe
 
 log = logging.getLogger(__name__)
 
 #: How often every roster node is asked what is running on it. Short enough
-#: that "auto" feels immediate; each round is at most one /agent/processes,
-#: one /agent/containers and, only for a genuinely new container, one
-#: /v1/models call per node -- cheap relative to the 5s deployment watch tick.
+#: that "auto" feels immediate; each round is one ``GET /agent/workloads``
+#: per node (a dictionary read on the agent) and, only for a genuinely new
+#: workload, one command read and one /v1/models call -- cheap relative to
+#: the 5s deployment watch tick.
 CONTAINER_AUTOADOPT_INTERVAL_S = 30.0
 
 _AGENT_TIMEOUT_S = 5.0
 _IDENTITY_TIMEOUT_S = 3.0
 #: Default when a runtime's own KV dtype cannot be read off its command line
-#: (none of the three serve templates expose one). Same default
+#: (none of the serve renderers expose one). Same default
 #: GatewaySettings.default_kv_dtype documents for the same reason: the fit
 #: gate's own kv_bytes_per_token supersedes this when it is available.
 _DEFAULT_KV_DTYPE = "fp16"
@@ -64,6 +74,7 @@ class ContainerAutoAdopter:
         deployments,
         interval_s: float = CONTAINER_AUTOADOPT_INTERVAL_S,
         enabled: bool = True,
+        agent=None,
     ) -> None:
         self._registry = registry
         self._resolver = resolver
@@ -71,8 +82,16 @@ class ContainerAutoAdopter:
         self._deployments = deployments
         self._interval_s = interval_s
         self._enabled = enabled
+        self._agent = agent
         self._running = False
         self._task: asyncio.Task | None = None
+
+    def _client(self):
+        """The node-agent client, built from the registry on first use so a
+        test can hand in a fake and a stub registry builds nothing."""
+        if self._agent is None and self._registry is not None:
+            self._agent = AgentClient(self._registry, timeout_s=_AGENT_TIMEOUT_S)
+        return self._agent
 
     async def scan_once(self) -> list[str]:
         """One round over the roster. Returns the deployment_ids newly adopted.
@@ -82,112 +101,93 @@ class ContainerAutoAdopter:
         """
         if not self._enabled or not callable(getattr(self._deployments, "adopt", None)):
             return []
+        client = self._client()
+        if client is None:
+            return []
         try:
             nodes = self._registry.list_nodes()
         except Exception:
             log.debug("container autoadopt: could not list nodes", exc_info=True)
             return []
-        handles_by_node = self._handles_by_node()
-
-        import httpx
-
+        node_ids = [
+            n.profile.node_id
+            for n in nodes
+            if getattr(getattr(n, "profile", None), "node_id", None)
+            and getattr(n.profile, "address", None)
+        ]
+        candidates = await asyncio.to_thread(self._candidates, client, node_ids, self._known())
         adopted: list[str] = []
-        async with httpx.AsyncClient(timeout=_AGENT_TIMEOUT_S) as client:
-            for state in nodes:
-                profile = getattr(state, "profile", None)
-                node_id = getattr(profile, "node_id", None)
-                address = getattr(profile, "address", None)
-                agent_url = self._agent_url(node_id)
-                if not node_id or not address or not agent_url:
-                    continue
-                candidates = await self._candidates(client, agent_url)
-                # Scoped to this node: matches_deployment() matches on a bare
-                # port number, and two different nodes independently
-                # allocating the same port (ordinary -- each starts counting
-                # from the same base) would otherwise read as "already
-                # tracked" for a container on a node that record has nothing
-                # to do with.
-                node_handles = handles_by_node.get(node_id, [])
-                for container_name, ancestor_commands in candidates:
-                    deployment_id = await self._adopt_one(
-                        node_id, address, ancestor_commands, container_name, node_handles
-                    )
-                    if deployment_id:
-                        adopted.append(deployment_id)
+        for ref, row in candidates:
+            deployment_id = await self._adopt_one(client, ref, row)
+            if deployment_id:
+                adopted.append(deployment_id)
         return adopted
 
-    def _handles_by_node(self) -> dict[str, list[dict]]:
-        """Every known deployment's sparkrun handle, grouped by the node(s)
-        its plan actually places it on. Handles alone (cluster_id/port) carry
-        no node -- only the deployment's plan does."""
+    def _known(self) -> set[str]:
+        """Every workload id a deployment record already holds."""
         try:
             handles = self._deployments.handles()
-            deployments = self._deployments.list()
         except Exception:
-            return {}
-        by_node: dict[str, list[dict]] = {}
-        for deployment in deployments:
-            handle = handles.get(deployment.deployment_id)
-            plan = getattr(deployment, "plan", None)
-            if handle is None or plan is None:
+            return set()
+        return {h.get("workload_id") for h in handles.values() if h.get("workload_id")}
+
+    def _candidates(self, client, node_ids: list[str], known: set[str]) -> list[tuple]:
+        """``(NodeRef, workload row)`` for every running, non-ephemeral head
+        rank on the roster that no record claims. One fan-out, one deadline;
+        a node that cannot be asked contributes nothing -- never raises."""
+        refs = []
+        for node_id in node_ids:
+            try:
+                refs.extend(client.refs([node_id]))
+            except AgentError:
+                log.debug("container autoadopt: %s is not addressable", node_id)
+        answers = fan_out(
+            refs,
+            lambda ref: client.get(ref, "/agent/workloads", timeout=_AGENT_TIMEOUT_S),
+            deadline=time.monotonic() + _AGENT_TIMEOUT_S,
+        )
+        out: list[tuple] = []
+        for ref, answer in zip(refs, answers):
+            if isinstance(answer, Exception):
+                log.debug("container autoadopt: %s: %s", ref.node_id, answer)
                 continue
-            for node_id in plan.node_ids or []:
-                by_node.setdefault(node_id, []).append(handle)
-        return by_node
+            status, payload = answer
+            if status != 200 or not isinstance(payload, dict):
+                continue
+            for row in payload.get("workloads") or []:
+                workload_id = workload_id_from_container(row)
+                if (
+                    workload_id is None
+                    or row.get("ephemeral")
+                    or row.get("rank") != 0
+                    or row.get("state") != "running"
+                    or workload_id in known
+                ):
+                    continue
+                out.append((ref, row))
+        return out
 
-    def _agent_url(self, node_id: str | None) -> str | None:
-        lookup = getattr(self._registry, "agent_url", None)
-        if not node_id or not callable(lookup):
-            return None
+    def _command(self, client, ref, workload_id: str) -> str | None:
+        """The head rank's command line as one string, or None."""
         try:
-            return lookup(node_id)
-        except Exception:
+            status, payload = client.get(
+                ref, f"/agent/workloads/{workload_id}/command",
+                params={"rank": 0}, timeout=_AGENT_TIMEOUT_S,
+            )
+        except AgentError:
             return None
+        argv = payload.get("argv") if status == 200 and isinstance(payload, dict) else None
+        if not argv or not all(isinstance(t, str) for t in argv):
+            return None
+        return shlex.join(argv)
 
-    async def _candidates(self, client, agent_url: str) -> list[tuple[int, str, str]]:
-        """(container_name, ancestor_commands) for every GPU process on this
-        node that belongs to a docker container. Empty on any failure to
-        ask -- never raises, matching every other best-effort node read
-        here. The GPU-holding PID's own command is deliberately not part of
-        this: see registry/containers.py -- for a vLLM deployment it is a
-        renamed ``VLLM::EngineCore``, never the flags routing needs."""
-        base = agent_url.rstrip("/")
-        try:
-            containers_res = await client.get(f"{base}/agent/containers")
-            containers_res.raise_for_status()
-        except Exception:
-            log.debug("container autoadopt: agent unreachable at %s", agent_url, exc_info=True)
-            return []
-        containers = (containers_res.json() or {}).get("containers") or []
-        return [
-            (c.get("container_name") or "", c.get("ancestor_commands") or [])
-            for c in containers
-        ]
-
-    async def _adopt_one(
-        self,
-        node_id: str,
-        address: str,
-        ancestor_commands: list[str],
-        container_name: str,
-        node_handles: list[dict],
-    ) -> str | None:
-        cluster_id = cluster_id_from_container_name(container_name)
-        if cluster_id is None:
-            return None  # not sparkrun's own naming; nothing here to adopt
-        if any(
-            matches_deployment(command, h.get("cluster_id"), h.get("port"))
-            for command in ancestor_commands
-            for h in node_handles
-        ):
-            return None  # already tracked under some deployment_id on this node
-        spec = None
-        for command in ancestor_commands:
-            spec = parse_serve_command(command)
-            if spec is not None:
-                break
+    async def _adopt_one(self, client, ref, row: dict) -> str | None:
+        node_id, address = ref.node_id, ref.host
+        workload_id = row["workload_id"]
+        command = await asyncio.to_thread(self._command, client, ref, workload_id)
+        spec = parse_serve_command(command)
         if spec is None:
-            return None  # not a recognized vllm/sglang/tts invocation
+            return None  # not a recognized vllm/sglang/llamacpp/tts invocation
 
         backend_url = "http://%s:%d/v1" % (address, spec.port)
         try:
@@ -247,7 +247,7 @@ class ContainerAutoAdopter:
                 backend_url=backend_url,
                 context_length=spec.context_length,
                 max_concurrent_seqs=spec.max_concurrent_seqs,
-                cluster_id=cluster_id,
+                workload_id=workload_id,
                 node_address=address,
                 port=spec.port,
                 modality=modality,

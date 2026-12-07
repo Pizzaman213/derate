@@ -1,8 +1,8 @@
 """Backend health probing.
 
 vLLM and SGLang both serve /health at the origin, not under /v1. We probe
-that first and fall back to /v1/models, which is what sparkrun itself checks
-and what a runtime behind a proxy is most likely to answer.
+that first and fall back to /v1/models, which every OpenAI-compatible server
+answers and what a runtime behind a proxy is most likely to answer.
 
 urllib rather than httpx so the probe has no dependency of its own and can
 run from a watchdog thread without an event loop.
@@ -24,7 +24,7 @@ import logging
 import urllib.error
 import urllib.request
 
-from .sparkrun import backend_origin
+from backend.models.Drate_infrince.launcher import backend_origin
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +155,7 @@ def probe(
     dialect.
 
     `health_path`, when given, REPLACES the first liveness path rather than
-    adding one: every runtime's own `RuntimeSpec.health_path` is `"/health"`
+    adding one: every runtime's own `EngineSpec.health_path` is `"/health"`
     today, the same as `HEALTH_PATHS[0]`, so a caller that always threads it
     through costs nothing now and stops a future runtime with a genuinely
     different liveness endpoint from being silently ignored. Replacing rather

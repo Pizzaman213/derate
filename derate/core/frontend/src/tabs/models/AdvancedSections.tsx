@@ -446,7 +446,7 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
   ]
   // `/v1` and the key allowlist name a model by its SERVED name, never its repo
   // id: the running deployment's, else the one the launch will default to
-  // (deploy/sparkrun.py::default_served_name -- the repo's last segment).
+  // (Drate_infrince/launcher.py::default_served_name -- the repo's last segment).
   const name =
     s.servedName.trim() ||
     s.running?.served_name ||
@@ -716,8 +716,8 @@ export function CommandPreviewBlock({ s }: { s: ModelSession }) {
         <>
           <Copyable text={p.argv.join(' \\\n  ')} />
           <details>
-            <summary className="unit">Recipe</summary>
-            <pre className="mono mdl-recipe">{p.recipe}</pre>
+            <summary className="unit">Container</summary>
+            <pre className="mono mdl-recipe">{`image: ${p.image}\nenv: ${p.env_names.join(' ')}`}</pre>
           </details>
           {p.notes.map((n) => (
             <Verbatim key={n} text={n} size="unit" />

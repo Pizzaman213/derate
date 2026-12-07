@@ -1,72 +1,130 @@
 """What one inference engine declares about itself.
 
-Standard library only, by rule. See this package's ``__init__`` for why:
-anything imported from ``backend.models.deploy`` drags the launcher in.
+Standard library and ``contracts`` only, by rule. See this package's
+``__init__`` for why: anything imported from ``backend.models.deploy`` drags
+the launcher in.
 """
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
+
+from backend.contracts.deployment import EngineOptions
+
+#: Every ``EngineOptions`` field name -- what an engine that takes all of them
+#: (vLLM) declares as ``engine_options_supported``.
+ALL_ENGINE_OPTIONS: frozenset[str] = frozenset(
+    f.name for f in dataclasses.fields(EngineOptions)
+)
 
 
 
 #: The one host directory a launched container can write to that outlives it.
 #:
-#: `docker inspect` on a running sparkrun container: the only bind mount is the
-#: host's HuggingFace cache at `/cache/huggingface`, the user is `1000:1000`,
-#: and `HOME=/tmp`. sparkrun's recipe format has no `volumes:` key
-#: (core/recipe.py::_KNOWN_KEYS) and its executor takes extra volumes only from
-#: the runtime plugin, so this mount is not a preference -- it is the whole set
-#: of persistent, writable paths available to us. A sibling of `hub/` rather
-#: than anything inside it: registry/modelcache.py measures and deletes by
-#: walking `hub/models--*`, so a directory beside it is invisible to the
-#: storage screen's repository accounting rather than counted as weights.
+#: `container.py` binds exactly one host path into a model container: the
+#: node's HuggingFace cache at `/cache/huggingface`, owned by the cache's own
+#: uid, with `HOME=/tmp`. That mount is the whole set of persistent, writable
+#: paths available to an engine, so anything that must outlive one launch is
+#: pointed under it. A sibling of `hub/` rather than anything inside it:
+#: registry/modelcache.py measures and deletes by walking `hub/models--*`, so
+#: a directory beside it is invisible to the storage screen's repository
+#: accounting rather than counted as weights.
 RUNTIME_CACHE_DIR = "/cache/huggingface/derate-runtime-cache"
 
+
+@dataclass(frozen=True)
+class Markers:
+    """The literal lines THIS engine prints, which `deploy/progress.py`
+    classifies a container log by. Substrings, matched anywhere in a line.
+
+    Every entry is a line a program printed on a real launch, cited at the
+    engine that owns it. An unrecognised line changes nothing; the newest
+    matching line is the current phase; a `fatal` line wins over any progress
+    line in the same text, wherever it sits. "Looks like an error" is not the
+    bar for `fatal` -- "this line means the process is on its way out" is,
+    because a marker there ends the launch.
+    """
+
+    #: The checkpoint is being read onto the device.
+    loading: tuple[str, ...] = ()
+    #: Loading finished; the engine is compiling, capturing, profiling or
+    #: binding its port. A line announcing that loading FINISHED belongs here.
+    starting: tuple[str, ...] = ()
+    #: The engine announcing its own death.
+    fatal: tuple[str, ...] = ()
+    #: A regex whose two groups are the engine counting its own shards
+    #: (`5/11`), or None for an engine that prints no count. The only
+    #: `fraction` a launch ever reports comes from here.
+    shards_re: str | None = None
+
+
+@dataclass(frozen=True)
+class MultiNode:
+    """How this engine joins one model across several machines.
+
+    `kind` names the rendezvous the engine's `command.argv` renders:
+    `torch-nnodes` (vLLM: `--nnodes/--node-rank/--master-addr/--master-port`,
+    `--headless` off the head) or `sglang-dist` (`--nnodes/--node-rank/
+    --dist-init-addr`). `env` is set on every rank of a multi-node launch.
+    """
+
+    kind: str
+    env: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class ContainerDefaults:
+    """What the container around this engine needs that the plan does not say."""
+
+    #: `--shm-size`. CUDA engines fork workers that share tensors over /dev/shm.
+    shm_size: str = "32g"
+    #: Whether the container gets `--gpus`. False for a host-memory engine, and
+    #: on a machine with no NVIDIA runtime that is the difference between a
+    #: start and a `docker create` that fails outright.
+    needs_gpu: bool = True
+    #: A `PATH` to set in the container, for an image whose binary is not on
+    #: its own PATH once the ENTRYPOINT is replaced. None keeps the image's.
+    path_env: str | None = None
 
 @dataclass(frozen=True)
 class EngineSpec:
     """How one inference engine differs from the others.
 
-    Was ``deploy/flags.py::RuntimeSpec``. The wire still says "runtime" --
+    Was ``deploy/flags.py::EngineSpec`` until the launcher's own copy was
+    deleted and every caller came here. The wire still says "runtime" --
     ``Deployment.runtime``, the API and the UI are unchanged, because
     ``contracts/`` is frozen and a cosmetic rename would cost a record
     migration for nothing. "Engine" is the word for the thing itself.
     """
 
     name: str  # our name, from Deployment.runtime
-    sparkrun_runtime: str  # what goes in the recipe's `runtime:` field
-    default_image_env: str  # env var that overrides the container image
+    #: The env var that overrides the container image: a developer's switch,
+    #: and it bypasses the release catalog AND the pin (`images.image_source`).
+    default_image_env: str
+    #: The image the first row of `engines/<name>/releases.json` names; what
+    #: a machine whose platform cannot be derived at all is shown. Which
+    #: image a LAUNCH runs is the catalog's and the pin's answer, never this.
     default_image: str
-    max_seqs_key: str  # recipe key that carries max_concurrent_seqs
-    command_template: str  # the serve command, with {recipe_key} placeholders
     expert_parallel_arg: str | None  # appended when plan.expert_parallel > 1
     health_path: str
-    #: The binary invocation and the model flag ONLY, with none of the
-    #: plan-derived flags `command_template` carries -- used instead of it
-    #: when the operator supplies a full custom command (recipes.py::
-    #: _custom_serve_command). `{model}` is still the fit gate's own
-    #: resolved id, never operator text, so a custom launch cannot start a
-    #: different model than the one the Verdict card judged.
-    custom_command_prefix: str
     #: How this runtime spells "call yourself this on the wire".
     #:
-    #: `_custom_serve_command` appends host, port and the served name to an
-    #: operator's own command, and its docstring used to justify writing all
-    #: three literally: every runtime here took them "under the same three
-    #: names (verified against each one's own argparse table)". llama-server
-    #: is the fourth and it does not -- it spells this one `--alias`, and it
-    #: EXITS on an argument it does not recognise rather than ignoring it, so
-    #: the generic spelling would turn every custom command on this runtime
-    #: into a launch that dies at argv parsing.
+    #: The renderer appends host, port and the served name to an operator's
+    #: own custom command, and an earlier version wrote all three literally
+    #: because every runtime took them "under the same three names (verified
+    #: against each one's own argparse table)". llama-server is the fourth
+    #: and it does not -- it spells this one `--alias`, and it EXITS on an
+    #: argument it does not recognise rather than ignoring it, so the generic
+    #: spelling would turn every custom command on this runtime into a launch
+    #: that dies at argv parsing.
     #:
     #: Defaulted, so the three runtimes the old sentence was true of are
     #: unchanged and the field only has to be set where the claim breaks.
     served_name_arg: str = "--served-model-name"
     #: Environment that points this runtime's persistent state at somewhere
-    #: that survives the container. Emitted as the recipe's `env:` block, which
-    #: sparkrun merges ahead of its own tuning vars (runtimes/base.py, the
-    #: merge_env call in _run_solo) and the docker executor turns into `-e`.
+    #: that survives the container. Emitted into the container's env file by
+    #: `engines/render.py::base_env`, keyed by engine version and model.
     #:
     #: "Persistent state" rather than "compiled artifacts", which is what this
     #: said when vLLM's compile cache was the only user. The direction does not
@@ -115,15 +173,14 @@ class EngineSpec:
     #: Appended, with a JSON object this module builds, when the operator asked
     #: for speculative decoding and this runtime can be told about it.
     #:
-    #: The value is single-quoted in the template because it is JSON and the
-    #: rendered command runs under `bash -c`. That is safe here and would not be
-    #: safe for anything a request supplies: `render_speculative_config` below
-    #: builds the blob from an enum member and an int, so it cannot contain a
-    #: quote to close the quoting with, and it asserts that rather than assuming
-    #: it. The generic `extra_args` channel deliberately cannot carry this flag
-    #: at all -- `_EXTRA_ARG_SAFE` in recipes.py rejects `{`, `"` and spaces,
-    #: which is exactly right for operator text and exactly why the control
-    #: plane has to build this one itself.
+    #: The value is one argv token of the container's command. That is safe
+    #: here and would not be safe for anything a request supplies:
+    #: `render_speculative_config` builds the blob from an enum member and an
+    #: int, so it cannot contain a quote or a space, and it asserts that
+    #: rather than assuming it. The generic `extra_args` channel deliberately
+    #: cannot carry this flag at all -- `_EXTRA_ARG_SAFE` in `command.py`
+    #: rejects `{`, `"` and spaces, which is exactly right for operator text
+    #: and exactly why the control plane has to build this one itself.
     speculative_config_arg: str | None = None
     #: Appended, with no value, when the operator asked to skip CUDA graph
     #: capture and torch.compile entirely. A plain literal token rather than a
@@ -153,29 +210,6 @@ class EngineSpec:
     #: same danger: this is a FIT-GATE INPUT, not a launch-only choice, so a
     #: runtime with no such flag has to refuse rather than drop.
     quantization_arg: str | None = None
-    #: Container-engine settings for this runtime, emitted as the recipe's
-    #: top-level `executor_config:` block.
-    #:
-    #: sparkrun merges CLI > recipe > runtime-plugin defaults >
-    #: EXECUTOR_DEFAULTS (core/launcher.py, the `_chain` built around line
-    #: 475), and its defaults are written for a DGX Spark GPU workload:
-    #: `gpus: "all"` among them (orchestration/executor.py). On a machine with
-    #: no NVIDIA runtime that is not a wasted flag, it is a `docker run` that
-    #: fails outright -- which is the whole reason this field exists rather
-    #: than the alternative of shipping our own image for every CPU runtime.
-    #:
-    #: Empty string is the documented "clear it" value for both settings this
-    #: is currently used for, and they are different mechanisms: the executor
-    #: emits `--gpus` only `if cfg.gpus`, while `entrypoint` is checked
-    #: `is not None` so that `""` renders `--entrypoint ''` and clears the
-    #: image's own ENTRYPOINT. sparkrun's own Atlas plugin does the second of
-    #: those for the same reason (runtimes/atlas.py::
-    #: get_executor_config_defaults) -- a container launched with
-    #: `sleep infinity` cannot also run the image's entrypoint.
-    #:
-    #: `()` is a decision rather than an omission on the three CUDA runtimes:
-    #: sparkrun's defaults were written for exactly the hardware they run on.
-    executor_config: tuple[tuple[str, str], ...] = ()
     #: Whether this runtime's context flag sizes a SHARED pool rather than one
     #: sequence.
     #:
@@ -188,7 +222,7 @@ class EngineSpec:
     #: concurrency is its own flag -- and derate's `context_length` means the
     #: per-sequence number, because that is what the fit gate approves and what
     #: the Verdict card puts on screen. So for a runtime with this set, the
-    #: recipe multiplies before it renders.
+    #: renderer (`engines/render.py`) multiplies before it emits the flag.
     #:
     #: Getting this wrong is the quietest failure in the project: nothing
     #: errors, the launch comes up READY, and every request gets
@@ -218,12 +252,47 @@ class EngineSpec:
     memory_pool: str = "gpu"
     #: The per-deployment runtime API key (H3): the environment variable the
     #: runtime reads it from, and the flag form for a runtime that also wants
-    #: it on the command line. Mirrors ``deploy/flags.py::RuntimeSpec``.
+    #: it on the command line.
     api_key_env: str = ""
     api_key_arg: str | None = None
     #: Appended with the resolver's commit sha (M7).
     revision_arg: str | None = None
     #: Appended only when the deployment opted in to the repo's own Python (R2).
     trust_remote_code_arg: str | None = "--trust-remote-code"
-    #: Whether ``cache_env`` is a compile cache split per model (M8).
+    #: Whether ``cache_env`` is a compile cache split per model (M8): a
+    #: shared, writable Inductor/Triton tree is a place one model container
+    #: can plant `.py`/`.so` the next trusted launch loads.
     cache_per_model: bool = False
+    #: Which `EngineOptions` fields this runtime can be told. `env` everywhere
+    #: (it rides the NCCL path, which refuses on its own terms); everything
+    #: else is a vLLM flag. A non-default field outside this set is refused by
+    #: `flags.engine_options_refusal`, never dropped.
+    engine_options_supported: frozenset[str] = frozenset({"env"})
+    #: The program and its leading tokens: `("vllm", "serve")`,
+    #: `("python3", "-m", "sglang.launch_server")`. `argv[0]` becomes the
+    #: container's entrypoint, which makes the engine PID 1 of its container.
+    binary: tuple[str, ...] = ()
+    #: How the model is named on the command line: None for a positional
+    #: (vLLM), else the flag (`--model-path`, `-m`, `--model`).
+    model_arg: str | None = None
+    #: The plan-derived flags, or None where the engine has no such flag. A
+    #: None here means `command.argv` emits nothing for that value -- which is
+    #: only safe because the refusals in `flags.py` (`sharding_refusal` and
+    #: friends) have already refused any value the engine cannot take.
+    tp_arg: str | None = None
+    pp_arg: str | None = None
+    context_arg: str | None = None
+    max_seqs_arg: str | None = None
+    gpu_util_arg: str | None = None
+    #: Appended to every launch after the plan-derived flags.
+    fixed_args: tuple[str, ...] = ()
+    #: None for an engine that runs one process on one machine.
+    multinode: MultiNode | None = None
+    container: ContainerDefaults = ContainerDefaults()
+    markers: Markers = Markers()
+    #: A Python one-liner printing the engine's version, run with the image's
+    #: `python3 -c`; None for an engine whose version is read another way
+    #: (llama-server `--version`).
+    version_probe: str | None = None
+    #: Where Prometheus text is served, or None for an engine that has none.
+    metrics_path: str | None = None

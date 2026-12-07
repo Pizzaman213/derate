@@ -736,7 +736,7 @@ check(withDud.selectableCount === 3, 'and is not counted among those that can')
 
 // The board answers per RUNTIME, because there are two kinds of serving node
 // now. This is the assertion that breaks first if `board.ts` and
-// `deploy/flags.py::placement_refusal` ever stop agreeing, and the two have to
+// `Drate_infrince/flags.py::placement_refusal` ever stop agreeing, and the two have to
 // agree exactly: the tick is withheld here precisely so nobody is offered a
 // selection the launch would refuse with 400 `node_has_no_memory`.
 const mixed = [NODE('spark'), CPU_NODE('pi')]

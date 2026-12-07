@@ -1,23 +1,27 @@
 """Reconstructing a launch from what is already running.
 
-deploy/adopt.py's parser and deploy/manager.py::adopt(), the two pieces that
-do not need a live node agent or a real docker socket to test. Live
-end-to-end coverage (node agent -> ancestor walk -> parse -> identity probe
--> adopt) needs a real GPU node and is exercised manually, not here.
+deploy/adopt.py's parser, deploy/manager.py::adopt(), and
+deploy/autoadopt.py's scan over scripted node agents -- none of which needs a
+real docker socket. Live end-to-end coverage (node agent -> workload table ->
+command -> identity probe -> adopt) needs a real GPU node and is exercised by
+``python3 -m tests.Drate_infrince --live``, not here.
 """
 
 from __future__ import annotations
 
+import asyncio
+
 from backend.contracts import DeploymentOrigin, DeploymentState as S
 from backend.models.deploy import events as ev
 from backend.models.deploy.adopt import (
-    cluster_id_from_container_name,
     parse_serve_command,
+    workload_id_from_container,
 )
 from backend.models.deploy.autoadopt import ContainerAutoAdopter
 from backend.models.deploy.manager import DeploymentManager
 from backend.core.procmatch import matches_deployment
 from tests import fixtures as fx  # noqa: E402
+from tests.unit.fakes import FakeAgentClient, FakeRegistry
 
 VLLM_COMMAND = (
     "/usr/bin/python3 /usr/local/bin/vllm serve Qwen/Qwen2.5-0.5B-Instruct "
@@ -41,9 +45,18 @@ SGLANG_COMMAND = (
     "--trust-remote-code --enable-ep-moe"
 )
 
+LLAMACPP_COMMAND = (
+    "llama-server -m /cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/"
+    "snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf --alias qwen-gguf "
+    "--host 0.0.0.0 --port 8300 --ctx-size 8192 --parallel 2 --n-gpu-layers 0 "
+    "--jinja --no-webui"
+)
+
+WID = "dw-0123456789ab"
+
 
 # ==========================================================================
-# parse_serve_command: mirrors flags.py's three command templates.
+# parse_serve_command: mirrors each engine's command renderer.
 # ==========================================================================
 
 
@@ -73,24 +86,25 @@ def test_a_tts_serve_command_parses_as_its_own_runtime():
 
 def test_a_tts_server_run_from_a_checkout_is_adopted_too():
     """The image ships `control_plane.runtimes.tts`; the source tree has it at
-    `backend.models.runtimes.tts`. Both spellings are the same server."""
-    in_tree = TTS_COMMAND.replace("control_plane.runtimes.tts", "backend.models.runtimes.tts")
-    assert in_tree != TTS_COMMAND
-    spec = parse_serve_command(in_tree)
+    `backend.models.runtimes.tts`. A developer's container running the latter
+    is the same server and must not be left as an unmanaged process."""
+    spec = parse_serve_command(
+        TTS_COMMAND.replace("control_plane.runtimes.tts", "backend.models.runtimes.tts")
+    )
     assert spec is not None
     assert spec.runtime == "tts"
 
 
 def test_the_rendered_tts_command_names_the_module_the_image_ships():
-    """docker/tts.Dockerfile copies the runtime to the path the template runs.
+    """docker/tts.Dockerfile copies the runtime to the path the binary runs.
     If they drift, every tts launch clears every gate and dies at load."""
     from pathlib import Path
 
-    from backend.models.deploy.flags import runtime_spec
+    from backend.models.Drate_infrince.engines import spec_for
 
     dockerfile = (Path(__file__).resolve().parents[2] / "docker" / "tts.Dockerfile").read_text()
     assert "/opt/derate/control_plane/runtimes/" in dockerfile
-    assert "python3 -m control_plane.runtimes.tts" in runtime_spec("tts").command_template
+    assert spec_for("tts").binary == ("python3", "-m", "control_plane.runtimes.tts")
 
 
 def test_an_sglang_serve_command_reads_its_own_flag_names():
@@ -98,11 +112,42 @@ def test_an_sglang_serve_command_reads_its_own_flag_names():
     assert spec is not None
     assert spec.runtime == "sglang"
     assert spec.model_id == "Qwen/Qwen3-8B"
+    assert spec.served_name == "Qwen3-8B"
+    assert spec.port == 8200
     assert spec.tensor_parallel == 2
     assert spec.context_length == 40960
     assert spec.max_concurrent_seqs == 8
-    assert spec.gpu_memory_utilization == 0.30
     assert spec.expert_parallel is True
+
+
+def test_a_llamacpp_command_with_the_container_path_form_parses():
+    """`-m <path>` is what derate's own renderer writes; `--ctx-size` is the
+    shared pool and comes back divided by `--parallel`."""
+    spec = parse_serve_command(LLAMACPP_COMMAND)
+    assert spec is not None
+    assert spec.runtime == "llamacpp"
+    assert spec.model_id.endswith("/qwen2.5-0.5b-instruct-q4_k_m.gguf")
+    assert spec.served_name == "qwen-gguf"
+    assert spec.port == 8300
+    assert spec.context_length == 4096
+    assert spec.max_concurrent_seqs == 2
+
+
+def test_a_non_head_rank_parses_to_the_same_shape_as_its_head():
+    """The multi-node block is read past by name: every rank of a plan is
+    the same deployment, and adopting from rank 1's command line must not
+    differ from rank 0's."""
+    head = parse_serve_command(VLLM_COMMAND)
+    rank1 = parse_serve_command(
+        VLLM_COMMAND + " --nnodes 2 --node-rank 1 --master-addr 192.168.0.71 "
+        "--master-port 25000 --headless --data-parallel-size 1 --data-parallel-rank 0 "
+        "--data-parallel-address 192.168.0.71 --data-parallel-rpc-port 13345"
+    )
+    assert rank1 == head
+    sglang_rank1 = parse_serve_command(
+        SGLANG_COMMAND + " --nnodes 2 --node-rank 1 --dist-init-addr 192.168.0.71:25000"
+    )
+    assert sglang_rank1 == parse_serve_command(SGLANG_COMMAND)
 
 
 def test_a_renamed_engine_core_argv_is_not_a_serve_command():
@@ -130,22 +175,33 @@ def test_empty_or_none_command_is_not_a_serve_command():
 
 
 # ==========================================================================
-# cluster_id_from_container_name: sparkrun's own naming convention.
+# workload_id_from_container: the launcher's label, read back by the agent.
 # ==========================================================================
 
 
-def test_a_sparkrun_solo_container_name_yields_its_cluster_id():
-    assert (
-        cluster_id_from_container_name("sparkrun_648b629fb11e_solo")
-        == "sparkrun_648b629fb11e"
-    )
+def test_the_workload_label_is_the_identity():
+    assert workload_id_from_container({"workload_id": WID, "rank": 0}) == WID
 
 
-def test_an_unrelated_container_name_is_not_sparkruns():
-    assert cluster_id_from_container_name("ollama-test") is None
-    assert cluster_id_from_container_name("derate") is None
-    assert cluster_id_from_container_name(None) is None
-    assert cluster_id_from_container_name("") is None
+def test_a_malformed_or_missing_label_is_not_an_identity():
+    assert workload_id_from_container({"workload_id": "sparkrun_648b629fb11e"}) is None
+    assert workload_id_from_container({"workload_id": "dw-xyz"}) is None
+    assert workload_id_from_container({"workload_id": ""}) is None
+    assert workload_id_from_container({"workload_id": None}) is None
+    assert workload_id_from_container({"container": "ollama-test"}) is None
+    assert workload_id_from_container(None) is None
+    assert workload_id_from_container({}) is None
+
+
+def test_the_label_matches_a_deployment_before_the_command_line_does():
+    """A renamed EngineCore carries no flags; the container it sits in still
+    carries the label, and the label alone attributes it."""
+    assert matches_deployment("VLLM::EngineCore", WID, 8101, container_workload_id=WID)
+    assert not matches_deployment("VLLM::EngineCore", WID, 8101, container_workload_id="dw-ffffffffffff")
+    assert not matches_deployment("VLLM::EngineCore", WID, 8101)
+    # The fallback still works for a process whose label the agent could not read.
+    assert matches_deployment(VLLM_COMMAND, WID, 8101)
+    assert matches_deployment("vllm serve --port 8101 " + WID, WID, None)
 
 
 # ==========================================================================
@@ -157,9 +213,8 @@ def _manager(tmp_path) -> DeploymentManager:
     return DeploymentManager(state_dir=tmp_path, autostart=False)
 
 
-def test_adopt_records_a_ready_deployment_marked_as_adopted(tmp_path):
-    manager = _manager(tmp_path)
-    deployment = manager.adopt(
+def _adopt_kwargs(**over):
+    kwargs = dict(
         shape=fx.LLAMA_3_3_70B,
         plan=fx.single_node_plan("spark-01"),
         fit=fx.fits(),
@@ -168,35 +223,28 @@ def test_adopt_records_a_ready_deployment_marked_as_adopted(tmp_path):
         backend_url="http://192.168.0.71:8101/v1",
         context_length=32768,
         max_concurrent_seqs=1,
-        cluster_id="sparkrun_648b629fb11e",
+        workload_id=WID,
         node_address="192.168.0.71",
         port=8101,
     )
+    kwargs.update(over)
+    return kwargs
+
+
+def test_adopt_records_a_ready_deployment_marked_as_adopted(tmp_path):
+    manager = _manager(tmp_path)
+    deployment = manager.adopt(**_adopt_kwargs())
     assert deployment is not None
     assert deployment.state is S.READY
     assert deployment.origin is DeploymentOrigin.ADOPTED
     assert deployment.backend_url == "http://192.168.0.71:8101/v1"
     assert manager.get(deployment.deployment_id) is deployment
-    assert manager.handles()[deployment.deployment_id]["cluster_id"] == (
-        "sparkrun_648b629fb11e"
-    )
+    assert manager.handles()[deployment.deployment_id]["workload_id"] == WID
 
 
 def test_adopt_persists_and_reconcile_rehydrates_it_after_a_restart(tmp_path):
     first = _manager(tmp_path)
-    deployment = first.adopt(
-        shape=fx.LLAMA_3_3_70B,
-        plan=fx.single_node_plan("spark-01"),
-        fit=fx.fits(),
-        runtime="vllm",
-        served_name="Llama-3.3-70B",
-        backend_url="http://192.168.0.71:8101/v1",
-        context_length=32768,
-        max_concurrent_seqs=1,
-        cluster_id="sparkrun_648b629fb11e",
-        node_address="192.168.0.71",
-        port=8101,
-    )
+    deployment = first.adopt(**_adopt_kwargs())
 
     second = _manager(tmp_path)
     rehydrated = second.get(deployment.deployment_id)
@@ -207,23 +255,10 @@ def test_adopt_persists_and_reconcile_rehydrates_it_after_a_restart(tmp_path):
     assert rehydrated.origin is DeploymentOrigin.ADOPTED
 
 
-def test_adopting_the_same_cluster_id_twice_is_a_no_op(tmp_path):
+def test_adopting_the_same_workload_id_twice_is_a_no_op(tmp_path):
     manager = _manager(tmp_path)
-    kwargs = dict(
-        shape=fx.LLAMA_3_3_70B,
-        plan=fx.single_node_plan("spark-01"),
-        fit=fx.fits(),
-        runtime="vllm",
-        served_name="Llama-3.3-70B",
-        backend_url="http://192.168.0.71:8101/v1",
-        context_length=32768,
-        max_concurrent_seqs=1,
-        cluster_id="sparkrun_648b629fb11e",
-        node_address="192.168.0.71",
-        port=8101,
-    )
-    first = manager.adopt(**kwargs)
-    second = manager.adopt(**kwargs)
+    first = manager.adopt(**_adopt_kwargs())
+    second = manager.adopt(**_adopt_kwargs())
     assert first is not None
     assert second is None
     assert len(manager.list()) == 1
@@ -231,103 +266,176 @@ def test_adopting_the_same_cluster_id_twice_is_a_no_op(tmp_path):
 
 def test_adopt_emits_its_own_event_not_reconciled(tmp_path):
     manager = _manager(tmp_path)
-    manager.adopt(
-        shape=fx.LLAMA_3_3_70B,
-        plan=fx.single_node_plan("spark-01"),
-        fit=fx.fits(),
-        runtime="vllm",
-        served_name="Llama-3.3-70B",
-        backend_url="http://192.168.0.71:8101/v1",
-        context_length=32768,
-        max_concurrent_seqs=1,
-        cluster_id="sparkrun_648b629fb11e",
-        node_address="192.168.0.71",
-        port=8101,
-    )
+    manager.adopt(**_adopt_kwargs())
     events = [e["type"] for e in manager.bus.recent()]
     assert ev.ADOPTED in events
     assert ev.RECONCILED not in events
 
 
 # ==========================================================================
-# ContainerAutoAdopter._handles_by_node(): a port collision across two
-# different nodes must not read as "already tracked" on either one.
+# ContainerAutoAdopter: candidates come from the agents' workload tables.
 #
-# Confirmed live: spark-26af carries ~200 records from earlier test churn,
-# several allocated the same port numbers spark-4d38's real orphaned
-# containers use (each node's port counter starts from the same base
-# independently). matches_deployment() matches on a bare port number with no
-# idea which node it came from, so the dedup check has to filter by node
-# itself -- this is the regression the collision above caused live.
+# The label is the identity, so "already ours" is a set lookup on
+# handles() -- a port two nodes both allocated (ordinary: each starts
+# counting from the same base) can no longer alias one node's orphan to
+# the other node's record, which is the regression the old port-based dedup
+# caused live on spark-26af/spark-4d38.
 # ==========================================================================
 
 
-def test_handles_are_grouped_by_the_node_the_plan_actually_places_them_on(tmp_path):
+def _row(workload_id, *, rank=0, state="running", ephemeral=False):
+    return {
+        "workload_id": workload_id,
+        "rank": rank,
+        "container": f"derate-{workload_id}-r{rank}",
+        "state": state,
+        "exit_code": None,
+        "started_at": 1.0,
+        "ephemeral": ephemeral,
+    }
+
+
+class _Resolver:
+    def resolve(self, model_id):
+        return fx.LLAMA_3_3_70B
+
+
+class _Fit:
+    def check(self, req, profiles, *, allocatable=None):
+        return fx.fits()
+
+
+def _adopter(manager, agent, *, probe, monkeypatch):
+    import backend.models.deploy.autoadopt as mod
+
+    monkeypatch.setattr(mod, "probe", probe)
+    return ContainerAutoAdopter(
+        registry=agent.registry, resolver=_Resolver(), fit=_Fit(),
+        deployments=manager, agent=agent,
+    )
+
+
+def _scan(adopter):
+    return asyncio.run(adopter.scan_once())
+
+
+def test_a_running_head_rank_nobody_records_is_adopted_from_its_command(tmp_path, monkeypatch):
     manager = _manager(tmp_path)
-    manager.adopt(
-        shape=fx.LLAMA_3_3_70B,
-        plan=fx.single_node_plan("spark-26af"),
-        fit=fx.fits(),
-        runtime="vllm",
-        served_name="Qwen2.5-0.5B-Instruct",
-        backend_url="http://192.168.0.172:8101/v1",
-        context_length=32768,
-        max_concurrent_seqs=1,
-        cluster_id="sparkrun_aaaaaaaaaaaa",
-        node_address="192.168.0.172",
-        port=8101,
+    agent = FakeAgentClient(FakeRegistry(fx.SPARK_01, fx.SPARK_02))
+    agent.script["GET spark-01 /agent/workloads"] = (
+        200, {"workloads": [_row(WID)], "available": True, "reason": None},
     )
-    manager.adopt(
-        shape=fx.LLAMA_3_3_70B,
-        plan=fx.single_node_plan("spark-4d38"),
-        fit=fx.fits(),
-        runtime="vllm",
-        served_name="Qwen3-4B-AWQ",
-        backend_url="http://192.168.0.71:8102/v1",
-        context_length=40960,
-        max_concurrent_seqs=1,
-        cluster_id="sparkrun_bbbbbbbbbbbb",
-        node_address="192.168.0.71",
-        port=8102,
+    agent.script[f"GET spark-01 /agent/workloads/{WID}/command"] = (
+        200, {"argv": VLLM_COMMAND.split()},
     )
+    probed = []
 
-    adopter = ContainerAutoAdopter(registry=None, resolver=None, fit=None, deployments=manager)
-    by_node = adopter._handles_by_node()
+    def probe(url, *, timeout, expect_model):
+        probed.append((url, expect_model))
+        return True, None
 
-    assert [h["port"] for h in by_node["spark-26af"]] == [8101]
-    assert [h["port"] for h in by_node["spark-4d38"]] == [8102]
+    adopter = _adopter(manager, agent, probe=probe, monkeypatch=monkeypatch)
+    adopted = _scan(adopter)
+    assert len(adopted) == 1
+    assert probed == [("http://%s:8101/v1" % fx.SPARK_01.address, "Qwen/Qwen2.5-0.5B-Instruct")]
+    record = manager.get(adopted[0])
+    assert record.origin is DeploymentOrigin.ADOPTED
+    assert record.plan.node_ids == ["spark-01"]
+    assert manager.handles()[adopted[0]]["workload_id"] == WID
+    # Both nodes were asked, in one round.
+    assert sorted(c[1] for c in agent.of("GET", r"^/agent/workloads$")) == ["spark-01", "spark-02"]
 
 
-def test_a_port_shared_across_nodes_does_not_falsely_dedup_the_other_node(tmp_path):
+def test_a_workload_a_record_already_holds_is_not_a_candidate(tmp_path, monkeypatch):
     manager = _manager(tmp_path)
-    # spark-26af already has a real, tracked deployment on port 8101.
-    manager.adopt(
-        shape=fx.LLAMA_3_3_70B,
-        plan=fx.single_node_plan("spark-26af"),
-        fit=fx.fits(),
-        runtime="vllm",
-        served_name="Qwen2.5-0.5B-Instruct",
-        backend_url="http://192.168.0.172:8101/v1",
-        context_length=32768,
-        max_concurrent_seqs=1,
-        cluster_id="sparkrun_aaaaaaaaaaaa",
-        node_address="192.168.0.172",
-        port=8101,
+    manager.adopt(**_adopt_kwargs(plan=fx.single_node_plan("spark-02"), node_address=fx.SPARK_02.address))
+    agent = FakeAgentClient(FakeRegistry(fx.SPARK_01, fx.SPARK_02))
+    # Same workload id on the node the record names -- and, to prove the dedup
+    # is by label and not by port, another workload on the OTHER node whose
+    # command uses the same port number.
+    other = "dw-ffffffffffff"
+    agent.script["GET spark-02 /agent/workloads"] = (
+        200, {"workloads": [_row(WID)], "available": True, "reason": None},
     )
-    adopter = ContainerAutoAdopter(registry=None, resolver=None, fit=None, deployments=manager)
-    by_node = adopter._handles_by_node()
+    agent.script["GET spark-01 /agent/workloads"] = (
+        200, {"workloads": [_row(other)], "available": True, "reason": None},
+    )
+    agent.script[f"GET spark-01 /agent/workloads/{other}/command"] = (
+        200, {"argv": VLLM_COMMAND.split()},
+    )
+    adopter = _adopter(manager, agent, probe=lambda url, **kw: (True, None), monkeypatch=monkeypatch)
+    adopted = _scan(adopter)
+    assert len(adopted) == 1
+    assert manager.handles()[adopted[0]]["workload_id"] == other
+    assert not agent.of("GET", f"/agent/workloads/{WID}/command")
 
-    # spark-4d38's own orphan independently landed on the same port number --
-    # ordinary, since each node allocates from the same base. Checked against
-    # spark-4d38's OWN handles (empty), it is correctly not a duplicate.
-    candidate_command = VLLM_COMMAND  # --port 8101, per the constant above
-    assert not any(
-        matches_deployment(candidate_command, h.get("cluster_id"), h.get("port"))
-        for h in by_node.get("spark-4d38", [])
+
+def test_ephemeral_exited_and_non_head_rows_are_never_candidates(tmp_path, monkeypatch):
+    manager = _manager(tmp_path)
+    agent = FakeAgentClient(FakeRegistry(fx.SPARK_01))
+    agent.script["GET spark-01 /agent/workloads"] = (
+        200,
+        {
+            "workloads": [
+                _row("dw-aaaaaaaaaaaa", ephemeral=True),
+                _row("dw-bbbbbbbbbbbb", state="exited"),
+                _row("dw-cccccccccccc", rank=1),
+                {"workload_id": "sparkrun_648b629fb11e", "rank": 0, "state": "running"},
+            ],
+            "available": True,
+            "reason": None,
+        },
     )
-    # The bug this guards against: checking the UNSCOPED handle set would
-    # have matched spark-26af's record purely on the shared port number.
-    assert any(
-        matches_deployment(candidate_command, h.get("cluster_id"), h.get("port"))
-        for h in manager.handles().values()
+    adopter = _adopter(manager, agent, probe=lambda url, **kw: (True, None), monkeypatch=monkeypatch)
+    assert _scan(adopter) == []
+    assert not agent.of("GET", "/command")
+    assert manager.list() == []
+
+
+def test_a_backend_that_does_not_answer_as_itself_is_left_alone(tmp_path, monkeypatch):
+    manager = _manager(tmp_path)
+    agent = FakeAgentClient(FakeRegistry(fx.SPARK_01))
+    agent.script["GET spark-01 /agent/workloads"] = (
+        200, {"workloads": [_row(WID)], "available": True, "reason": None},
     )
+    agent.script[f"GET spark-01 /agent/workloads/{WID}/command"] = (
+        200, {"argv": VLLM_COMMAND.split()},
+    )
+    adopter = _adopter(
+        manager, agent, probe=lambda url, **kw: (False, "serves 'other-model'"),
+        monkeypatch=monkeypatch,
+    )
+    assert _scan(adopter) == []
+    assert manager.list() == []
+
+
+def test_a_node_that_cannot_be_asked_does_not_stop_the_round(tmp_path, monkeypatch):
+    from backend.models.Drate_infrince.agentclient import AgentError
+
+    manager = _manager(tmp_path)
+    agent = FakeAgentClient(FakeRegistry(fx.SPARK_01, fx.SPARK_02))
+    agent.script["GET spark-01 /agent/workloads"] = AgentError("spark-01", "unreachable")
+    agent.script["GET spark-02 /agent/workloads"] = (
+        200, {"workloads": [_row(WID)], "available": True, "reason": None},
+    )
+    agent.script[f"GET spark-02 /agent/workloads/{WID}/command"] = (
+        200, {"argv": VLLM_COMMAND.split()},
+    )
+    adopter = _adopter(manager, agent, probe=lambda url, **kw: (True, None), monkeypatch=monkeypatch)
+    adopted = _scan(adopter)
+    assert len(adopted) == 1
+    assert manager.get(adopted[0]).plan.node_ids == ["spark-02"]
+
+
+def test_a_disabled_adopter_or_a_stub_port_scans_nothing():
+    class NoAdopt:
+        pass
+
+    agent = FakeAgentClient(FakeRegistry(fx.SPARK_01))
+    assert _scan(ContainerAutoAdopter(
+        registry=agent.registry, resolver=None, fit=None, deployments=NoAdopt(), agent=agent
+    )) == []
+    assert _scan(ContainerAutoAdopter(
+        registry=None, resolver=None, fit=None, deployments=None, enabled=False
+    )) == []
+    assert agent.calls == []

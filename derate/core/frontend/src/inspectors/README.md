@@ -45,7 +45,7 @@ from "stalled". `Starting` takes the block's place whenever `dep.state` is
 arriving.
 
 Everything in it is read, not inferred. The server classifies the launch in
-`derate/core/backend/models/deploy/progress.py` from sparkrun's output and the backend's own
+`derate/core/backend/models/deploy/progress.py` from the launcher's output and the backend's own
 log; this draws what it says, over the `LAUNCH_PHASES` ladder from
 `state/launchPhase.ts` — `preparing`, `downloading`, `loading`, `starting`,
 `serving` — which the first-run wizard's stepper walks too, from the same
@@ -112,10 +112,10 @@ left column scrolls.
 **The cost of the answer decides how it is asked for.** `GET
 /api/deployments/{id}/logs` reports its own `source`. `buffer` is the
 coordinator repeating lines it is already streaming — free, and polled here on
-a 2000 ms `setTimeout`. `read` is one bounded `sparkrun logs` against a
-deployment nothing is following any more; that command tails *and follows*, so
-it has to be cut off rather than waited out, and putting it on a timer would
-mean a subprocess every two seconds for as long as the sheet is open. It is
+a 2000 ms `setTimeout`. `read` is one bounded GET of the node agent's own tail
+of the container log against a deployment nothing is following any more; it
+is cheap on the agent (a ring read, or one file read after a restart) but it
+is still a cross-node request per call, so it is not put on a timer. It is
 fetched once and refreshed by hand. A failed request (a 502, a coordinator
 restarting) keeps the 2000 ms beat when the last good answer was `buffer`, or
 when there has been none yet on a pane that opened itself (`autoOpen`), rather
@@ -188,7 +188,7 @@ sentence and tick nothing rather than fail to render the row.
 **Only `source === 'buffer'` reschedules itself.** The `read` branch falls out
 of `load()` without setting a timer, and the Refresh button bumps a `nonce` in
 the effect's dependency list to run it again. Polling the `read` path would
-spawn a `sparkrun logs` subprocess on the machine every two seconds.
+make a cross-node log request every two seconds for as long as the sheet is open.
 
 **Planner and fit strings go through `Verbatim`.** `dep.plan.reason`,
 `dep.plan.rejected` (via `VerbatimList`), `dep.fit.warnings`, `dep.last_error`
@@ -211,7 +211,7 @@ knows whether the stop failed in `set_draining` or in the launcher.
   Finite values are clamped to `[0, 1]`.
 - **The log request throws.** The error replaces the `<pre>`. The poll carries
   on at 2 s only if the last good answer was `buffer` (or, before any answer,
-  the pane opened itself); after a `read` it stops, so a `sparkrun logs` is
+  the pane opened itself); after a `read` it stops, so the agent's log tail is
   never retried on a timer.
 - **The sheet closes or the deployment id changes mid-fetch.** The effect's
   `live` flag drops the answer and `clearTimeout` cancels the pending poll,

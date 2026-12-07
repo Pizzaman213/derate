@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from backend.models.deploy.progress import (
     BACKEND_LOG_MARK,
-    SPARKRUN_OUTPUT_MARK,
+    LAUNCHER_OUTPUT_MARK,
     bound_failure,
     failure_dump_at,
 )
@@ -31,9 +31,9 @@ def test_the_sentence_and_marker_survive_and_the_log_is_cut_from_the_front():
 
 
 def test_the_first_marker_is_the_split_whichever_it_is():
-    error = WHY + SPARKRUN_OUTPUT_MARK + "sparkrun said\n" + BACKEND_LOG_MARK + ("x\n" * 3000)
-    assert failure_dump_at(error) == (len(WHY), SPARKRUN_OUTPUT_MARK)
-    assert bound_failure(error, LIMIT).startswith(WHY + SPARKRUN_OUTPUT_MARK + "... (")
+    error = WHY + LAUNCHER_OUTPUT_MARK + "the agent said\n" + BACKEND_LOG_MARK + ("x\n" * 3000)
+    assert failure_dump_at(error) == (len(WHY), LAUNCHER_OUTPUT_MARK)
+    assert bound_failure(error, LIMIT).startswith(WHY + LAUNCHER_OUTPUT_MARK + "... (")
 
 
 def test_no_marker_is_cut_from_the_front_as_before():

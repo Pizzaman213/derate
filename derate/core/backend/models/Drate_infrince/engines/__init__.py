@@ -17,9 +17,9 @@ cosmetic rename would cost a record migration for nothing.
 **The import rule, which is the reason this is a sibling of ``deploy/`` rather than
 ``deploy/engines/``.** Nothing here may import ``deploy``, ``gateway``,
 ``resolver`` or ``registry`` -- only the standard library and ``contracts``.
-``derate/core/backend/models/deploy/__init__.py`` eagerly pulls in the manager, the sparkrun
-adapter, the event bus, recipes, the store and the stub, so ``from
-backend.models.deploy.flags import ...`` drags the whole launcher into whatever
+``derate/core/backend/models/deploy/__init__.py`` eagerly pulls in the manager, the
+event bus, the store and the stub, so an import that reaches ``deploy`` from
+here drags the whole launcher into whatever
 asked for one constant. The tree already pays for that: every consumer outside
 the package defers the import into a function body -- six sites in
 ``gateway/internal_api.py`` alone, plus ``capacity_api.py``,
@@ -54,7 +54,7 @@ SUPPORTED: tuple[str, ...] = tuple(ENGINES)
 def spec_for(engine: str) -> EngineSpec:
     """The spec for *engine*, or ``ValueError`` naming what there is.
 
-    Same contract as ``deploy/flags.py::runtime_spec``, which delegates here.
+    The only lookup: ``flags.py`` and the launcher import this one.
     """
     try:
         return ENGINES[engine]

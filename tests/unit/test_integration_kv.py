@@ -93,7 +93,7 @@ def test_every_width_the_gate_prices_either_reaches_the_engine_or_refuses():
     gate prices at anything other than 2 bytes must produce a flag or an
     error, never silence.
     """
-    from backend.models.deploy.flags import render_kv_cache_dtype
+    from backend.models.Drate_infrince.flags import render_kv_cache_dtype
 
     for name, elem in fit_kv.KV_ELEM_BYTES.items():
         try:
@@ -115,7 +115,7 @@ def test_every_width_the_gate_prices_either_reaches_the_engine_or_refuses():
 def test_the_names_that_do_pass_a_flag_keep_the_width_the_gate_charged():
     """A rendered flag has to mean the same number of bytes the gate used,
     or the two agree on a string and disagree on the arithmetic."""
-    from backend.models.deploy.flags import render_kv_cache_dtype
+    from backend.models.Drate_infrince.flags import render_kv_cache_dtype
 
     for name in ("fp8", "fp8_e4m3", "fp8_e5m2", "float8"):
         rendered = render_kv_cache_dtype(name)

@@ -204,7 +204,9 @@ def telemetry_to_dict(node_id: str, sample: TelemetrySample | None) -> dict:
 
 
 def processes_to_dict(
-    node_id: str, processes: list[GpuProcess] | None
+    node_id: str,
+    processes: list[GpuProcess] | None,
+    workload_ids: dict[int, str] | None = None,
 ) -> dict:
     """The resident-process payload, with its own reason for being empty.
 
@@ -213,6 +215,11 @@ def processes_to_dict(
     container without ``--pid=host`` sees no compute apps at all -- telling an
     operator "nothing is resident" in either case is how they conclude the
     memory is free when it is not.
+
+    ``workload_ids`` is pid -> the ``io.derate.workload`` label of the
+    container holding it (``containers.workload_ids_for``); every row carries
+    ``workload_id``, None for a process derate did not launch, so the
+    coordinator can attribute by label before it falls back to the command.
     """
     if processes is None:
         return {
@@ -236,7 +243,10 @@ def processes_to_dict(
         }
     return {
         "node_id": node_id,
-        "processes": [p.as_dict() for p in processes],
+        "processes": [
+            dict(p.as_dict(), workload_id=(workload_ids or {}).get(p.pid))
+            for p in processes
+        ],
         "available": True,
         "reason": None,
     }

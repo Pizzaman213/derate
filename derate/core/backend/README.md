@@ -12,8 +12,8 @@ is for:
 |---|---|
 | `contracts/` | the frozen types, enums and constants. Changed in one place, announced |
 | `core/` | the leaves any package may import, and which import none of them back |
-| `cluster/` | `registry/`, `inventory/`, `links/`, `telemetry/`, `alerts.py` -- the machines and the wire |
-| `models/` | `resolver/`, `fit/`, `planner/`, `deploy/`, `engines/`, `runtimes/`, `bench/` -- what to run and how |
+| `cluster/` | `registry/` (the node agent, its `workloads_api.py` launcher verbs and the `dockercli.py` seam every docker call on a node goes through), `inventory/`, `links/`, `telemetry/`, `alerts.py` -- the machines and the wire |
+| `models/` | `resolver/`, `fit/`, `planner/`, `deploy/`, `Drate_infrince/` (the launcher and its `engines/`), `runtimes/`, `bench/` -- what to run and how |
 | `access/` | `auth/`, `keys/`, `limits/`, `auditlog.py`, `forensics.py` -- who may call, and the record of it |
 | `serving/` | `gateway/`, `providers/` -- the HTTP surface and the upstreams it routes to |
 
@@ -90,7 +90,7 @@ Left empty, the parameter resolves through `default_fit_helpers()`, which return
 the `backend.models.fit` module when it exports both helpers and otherwise logs a
 warning naming the substitution before handing back the conservative fallback.
 `ModelResolver` is handed `runtime_images` -- `container_image(spec)` for every
-runtime in `deploy.flags.RUNTIMES` that `resolver.imageprobe.SCRIPTS` knows how
+runtime in `Drate_infrince.flags.RUNTIMES` that `resolver.imageprobe.SCRIPTS` knows how
 to interrogate -- because the composition root is the only thing that knows both
 which images this build launches and which component needs to ask them what they
 can load.
@@ -269,13 +269,14 @@ look like one. `contracts/derived.py` names this the canonical
 
 ## `procmatch.py`
 
-`matches_deployment(command, cluster_id, port)` -- does this command line belong
-to a deployment. Layer-free on purpose: the two callers sit on opposite sides of
-`DeploymentPort` and neither may import the other. `gateway/gpu_procs.py`
-annotates a node agent's process list before drawing a Kill button;
-`deploy/manager.py` picks which PIDs to signal when `sparkrun stop` will not
-confirm. The command line is the only evidence there is, because sparkrun
-launches the backend across an SSH hop and hands back a cluster id, never a PID.
+`matches_deployment(command, workload_id, port, *, container_workload_id=None)`
+-- does this process belong to a deployment. Layer-free on purpose: the two
+callers sit on opposite sides of `DeploymentPort` and neither may import the
+other. `gateway/gpu_procs.py` annotates a node agent's process list before
+drawing a Kill button; `deploy/manager.py` picks which PIDs to signal when the
+node agents will not confirm a stop. The container's `io.derate.workload`
+label is the first evidence, and the command line and the port are the
+fallback for a process the agent could not label.
 
 `port_in` matches the port as a *number*: `--port 81000` is not a match for
 8100, and neither is `810`. Getting that wrong in the permissive direction
@@ -298,7 +299,8 @@ No re-exports. Importing `backend` pulls in nothing, which is what lets
 | [`models/resolver/`](models/resolver/README.md) | a HuggingFace id in, a complete `ModelShape` out, with provenance and real on-disk weight bytes |
 | [`models/fit/`](models/fit/README.md) | the blocking out-of-memory gate. It refuses, and names the term that blew the budget |
 | [`models/planner/`](models/planner/README.md) | TP/PP/EP/DP from measured facts, explained in a sentence the UI shows verbatim |
-| [`models/deploy/`](models/deploy/README.md) | the sparkrun adapter and the deployment lifecycle |
+| [`models/deploy/`](models/deploy/README.md) | the deployment lifecycle: records, state machine, progress, adopt and reap |
+| [`models/Drate_infrince/`](models/Drate_infrince/README.md) | derate's own inference launcher: the engine table, the per-engine renderers, the node-side executor and the coordinator-side `Launcher` |
 | [`serving/gateway/`](serving/gateway/README.md) | the one HTTP surface: `/v1`, `/api`, and the built UI |
 | [`serving/providers/`](serving/providers/README.md) | remote OpenAI-compatible upstreams as first-class route targets |
 | [`cluster/inventory/`](cluster/inventory/README.md) | one materialized view of what models this cluster knows about, so fourteen screens stop each deriving their own |
@@ -317,7 +319,7 @@ module. Every other module here is a leaf: the traffic is one-way, upward.
   `registry/config.py`, `registry/agent.py`, `registry/enrollment.py`,
   `registry/shell_config.py`, `resolver/cache.py`, `resolver/avatars.py`,
   `links/service.py`, `providers/config.py`, `providers/logos.py`,
-  `telemetry/config.py`, `deploy/manager.py`, `deploy/sparkrun.py`,
+  `telemetry/config.py`, `deploy/manager.py`,
   `gateway/settings_store.py`, `gateway/setup_state.py` and `gateway/app.py`.
 - **`fsutil.py`** is imported by the six modules that write a secret plus
   `gateway/settings_store.py` and `gateway/setup_state.py`.

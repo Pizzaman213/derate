@@ -47,10 +47,13 @@ def test_command_preview_carries_the_engine_flags(tmp_path):
         )
     assert r.status_code == 200, r.text
     body = r.json()
-    argv = " ".join(body["argv"]) + "\n" + body["recipe"]
+    argv = " ".join(body["argv"])
     assert "--max-num-batched-tokens" in argv and "4096" in argv
     assert "--reasoning-parser" in argv and "qwen3" in argv
     assert "--async-scheduling" in argv
+    assert body["image"] and "recipe" not in body
+    # Names only: the container's env is where the per-deployment key travels.
+    assert all(isinstance(name, str) and "=" not in name for name in body["env_names"])
     assert body["notes"]
     assert isinstance(body["nccl_env"], dict)
 

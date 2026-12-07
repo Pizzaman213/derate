@@ -90,8 +90,8 @@ function NodeRow({ node }: { node: NodeStorage }) {
 /** Capacity, per node, per filesystem.
  *
  *  A filesystem appears once however many of our paths sit on it: the data
- *  root, the resolver cache and the sparkrun cache are usually one disk, and
- *  listing them separately would report the same bytes three times. */
+ *  root and the resolver cache are usually one disk, and listing them
+ *  separately would report the same bytes twice. */
 export function FilesystemsCard() {
   const storage = useStorage()
   const nodes = storage.data?.nodes ?? []

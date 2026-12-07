@@ -121,7 +121,7 @@ wizard share so they cannot drift into two ladders again.
 
 ## The Runtime picker chooses between two verbs
 
-`vllm` and `sglang` mean plan → fit gate → sparkrun, onto machines this cluster
+`vllm` and `sglang` mean plan → fit gate → the launcher, onto machines this cluster
 owns and measures. `ollama (CPU)` means telling a provider — a box on the LAN
 that derate does not orchestrate — to fetch a GGUF onto itself. The gateway
 then routes to it like any other remote target.

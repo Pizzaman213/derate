@@ -1,4 +1,6 @@
-"""Hub weight prefetch: a real subprocess per job, paused by signal."""
+"""Hub weight prefetch: the download machinery (a real subprocess per job,
+paused by signal) and the gateway's client of it on the coordinator's own
+node agent."""
 
 from __future__ import annotations
 
@@ -9,8 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from backend.models.deploy.prefetch import Prefetcher
 from backend.cluster.registry import modelcache
+from backend.models.Drate_infrince.agentclient import AgentError
+from backend.models.Drate_infrince.weightjobs import WeightJobs
+from backend.models.deploy.prefetch import Prefetcher
+from tests import fixtures as fx
+from tests.unit.fakes import FakeAgentClient, FakeRegistry
 
 REPO = "acme/tiny"
 
@@ -43,11 +49,11 @@ def worker_dir(tmp_path: Path) -> Path:
     return d
 
 
-def _make(tmp_path: Path, worker_dir: Path, **env) -> Prefetcher:
+def _make(tmp_path: Path, worker_dir: Path, **env) -> WeightJobs:
     cache = tmp_path / "hub"
     cache.mkdir(exist_ok=True)
-    return Prefetcher(
-        cache_dir=cache, measured_dir=cache, worker_module="fake_prefetch_worker",
+    return WeightJobs(
+        cache, worker_module="fake_prefetch_worker",
         poll_s=0.05, env={"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(worker_dir), **env},
     )
 
@@ -64,15 +70,15 @@ def _wait(pred, timeout=15.0):
 def test_rate_and_eta_come_from_successive_ticks_and_pause_clears_them(tmp_path, monkeypatch):
     from collections import deque
 
-    import backend.models.deploy.prefetch as prefetch
+    import backend.models.Drate_infrince.weightjobs as weightjobs
 
     cache = tmp_path / "hub"
     cache.mkdir()
-    p = Prefetcher(cache_dir=cache, measured_dir=cache)
+    p = WeightJobs(cache)
     sizes = iter([0, 100])
     clock = iter([1000.0, 1001.0])
-    monkeypatch.setattr(Prefetcher, "_measure", staticmethod(lambda c, r: next(sizes)))
-    monkeypatch.setattr(prefetch.time, "time", lambda: next(clock))
+    monkeypatch.setattr(WeightJobs, "_measure", staticmethod(lambda c, r: next(sizes)))
+    monkeypatch.setattr(weightjobs.time, "time", lambda: next(clock))
     p._jobs["dl-x"] = {
         "download_id": "dl-x", "repo_id": REPO, "total": 1100, "completed": 0,
         "status": "running", "error": None, "finished_at": None,
@@ -98,7 +104,7 @@ def test_rate_and_eta_come_from_successive_ticks_and_pause_clears_them(tmp_path,
     assert not p._jobs["dl-x"]["_samples"]
 
 
-def _job(p: Prefetcher, did: str) -> dict:
+def _job(p: WeightJobs, did: str) -> dict:
     return next(j for j in p.list() if j["download_id"] == did)
 
 
@@ -118,8 +124,13 @@ def test_start_progress_pause_resume_done(tmp_path, worker_dir):
         time.sleep(0.3)
         assert _job(p, did)["completed"] == frozen and _job(p, did)["status"] == "paused"
 
-        # Starting the same repo again hands back the paused job.
-        assert p.start(REPO, total_bytes=8000)["download_id"] == did
+        # Starting the same download again hands back the paused job; the
+        # whole repository is a different download (invariant 2: one job per
+        # repo, revision AND patterns), so it is a job of its own.
+        assert p.start(REPO, patterns=["*.safetensors"], total_bytes=8000)["download_id"] == did
+        whole = p.start(REPO, total_bytes=8000)["download_id"]
+        assert whole != did
+        p.cancel(whole)
 
         assert p.resume(did)["status"] == "running"
         assert _wait(lambda: _job(p, did)["status"] == "done")
@@ -157,9 +168,75 @@ def test_cancel_removes_the_record_and_keeps_blobs(tmp_path, worker_dir):
         p.shutdown()
 
 
-def test_cache_dir_mismatch_refuses(tmp_path):
-    p = Prefetcher(cache_dir=tmp_path / "a", measured_dir=tmp_path / "b")
-    with pytest.raises(ValueError, match="set DERATE_HF_CACHE to match"):
+# -- the client --------------------------------------------------------------
+
+
+class _LocalRegistry(FakeRegistry):
+    local_node_id = "spark-01"
+
+
+JOB = {"download_id": "dl-7", "repo_id": REPO, "revision": None, "patterns": ["*.gguf"],
+       "total": 500, "completed": 0, "status": "running", "error": None,
+       "started_at": 1.0, "finished_at": None, "rate_bps": None, "eta_s": None}
+
+
+def _client() -> tuple[Prefetcher, FakeAgentClient]:
+    registry = _LocalRegistry(fx.SPARK_01)
+    agent = FakeAgentClient(registry)
+    return Prefetcher(registry, client=agent), agent
+
+
+def test_start_posts_to_the_local_agent_and_answers_the_job():
+    p, agent = _client()
+    agent.script["POST spark-01 /agent/weights"] = (202, {"job_id": "dl-7", **JOB})
+    job = p.start(REPO, patterns=("*.gguf",), total_bytes=500)
+    assert job == JOB and "job_id" not in job
+    (call,) = agent.of("POST", r"^/agent/weights$")
+    assert call[1] == "spark-01"
+    assert call[3] == {"repo": REPO, "revision": None, "patterns": ["*.gguf"], "total_bytes": 500}
+
+
+def test_an_agent_refusal_is_a_value_error_with_its_sentence():
+    p, agent = _client()
+    agent.script["POST spark-01 /agent/weights"] = (
+        409, {"code": "weights_unavailable", "message": "no HuggingFace cache directory is configured on this node."},
+    )
+    with pytest.raises(ValueError, match="no HuggingFace cache directory is configured on this node."):
+        p.start(REPO, total_bytes=1)
+    agent.script["POST spark-01 /agent/weights"] = AgentError("spark-01", "unreachable (ConnectError: refused)")
+    with pytest.raises(ValueError, match="coordinator's own node agent could not be asked: unreachable"):
+        p.start(REPO, total_bytes=1)
+
+
+def test_pause_resume_cancel_get_and_list_follow_the_agents_answers():
+    p, agent = _client()
+    agent.script["POST spark-01 /agent/weights/dl-7/pause"] = (200, {**JOB, "status": "paused"})
+    agent.script["POST spark-01 /agent/weights/dl-7/resume"] = (200, JOB)
+    agent.script["POST spark-01 /agent/weights/dl-x/pause"] = (404, {"code": "unknown_job"})
+    agent.script["DELETE spark-01 /agent/weights/dl-7"] = (200, {"cancelled": True})
+    agent.script["DELETE spark-01 /agent/weights/dl-x"] = (404, {"code": "unknown_job"})
+    agent.script["GET spark-01 /agent/weights/dl-7"] = (200, JOB)
+    agent.script["GET spark-01 /agent/weights/dl-x"] = (404, {"code": "unknown_job"})
+    agent.script["GET spark-01 /agent/weights"] = (200, {"jobs": [JOB]})
+    assert p.pause("dl-7")["status"] == "paused"
+    assert p.resume("dl-7")["status"] == "running"
+    assert p.pause("dl-x") is None
+    assert p.cancel("dl-7") is True and p.cancel("dl-x") is False
+    assert p.get("dl-7") == JOB and p.get("dl-x") is None
+    assert p.list() == [JOB]
+    p.shutdown()
+    assert agent.closed
+
+
+def test_without_a_registry_nothing_can_be_asked():
+    p = Prefetcher(None, client=FakeAgentClient(FakeRegistry()))
+    with pytest.raises(ValueError, match="the coordinator's own node agent could not be asked"):
+        p.start(REPO, total_bytes=1)
+    assert p.list() == [] and p.pause("dl-7") is None and p.cancel("dl-7") is False
+    # A registry that names a node the client cannot address is the same.
+    absent = _LocalRegistry()  # local_node_id set, no such node
+    p = Prefetcher(absent, client=FakeAgentClient(absent))
+    with pytest.raises(ValueError, match="could not be asked"):
         p.start(REPO, total_bytes=1)
     assert p.list() == []
 
@@ -211,7 +288,6 @@ def test_download_routes_and_activity_rows(monkeypatch):
     from tests.unit.test_gateway import GIB, _pull_setup
 
     fake = _FakeRegistry()
-    monkeypatch.setattr(prefetch, "_DEFAULT", fake)
     internal_api._DOWNLOADS.clear()
     deps, _, _ = _pull_setup(size=0, free_bytes=GIB)
 
@@ -223,6 +299,8 @@ def test_download_routes_and_activity_rows(monkeypatch):
 
     monkeypatch.setattr(deps.resolver, "client", _Client(), raising=False)
     with TestClient(create_app(deps)) as client:
+        # After startup: the lifespan configures the real client over deps.registry.
+        monkeypatch.setattr(prefetch, "_DEFAULT", fake)
         assert client.post("/api/downloads", json={"model_id": "not a repo"}).status_code == 400
         r = client.post("/api/downloads", json={"model_id": "acme/tiny"})
         assert r.status_code == 202, r.text

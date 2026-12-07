@@ -4,16 +4,16 @@ Reads and an mDNS advertisement. This is the part of the registry that
 exists on every machine; a worker is a node agent and nothing else.
 
 ``POST /agent/processes/{pid}/kill`` and ``DELETE /agent/models/cache/{folder}``
-are the mutating routes on this surface. They carry ``X-Derate-Token`` because
-they change the machine, and because every other node runs the same app on the
-same LAN. ``GET /agent/journal`` and ``GET /agent/processes`` carry it too: one
-is the node's log stream and its read is the trim ack, the other is every GPU
-command line. So do the inventory reads (telemetry, storage, the model cache):
-none of them is anybody else's business on the LAN. The token is this node's
-own agent token (minted at random by the coordinator, ``Registry.agent_token``),
-never the cluster token. What the
-kill may touch is bounded in ``procs.py``, not here: only PIDs nvidia-smi
-currently reports as holding GPU memory, and never our own process tree.
+are the mutating routes on this surface (``workloads_api.py`` adds the launcher's).
+They carry ``X-Derate-Token`` because they change the machine, and because every
+other node runs the same app on the same LAN. ``GET /agent/journal`` and
+``GET /agent/processes`` carry it too: one is the node's log stream and its read
+is the trim ack, the other is every GPU command line. So do the inventory reads
+(telemetry, storage, the model cache): none of them is anybody else's business
+on the LAN. The token is this node's own agent token (minted at random by the
+coordinator, ``Registry.agent_token``), never the cluster token. What the kill
+may touch is bounded in ``procs.py``, not here: only PIDs nvidia-smi currently
+reports as holding GPU memory, and never our own process tree.
 
 Every gated action and every refusal is journalled as an ``agent`` event, so
 the coordinator's archive holds the agent-side fact beside its own audit row.
@@ -27,7 +27,6 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
-import os
 import time
 from pathlib import Path
 
@@ -45,10 +44,9 @@ from .config import (
     ROLE_WORKER,
     TELEMETRY_INTERVAL_S,
 )
-from .containers import read_container_membership
+from .containers import read_container_membership, workload_ids_for
 from .probe import probe_local
 from backend.cluster.telemetry.events import RegistryEvents
-
 from .profiles import profile_diff, profile_supersedes
 from .discovery import Advertiser
 from .net import same_host
@@ -74,11 +72,16 @@ try:
     # against this module's globals, and a `Request` imported inside the
     # factory is invisible there -- the parameter silently becomes a query
     # field and every route answers 422. Optional, like FastAPI itself.
+    from starlette.exceptions import HTTPException
     from starlette.requests import Request
 except ImportError:  # pragma: no cover - no web framework installed
-    Request = None  # type: ignore[assignment,misc]
+    Request = HTTPException = None  # type: ignore[assignment,misc]
 
 log = logging.getLogger(__name__)
+
+
+def _peer(request: Request) -> str:
+    return request.client.host if request.client else "-"
 
 
 class NodeAgent:
@@ -196,17 +199,17 @@ class NodeAgent:
 
         Not served from the ring: the 5s sample deliberately keeps only a
         sum and a count, so a process list never reaches the durable
-        journal. This costs one nvidia-smi call per request, and only while
-        an operator has a node sheet open.
+        journal. This costs one nvidia-smi call and one ``docker ps`` (for
+        each process's ``io.derate.workload`` label) per request, and only
+        while an operator has a node sheet open.
         """
-        return processes_to_dict(self.node_id, await read_gpu_processes())
+        processes = await read_gpu_processes()
+        return processes_to_dict(self.node_id, processes, await workload_ids_for(processes))
 
     async def containers_payload(self) -> dict:
-        """Which of the processes above belong to a docker container, and its
-        name -- read on demand, for the same reason ``processes_payload`` is:
-        this is one nvidia-smi call and one ``docker ps`` per request, and
-        only worth paying while something is actually asking.
-        """
+        """Which of the processes above belong to a docker container, its
+        name and its workload label -- on demand, like ``processes_payload``:
+        one nvidia-smi call and one ``docker ps`` per request."""
         return containers_to_dict(self.node_id, await read_container_membership())
 
     async def storage_payload(self) -> dict:
@@ -381,6 +384,19 @@ class NodeAgent:
         return hmac.compare_digest(
             self._token.encode(), presented.encode("latin-1", "ignore")
         )
+
+    def require_token(self, request: Request, presented: str | None,
+                      detail: str = "agent token required") -> None:
+        """403 unless *presented* is this node's agent token; a refusal is journalled."""
+        peer = _peer(request)
+        if self.token_matches(presented):
+            self.note_trusted(peer)
+            # Reads only: the actions record themselves (note_action).
+            if request.method == "GET" or request.url.path == "/agent/reach":
+                self.note_read(peer, request.method, request.url.path)
+            return
+        self.note_refused(peer, request.method, request.url.path)
+        raise HTTPException(status_code=403, detail=detail)
 
     def _event(self, payload: dict) -> None:
         try:
@@ -742,23 +758,7 @@ def create_agent_app(node_agent: NodeAgent):
         title="derate node agent", docs_url=None, redoc_url=None, openapi_url=None
     )
 
-    def _peer(request: Request) -> str:
-        return request.client.host if request.client else "-"
-
-    def _require_token(
-        request: Request, presented: str | None, detail: str = "agent token required"
-    ) -> None:
-        """403 unless *presented* is this node's agent token; every refusal
-        is logged with the peer and journalled (``NodeAgent.note_refused``)."""
-        if node_agent.token_matches(presented):
-            peer = _peer(request)
-            node_agent.note_trusted(peer)
-            # Reads only: the actions record themselves (note_action).
-            if request.method == "GET" or request.url.path == "/agent/reach":
-                node_agent.note_read(peer, request.method, request.url.path)
-            return
-        node_agent.note_refused(_peer(request), request.method, request.url.path)
-        raise HTTPException(status_code=403, detail=detail)
+    _require_token = node_agent.require_token
 
     # Open by design: profile and health, because probe-back
     # (registry.probe_remote) and reach call them on nodes that hold no token

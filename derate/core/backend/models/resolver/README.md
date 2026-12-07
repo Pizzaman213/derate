@@ -103,7 +103,7 @@ most misleading answer this resolver can give about a quantization catalogue.
 `evaluate_runtime(runtime, architectures, dtype)` answers per runtime and
 `build_verdict` answers for all three at once. `RUNTIMES` holds `vllm`,
 `sglang` and `tts`; `contracts/derived.py` records it as a copy of
-`deploy/flags.py::SUPPORTED_RUNTIMES`, so `tests/unit/test_single_source.py` fails if
+`Drate_infrince/flags.py::SUPPORTED_RUNTIMES`, so `tests/unit/test_single_source.py` fails if
 the two stop naming the same set.
 
 `VLLM_ARCHITECTURES` is generated from the image this project launches —
@@ -530,9 +530,11 @@ compatible.
 - **`node.py::build_gateway_deps`** is the composition root and the only place
   that knows both which images this build launches and which component needs to
   ask them what they can load. It builds `ModelResolver(runtime_images={...})`
-  from `deploy/flags.py::RUNTIMES` filtered by `imageprobe.SCRIPTS`. Every
-  import of this package there is function-local, so a worker process never
-  pulls it in.
+  from `Drate_infrince/images.py::image_source` over this node's own platform
+  and pin, for every engine in `imageprobe.SCRIPTS`. Every import of this
+  package there is function-local, so a worker process never pulls it in.
+  `Drate_infrince/pinjob.py::verify_image` feeds `support.record_probe` too,
+  so a pin's probe updates the same view.
 - **`gateway/app.py`'s lifespan** calls the first of `load_cache`, `load` or
   `start` the port actually has, bounded by `startup_step_timeout_s` (5.0s).
   `ModelResolver.start()` therefore returns immediately and probes on a daemon

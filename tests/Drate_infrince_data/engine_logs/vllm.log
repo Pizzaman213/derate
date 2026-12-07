@@ -1,0 +1,107 @@
+checking ghcr.io/pizzaman213/derate/vllm-audio:latest and Qwen/Qwen2.5-0.5B-Instruct on spark-26af
+spark-26af: 0.9 GiB
+spark-26af: weights are local
+starting 1 container(s) on 192.168.0.172
+INFO 12-04 06:33:04 [__init__.py:112] Registered model loader `<class 'vllm_gguf_plugin.loader.GGUFModelLoader'>` with load format `gguf`
+INFO 12-04 06:33:04 [config.py:479] Registered config parser `<class 'vllm_gguf_plugin.config_parser.GGUFConfigParser'>` with config format `gguf`
+INFO 12-04 06:33:04 [__init__.py:112] Registered model loader `<class 'b12x.integration.vllm.loader.B12xModelLoader'>` with load format `b12x`
+(APIServer pid=1) INFO 12-04 06:33:04 [api_utils.py:347]
+(APIServer pid=1) INFO 12-04 06:33:04 [api_utils.py:347]        █     █     █▄   ▄█
+(APIServer pid=1) INFO 12-04 06:33:04 [api_utils.py:347]  ▄▄ ▄█ █     █     █ ▀▄▀ █  version 0.28.1rc1.dev486+gd875ff5ba.d20260907
+(APIServer pid=1) INFO 12-04 06:33:04 [api_utils.py:347]   █▄█▀ █     █     █     █  model   Qwen/Qwen2.5-0.5B-Instruct
+(APIServer pid=1) INFO 12-04 06:33:04 [api_utils.py:347]    ▀▀  ▀▀▀▀▀ ▀▀▀▀▀ ▀     ▀
+(APIServer pid=1) INFO 12-04 06:33:04 [api_utils.py:347]
+(APIServer pid=1) INFO 12-04 06:33:04 [api_utils.py:286] non-default args: {'model_tag': 'Qwen/Qwen2.5-0.5B-Instruct', 'enable_prompt_tokens_details': True, 'host': '0.0.0.0', 'port': 8102, 'model': 'Qwen/Qwen2.5-0.5B-Instruct', 'revision': '7ae557604adf67be50417f59c2c2f167def9a775', 'code_revision': '7ae557604adf67be50417f59c2c2f167def9a775', 'tokenizer_revision': '7ae557604adf67be50417f59c2c2f167def9a775', 'max_model_len': 2048, 'served_model_name': ['drate-vllm-65849'], 'gpu_memory_utilization': 0.05, 'kv_cache_memory_bytes': 77594624, 'max_num_seqs': 1}
+(APIServer pid=1) INFO 12-04 06:33:04 [arg_utils.py:829] HF_HUB_OFFLINE is True, replace model_id [Qwen/Qwen2.5-0.5B-Instruct] to model_path [/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct/snapshots/7ae557604adf67be50417f59c2c2f167def9a775]
+(APIServer pid=1) WARNING 12-04 06:33:04 [envs.py:2282] Unknown vLLM environment variable detected: VLLM_BASE_DIR
+(APIServer pid=1) INFO 12-04 06:33:04 [model.py:691] Resolved architecture: Qwen2ForCausalLM
+(APIServer pid=1) INFO 12-04 06:33:04 [model.py:2031] Using max model len 2048
+(APIServer pid=1) INFO 12-04 06:33:04 [kernel.py:372] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'])
+(EngineCore pid=107) INFO 12-04 06:33:15 [__init__.py:112] Registered model loader `<class 'vllm_gguf_plugin.loader.GGUFModelLoader'>` with load format `gguf`
+(EngineCore pid=107) INFO 12-04 06:33:15 [config.py:479] Registered config parser `<class 'vllm_gguf_plugin.config_parser.GGUFConfigParser'>` with config format `gguf`
+(EngineCore pid=107) INFO 12-04 06:33:15 [__init__.py:112] Registered model loader `<class 'b12x.integration.vllm.loader.B12xModelLoader'>` with load format `b12x`
+(EngineCore pid=107) INFO 12-04 06:33:15 [core.py:123] Initializing a V1 LLM engine (v0.28.1rc1.dev486+gd875ff5ba.d20260907) with config: model='/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct/snapshots/7ae557604adf67be50417f59c2c2f167def9a775', speculative_config=None, tokenizer='/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct/snapshots/7ae557604adf67be50417f59c2c2f167def9a775', skip_tokenizer_init=False, tokenizer_mode=auto, revision=7ae557604adf67be50417f59c2c2f167def9a775, tokenizer_revision=7ae557604adf67be50417f59c2c2f167def9a775, trust_remote_code=False, dtype=torch.bfloat16, max_seq_len=2048, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, quantization_config=None, enforce_eager=False, enable_return_routed_experts=False, kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=drate-vllm-65849, enable_prefix_caching=True, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::mamba_mixer', 'vllm::short_conv', 'vllm::qwen4_exp_ple_short_conv', 'vllm::qwen4_exp_qsa_with_output', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'compile_sizes': [], 'compile_ranges_endpoints': [2048], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'enable_sp': False, 'fuse_gemm_comms': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 2, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native']), enable_flashinfer_autotune=True, enable_cutedsl_warmup=True, enable_jit_warmup=True, enable_bf16x3_router_gemm=False, moe_backend='auto', linear_backend='auto')
+(EngineCore pid=107) INFO 12-04 06:33:15 [parallel_state.py:1798] world_size=1 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_46cdf1f0e3d24a74ad1813638219d5c9 backend=nccl
+(EngineCore pid=107) INFO 12-04 06:33:15 [parallel_state.py:2142] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, EP rank N/A, EPLB rank N/A
+(EngineCore pid=107) INFO 12-04 06:33:15 [gpu_worker.py:438] Using V2 Model Runner
+(EngineCore pid=107) INFO 12-04 06:33:16 [model_runner.py:390] Loading model from scratch...
+(EngineCore pid=107) INFO 12-04 06:33:18 [cuda.py:522] Using FLASH_ATTN attention backend out of potential backends: ['FLASH_ATTN', 'FLASHINFER', 'TRITON_ATTN', 'FLEX_ATTENTION'].
+(EngineCore pid=107) INFO 12-04 06:33:18 [flash_attn.py:897] Using FlashAttention version 2
+(EngineCore pid=107) INFO 12-04 06:33:18 [weight_utils.py:895] Filesystem type for checkpoints: EXT4. Checkpoint size: 0.92 GiB. Available RAM: 47.70 GiB.
+(EngineCore pid=107) INFO 12-04 06:33:18 [weight_utils.py:918] Auto-prefetch is disabled because the filesystem (EXT4) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+(EngineCore pid=107)
+(EngineCore pid=107)
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+(EngineCore pid=107)
+(EngineCore pid=107)
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:07<00:00,  7.66s/it]
+(EngineCore pid=107)
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:07<00:00,  7.66s/it]
+(EngineCore pid=107)
+(EngineCore pid=107) INFO 12-04 06:33:26 [default_loader.py:430] Loading weights took 7.81 seconds
+(EngineCore pid=107) INFO 12-04 06:33:26 [model_runner.py:422] Model loading took 0.93 GiB memory and 10.210307 seconds
+(EngineCore pid=107) INFO 12-04 06:33:26 [topk_topp_sampler.py:62] Using FlashInfer for top-p & top-k sampling.
+(EngineCore pid=107) INFO 12-04 06:33:26 [utils.py:306] Using LBNHC KV cache layout.
+(EngineCore pid=107) INFO 12-04 06:33:27 [caching.py:343] reconstructed serializable fn from standalone compile artifacts. num_artifacts=3 num_submods=25
+(EngineCore pid=107) INFO 12-04 06:33:27 [decorators.py:313] Directly load AOT compilation from path /cache/huggingface/derate-runtime-cache/vllm/unpinned/qwen-qwen2-5-0-5b-instruct/torch_compile_cache/torch_aot_compile/696be358f0a239621ea57f52bddc0c579efa280aa5c41eaa1900d088866a1973/rank_0_0/model
+(EngineCore pid=107) INFO 12-04 06:33:27 [monitor.py:53] torch.compile took 0.53 s in total
+(EngineCore pid=107) INFO 12-04 06:33:27 [monitor.py:81] Initial profiling/warmup run took 0.29 s
+(EngineCore pid=107) INFO 12-04 06:33:28 [gpu_worker.py:556] Initial free memory 48.64 GiB, reserved 0.07 GiB memory for KV Cache as specified by kv_cache_memory_bytes config and skipped memory profiling. This does not respect the gpu_memory_utilization config. Only use kv_cache_memory_bytes config when you want manual control of KV cache memory size. If OOM'ed, check the difference of initial free memory between the current run and the previous run where kv_cache_memory_bytes is suggested and update it correspondingly.
+(EngineCore pid=107) INFO 12-04 06:33:28 [kv_cache_utils.py:2312] GPU KV cache size: 6,304 tokens, Maximum concurrency for 2,048 tokens per request: 3.08x
+(EngineCore pid=107) INFO 12-04 06:33:28 [gpu_worker.py:781] Cleared 0.12 GiB of cached CUDA allocator memory before KV cache allocation.
+(EngineCore pid=107) INFO 12-04 06:33:28 [kernel_warmup.py:138] JIT kernel warmup starting.
+(EngineCore pid=107) INFO 12-04 06:33:28 [kernel_warmup.py:148] JIT kernel warmup finished in 0.00s.
+(EngineCore pid=107) INFO 12-04 06:33:28 [kernel_warmup.py:337] Using FlashInfer autotune cache file: /cache/huggingface/derate-runtime-cache/vllm/unpinned/qwen-qwen2-5-0-5b-instruct/flashinfer_autotune_cache/0.6.18/121a/2b77af740c148fb7ecf727b11c7099d1b7ff53c1a5276811205434ad27d95a60/autotune_configs.json
+(EngineCore pid=107) 2026-12-04 06:33:28,736 - INFO - autotuner.py:3475 - flashinfer.jit: [Autotuner]: Loaded 0 configs from /cache/huggingface/derate-runtime-cache/vllm/unpinned/qwen-qwen2-5-0-5b-instruct/flashinfer_autotune_cache/0.6.18/121a/2b77af740c148fb7ecf727b11c7099d1b7ff53c1a5276811205434ad27d95a60/autotune_configs.json
+(EngineCore pid=107) 2026-12-04 06:33:28,736 - INFO - autotuner.py:999 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(EngineCore pid=107) INFO 12-04 06:33:28 [kernel_warmup.py:294] Running FlashInfer autotune with 2048 tokens.
+(EngineCore pid=107) 2026-12-04 06:33:51,320 - INFO - autotuner.py:1022 - flashinfer.jit: [Autotuner]: Autotuning process ends
+(EngineCore pid=107) 2026-12-04 06:33:51,321 - INFO - autotuner.py:3338 - flashinfer.jit: [Autotuner]: Saved 0 configs to /cache/huggingface/derate-runtime-cache/vllm/unpinned/qwen-qwen2-5-0-5b-instruct/flashinfer_autotune_cache/0.6.18/121a/2b77af740c148fb7ecf727b11c7099d1b7ff53c1a5276811205434ad27d95a60/autotune_configs.json (0 new, 0 from previous config)
+(EngineCore pid=107)
+(EngineCore pid=107)
+Capturing CUDA graphs (PIECEWISE): 100%|██████████| 2/2 [00:00<00:00, 82.44it/s]
+(EngineCore pid=107)
+(EngineCore pid=107)
+Capturing CUDA graphs (FULL):   0%|          | 0/1 [00:00<?, ?it/s]
+(EngineCore pid=107)
+Capturing CUDA graphs (FULL): 100%|██████████| 1/1 [00:39<00:00, 39.85s/it]
+(EngineCore pid=107) INFO 12-04 06:34:49 [model_runner.py:1001] Graph capturing finished in 40 secs, took 0.44 GiB
+(EngineCore pid=107) INFO 12-04 06:34:50 [jit_monitor.py:85] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(EngineCore pid=107) INFO 12-04 06:34:50 [torch_utils.py:280] Reducing Torch threads from 20 to 1 for serving. Set OMP_NUM_THREADS in the external environment to override.
+(EngineCore pid=107) INFO 12-04 06:34:50 [core.py:372] init engine (profile, create kv cache, warmup model) took 83.97 s (compilation: 0.53 s)
+(EngineCore pid=107) INFO 12-04 06:34:50 [kernel.py:372] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'])
+(APIServer pid=1) INFO 12-04 06:34:50 [entry.py:135] Supported tasks: ['generate']
+(APIServer pid=1) INFO 12-04 06:34:51 [factories.py:82] Scale-out endpoints are disabled. Set VLLM_ENABLE_SCALE_OUT_ENDPOINTS=1 to enable them.
+(APIServer pid=1) INFO 12-04 06:34:51 [hf.py:590] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+(APIServer pid=1) WARNING 12-04 06:34:51 [model.py:1769] Default vLLM sampling parameters have been overridden by the model's `generation_config.json`: `{'repetition_penalty': 1.1, 'temperature': 0.7, 'top_k': 20, 'top_p': 0.8}`. If this is not intended, please relaunch vLLM instance with `--generation-config vllm`.
+(APIServer pid=1) INFO 12-04 06:34:51 [entry.py:139] Starting vLLM server on http://0.0.0.0:8102
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:61] Available routes are:
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /openapi.json, Methods: HEAD, GET
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /docs, Methods: HEAD, GET
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /docs/oauth2-redirect, Methods: HEAD, GET
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /redoc, Methods: HEAD, GET
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /load, Methods: GET
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /version, Methods: GET
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /health, Methods: GET
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /metrics, Methods: GET
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /tokenize, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /detokenize, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /v1/models, Methods: GET
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /ping, Methods: GET
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /ping, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /invocations, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /v1/chat/completions, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /v1/chat/completions/batch, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /v1/responses, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /v1/responses/{response_id}, Methods: GET
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /v1/responses/{response_id}/cancel, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /v1/completions, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /v1/messages, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /v1/messages/count_tokens, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /generative_scoring, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /scale_elastic_ep, Methods: POST
+(APIServer pid=1) INFO 12-04 06:34:51 [launcher.py:70] Route: /is_scaling_elastic_ep, Methods: POST
+(APIServer pid=1) INFO:     Started server process [1]
+(APIServer pid=1) INFO:     Waiting for application startup.
+(APIServer pid=1) INFO:     Application startup complete.
+(APIServer pid=1) INFO:     192.168.0.172:56494 - "GET /v1/models HTTP/1.1" 200 OK

@@ -27,7 +27,7 @@ you can push it. Nothing at this level is imported by the running system except
 
 The pitch and the install path, written for somebody who has not decided yet.
 It states what derate does not do first -- it does not run inference; vLLM,
-SGLang and NVIDIA's `sparkrun` do -- and then what is left: measure the
+SGLang and llama.cpp do, in containers derate starts -- and then what is left: measure the
 interconnect, resolve the model to a shape, plan parallelism from the two,
 refuse launches that will not fit, and front everything behind one endpoint.
 **Install** is two `curl` lines, the second of which the UI composes for you
@@ -110,9 +110,7 @@ every target arch and the emulated half of a multi-arch build should never run
 npm. `ARG SKIP_UI=1` writes a one-line placeholder `index.html` instead of
 building; a release build never sets it, because a UI that does not compile
 should fail the image loudly. Stage `deps` builds a venv from
-`requirements.lock` alone (`--require-hashes`, compiled from `requirements.txt`,
-which pins `sparkrun==0.2.40`, the version `derate/core/backend/models/deploy/flags.py` was
-verified against). The runtime
+`requirements.lock` alone (`--require-hashes`, compiled from `requirements.txt`). The runtime
 stage copies that venv, `derate/core/backend/`, `docker/`, `install.sh` and the built
 UI, and sets `NVIDIA_DRIVER_CAPABILITIES=utility` -- nvidia-smi and NVML and
 nothing more, since this image probes and samples and never runs a model. The
@@ -164,8 +162,9 @@ future uvicorn that drops the extra would break realtime at connect time.
 connection after the client hangs up -- the scope it runs in is already
 cancelled by then, and `asyncio.shield` does not cover an anyio cancellation.
 `psutil==7.2.2` supplies host facts on the two platforms with no `/proc`; the
-Linux readers do not go through it. `sparkrun` is not here -- the Dockerfile
-installs it separately, pinned by build arg.
+Linux readers do not go through it. There is no launcher dependency: the
+launcher is `derate/core/backend/models/Drate_infrince/` and drives the docker
+CLI the Dockerfile installs.
 
 ## `.dockerignore` and `.gitignore`
 

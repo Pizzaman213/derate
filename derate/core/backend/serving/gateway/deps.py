@@ -39,6 +39,12 @@ class GatewayDeps:
     # "every port really is wired" instead of hoping it noticed.
     strict: bool = False
     settings: GatewaySettings = field(default_factory=GatewaySettings)
+    # The engine pin store and its jobs (Drate_infrince/pinjob.py::PinJobs),
+    # built by node.py because the Launcher reads the same store. Not one of
+    # the strict ports above: the stub gateway, contracts/routes.py and every
+    # test construction have none, and app.py composes one over the registry
+    # when this is None, so /api/engines always answers.
+    engines: "object" = None
 
     def __post_init__(self) -> None:
         ports = {
@@ -57,24 +63,34 @@ class GatewayDeps:
                     "GatewayDeps(strict=True) requires every port to be "
                     "supplied; missing: " + ", ".join(missing)
                 )
-            return
+        else:
+            from . import stubs
 
-        from . import stubs
+            if self.registry is None:
+                self.registry = stubs.StubRegistry()
+            if self.links is None:
+                self.links = stubs.StubLinks()
+            if self.resolver is None:
+                self.resolver = stubs.StubResolver()
+            if self.fit is None:
+                self.fit = stubs.StubFit()
+            if self.planner is None:
+                self.planner = stubs.StubPlanner()
+            if self.deployments is None:
+                self.deployments = stubs.StubDeployments()
+            if self.providers is None:
+                self.providers = stubs.StubProviders()
+        if self.engines is None:
+            # Real, not a stub: a store over data_dir() and jobs over whatever
+            # registry this is. Reads nothing until /api/engines is asked.
+            from backend.models.Drate_infrince.agentclient import AgentClient
+            from backend.models.Drate_infrince.pinjob import PinJobs
+            from backend.models.Drate_infrince.pins import EnginePinStore
 
-        if self.registry is None:
-            self.registry = stubs.StubRegistry()
-        if self.links is None:
-            self.links = stubs.StubLinks()
-        if self.resolver is None:
-            self.resolver = stubs.StubResolver()
-        if self.fit is None:
-            self.fit = stubs.StubFit()
-        if self.planner is None:
-            self.planner = stubs.StubPlanner()
-        if self.deployments is None:
-            self.deployments = stubs.StubDeployments()
-        if self.providers is None:
-            self.providers = stubs.StubProviders()
+            self.engines = PinJobs(
+                registry=self.registry, client=AgentClient(self.registry), pins=EnginePinStore(),
+                local_node_id=self.settings.coordinator_node_id,
+            )
 
 
 @dataclass
@@ -130,6 +146,9 @@ class GatewayContext:
     # The Apps screen's manager (serving/apps/manager.py): catalog, docker
     # lifecycle and per-app keys. Set by app.py; None on a hand-built context.
     apps: "object" = None
+    # Engine release pins and pin jobs (Drate_infrince/pinjob.py::PinJobs):
+    # deps.engines, or the one app.py builds when the deps carry none.
+    engines: "object" = None
 
     def __post_init__(self) -> None:
         from backend.cluster.telemetry import NULL_SINK
@@ -140,6 +159,8 @@ class GatewayContext:
             self.secevents = SecurityEvents(self._audit_security_event)
         if self.sink is None:
             self.sink = NULL_SINK
+        if self.engines is None:
+            self.engines = self.deps.engines
 
     def _audit_security_event(self, *args, **kwargs) -> None:
         if self.auth_stores is None:

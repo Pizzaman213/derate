@@ -492,7 +492,7 @@ class TestExpertParallelDividesRoutedWeights:
 
     ``weight_bytes_per_rank`` divided by tensor parallel and the pipeline
     stage fraction and by nothing else, so an EP plan was charged the whole
-    checkpoint on every rank -- while ``deploy/recipes.py`` passed
+    checkpoint on every rank -- while the command renderer passed
     ``--enable-expert-parallel`` on exactly those plans and the engine really
     did place ``num_experts/ep`` of the experts per rank. Nothing in the suite
     related ``breakdown.weights`` to ``expert_parallel`` in either direction,

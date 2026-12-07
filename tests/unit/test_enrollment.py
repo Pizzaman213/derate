@@ -1069,10 +1069,10 @@ def test_answering_yes_runs_the_docker_installer(tmp_path):
 def test_the_model_cache_is_mounted_at_the_path_the_host_calls_it(tmp_path):
     """One path, agreed on both sides of the socket.
 
-    sparkrun resolves the cache as ${HF_HOME:-$HOME/.cache/huggingface} and
-    hands the answer to the HOST's daemon as a bind mount for the runtime
+    The node agent resolves the cache as ${HF_HOME:-$HOME/.cache/huggingface}
+    and hands the answer to the HOST's daemon as a bind mount for the runtime
     container. Mounting the operator's cache at /root/.cache/huggingface in
-    here -- which is what this did -- means sparkrun answers
+    here -- which is what this did -- means the agent answers
     /root/.cache/huggingface, the host creates that empty directory, and every
     weight is downloaded again into a place the Storage tab cannot see.
     """
@@ -1095,7 +1095,7 @@ def test_no_model_cache_on_the_host_mounts_nothing(tmp_path):
 
 
 def test_the_docker_socket_is_mounted_or_the_refusal_is_explained():
-    """Without the socket a node plans, writes a recipe and dies in sparkrun.
+    """Without the socket a node plans, renders a start and dies at `docker create`.
 
     The client in the image has no daemon of its own -- it is the CLI only --
     so this mount is what separates a node that can serve a model from one that

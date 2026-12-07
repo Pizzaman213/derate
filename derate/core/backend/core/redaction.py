@@ -67,8 +67,8 @@ _KEY_PATTERNS = [
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{20,}"),
     re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/=]{16,}"),
     re.compile(r"(?i)\b(api[-_]?key|access[-_]?token)\s*[=:]\s*[\"']?[A-Za-z0-9._\-]{20,}"),
-    # SECRET_FIELDS by name -- the shape sparkrun's echoed `docker run -e
-    # VLLM_API_KEY=...` and a stray dict repr take. The pattern above misses
+    # SECRET_FIELDS by name -- the shape an echoed env pair
+    # (`VLLM_API_KEY=...`) and a stray dict repr take. The pattern above misses
     # them: `_` is a word character, so `\bapi` never matches inside
     # `VLLM_API_KEY`.
     re.compile(

@@ -54,7 +54,7 @@ for (const name of ['vllm', 'sglang', 'tts']) {
   check(R.memoryPool(name) === 'gpu', `${name} spends GPU memory`)
 }
 
-// The mirror of `deploy/flags.py::placement_refusal`. Both directions are
+// The mirror of `Drate_infrince/flags.py::placement_refusal`. Both directions are
 // refusals, which is the part a single `addressable_memory > 0` test cannot
 // express: the Pi is the only machine llamacpp will take, and the Spark is
 // the only machine the other three will.

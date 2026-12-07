@@ -5,7 +5,7 @@ hardware facts rather than from a user-supplied guess. Nothing else in the
 ecosystem does this: vLLM, SGLang, TensorRT-LLM and Ray all take the degrees
 from the user and only validate legality at startup; Dynamo sweeps tensor
 parallel offline but has no GB10 profile and profiles a single node only;
-sparkrun maps ``--tp N`` straight to N hosts and never chooses N.
+every launcher maps ``--tp N`` straight to N hosts and never chooses N.
 
 The output carries a ``reason`` that the UI shows verbatim. That sentence is the
 product: it names the measured bandwidth and the concurrency the decision turned

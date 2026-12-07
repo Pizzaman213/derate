@@ -169,7 +169,7 @@ def make_node_profile(node_id="spark-99", device_class=DeviceClass.GB10):
         addressable_memory=GIB * 119,
         memory_bandwidth_gbps=273.0,
         compute_capability="12.1",
-        driver_version="580.95.05",
+        driver_version="580.95.05", arch="arm64",
     )
 
 
@@ -1280,8 +1280,8 @@ def test_the_log_route_says_which_source_answered():
     """The sheet has to know what it may poll.
 
     `buffer` is the coordinator repeating lines it is already streaming and
-    costs nothing; `read` is one bounded `sparkrun logs`, which follows and
-    has to be cut off, so it is fetched on a click and never on a timer. A
+    costs nothing; `read` is one bounded GET of the rank's log file on its
+    node, so it is fetched on a click and never on a timer. A
     route that returned lines without saying which would get the expensive one
     polled every two seconds.
     """
@@ -2430,7 +2430,7 @@ def test_whisper_transcribes_what_the_tts_runtime_just_said():
 @pytest.mark.slow
 def test_a_real_tiny_model_launches_and_answers():
     """The cheapest possible proof that a plain text launch still works end
-    to end: fit gate, planner, sparkrun, vLLM, and a real generated token --
+    to end: fit gate, planner, the launcher, vLLM, and a real generated token --
     not just a deployment record that reaches "ready".
 
     ``EleutherAI/pythia-70m`` is a real, small (~70M param) causal LM with no
@@ -5403,7 +5403,7 @@ def test_a_launch_that_really_did_fail_is_still_a_502():
 
     class BrokenDeployments(FakeDeployments):
         def launch(self, shape, plan, fit, runtime, ctx, max_seqs, *, modality=None, extra_args=(), custom_command=(), revision=None, speculative_tokens=0, enforce_eager=False, cudagraph_capture_sizes=None):
-            raise RuntimeError("sparkrun exited 1")
+            raise RuntimeError("docker create exited 1")
 
     deps = build_deps(deployments=BrokenDeployments())
     with TestClient(create_app(deps)) as client:
@@ -6057,7 +6057,7 @@ def test_tune_refuses_a_bad_pair_and_a_port_that_cannot_calibrate():
 # `_plan_and_fit` accepts a `dtype` and hands it to the resolver as a
 # quantization override. That is legitimate for /api/plan, which starts
 # nothing. It is not legitimate for /api/deployments: neither serve command
-# template in deploy/flags.py carries --quantization, and the only model
+# template in Drate_infrince/flags.py carries --quantization, and the only model
 # identifier either interpolates is {model}, filled from shape.model_id. So a
 # honoured dtype would size for 4-bit weights and then start the repository's
 # real 16-bit ones -- the out-of-memory kill the fit gate exists to refuse.
@@ -6344,7 +6344,7 @@ def test_launch_refuses_unparsable_extra_args():
 
 
 def test_launch_forwards_extra_args_to_the_deployment_manager_which_may_reject_them():
-    """The M-22 allowlist itself lives in deploy/recipes.py and is exercised
+    """The M-22 allowlist itself lives in Drate_infrince/command.py and is exercised
     against the real DeploymentManager in test_deploy.py; here only the
     plumbing is pinned -- a ValueError the manager raises over a token it
     rejects reaches the caller as a 400 naming it, the same path
@@ -6410,7 +6410,7 @@ def test_sending_extra_args_and_custom_command_together_is_a_400():
 def test_a_gguf_model_is_refused_at_launch_by_the_runtime_support_gate():
     """Pins the second layer, which is currently load-bearing by accident.
 
-    recipes.py's _COMMAND_SAFE allows "hf://owner/repo/file.gguf" through --
+    command.py's _COMMAND_SAFE allows "hf://owner/repo/file.gguf" through --
     every character is in its allowlist and it starts with a letter. What
     actually stops a GGUF launch is support.py marking every gguf key
     UNSUPPORTED on sglang and UNVERIFIED on vllm, neither of which is
@@ -6564,7 +6564,7 @@ class TestManualPlacement:
         assert body["legal_degrees"]["tensor_parallel"] == [1, 2]
 
     def test_a_named_machine_that_would_carry_no_rank_is_refused(self):
-        """sparkrun will not catch this -- it launches the degrees it is given
+        """The engine will not catch this -- it starts the degrees it is given
         against the hosts it is given, without complaint."""
         with TestClient(create_app(_real_planner_deps())) as client:
             response = client.post(
@@ -6599,11 +6599,19 @@ class TestManualPlacement:
         assert still_fine.status_code == 200
 
 
+def _mixed_hardware_deps():
+    # ONE platform (an RTX card in an arm64 box at the Spark image's cc), so the only
+    # thing mixed is the hardware; the arch and no-image refusals are their own gates.
+    rtx = dataclasses.replace(NODE_PROFILES["ws-3090"], arch="arm64", compute_capability="12.1")
+    states = [node_state(NODE_PROFILES[n], memory_used_pct=20.0) for n in ("spark-01", "spark-02")]
+    return build_deps(registry=FakeRegistry(states + [node_state(rtx, memory_used_pct=20.0)]))
+
+
 class TestMixedHardwareGate:
     def test_a_dry_run_plans_the_mix_and_reports_the_gate(self):
         """/api/plan must not refuse: the operator has to be able to see what
         they are agreeing to before agreeing to it."""
-        with TestClient(create_app(build_deps())) as client:
+        with TestClient(create_app(_mixed_hardware_deps())) as client:
             body = client.post(
                 "/api/plan",
                 json={**PLACEMENT_BODY, "node_ids": ["spark-01", "ws-3090"]},
@@ -6621,7 +6629,7 @@ class TestMixedHardwareGate:
         assert "the slowest node the tail latency" in reason
 
     def test_a_launch_is_refused_until_the_named_param_is_sent(self):
-        with TestClient(create_app(build_deps())) as client:
+        with TestClient(create_app(_mixed_hardware_deps())) as client:
             response = client.post(
                 "/api/deployments",
                 json={
@@ -6694,8 +6702,7 @@ def test_a_machine_with_no_memory_cannot_be_named_as_a_serving_node():
 
 def _arch_cluster():
     """A Spark (arm64) and an RTX box (amd64), planned by the real planner."""
-    spark = dataclasses.replace(NODE_PROFILES["spark-01"], arch="arm64")
-    rtx = dataclasses.replace(NODE_PROFILES["ws-3090"], arch="amd64")
+    spark, rtx = NODE_PROFILES["spark-01"], NODE_PROFILES["ws-3090"]  # arm64 and amd64
     deps = build_deps(registry=FakeRegistry([node_state(spark), node_state(rtx)]))
     deps.planner = Planner()
     return deps, spark, rtx

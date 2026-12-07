@@ -27,8 +27,8 @@ was, so nothing downstream changes: the roster, ``links.json``, deployment
 plan all keep working on the identifier they already hold.
 
 One caveat worth knowing, and it predates this module:
-``deploy/sparkrun.py::hosts_for`` falls back to using a ``node_id`` verbatim as
-an SSH target for a node the registry does not know. After a rename that
+``Drate_infrince/launcher.py::hosts_for`` falls back to using a ``node_id``
+verbatim as an address for a node the registry does not know. After a rename that
 fallback names the *old* hostname. It is only reached when the registry has no
 entry at all -- for a member ``hosts_for`` prefers ``profile.address`` -- so a
 node that is actually in the cluster is unaffected.

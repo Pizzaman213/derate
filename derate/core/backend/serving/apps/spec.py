@@ -137,23 +137,21 @@ def reserved_ports() -> frozenset[int]:
     plus the window deployments are placed in. An app on one of them would be
     a fight for the port at the next launch or measurement. The gateway's own
     port is a runtime setting, so the manager adds it; it is not here."""
-    import inspect
     from urllib.parse import urlsplit
 
     from backend.cluster.links.collective import DEFAULT_PORT as NCCL_PORT
     from backend.cluster.links.measure import IB_SERVER_PORT, IPERF_PORT
     from backend.cluster.links.probe_server import DEFAULT_PROBE_PORT
     from backend.cluster.registry.config import DEFAULT_AGENT_PORT
-    from backend.models.deploy.manager import DeploymentManager
-    from backend.models.deploy.sparkrun import SparkrunAdapter
+    from backend.models.Drate_infrince.host import PORT_WINDOW
+    from backend.models.Drate_infrince.launcher import BASE_PORT
     from backend.serving.providers.config import CHATGPT_REDIRECT_URI
 
-    base = inspect.signature(SparkrunAdapter.__init__).parameters["base_port"].default
     fixed = {
         DEFAULT_AGENT_PORT, DEFAULT_PROBE_PORT, NCCL_PORT, IB_SERVER_PORT, IPERF_PORT,
         urlsplit(CHATGPT_REDIRECT_URI).port,
     }
-    return frozenset(p for p in fixed if p) | frozenset(range(base, base + DeploymentManager._PORT_SEARCH))
+    return frozenset(p for p in fixed if p) | frozenset(range(BASE_PORT, BASE_PORT + PORT_WINDOW))
 
 
 class SpecError(ValueError):

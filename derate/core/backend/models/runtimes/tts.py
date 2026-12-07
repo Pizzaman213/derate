@@ -90,19 +90,18 @@ MAX_INPUT_CHARS = 4096
 _SPEAKER_SAFE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 #: Printed immediately before this process gives up, and the one line in this
-#: file another module matches on: ``deploy/progress.py::_RUNTIME_FATAL``.
+#: file another module matches on: ``Drate_infrince/engines/tts``'s ``Markers.fatal``.
 #:
-#: It exists because of the rule in CLAUDE.md that a dead engine does not kill
-#: its container. A solo launch execs this command inside a container that
-#: sleeps forever, so when ``main`` below raises -- a checkpoint whose remote
-#: code does not answer the three calls, a config with no codec, an argv the
-#: parser refuses -- the process exits, the container stays up, sparkrun's
-#: ``check-job`` goes on reporting the workload as running, and the launch is
-#: watched for the full readiness timeout with nothing on screen naming the
-#: cause. vLLM's own ``EngineCore failed to start.`` is what saves a vllm
+#: It exists so that a launch that is never going to answer says so in its
+#: log. When ``main`` below raises -- a checkpoint whose remote code does not
+#: answer the three calls, a config with no codec, an argv the parser refuses
+#: -- the process exits with no port ever bound; the launcher sees the
+#: container die, and this line is what tells `deploy/progress.py` WHY
+#: before the readiness timeout, rather than a bare exit code with nothing
+#: on screen naming the cause. vLLM's own ``EngineCore failed to start.`` is what saves a vllm
 #: launch from that; this is the same sentence for the runtime we write.
 #:
-#: Changing the wording means changing the copy in ``_RUNTIME_FATAL`` in the
+#: Changing the wording means changing the copy in that ``Markers`` in the
 #: same commit. ``tests/unit/test_tts_runtime.py`` asserts the two match.
 FATAL_MARKER = "fatal: the speech server failed to start."
 
@@ -585,7 +584,7 @@ def _too_long(path: Path) -> str | None:
 
 @dataclass
 class ServerConfig:
-    """Everything the recipe's command line decides."""
+    """Everything the launcher's command line decides."""
 
     model: str
     served_model_name: str
@@ -657,7 +656,7 @@ class SpeechEngine:
         self.processor: Any = None
         self.device: str = config.device or "cpu"
         self.sample_rate: int = 0
-        #: The real position budget: the smaller of what the recipe asked for
+        #: The real position budget: the smaller of what the launch asked for
         #: and what the checkpoint can hold. Reported at startup when they
         #: differ, because the launcher chose the first and the second is the
         #: one that will actually refuse a long request.
@@ -1104,7 +1103,7 @@ def build_app(engine: SpeechEngine, admission: Admission, api_key: str | None = 
 # ── command line ─────────────────────────────────────────────────────────────
 #
 # The flags mirror `vllm serve` where the concept exists, because
-# deploy/flags.py emits the same knobs for every runtime and a knob that names
+# Drate_infrince/flags.py emits the same knobs for every runtime and a knob that names
 # nothing in the command template is dropped in silence -- the exact failure
 # that file's header warns about. Every flag below is therefore either used or
 # refused; none is accepted and ignored.
@@ -1163,7 +1162,7 @@ def config_from_args(args: argparse.Namespace) -> ServerConfig:
     Sharding is the case that matters. This is one process holding one
     checkpoint, and a --tp 2 accepted here would serve half a model's worth of
     nothing on a machine the planner had already committed. It is refused at
-    startup, where sparkrun's own liveness check turns it into a FAILED
+    startup, where the launcher's liveness check turns it into a FAILED
     deployment with this sentence in the log, rather than at the first
     request.
     """
@@ -1199,7 +1198,7 @@ def main(argv: list[str] | None = None) -> int:
     """Parse, load, serve -- and say so out loud if any of the three fails.
 
     Everything before ``uvicorn.run`` happens with no HTTP surface up, so a
-    failure in it is invisible to the health probe and to `check-job` alike.
+    failure in it is invisible to the health probe until the container dies.
     `FATAL_MARKER` is what makes it visible; see that constant for why the
     container's own liveness is not enough.
     """

@@ -1,0 +1,14 @@
+checking ghcr.io/pizzaman213/derate/tts:latest and Audio8/Audio8-TTS-Preview-0.6b on spark-26af
+spark-26af: 2.4 GiB
+spark-26af: weights are local
+starting 1 container(s) on 192.168.0.172
+2026-12-04 15:33:05,560 INFO derate.tts default voices: /cache/huggingface/derate-runtime-cache/voices already has 3 voice(s); leaving the library alone
+Loading weights: 100%|██████████| 226/226 [00:00<00:00, 8939.54it/s]
+/usr/local/lib/python3.12/dist-packages/torch/nn/utils/weight_norm.py:144: FutureWarning: `torch.nn.utils.weight_norm` is deprecated in favor of `torch.nn.utils.parametrizations.weight_norm`.
+WeightNorm.apply(module, name, dim)
+2026-12-04 15:33:24,570 INFO derate.tts loaded Audio8/Audio8-TTS-Preview-0.6b on cuda in 14.2s: 44100 Hz, 2048 positions, 3 voice(s)
+INFO:     Started server process [1]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8102 (Press CTRL+C to quit)
+INFO:     192.168.0.172:55794 - "GET /v1/models HTTP/1.1" 200 OK

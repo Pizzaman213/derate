@@ -66,7 +66,7 @@ FACTS: tuple[DerivedFact, ...] = (
             "a judgement about DeploymentState rather than part of it, and it "
             "belongs beside the transition table that enforces it. The gateway "
             "cannot import it -- the deploy package __init__ pulls the manager, "
-            "the sparkrun adapter and the event bus into a request module -- so "
+            "the launcher and the event bus into a request module -- so "
             "gateway/states.py holds the gateway's one spelling and this holds "
             "the two together"
         ),
@@ -82,10 +82,11 @@ FACTS: tuple[DerivedFact, ...] = (
     ),
     DerivedFact(
         name="runtime_names",
-        canonical="backend.models.deploy.flags:SUPPORTED_RUNTIMES",
+        canonical="backend.models.Drate_infrince.engines:SUPPORTED",
         why=(
-            "the launcher owns which runtimes exist, because a runtime without "
-            "a RuntimeSpec cannot be launched whatever else claims to know it"
+            "the engine table owns which runtimes exist, because a runtime "
+            "without an EngineSpec cannot be launched whatever else claims to "
+            "know it"
         ),
         copies=("backend.models.resolver.support:RUNTIMES",),
         compare="members",
@@ -134,7 +135,6 @@ FACTS: tuple[DerivedFact, ...] = (
         copies=(),
         restated_at=(
             "derate/core/backend/serving/gateway/main.py",
-            "derate/core/backend/models/deploy/sparkrun.py",
             "install.sh",
             "compose.yaml",
         ),

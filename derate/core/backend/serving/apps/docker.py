@@ -1,9 +1,10 @@
 """The docker calls an app needs, through one injectable seam.
 
-Every call goes through :class:`Docker`, whose runner returns a
+Every call goes through :class:`Docker`, whose runner is the node's
+:class:`~backend.cluster.registry.dockercli.DockerRunner`: it answers a
 :class:`~backend.cluster.links.runner.CommandResult` and never raises -- a
 missing binary is code 127, a timeout ``timed_out`` -- so a test fakes the
-whole daemon with a function, and production is :class:`SubprocessDocker`.
+whole daemon with a function, and production is ``SubprocessDocker``.
 
 **An app's variables never touch the CLI.** They go to ``docker create
 --env-file /dev/stdin``, one line each: never on the command line, where `ps`
@@ -23,12 +24,14 @@ so an app cannot starve the models that share this machine's memory.
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
-import time
-from typing import Protocol
 
 from backend.cluster.links.runner import CommandResult
+from backend.cluster.registry.dockercli import (
+    CALL_TIMEOUT_S,
+    DockerRunner,
+    SubprocessDocker,
+    last_line,
+)
 
 from .spec import AppSpec
 
@@ -41,66 +44,11 @@ HARDENING = (
     "--memory", "16g",
 )
 PULL_TIMEOUT_S = 1800.0
-CALL_TIMEOUT_S = 30.0
 STOP_GRACE_S = 20
-
-
-class DockerRunner(Protocol):
-    def __call__(
-        self,
-        args: list[str],
-        *,
-        timeout: float = CALL_TIMEOUT_S,
-        input: bytes | None = None,
-    ) -> CommandResult: ...
-
-
-class SubprocessDocker:
-    """The real daemon, through the `docker` CLI on PATH.
-
-    Not ``links.runner.SubprocessRunner``: that one runs text in and out, and
-    `docker cp -` and `--env-file /dev/stdin` need bytes on stdin. Same
-    never-raise contract and the same ``CommandResult``.
-    """
-
-    def __init__(self, binary: str | None = None) -> None:
-        self._binary = binary or shutil.which("docker") or "docker"
-
-    def __call__(self, args, *, timeout=CALL_TIMEOUT_S, input=None) -> CommandResult:
-        argv = [self._binary, *args]
-        started = time.monotonic()
-        try:
-            proc = subprocess.run(
-                argv,
-                input=input,
-                capture_output=True,
-                timeout=timeout,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            return CommandResult(tuple(argv), -1, "", "timed out", time.monotonic() - started, True)
-        except (OSError, ValueError) as exc:
-            return CommandResult(tuple(argv), 127, "", str(exc), time.monotonic() - started)
-        return CommandResult(
-            tuple(argv),
-            proc.returncode,
-            proc.stdout.decode("utf-8", "replace"),
-            proc.stderr.decode("utf-8", "replace"),
-            time.monotonic() - started,
-        )
 
 
 class DockerError(RuntimeError):
     """A docker call that failed; the message is docker's own last line."""
-
-
-def _last_line(result: CommandResult) -> str:
-    if result.timed_out:
-        return "docker did not answer in time."
-    if result.returncode == 127:
-        return "docker is not installed here, or this process cannot run it."
-    text = (result.stderr or result.stdout).strip().splitlines()
-    return text[-1] if text else f"docker exited {result.returncode}."
 
 
 class Docker:
@@ -110,7 +58,7 @@ class Docker:
     def _ok(self, args: list[str], **kw) -> CommandResult:
         result = self._run(args, **kw)
         if not result.ok:
-            raise DockerError(_last_line(result))
+            raise DockerError(last_line(result))
         return result
 
     # -- images ---------------------------------------------------------------
@@ -129,7 +77,7 @@ class Docker:
             # docker's own line can quote whatever the registry answered;
             # say that it failed, not what came back.
             if result.returncode == 127 or result.timed_out:
-                return None, _last_line(result)
+                return None, last_line(result)
             return None, "the registry has no such image, or did not answer for it."
         try:
             doc = json.loads(result.stdout)
@@ -186,12 +134,12 @@ class Docker:
     def remove(self, spec: AppSpec) -> None:
         result = self._run(["rm", "-f", spec.container])
         if not result.ok and "No such container" not in result.stderr:
-            raise DockerError(_last_line(result))
+            raise DockerError(last_line(result))
 
     def remove_volume(self, spec: AppSpec) -> None:
         result = self._run(["volume", "rm", spec.volume])
         if not result.ok and "no such volume" not in result.stderr.lower():
-            raise DockerError(_last_line(result))
+            raise DockerError(last_line(result))
 
     def states(self) -> dict[str, tuple[str, str]] | None:
         """``app id -> (state, docker's own status line)`` for every app

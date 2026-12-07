@@ -175,7 +175,18 @@ def test_runtimes_lists_every_runtime(searching, monkeypatch):
     assert rows["vllm"]["supports"]["speculative"] is True
     assert rows["sglang"]["supports"]["speculative"] is False
     assert rows["vllm"]["kv_dtypes"] and rows["sglang"]["kv_dtypes"] == []
-    assert rows["vllm"]["version"] and rows["tts"]["version"] is None
+    # `version` is the engine's current pin's `engine_version` (null until
+    # something is pinned), never a literal written into the gateway.
+    assert rows["vllm"]["version"] is None and rows["tts"]["version"] is None
+    from backend.models.Drate_infrince.pins import Pin
+    from backend.serving.gateway.capacity_api import _runtimes_payload
+
+    class Pinned:
+        def get(self, name):
+            return (Pin("r", "x/y:1", None, "0.99.0", ("linux/arm64/cuda/12.1",), "now"), None) if name == "vllm" else (None, None)
+
+    pinned = {r["name"]: r for r in _runtimes_payload(Pinned())}
+    assert pinned["vllm"]["version"] == "0.99.0" and pinned["tts"]["version"] is None
     assert "env" in rows["sglang"]["engine_options"]
     assert rows["vllm"]["nccl_tunables"]
 

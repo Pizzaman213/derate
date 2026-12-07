@@ -8,7 +8,7 @@ must stay runnable, on a machine without it; discovery then degrades to "found
 nothing", which is the same path as an empty network and is already handled.
 
 This is management-LAN discovery only. ConnectX-7 subnets, the SSH mesh, and
-fabric setup belong to sparkrun and NVIDIA Sync, not here.
+fabric setup belong to `links/` and NVIDIA Sync, not here.
 """
 
 from __future__ import annotations

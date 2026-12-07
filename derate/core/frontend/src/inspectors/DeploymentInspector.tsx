@@ -48,7 +48,7 @@ function targetLabel(t: RouteTarget): string {
  *  sheet said which of "starting" and "stalled" it was looking at.
  *
  *  Everything below is read, not inferred: the server classifies the launch
- *  from sparkrun's output and the backend's own log
+ *  from the launcher's output and the backend's own log
  *  (`derate/core/backend/models/deploy/progress.py`) and this draws what it says. The
  *  ladder is the same one the first-run wizard walks, from the same module,
  *  so the two screens cannot drift into two vocabularies.
@@ -124,7 +124,7 @@ function Starting({ dep }: { dep: DeploymentDTO }) {
         })}
       </ul>
 
-      {/* sparkrun's line or the runtime's, exactly as it arrived: "Pulling
+      {/* The launcher's line or the runtime's, exactly as it arrived: "Pulling
           image: ghcr.io/...", "Loading safetensors checkpoint shards: 5/11",
           "Capturing CUDA graphs". More specific than the step above it, and
           the only thing on the sheet that distinguishes one four-minute
@@ -488,7 +488,7 @@ export function DeploymentInspector({ dep, cfg, nodes, frame, stale, settings, o
             deploymentId={dep.deployment_id}
             // Free to show whenever the coordinator is still following this
             // deployment, which is every state but a quietly stopped one. A
-            // stopped one costs a `sparkrun logs` on the machine, so it is
+            // stopped one costs a cross-node read of the agent's log, so it is
             // asked for -- unless it left a reason behind, which is exactly
             // when somebody opened this sheet to read the log.
             autoOpen={dep.state !== 'stopped' || dep.last_error != null}
