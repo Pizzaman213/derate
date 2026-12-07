@@ -27,8 +27,6 @@
 // screen where it means nothing. If that changes, it goes in alongside the
 // provider choice as one announced change to `routes.ts` and its checker.
 
-import type { Modality } from '../api/types'
-
 export type Runtime = 'vllm' | 'sglang' | 'tts' | 'llamacpp' | 'ollama'
 
 export interface RuntimeOption {
@@ -87,49 +85,6 @@ export function canCarryRank(
   return memoryPool(runtime) === 'host'
     ? node.addressable_memory <= 0
     : node.addressable_memory > 0
-}
-
-/** The runtime that can actually load a model of this kind, on this cluster.
- *
- *  Two rules, and they are different in kind -- which is why the reason is
- *  returned alongside rather than left for the reader to infer.
- *
- *  Modality is a REQUIREMENT. `vllm` and `sglang` have no
- *  `/v1/audio/speech` at all, so a text-to-speech checkpoint under either is
- *  refused by `/api/deployments` with the resolver's own sentence. Picking it
- *  for the reader beats letting them find that out from a 400.
- *
- *  Hardware is a RECOMMENDATION. A cluster with no GPU cannot run vllm or
- *  sglang anywhere -- `placement_refusal` says so on every machine in it --
- *  so arriving on a model page with `vllm` selected means arriving at a red
- *  verdict with no hint that one control away is a runtime that runs here.
- *  That was the argument for picking `tts` on a speech model and it is the
- *  same argument.
- *
- *  Both are defaults rather than locks. The picker still lists every runtime,
- *  because the refusal is worth being able to read, and the caller sets this
- *  on arrival rather than deriving it at render so that choosing `vllm` to
- *  read its refusal is not undone by the next poll.
- *
- *  An empty node list means the cluster has not loaded yet, NOT that it has no
- *  GPU -- so it recommends nothing and leaves the default alone. A screen that
- *  flips the picker to CPU for one frame while the roster arrives is worse
- *  than one that never moves.
- */
-export function runtimeFor(
-  modality: Modality | undefined,
-  nodes?: readonly { profile: { addressable_memory: number } }[],
-): { runtime: Runtime; because: string | null } {
-  if (modality === 'speech') return { runtime: 'tts', because: null }
-  if (nodes && nodes.length > 0 && !nodes.some((n) => n.profile.addressable_memory > 0)) {
-    return {
-      runtime: 'llamacpp',
-      because:
-        'No machine here has GPU memory, so vllm and sglang have nowhere to ' +
-        'run. llamacpp serves GGUF builds on the CPU.',
-    }
-  }
-  return { runtime: 'vllm', because: null }
 }
 
 /** Whether this runtime launches onto a machine in the roster.

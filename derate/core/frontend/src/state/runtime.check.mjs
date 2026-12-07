@@ -1,12 +1,12 @@
 // The runtime picker's rules, which types cannot check.
 //
-// `state/runtime.ts` answers four questions -- which runtime to preselect,
-// which pool it spends, whether a given machine can carry a rank of it, and
-// whether it shards -- and every one of them is a boolean or a string union
-// that typechecks whatever it returns. The compiler is satisfied by a
-// `runtimeFor` that always says `vllm` and by a `canCarryRank` that always
-// says true; both would be silently wrong on exactly the cluster this file
-// exists for, which is the one with no GPU in it.
+// `state/runtime.ts` answers three questions -- which pool a runtime spends,
+// whether a given machine can carry a rank of it, and whether it shards --
+// and every one of them is a boolean or a string union that typechecks
+// whatever it returns. The compiler is satisfied by a `canCarryRank` that
+// always says true; that would be silently wrong on exactly the cluster this
+// file exists for, which is the one with no GPU in it. (Which engine to
+// preselect is the server's now: `backend/models/autotune/engine.py`.)
 //
 // The case that cannot be tested any other way here: THIS box has GPUs. A
 // GPU-less cluster is the whole subject and there is no hardware to reach it
@@ -63,36 +63,6 @@ check(R.canCarryRank('vllm', cpu.profile) === false, 'and refuses one without')
 check(R.canCarryRank('llamacpp', cpu.profile) === true, 'llamacpp takes a machine with no GPU')
 check(R.canCarryRank('llamacpp', gpu.profile) === false,
   'and refuses one with a GPU, rather than running on its CPU and wasting it')
-
-// ── the recommendation ──────────────────────────────────────────────────────
-check(R.runtimeFor('speech', [gpu]).runtime === 'tts', 'a speech model picks tts')
-check(R.runtimeFor('speech', [cpu]).runtime === 'tts',
-  'and still does on a CPU-only cluster: modality is a requirement, not a preference')
-check(R.runtimeFor('speech', [gpu]).because === null,
-  'a requirement needs no explanation on screen; it is not a choice that could have gone otherwise')
-
-check(R.runtimeFor('text', [gpu]).runtime === 'vllm', 'a text model on a GPU cluster picks vllm')
-check(R.runtimeFor('text', [gpu, cpu]).runtime === 'vllm',
-  'and still does on a MIXED cluster -- one GPU is enough, and this is the case a naive any/every gets backwards')
-check(R.runtimeFor('text', [cpu]).runtime === 'llamacpp',
-  'a text model on a cluster with no GPU at all recommends llamacpp')
-check(R.runtimeFor('text', [cpu, cpu]).runtime === 'llamacpp', 'however many CPU machines there are')
-
-// A control that moved on its own has to say what moved it.
-const rec = R.runtimeFor('text', [cpu])
-check(typeof rec.because === 'string' && rec.because.length > 0,
-  'the recommendation carries a reason to put on screen')
-check(/gpu/i.test(rec.because) && /llamacpp/i.test(rec.because),
-  'and it names both the fact and the runtime, not just one')
-check(R.runtimeFor('text', [gpu]).because === null,
-  'the default carries none, so the note appears exactly when something was recommended')
-
-// An empty roster is the cluster not having loaded, NOT a cluster with no GPU.
-// Getting this wrong flips the picker to CPU for one frame on every page load,
-// on every machine, which is worse than never moving at all.
-check(R.runtimeFor('text', []).runtime === 'vllm', 'an empty node list recommends nothing')
-check(R.runtimeFor('text', undefined).runtime === 'vllm', 'and neither does an absent one')
-check(R.runtimeFor('text', []).because === null, 'and says nothing, having decided nothing')
 
 // ── sharding ────────────────────────────────────────────────────────────────
 check(R.shardsAcrossNodes('vllm') === true && R.shardsAcrossNodes('sglang') === true,

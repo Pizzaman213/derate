@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { Disclosure } from '../../components/Panel'
 import { Select, type SelectOption } from '../../components/Select'
+import type { Goal } from '../../api/autoTypes'
 import { Verbatim } from '../../components/Verbatim'
 import { useBackend } from '../../state/backend'
 import { useRuntimes } from '../../state/resources'
@@ -29,10 +30,12 @@ import {
   SchedulerFields,
   YarnField,
 } from './AdvancedSections'
+import { QuantSection } from './QuantSection'
 
-const TARGET_OPTIONS: SelectOption<'throughput' | 'latency'>[] = [
-  { value: 'throughput', label: 'throughput' },
-  { value: 'latency', label: 'latency' },
+const TARGET_OPTIONS: SelectOption<Goal>[] = [
+  { value: 'throughput', label: 'throughput — most tokens across users' },
+  { value: 'latency', label: 'latency — fastest single answer' },
+  { value: 'quality', label: 'quality — highest precision that fits' },
 ]
 
 /** What each engine is for, said once. Fixed copy, not a verdict: whether one
@@ -79,7 +82,7 @@ const CONTEXT_CHIPS: { label: string; value: number }[] = [
   { label: '128k', value: 131072 },
 ]
 
-type Group = 'engine' | 'speed' | 'memory' | 'context' | 'parallel' | 'multimodal' | 'api' | 'lifecycle' | 'flags'
+type Group = 'weights' | 'engine' | 'speed' | 'memory' | 'context' | 'parallel' | 'multimodal' | 'api' | 'lifecycle' | 'flags'
 
 /** An example capture list that never suggests a size above `concurrency`
  *  itself -- doubling from 1 up to it, then the exact value. Illustrative
@@ -100,7 +103,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
   const { route, navigate } = useRouter()
   const { backend, invalidate } = useBackend()
   const uid = useId()
-  const [open, setOpen] = useState<Partial<Record<Group, boolean>>>({ engine: true })
+  const [open, setOpen] = useState<Partial<Record<Group, boolean>>>({ weights: true, engine: true })
   const flip = (g: Group) => setOpen((o) => ({ ...o, [g]: !o[g] }))
   const [measuring, setMeasuring] = useState<Record<string, boolean>>({})
   const [measureError, setMeasureError] = useState<Record<string, string>>({})
@@ -147,7 +150,18 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
   return (
     <div className="mdl-adv">
       <ProfileBar s={s} />
-      <Disclosure summary={`Engine — ${s.runtime}`} open={open.engine === true} onToggle={() => flip('engine')}>
+      {/* The same quantization list the Serve tab draws, first because the
+          weights decide which engines can load them; one session, one selection. */}
+      {!s.routing ? (
+        <Disclosure
+          summary={`Weights — ${s.variant?.label ?? 'choosing'}${s.variantAuto ? ' (chosen for you)' : ''}`}
+          open={open.weights === true}
+          onToggle={() => flip('weights')}
+        >
+          <QuantSection s={s} />
+        </Disclosure>
+      ) : null}
+      <Disclosure summary={`Engine — ${s.runtime}${s.runtimeAuto ? ' (chosen for you)' : ''}`} open={open.engine === true} onToggle={() => flip('engine')}>
         <div className="mdl-engines" role="radiogroup" aria-label="Engine">
           {RUNTIME_OPTIONS.map((o) => {
             const id = `${uid}-rt-${o.value}`
@@ -179,6 +193,13 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                 {s.runtime === o.value && s.runtimeBecause ? (
                   <div className="mdl-engine-because">
                     <Verbatim text={s.runtimeBecause} size="unit" />
+                  </div>
+                ) : s.runtime === o.value && !s.runtimeAuto ? (
+                  <div className="mdl-engine-because unit">
+                    You picked this engine.{' '}
+                    <button type="button" className="ghost" onClick={() => s.setRuntimeAuto(true)}>
+                      Let derate choose
+                    </button>
                   </div>
                 ) : null}
                 {s.runtime === o.value && o.value === 'ollama' ? (

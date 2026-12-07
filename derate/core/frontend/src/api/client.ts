@@ -9,6 +9,7 @@ import { scrub } from './redact'
 import { createThinkSplitter } from './think'
 import type { UpdateStatus } from './updateTypes'
 import type { EnginesReport, PinJob } from './enginesTypes'
+import type { Goal } from './autoTypes'
 import { appsBackend, type AppsBackend } from './appsClient'
 import type { ThinkSplit } from './think'
 import type {
@@ -394,6 +395,7 @@ export interface Backend extends AppsBackend {
       context?: number | null
       concurrency?: number | null
       nodeIds?: string[] | null
+      goal?: Goal | null
     },
   ): Promise<VariantLadder>
   /** Node samples over a window: 1 Hz raw rows, or 1-minute/1-hour rollups
@@ -1413,7 +1415,7 @@ export const httpBackend: Backend = {
     req<VariantLadder>(
       query(`/api/models/variants`, [
         `model_id=${encodeURIComponent(modelId)}`,
-        ...fitQuestion(opts?.context, opts?.concurrency, opts?.nodeIds),
+        ...fitQuestion(opts?.context, opts?.concurrency, opts?.nodeIds), ...(opts?.goal ? [`goal=${opts.goal}`] : []),
       ]),
     ),
   capacity: (context, concurrency, nodeIds) =>

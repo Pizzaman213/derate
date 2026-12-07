@@ -10,6 +10,18 @@ export type Tier = '16' | '8' | '6' | '5' | '4' | '3' | '2' | '1' | 'other'
 
 export const TIER_ORDER: Tier[] = ['16', '8', '6', '5', '4', '3', '2', '1', 'other']
 
+/** Why this row cannot run here, or null when it can -- what the picker dims
+ *  on. Two reasons, the gate's and the engine's: it does not fit (`fits:
+ *  false`; an unjudged row is not dimmed, unknown is not "no"), or the engine
+ *  cannot load it. `runtime` null is an engine left to the server, which picks
+ *  one that can, so only a row no engine launches is dimmed then. */
+export function cannotRun(v: QuantVariant, runtime: Runtime | null): string | null {
+  if (v.fits === false) return "doesn't fit"
+  if (!v.launchable) return 'no engine here loads it'
+  if (runtime && partitionForRuntime([v], runtime).servable.length === 0) return `not loadable by ${runtime}`
+  return null
+}
+
 const BIT_STEPS: [number, Tier][] = [
   [12, '16'],
   [7.5, '8'],
@@ -122,15 +134,20 @@ export function recommendedPicks(ladder: VariantLadder, runtime: Runtime): Pick[
  *  runtime serves and that is not known not to fit wins over the family-wide
  *  recommendation. Without it, opening `Qwen/Qwen3-4B-AWQ` served
  *  `Qwen/Qwen3-4B-FP8`, and a GPTQ-Int4 page served somebody else's 8-bit
- *  upload -- a download nobody asked for. */
+ *  upload -- a download nobody asked for. `runtime` null is an engine left to
+ *  the server: every launchable row is a candidate, and the engine follows
+ *  the row (a GGUF page plans its GGUF, which the server sends to llama.cpp)
+ *  rather than the row following a guessed engine. */
 export function defaultVariant(
   ladder: VariantLadder | null,
-  runtime: Runtime,
+  runtime: Runtime | null,
   preferLabel: string | null,
   subject: string | null = null,
 ): QuantVariant | null {
   if (!ladder) return null
-  const { servable, reference } = partitionForRuntime(ladder.variants, runtime)
+  const { servable, reference } = runtime
+    ? partitionForRuntime(ladder.variants, runtime)
+    : { servable: ladder.variants.filter((v) => v.launchable), reference: ladder.variants.filter((v) => !v.launchable) }
   if (preferLabel) {
     const want = preferLabel.toUpperCase()
     const hit = [...servable, ...reference].find((v) => {
