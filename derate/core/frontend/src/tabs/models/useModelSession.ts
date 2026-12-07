@@ -28,12 +28,12 @@ import { useRouter } from '../../state/router'
 import { useCluster, useMemoryReport, useProfiles, useStorage, useTopology } from '../../state/resources'
 import { recordCustomServe } from '../../state/customServes'
 import { DEFAULT_CONCURRENCY, DEFAULT_CONTEXT } from '../../state/routes'
-import { buildBoard, gpuRequest, type Board } from './board'
+import { buildBoard, gpuRequest, planEligibility, type Board } from './board'
 import { canServeWith, gatesOf, refusalCode } from './gates'
 import { launchId, ollamaRef, variantKey } from './ollamaTarget'
 import { pullableProviders } from './pullTargets'
 import { defaultVariant } from './quantPicks'
-import type { RouteTargetFacts } from './RouteCard'
+import { routeTargetsFor, type RouteTargetFacts } from './routeTargets'
 import {
   buildLaunchRequest,
   engineOptionsOf,
@@ -296,56 +296,10 @@ export function useModelSession(p: {
    *  received, so the pane is self-sufficient from a cold URL. */
   const servedBy = useMemo(() => providerRowsFor(providers, modelId), [providers, modelId])
 
-  /** Every provider that could carry this model at `/v1`, served or not.
-   *
-   *  Assembled from both provider surfaces because neither has all of it. The
-   *  filtered listing knows health and admission for what is already served;
-   *  the catalogue knows what is merely published. A provider in both is
-   *  counted once, on the served side, which is the stronger fact. */
-  const routeTargets = useMemo<RouteTargetFacts[]>(() => {
-    const chosen = new Map((providers ?? []).map((pr) => [pr.provider_id, pr.models_chosen ?? null]))
-    const out: RouteTargetFacts[] = servedBy.map((pr) => ({
-      provider_id: pr.provider_id,
-      display_name: pr.display_name,
-      served_name: pr.served_name,
-      // `providerRows` keys its rows on the upstream id, so for a served
-      // model that is this pane's own id.
-      upstream_id: modelId,
-      context_length: pr.context_length,
-      input_cost_per_mtok: pr.input_cost_per_mtok,
-      output_cost_per_mtok: pr.output_cost_per_mtok,
-      supports_tools: pr.supports_tools,
-      supports_streaming: pr.supports_streaming,
-      served: true,
-      healthy: pr.healthy,
-      admission_block: pr.admission_block,
-      models_chosen: chosen.get(pr.provider_id) ?? null,
-    }))
-    const seen = new Set(out.map((t) => t.provider_id))
-    for (const [pid, rows] of Object.entries(catalogues ?? {})) {
-      if (seen.has(pid)) continue
-      const m = (rows ?? []).find((r) => r.upstream_id === modelId && !r.enabled)
-      if (!m) continue
-      out.push({
-        provider_id: pid,
-        display_name: (providers ?? []).find((pr) => pr.provider_id === pid)?.display_name || pid,
-        served_name: m.served_name,
-        upstream_id: m.upstream_id,
-        context_length: m.context_length ?? null,
-        input_cost_per_mtok: m.input_cost_per_mtok,
-        output_cost_per_mtok: m.output_cost_per_mtok,
-        supports_tools: m.supports_tools,
-        supports_streaming: m.supports_streaming,
-        served: false,
-        // Nothing on this endpoint says whether the provider is up, and a
-        // guess would draw a red lamp beside a healthy provider.
-        healthy: null,
-        admission_block: null,
-        models_chosen: chosen.get(pid) ?? null,
-      })
-    }
-    return out
-  }, [servedBy, catalogues, providers, modelId])
+  const routeTargets = useMemo(
+    () => routeTargetsFor(modelId, servedBy, providers, catalogues),
+    [servedBy, catalogues, providers, modelId],
+  )
 
   /** Where serving this model would happen: `'cluster'` is the launcher, a
    *  provider id is the allowlist. Seeded once; switching by hand is never
@@ -603,6 +557,7 @@ export function useModelSession(p: {
   }, [subjectId, target, context, concurrency, nodeIds, sentGpus, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson])
 
   const noLocalVerdict = detailError != null && servedBy.length > 0
+  const planBlocked = planEligibility(cluster, planBody)
   const planSeq = useRef(0)
   useEffect(() => {
     const mine = ++planSeq.current
@@ -616,6 +571,14 @@ export function useModelSession(p: {
       setChecking(false)
       setResult(null)
       setError(null)
+      setGranted({})
+      setExtraGates([])
+      return
+    }
+    if (planBlocked !== null) {
+      setChecking(false)
+      setResult(null)
+      setError(planBlocked ?? null)
       setGranted({})
       setExtraGates([])
       return
@@ -641,7 +604,7 @@ export function useModelSession(p: {
         })
     }, 450)
     return () => window.clearTimeout(id)
-  }, [backend, planBody, runtime, noLocalVerdict])
+  }, [backend, planBody, runtime, noLocalVerdict, planBlocked])
 
   // The command derate would run, only while the Advanced tab is showing it.
   // Fetched after the plan settles, so a refusal reads the same as the

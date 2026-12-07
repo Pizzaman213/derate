@@ -162,11 +162,16 @@ def test_the_per_gpu_used_list_rides_the_agent_payload_and_not_the_history():
 
 
 def test_the_coordinator_rebuilds_the_per_gpu_list_from_a_peer():
-    from backend.cluster.registry.registry import _int_tuple
+    from backend.cluster.registry.serde import telemetry_from_dict
 
-    assert _int_tuple([1, 2]) == (1, 2)
-    assert _int_tuple(None) == ()  # an older agent sends nothing
-    assert _int_tuple([1, "x"]) == ()  # never a partial list
+    def used(raw):
+        return telemetry_from_dict(
+            {"memory_used_per_gpu": raw}, clock=lambda: 1.0,
+        ).memory_used_per_gpu
+
+    assert used([1, 2]) == (1, 2)
+    assert used(None) == ()  # an older agent sends nothing
+    assert used([1, "x"]) == ()  # never a partial list
 
 
 # --------------------------------------------------------------------------

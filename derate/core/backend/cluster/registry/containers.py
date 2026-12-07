@@ -43,8 +43,7 @@ import logging
 import re
 from pathlib import Path
 
-from .procs import _ppid
-from .telemetry import read_gpu_processes
+from .procs import _ppid, read_gpu_processes
 
 log = logging.getLogger(__name__)
 
@@ -59,8 +58,8 @@ DOCKER_TIMEOUT_S = 3.0
 _CGROUP_ID_RE = re.compile(r"docker[-/]([0-9a-f]{64})")
 
 #: /proc/<pid>/cmdline, NUL-joined and truncated. Same bound as
-#: telemetry.py's own CMDLINE_MAX, kept local rather than imported: this
-#: module reads a whole ancestor chain per process, telemetry.py reads one
+#: procs.py's own CMDLINE_MAX, kept local rather than imported: this
+#: module reads a whole ancestor chain per process, procs.py reads one
 #: PID nvidia-smi already named, and the two have no reason to change together.
 _CMDLINE_MAX = 2000
 

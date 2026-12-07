@@ -129,7 +129,7 @@ def test_node_admit_and_remove_are_audited():
 
 def test_node_admitted_names_what_it_admitted(tmp_path):
     """N-15: the row says which machine the click let in, not only its name."""
-    from tests.unit.test_registry import FakeClient as AgentFake, make_profile, make_registry
+    from tests.unit.registry_fixtures import FakeClient as AgentFake, make_profile, make_registry
 
     candidate = make_profile("spark-04", address="10.0.0.14")
     registry = make_registry(

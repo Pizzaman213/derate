@@ -1,9 +1,11 @@
 import type {
+  Cluster,
   DeploymentDTO,
   MemoryReport,
   NodeProfile,
   NodeStateDTO,
   PlacementBlock,
+  PlanRequest,
   TopologyEdge,
 } from '../../api/types'
 import { shortGpu } from '../../format'
@@ -250,15 +252,31 @@ function edgeKey(a: string, b: string): string {
  *  memory nothing has measured. That needs a live telemetry read, and the
  *  board would rather offer a tick the launch explains than withhold one on a
  *  reading it does not have. */
-function rankRefusal(runtime: Runtime, addressable: number): string | null {
+export function rankRefusal(runtime: Runtime, addressable: number, suggestRuntime = true): string | null {
   if (memoryPool(runtime) === 'host') {
     return addressable > 0
-      ? 'llamacpp serves from host RAM, and derate only measures host RAM on a machine with no GPU — here the fit gate would size the launch against GPU memory the server never touches. Pick a machine with no GPU, or serve this on vllm or sglang.'
+      ? 'llamacpp serves from host RAM, and derate only measures host RAM on a machine with no GPU — here the fit gate would size the launch against GPU memory the server never touches.'
+        + (suggestRuntime ? ' Pick a machine with no GPU, or serve this on vllm or sglang.' : '')
       : null
   }
   return addressable > 0
     ? null
-    : 'This machine reports no addressable GPU memory, so it cannot carry a rank of this runtime. Pick llamacpp to serve from its RAM instead.'
+    : 'This machine reports no addressable GPU memory, so it cannot carry a rank of this runtime.'
+      + (suggestRuntime ? ' Pick llamacpp to serve from its RAM instead.' : '')
+}
+
+/** Hardware prerequisite for the request, not the separately selected launch runtime. */
+export function planEligibility(cluster: Cluster | null, request: PlanRequest): string | null | undefined {
+  if (cluster == null) return undefined
+  const runtime = (request.runtime ?? 'vllm') as Runtime
+  const nodes = request.node_ids
+    ? cluster.nodes.filter((node) => request.node_ids!.includes(node.profile.node_id))
+    : cluster.nodes
+  if (nodes.some((node) => canCarryRank(runtime, node.profile))) return null
+  const guidance = 'Connect a compatible node or change the node selection.'
+  if (!nodes.length) return `No eligible nodes are available for this plan. ${guidance}`
+  return `Planning runtime: ${runtime}. ${rankRefusal(runtime, nodes[0]!.profile.addressable_memory, false)} ${guidance}`
+    + (request.runtime == null ? ' The launch runtime picker does not change this planning request.' : '')
 }
 
 /** The client's half of the deployment manager's one-copy-per-node rule. Said

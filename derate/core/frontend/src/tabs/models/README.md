@@ -11,7 +11,7 @@
 | `WorthTrying.tsx` | 57 | undownloaded models that fit now, above the fits view |
 | `DownloadsPanel.tsx` | 103 | launches and pulls in flight, read-only, plus the pull form |
 | `SplitHandle.tsx` | 94 | the resizable split between list and detail |
-| `useModelSession.ts` | 815 | the ONE owner of everything the plan request and the launch request share |
+| `useModelSession.ts` | 1035 | the ONE owner of everything the plan request and the launch request share |
 | `ModelPane.tsx` | 300 | one model: header, Serve / Advanced / History / Hugging Face, sticky footer |
 | `VerdictBox.tsx` | 328 | the verdict word, where, per-node GiB, the primary button, both budgets |
 | `NodeBars.tsx` | 254 | "Where it runs": one row per machine (tick, name, free/left/short), the split select, Why X? |
@@ -24,12 +24,13 @@
 | `verdictView.ts` | 89 | the words a verdict is drawn with: `bandWord`, `planWord`, `formatParams`, `gib` |
 | `quantPicks.ts` | 180 | tiers, formats and picks over server-judged ladder rows |
 | `ladder.ts` | 81 | the ladder's two pure derivations, out where a verifier can reach them |
-| `board.ts` | 331 | the machine board's arithmetic, with no DOM in it |
+| `board.ts` | 500 | the machine board's arithmetic and actual-request hardware prerequisite, with no DOM in it |
 | `owner.ts` | 230 | publisher accent, initials, and the avatar lookup through the coordinator |
 | `OwnerMark.tsx` | 70 | the publisher mark, drawn from `owner.ts` |
 | `dominant.ts` | 103 | the accent taken from the avatar's own pixels |
 | `support.ts` | 125 | the red dot: whether any runtime here loads the format at all |
 | `RouteCard.tsx` | 212 | serving by routing to somebody else's hardware |
+| `routeTargets.ts` | 86 | the pure provider-surface join and served-target facts used by the session and route card |
 | `BackendPicker.tsx` | 121 | pinning OpenRouter's backend host (and its fallback) for one model |
 | `PullCard.tsx` | 204 | putting a model on a server derate does not launch |
 | `pullTargets.ts` | 42 | which providers can be told to fetch weights, from the server's kind table |
@@ -46,11 +47,19 @@
 | `rows.check.mjs` | 947 | the browser-side fold against the live coordinator's real payloads |
 | `registry.check.mjs` | 215 | `GET /api/models`, the fold that moved to the server, and the boundary |
 | `serve.check.mjs` | 123 | launch permissions from `gates.ts`, including branches a live cluster cannot reach |
+| `routeTargets.check.mjs` | 71 | route-target joins, deduplication and capability boundaries |
 | `query.check.mjs` | 55 | link parsing, typed filters, suggestion sections |
 | `quantPicks.check.mjs` | 310 | tiers, picks and the default variant against a trimmed live ladder |
 | `verdictView.check.mjs` | 35 | every `planWord` rule, every band, `formatParams` |
 | `speculative.check.mjs` | 205 | the speculative field's decisions |
 | `ollamaTarget.check.mjs` | 150 | the target string and the ladder partition |
+
+`planning.check.mjs` mounts the real session hook and HTTP client against an isolated
+transition fixture. Planning waits for cluster data, then refuses an empty or
+hardware-incompatible selected set without sending `/api/plan`. The prerequisite
+uses the request's runtime (currently defaulting to `vllm`), not the launch picker.
+Losing eligibility invalidates pending responses and clears approval; restoring it
+resumes the existing debounced request. This does not change CPU planning payloads.
 
 ## `rows.ts`
 

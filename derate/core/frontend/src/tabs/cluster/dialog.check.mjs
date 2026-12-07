@@ -41,15 +41,30 @@ const snapshot = {
 }
 // A name with a local deployment says the most; any served name will do.
 const served =
-  routing.find((r) => deployments.some((d) => d.served_name === r.served_name))?.served_name ?? routing[0]?.served_name
-if (!served) {
-  console.error('the coordinator routes nothing: no load balancer to open')
-  process.exit(1)
-}
+  routing.find((r) => deployments.some((d) => d.served_name === r.served_name))?.served_name ??
+  D.servedNames(D.fromServer(snapshot), snapshot).served[0]
 
 const engine = await chromium.launch({ executablePath: browser.path })
 const page = await engine.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
 await page.context().addCookies([sessionCookie])
+
+if (!served) {
+  try {
+    await page.goto(`${ORIGIN}/cluster`, { waitUntil: 'networkidle' })
+    check(await page.locator('.react-flow').isVisible(), 'an unrouted cluster still renders its wiring canvas')
+    check(await page.locator('.react-flow__node[data-id^="split:"]').count() === 0,
+      'an unrouted cluster draws no invented load balancer')
+    check(await page.getByRole('dialog', { name: /load balancer/ }).count() === 0,
+      'an unrouted cluster opens no load balancer dialog')
+    check(await page.getByRole('button', { name: 'Remove this load balancer' }).count() === 0,
+      'an unrouted cluster offers no load balancer removal')
+    check(await page.getByRole('button', { name: /^Save/ }).isDisabled(),
+      'an untouched empty graph has no changes to save')
+  } finally {
+    await engine.close()
+  }
+  done()
+}
 
 try {
   await page.goto(`${ORIGIN}/cluster`, { waitUntil: 'networkidle' })

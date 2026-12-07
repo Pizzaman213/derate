@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { loginPage, accountPage, INSECURE_HTTP_WARNING } from './localLoginPage.ts';
+import { loginPage, accountPage } from './localLoginPage.ts';
+import { INSECURE_HTTP_WARNING } from '../../shared/localLoginPolicy.ts';
 
 function assertPrivatePage(response: Response, html: string): void {
   assert.equal(response.headers.get('Cache-Control'), 'no-store');

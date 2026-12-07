@@ -16,35 +16,7 @@ import type { ProviderCatalogueModel } from '../../api/types'
 import { useBackend } from '../../state/backend'
 import { Lamp } from '../../components/Lamp'
 
-/** One provider's terms for one model, whether or not it is switched on.
- *
- *  Assembled by the inspector from the two provider surfaces -- the filtered
- *  listing for what is served, the catalogue for what is merely offered -- so
- *  this component never has to know which endpoint a fact came from. */
-export interface RouteTargetFacts {
-  provider_id: string
-  display_name: string
-  /** The name this cluster's /v1 would answer to. */
-  served_name: string
-  /** The id the allowlist is written in terms of. Not always the served name:
-   *  a provider's aliases can differ, and the allowlist is upstream ids. */
-  upstream_id: string
-  context_length: number | null
-  input_cost_per_mtok: number | null
-  output_cost_per_mtok: number | null
-  supports_tools: boolean
-  supports_streaming: boolean
-  /** Whether this cluster is routing to it right now. */
-  served: boolean
-  /** The provider's own health. Only the served side carries one; `null` on a
-   *  model that is merely offered, and null must not render as unhealthy. */
-  healthy: boolean | null
-  admission_block: string | null
-  /** Whether anybody ever chose this provider's allowlist. `false` is the
-   *  grandfathered record that serves everything it publishes; `null` is a
-   *  port that cannot say, which is not the same as "no". */
-  models_chosen: boolean | null
-}
+import type { RouteTargetFacts } from './routeTargets'
 
 const price = (v: number | null) => (v == null ? null : `$${v.toFixed(2)}`)
 

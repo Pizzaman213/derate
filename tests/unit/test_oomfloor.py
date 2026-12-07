@@ -82,7 +82,7 @@ def test_the_reserve_is_the_larger_of_the_constant_and_the_floor_plus_headroom()
 def test_a_sparks_live_budget_keeps_back_its_own_kill_line_and_an_old_agent_keeps_the_share():
     from backend.cluster.registry import probe_local
     from backend.cluster.registry.telemetry import TelemetrySample, allocatable_bytes
-    from tests.unit.test_registry import GB10_ROWS
+    from tests.unit.registry_fixtures import GB10_ROWS
 
     profile = probe_local(address="10.0.0.11", rows=GB10_ROWS)
 

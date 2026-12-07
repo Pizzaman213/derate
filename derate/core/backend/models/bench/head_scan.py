@@ -187,8 +187,8 @@ def rank(usable: list, base_shape, bandwidth: float) -> tuple:
     from backend.models.fit.calculator import (
         draft_ratio,
         predict_decode_tps,
-        speculative_overhead,
     )
+    from backend.models.fit.speculative_curve import speculative_overhead
 
     base = predict_decode_tps(base_shape, bandwidth, 0.0) if bandwidth > 0 else None
     scored = []

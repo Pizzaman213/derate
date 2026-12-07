@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { INSECURE_HTTP_WARNING } from '../../shared/localLoginPolicy.ts';
 import { themeTokensCss } from './localThemeTokens.ts';
 
-export { INSECURE_HTTP_WARNING } from '../../shared/localLoginPolicy.ts';
 
 // The pack supplies the palette and automatic system-theme media queries.
 const styles = themeTokensCss + `

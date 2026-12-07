@@ -187,13 +187,17 @@ backend/cluster/           the machines and the wire
                            workloads_api.py is the launcher's /agent/workloads,
                            /agent/images, /agent/weights and /agent/ports verbs,
                            dockercli.py the docker CLI seam every node call uses
+                           serde.py owns peer telemetry decoding/card rows;
+                           procs.py owns GPU process readings, redaction and
+                           the bounded kill verb
   inventory/               what models this cluster knows about, merged once
   links/                   measured interconnect bandwidth
   telemetry/               the journal, the archive, retention
   alerts.py                what is wrong right now, folded from events
 backend/models/            what to run and how
   resolver/                HuggingFace id -> ModelShape, quantization table
-  fit/                     the blocking out-of-memory gate
+  fit/                     the blocking out-of-memory gate; speculative_curve.py
+                           owns the shared draft-cost and measured-k curve
   planner/                 TP/PP/EP from measured facts
   deploy/                  the deployment lifecycle: manager, store, fsm,
                            progress, adopt/reap, prefetch. legacy.py is the
@@ -227,6 +231,8 @@ backend/serving/           the HTTP surface
   gateway/                 the one HTTP surface: /v1, /api, and the built UI.
                            authz.py is the credential gate: a session on /api,
                            a derate- key on /v1, everything else open by name.
+                           measurement_views.py selects persisted decode,
+                           speculative and link evidence; serialize.py formats it
   providers/               remote upstreams as route targets
   apps/                    the Apps screen's backend: reads derate/apps/ and
                            data_dir()/apps, runs each app as a docker

@@ -875,54 +875,6 @@ def measurement(record) -> dict:
     }
 
 
-def link_tuning(
-    src: str, dst: str, *, image: str, prefer: str = "balanced"
-) -> dict:
-    """One pair's NCCL calibration as the screen reads it.
-
-    Here rather than in `measurements.py` for the reason `measurement` above
-    gives: a wire shape belongs in one place, and `test_single_source` exists
-    to catch the second copy. An allowlist, not `asdict`.
-
-    **`calibrated` is a separate field from `env`, and that is the whole
-    point.** `tuning_env` answers `{}` for two states a reader must tell apart:
-    nobody has measured this pair, and somebody measured it and the DEFAULT
-    won. Collapsing them offers to redo finished work and reports a completed
-    calibration as a gap.
-
-    `rows` carries the evidence, not just the verdict. The choice is a trade
-    between two regimes four decades apart in message size, so "chose
-    NCCL_MAX_NCHANNELS=2" is an assertion while "=4 was faster in bulk and 24%
-    slower at decode" is the argument. A screen showing only the winner cannot
-    be checked by the person reading it.
-
-    Keyed by the CURRENT image: a row taken under another NCCL is a different
-    measurement, and reporting it would be showing a number from a library
-    this cluster is not running.
-    """
-    from backend.models.bench import measurements
-
-    rows = measurements.matching_nccl(src, dst, image=image)
-    if not rows:
-        return {"calibrated": False, "env": {}, "rows": []}
-    return {
-        "calibrated": True,
-        "env": measurements.tuning_env(src, dst, image=image, prefer=prefer),
-        "nccl_version": rows[0].nccl_version,
-        "measured_at": max(r.measured_at for r in rows),
-        "rows": [
-            {
-                "size_band": r.size_band,
-                "microseconds": r.microseconds,
-                "busbw_gbps": r.busbw_gbps,
-                "env": dict(r.env),
-                "error": r.error,
-            }
-            for r in sorted(rows, key=lambda r: (r.size_band, sorted(r.env.items())))
-        ],
-    }
-
-
 def provider_audit(provider: Provider, redactor=None) -> dict | None:
     """The provider as an audit row keeps it: its public payload, run through
     the provider redactor so no key value can land in a row. Shared by

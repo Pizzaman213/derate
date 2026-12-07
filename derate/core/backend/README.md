@@ -15,7 +15,13 @@ is for:
 | `cluster/` | `registry/` (the node agent, its `workloads_api.py` launcher verbs and the `dockercli.py` seam every docker call on a node goes through), `inventory/`, `links/`, `telemetry/`, `alerts.py` -- the machines and the wire |
 | `models/` | `resolver/`, `fit/`, `planner/`, `deploy/`, `Drate_infrince/` (the launcher and its `engines/`), `runtimes/`, `bench/` -- what to run and how |
 | `access/` | `auth/`, `keys/`, `limits/`, `auditlog.py`, `forensics.py` -- who may call, and the record of it |
-| `serving/` | `gateway/`, `providers/` -- the HTTP surface and the upstreams it routes to |
+| `serving/` | `gateway/`, `providers/`, `apps/` -- the HTTP surface, upstreams and app lifecycle/standalone login |
+
+The registry keeps peer telemetry decoding/card rows in `registry/serde.py` and
+GPU process readings, redaction and the bounded kill verb in `registry/procs.py`.
+`models/fit/speculative_curve.py` owns the shared draft-cost and measured-k curve.
+`serving/gateway/measurement_views.py` selects persisted decode, speculative and
+link evidence; `serialize.py` remains the wire formatter.
 
 `core/` is a constraint rather than an accident of layout -- a module there has
 to be importable by a worker *and* by a coordinator, which is why the key

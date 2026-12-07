@@ -705,7 +705,7 @@ class TestAnUnmeasuredNodeIsNotALiveReading:
         import time
 
         from backend.cluster.registry.telemetry import TelemetrySample
-        from tests.unit.test_registry import (
+        from tests.unit.registry_fixtures import (
             REAL_SPARK_AVAILABLE,
             REAL_SPARK_GPU_MIB,
             REAL_SPARK_POOL_TOTAL,

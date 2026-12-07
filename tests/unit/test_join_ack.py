@@ -179,7 +179,7 @@ def test_cluster_json_is_private_after_adoption(tmp_path):
 def test_an_acked_answer_with_a_swapped_credential_is_refused(tmp_path):
     """N-3: the coordinator's real, acknowledged answer, with one field swapped
     on the way back by a host on the path."""
-    from tests.unit.test_registry import FakeClient, make_profile, make_registry
+    from tests.unit.registry_fixtures import FakeClient, make_profile, make_registry
 
     client = FakeClient()
     client.serve(AGENT_URL, NODE)
@@ -203,7 +203,7 @@ def test_an_acked_answer_with_a_swapped_credential_is_refused(tmp_path):
 
 
 def test_an_untouched_acked_answer_is_believed(tmp_path):
-    from tests.unit.test_registry import FakeClient, make_profile, make_registry
+    from tests.unit.registry_fixtures import FakeClient, make_profile, make_registry
 
     client = FakeClient()
     client.serve(AGENT_URL, NODE)

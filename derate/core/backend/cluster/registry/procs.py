@@ -28,13 +28,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import signal
 from dataclasses import dataclass
 from pathlib import Path
 
 from backend.contracts import GpuProcess
 
-from .telemetry import read_gpu_processes
+from .probe import _num
+from .telemetry import run_nvidia_smi_async
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +50,102 @@ KILL_FORCE_S = 5.0
 POLL_INTERVAL_S = 0.5
 
 PROTECTED_PIDS = frozenset({0, 1})
+
+
+# Named process inventory is separate from telemetry's COMPUTE_APPS_QUERY:
+# that poll needs only GPU memory, while this read also attributes its owner.
+PROCESS_QUERY = "pid,process_name,used_gpu_memory"
+# Long enough that a vLLM serve line keeps its --port, which is what the
+# coordinator attributes a process to a deployment by. Truncating below
+# that would silently turn a managed backend into an unattributed one.
+CMDLINE_MAX = 2000
+
+
+def _proc_cmdline(pid: int) -> str | None:
+    """/proc/<pid>/cmdline, NUL-joined and truncated. None when unreadable.
+
+    Unreadable is the normal case in a container without ``--pid=host``, and it
+    is also what a process that exited between the nvidia-smi read and this one
+    looks like. Neither is an error worth raising over a best-effort field.
+    """
+    try:
+        raw = Path("/proc/%d/cmdline" % pid).read_bytes()
+    except (OSError, ValueError):
+        return None
+    text = redact_api_key(
+        raw.decode("utf-8", "replace").split("\x00")
+    ).strip()
+    if not text:
+        return None
+    return text[:CMDLINE_MAX]
+
+
+_API_KEY_VALUE = re.compile(r"(--api-key(?:=|\s+))(\S+)")
+
+
+def redact_api_key(argv: list[str]) -> str:
+    """*argv* joined with spaces, the value of ``--api-key`` replaced by ``***``.
+
+    An SGLang/vLLM server started with ``--api-key <runtime bearer>`` carries
+    the credential that opens its port directly, bypassing the gateway; the
+    process list is a token holder's read, and a token is not that bearer.
+    Matched on the joined text, so ``sh -c "... --api-key K"`` is covered too.
+    """
+    return _API_KEY_VALUE.sub(r"\1***", " ".join(argv))
+
+
+def _proc_user(pid: int) -> str | None:
+    """Owner of /proc/<pid>, by name when we can resolve it, else uid."""
+    try:
+        uid = Path("/proc/%d" % pid).stat().st_uid
+    except (OSError, ValueError):
+        return None
+    try:
+        import pwd
+
+        return pwd.getpwuid(uid).pw_name
+    except (KeyError, ImportError):
+        return str(uid)
+
+
+async def read_gpu_processes(
+    rows: list[list[str]] | None = None,
+) -> list[GpuProcess] | None:
+    """Every compute context holding GPU memory, named.
+
+    Three-valued like :func:`read_compute_apps`, and for the same reason: None
+    means nvidia-smi could not be asked, ``[]`` means it answered and the GPU is
+    idle. Collapsing those two would report an unreadable driver as an empty
+    machine, which is the one answer an operator must not be given before
+    deciding nothing is holding the memory.
+    """
+    if rows is None:
+        rows = await run_nvidia_smi_async(
+            PROCESS_QUERY, flag="--query-compute-apps", allow_empty=True
+        )
+    if rows is None:
+        return None
+    out: list[GpuProcess] = []
+    for row in rows:
+        if len(row) < 3:
+            continue
+        pid = _num(row[0])
+        mib = _num(row[2])
+        if pid is None or mib is None:
+            continue
+        pid = int(pid)
+        full = row[1].strip()
+        out.append(
+            GpuProcess(
+                pid=pid,
+                name=full.rsplit("/", 1)[-1] or full,
+                command=_proc_cmdline(pid) or (full or None),
+                user=_proc_user(pid),
+                gpu_memory=int(mib) * 1024**2,
+            )
+        )
+    out.sort(key=lambda p: p.gpu_memory, reverse=True)
+    return out
 
 
 class KillRefused(Exception):

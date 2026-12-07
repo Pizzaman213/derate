@@ -22,7 +22,7 @@ from backend.cluster.registry import JoinRejected, ProbeFailed, joinproof
 from backend.cluster.registry.identity import agent_token
 from backend.cluster.registry.serde import profile_from_dict, profile_to_dict
 from tests.unit.test_gateway import build_deps
-from tests.unit.test_registry import FakeClient, make_profile, make_registry, run
+from tests.unit.registry_fixtures import FakeClient, make_profile, make_registry, run
 
 TOKEN = "tok-123"
 COORD = make_profile("spark-01", address="10.0.0.11")

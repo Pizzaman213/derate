@@ -1,8 +1,8 @@
 /* /apps: the catalog of app cards and the add/edit definition dialog.
    Imported by tabs/AppsTab.tsx, the way tabs/setup/setup.css is by SetupTab.
    Every card is the same .card2 every Settings card is; what is here is only
-   what an app card and the dialog add. The Cluster tab's .wapps/.wapp stay in
-   derate.css, where the machine block's own rules live. */
+   what an app card and the dialog add. Cross-screen app presentation, including
+   the Cluster tab's .wapps/.wapp, lives in styles/appPresentation.css. */
 
 .appstab-head {
   display: flex;

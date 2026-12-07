@@ -150,6 +150,19 @@ try {
   check(await page.getByRole('list', { name: 'Connection security' }).innerText() === warning
     && await page.getByRole('link', { name: 'Open app', exact: true }).getAttribute('href') === '/editor',
     'HTTP account retains the same server warning alongside Open and Sign out')
+  const accountActions = await page.getByRole('link', { name: 'Open app', exact: true }).evaluate((link) => {
+    const style = getComputedStyle(link)
+    const bounds = link.getBoundingClientRect()
+    return { styled: ['flex', 'inline-flex'].includes(style.display) && style.alignItems === 'center'
+      && style.textDecorationLine === 'none' && style.borderTopStyle === 'solid'
+      && parseFloat(style.borderTopWidth) > 0
+      && parseFloat(style.paddingTop) > 0 && parseFloat(style.paddingLeft) > 0,
+      height: bounds.height, width: bounds.width, viewport: innerWidth,
+      display: style.display, padding: style.padding, border: style.borderTop, decoration: style.textDecorationLine }
+  })
+  check(accountActions.styled && accountActions.height >= 24
+    && accountActions.width > accountActions.height && accountActions.width < accountActions.viewport,
+    `standalone account Open app retains button styling and a usable target: ${JSON.stringify(accountActions)}`)
   await capture('account-http-warning')
   await page.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Storage denied', 'SecurityError') } })

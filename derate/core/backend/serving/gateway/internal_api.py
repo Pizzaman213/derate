@@ -80,7 +80,7 @@ from backend.core.humanize import binary_bytes
 from backend.contracts.auth import AuditAction, AuthUnavailable
 
 from backend.models.Drate_infrince.platform import platform_refusal
-from . import engines_api, errors, gpu_procs, livefit, serialize, states, ui_detail
+from . import engines_api, errors, gpu_procs, livefit, measurement_views, serialize, states, ui_detail
 from .authz import audit_request, client_ip, is_loopback, request_context, stores_of
 from .body import BodyTooLarge, optional_json_object, payload_too_large, read_json_object
 from .loopback import LoopbackCallback
@@ -1060,123 +1060,6 @@ def _image_speculators() -> frozenset[str] | None:
     return frozenset(specs) if specs else None
 
 
-def _attach_measurements(options: list[dict], model_id: str, nodes: list) -> list[dict]:
-    """Add any measured record that is about THIS model on THESE machines.
-
-    A record is a fact about one workload on one GPU under one image
-    (`derate/core/backend/models/bench/measurements.py` says why each of those is part of the key),
-    so the criteria are read off the plan's own nodes rather than off the
-    coordinator's. A sweep taken on a GB10 must not be cited for a launch the
-    planner just placed on something else.
-
-    Every matching workload is attached, not the best one. Which to believe is
-    the reader's call -- acceptance on code that mostly copies its input is a
-    different number from acceptance on prose, and picking one here would be
-    picking the flattering one.
-
-    Failure is silence. A missing record, an unreadable estate and a
-    coordinator with no measurements at all are the same thing to the screen:
-    the range is still stated, and it is still true.
-    """
-    if not options:
-        return options
-    try:
-        from backend.models.bench import measurements
-    except Exception:
-        return options
-
-    gpu = bandwidth = None
-    for node in nodes:
-        if getattr(node, "memory_bandwidth_gbps", 0):
-            gpu = getattr(node, "gpu_name", None)
-            bandwidth = node.memory_bandwidth_gbps
-            break
-    version = None
-    try:
-        from backend.models.resolver import support
-
-        probed = support.probed("vllm")
-        version = getattr(probed, "version", None) if probed else None
-    except Exception:
-        version = None
-
-    out: list[dict] = []
-    for option in options:
-        try:
-            found = measurements.matching(
-                model_id, option.get("method", ""), gpu_name=gpu,
-                memory_bandwidth_gbps=bandwidth, runtime_version=version,
-            )
-        except Exception:
-            log.exception("reading speculative measurements failed")
-            found = []
-        out.append({
-            **option,
-            "measured": [serialize.measurement(r) for r in found],
-        })
-    return out
-
-
-def _measured_decode(model_id: str, nodes: list, context_length: int) -> dict | None:
-    """The measured decode rate for THIS model on THESE machines, or None.
-
-    The same argument as :func:`_attach_measurements`, applied to the ordinary
-    decode rate rather than the speculative one: a record is a fact about one
-    model on one GPU under one image, so the criteria come off the plan's own
-    nodes and a mismatch on any of them misses rather than approximating.
-
-    Cited BESIDE the predicted range and never in place of it. The range is
-    still what is true for a context nobody has run; this says what one machine
-    actually did, and on the box this was written for the two disagreed by 2x --
-    which is the whole reason the range now has two ends.
-
-    Context matters here in a way it does not for acceptance: decode reads the
-    cache for the tokens actually present, so a rate measured at 300 tokens is
-    not the rate at 8192. The band is matched on, and `matching_decode` orders
-    nearest-first rather than excluding, so a neighbouring band is offered
-    rather than nothing at all.
-
-    Failure is silence, on the same terms as the speculative path.
-    """
-    try:
-        from backend.models.bench import measurements
-    except Exception:
-        return None
-
-    gpu = bandwidth = None
-    for node in nodes:
-        if getattr(node, "memory_bandwidth_gbps", 0):
-            gpu = getattr(node, "gpu_name", None)
-            bandwidth = node.memory_bandwidth_gbps
-            break
-    if gpu is None:
-        return None
-    try:
-        found = measurements.matching_decode(
-            model_id,
-            gpu_name=gpu,
-            memory_bandwidth_gbps=bandwidth,
-            context_band=measurements.band(context_length),
-        )
-    except Exception:
-        log.exception("reading decode measurements failed")
-        return None
-    if not found:
-        return None
-    best = found[0]
-    return {
-        "decode_tps": best.decode_tps,
-        "context_band": best.context_band,
-        "concurrency_band": best.concurrency_band,
-        "requests": best.requests,
-        "measured_at": best.measured_at,
-        # What the gate said when this was taken, so a reader can see the
-        # disagreement rather than having to recompute it against a prediction
-        # that may since have moved.
-        "predicted_tps": best.predicted_tps,
-    }
-
-
 def _speculative_detect():
     """`resolver.speculators`, imported lazily like every other heavy import here.
 
@@ -2045,14 +1928,14 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     # fact about particular hardware, and which machines this plan lands on is
     # not known until the planner has placed it. `head_option` is already in
     # the list by now, so a named external head is cited on the same terms.
-    speculative_options = _attach_measurements(
+    speculative_options = measurement_views.attach_measurements(
         speculative_options, shape.model_id, plan_nodes
     )
 
     return _PlanOutcome(
         shape=shape,
         plan=plan,
-        measured_decode=_measured_decode(shape.model_id, plan_nodes, context_length),
+        measured_decode=measurement_views.measured_decode(shape.model_id, plan_nodes, context_length),
         fit=fit,
         fit_live=fit_live,
         capacity=capacity,
@@ -2149,7 +2032,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 # worked on right now has to say so.
                 extra = {
                     "measuring": tuple(sorted((a, b))) in inflight,
-                    "tuning": serialize.link_tuning(a, b, image=image),
+                    "tuning": measurement_views.link_tuning(a, b, image=image),
                 }
                 if link is None:
                     out.append(
@@ -4424,7 +4307,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 "shape": serialize.shape_payload(out.shape),
                 "plan": serialize.plan_payload(out.plan),
                 "fit": serialize.fit_payload(out.fit) if out.fit else None,
-                # Beside the range, never instead of it. See _measured_decode.
+                # Beside the range, never instead of it. See measurement_views.measured_decode.
                 "measured_decode": out.measured_decode,
                 # The live verdict, budgeted against what the nodes can
                 # actually hand out right now. None when nothing could read

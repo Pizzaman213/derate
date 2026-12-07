@@ -30,7 +30,7 @@ from backend.cluster.registry import procs
 from backend.cluster.registry.agent import NodeAgent, create_agent_app
 from backend.cluster.registry.serde import processes_to_dict
 from backend.cluster.registry.identity import agent_token
-from backend.cluster.registry.telemetry import read_gpu_processes
+from backend.cluster.registry.procs import read_gpu_processes
 
 GIB = 1024**3
 # The coordinator never shows an agent the cluster token: each node gets its
@@ -84,7 +84,7 @@ def test_unreadable_nvidia_smi_is_none_not_empty(monkeypatch):
     async def broken(*a, **k):
         return None
 
-    monkeypatch.setattr("backend.cluster.registry.telemetry.run_nvidia_smi_async", broken)
+    monkeypatch.setattr(procs, "run_nvidia_smi_async", broken)
     assert asyncio.run(read_gpu_processes()) is None
 
 

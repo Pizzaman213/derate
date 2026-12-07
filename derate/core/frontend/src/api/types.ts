@@ -396,7 +396,7 @@ export interface TuningRow {
   error: string | null
 }
 
-/** A pair's NCCL calibration, as `serialize.link_tuning` reports it.
+/** A pair's NCCL calibration, as `measurement_views.link_tuning` reports it.
  *
  *  `calibrated` is deliberately separate from `env`: the server answers
  *  `env: {}` both for a pair nobody has measured AND for one where the default

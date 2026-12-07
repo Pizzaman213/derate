@@ -44,7 +44,7 @@ from backend.cluster.registry.identity import CLUSTER_FILE
 from backend.cluster.registry.roster import ROSTER_FILE
 
 from tests.fixtures import SPARK_01, SPARK_02
-from tests.unit.test_registry import FakeClient, join_proof, make_registry, run
+from tests.unit.registry_fixtures import FakeClient, join_proof, make_registry, run
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INSTALL_SH = REPO_ROOT / "install.sh"

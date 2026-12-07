@@ -1,6 +1,6 @@
 # tests/unit
 
-The forty pytest modules. Everything else under `tests/` is a script, a fixture
+The pytest suite. Everything else under `tests/` is a script, a fixture
 package or a harness -- [`../README.md`](../README.md) is the front door and
 covers those; this document covers the suite.
 
@@ -11,13 +11,11 @@ python3 -m pytest -q -m "not slow"            # the whole suite, ~2 minutes
 python3 -m pytest -q tests/unit/test_fit.py   # one module
 ```
 
-`pyproject.toml` sets `pythonpath = [".", "core"]` and `testpaths = ["tests"]`, so
-`backend` and `tests.fixtures` import only when the root is the working
-directory. There is no `conftest.py` anywhere in the checkout: shared fixtures
-live in `tests/fixtures/__init__.py` and shared fakes are imported from
-`test_gateway.py` and `test_registry.py` by name, so every dependency between
-test modules is a visible `import` rather than a fixture that appears from
-nowhere.
+`pyproject.toml` sets `pythonpath = [".", "derate/core"]` and
+`testpaths = ["tests"]`, so run from the repository root. Shared pytest/auth
+fixtures live in `conftest.py`; model/link fixtures are in `tests.fixtures`.
+Registry builders and scripted peers live in the non-collected
+`tests.unit.registry_fixtures`, rather than a collected test module.
 
 **Every module here opens by naming the class of bug it exists to catch**, not
 the code it covers. `test_inventory.py` says it out loud -- "the failures worth
@@ -25,7 +23,6 @@ pinning are not 'does SQLite work' but the ones that would leave a screen
 looking full while saying something false". That habit is why 36,000 lines of
 test are readable, and it is the one convention a new file must keep.
 
-`1,838` `def test_` functions across 40 modules.
 
 ## Layout
 
@@ -38,12 +35,14 @@ test are readable, and it is the one convention a new file must keep.
 | `test_Drate_infrince.py` | 196 | the engine conformance harness, hermetic mode, every run; its drift reporter; no captured engine log carries a runtime key |
 | `test_Drate_infrince_host.py` | 696 | the launcher's node side against a scripted docker: create argv, env file, events, log followers, image jobs |
 | `test_Drate_infrince_weights.py` | 124 | `WeightJobs`: dedup on (repo, revision, patterns), the cache walk, the worker runs as the cache's owner |
+| `test_decode_measure.py` | 293 | measured decode records, context matching and throughput prediction boundaries |
 | `test_deploy.py` | 4574 | deployment manager, the launcher it drives, lifecycle, Docker |
 | `test_enrollment.py` | 855 | enrollment tokens, the join paths they must not disturb, and `install.sh` |
 | `test_fit.py` | 1170 | the out-of-memory gate, and that every refusal names a term and a fix |
 | `test_gateway.py` | 6227 | the composition root, routing, admission, streaming, failover |
 | `test_gateway_csrf.py` | 128 | the Origin/Host cross-site write guard |
 | `test_gateway_detail.py` | 529 | `ui_detail.py` as pure computation, then its call sites on the wire |
+| `test_gateway_measurement_views.py` | 58 | real plan responses select only compatible, allowed measurement evidence |
 | `test_gateway_models_api.py` | 1296 | the model browser's read surface; the quantization table digit for digit |
 | `test_gateway_restart.py` | 325 | `RestartCoordinator` on one loop, with the real backoff count |
 | `test_gateway_runtime.py` | 1631 | `app`, `deps`, `proxy`, `openai_api`, `metrics`, `stats`, `settings` |
@@ -66,13 +65,16 @@ test are readable, and it is the one convention a new file must keep.
 | `test_node_naming.py` | 395 | a name is never an identity, an absence is never a zero |
 | `test_planner.py` | 949 | the plan flips when only the measurement changes -- and greps for literals |
 | `test_providers.py` | 2815 | remote providers, headed by `test_no_key_material_in_any_output` |
-| `test_registry.py` | 3463 | registry, discovery, join and admission, health, telemetry, the agent |
+| `test_registry.py` | 3537 | registry, discovery, join and admission, health, telemetry, the agent |
+| `test_registry_probe.py` | 255 | hardware-profile/probe boundaries split from the registry behavior suite |
+| `registry_fixtures.py` | 167 | fresh registry/profile builders and scripted peer clients; no collected tests |
 | `test_resolver.py` | 2182 | an offline half on captured configs, a network half that skips itself |
 | `test_settings_store.py` | 233 | `None` and `0.0` stay different instructions; the file beats the environment |
 | `test_setup.py` | 450 | first-run setup, and what outranks the flag |
 | `test_shell.py` | 338 | the remote-exec hole, and the four gates that make it shippable |
 | `test_single_source.py` | 227 | one fact, one home; a derived copy that stops agreeing goes red |
 | `test_storage.py` | 372 | disk capacity end to end, and not counting one device twice |
+| `test_spec_measure.py` | 1053 | speculative measurement persistence, acceptance curves and matching boundaries |
 | `test_telemetry.py` | 1246 | journal, collection, archive, rollups, retention -- and never blocking |
 | `test_topology_remotes.py` | 210 | provider-served models reaching the cluster screen |
 | `test_tts_runtime.py` | 471 | everything about the speech runtime that does not need a GPU |
@@ -267,8 +269,8 @@ default path resolution `create_app` performs is part of what is under test.
 29 tests, three layers, end to end. The fit gate plans against
 `nvidia-smi --query-compute-apps`, and until this landed nothing could say what
 was behind that number or end it. Exercised here: the node agent that can
-actually signal a process (`registry/procs.py`, `registry/telemetry.py`'s
-`read_gpu_processes`), the coordinator route that decides whether it may
+actually signal a process (`registry/procs.py` and its `read_gpu_processes`),
+the coordinator route that decides whether it may
 (`gateway/gpu_procs.py`), and the deployment manager's force tier for when
 the node agents will not confirm a stop. `procmatch.matches_deployment` and `port_in` are
 the matching rules that decide a process belongs to a deployment, and they are
@@ -625,13 +627,13 @@ on a GB10 and playing the result.
 
 ## The seam between test modules
 
-There is no `conftest.py`. Two files are libraries as well as suites, and
-importing from them is the convention:
+Registry builders are a non-collected support module; gateway fakes are still
+imported explicitly from their suite. Pytest/auth fixtures live in `conftest.py`:
 
 ```python
 from tests.fixtures import SPARK_01, GPT_OSS_120B, LINK_SPARK_10G, fits, wont_fit
-from tests.test_gateway import FakeRegistry, build_deps, make_deployment
-from tests.test_registry import FakeClient, make_registry, run
+from tests.unit.test_gateway import FakeRegistry, build_deps, make_deployment
+from tests.unit.registry_fixtures import FakeClient, make_registry, run
 ```
 
 `test_gateway.py`'s fakes are imported by `test_gateway_detail.py`,

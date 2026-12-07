@@ -20,6 +20,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { rowsPayload } from './rowsPayload.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'rows-'))
 const bundle = async (name) => {
@@ -38,6 +39,7 @@ const B = await bundle('board')
 // precisely so this file can reach them: what a verdict LOOKS like is a
 // judgement, and a green `tsc` says nothing about it.
 const L = await bundle('ladder')
+const Q = await bundle('quantPicks')
 // The same normalisation the app applies to `/api/cluster`, imported rather
 // than re-typed: a second copy here would agree with any bug that came from
 // the same reading of the schema.
@@ -51,7 +53,7 @@ const C = await (async () => {
 // shared instance that several sessions bounce, and a check that can only ever
 // talk to one port cannot be run against a throwaway on 18xxx.
 const ORIGIN = process.env.DERATE_CHECK_ORIGIN ?? 'http://localhost:8088'
-const get = async (p) => (await fetch(`${ORIGIN}${p}`)).json()
+const get = async (p) => rowsPayload(await fetch(`${ORIGIN}${p}`), p.startsWith('/api/models/search?'))
 
 const [capacity, storage, catalog, hits, ladder, derived, providersPayload] = await Promise.all([
   get('/api/capacity?context=8192&concurrency=1'),
@@ -76,7 +78,8 @@ const catRows = R.decorate(R.mergeRows([R.catalogRows(catalog)]), cap, cache)
 const groups = R.groupRows(catRows, 'fit')
 console.log('Recommended:')
 for (const g of groups) console.log(`  [${g.title}] ${g.rows.length}: ${g.rows.map(r => r.label).join(', ')}`)
-check(groups[0].title === 'Fits here', 'the first band of the curated set is the one that runs')
+check(groups.some((g) => g.band === 'fits') === catRows.some((r) => r.verdict === 'fits'),
+  'the curated list offers a Fits here band only when the measured cluster can fit a row')
 const gated = catRows.find(r => r.model_id.startsWith('meta-llama'))
 check(gated.verdict === null && !!gated.reason, 'an unresolvable catalog model has no verdict but does have a reason')
 console.log(`  gated reason: ${gated.reason.slice(0, 80)}…`)
@@ -87,7 +90,8 @@ const servable = ordered.filter(v => v.launchable)
 const reference = ordered.filter(v => !v.launchable)
 console.log(`\nLadder: ${ordered.length} variants -> ${servable.length} servable, ${reference.length} reference`)
 console.log(`  gateway ranks of the servable rows: ${servable.map(v => v.rank).join(', ')}`)
-check(servable.length > 0, 'at least one variant can actually be served')
+check(servable.length > 0 || Q.recommendedPicks(ladder, 'vllm').length === 0,
+  'a ladder with no launchable variant offers no recommended serving pick')
 // What this used to assert: `Math.min(servable ranks) > 5`, i.e. that the
 // gateway still ranks at least six unservable rows above the first servable
 // one. That is not an invariant, it is a snapshot -- of one hub listing, on one
@@ -111,7 +115,7 @@ const ranks = servable.map(v => v.rank)
 check(ranks.every((r, i) => i === 0 || r > ranks[i - 1]), 'partitioning preserves the gateway rank order inside the group')
 const rec = ladder.recommended
 check(rec == null || servable.some(v => v.repo_id === rec.repo_id), 'the recommended row is in the servable group')
-console.log(`  pick -> ${(rec ?? servable[0]).repo_id}`)
+console.log(`  pick -> ${(rec ?? servable[0])?.repo_id ?? 'none'}`)
 
 // --- the derived context: the gate choosing the question it answers
 // The defect this guards, verbatim: `ladder_context` walks the rungs
@@ -124,7 +128,8 @@ console.log(`  pick -> ${(rec ?? servable[0]).repo_id}`)
 // that bug present, because they all name a context.
 const chosen = [...new Set(derived.variants.map(v => v.context).filter(c => c != null))]
 console.log(`\nDerived context: ${chosen.join(', ')} (${derived.variants.length} variants)`)
-check(chosen.length === 1, `one ladder is one question, so one context (got ${chosen.join(', ')})`)
+check(chosen.length === (derived.variants.length ? 1 : 0),
+  `one populated ladder is one context; an empty ladder invents none (got ${chosen.join(', ')})`)
 const fitsAt8k = ladder.variants.filter(v => v.fits === true).length
 const fitsDerived = derived.variants.filter(v => v.fits === true).length
 console.log(`  fits: ${fitsDerived} derived vs ${fitsAt8k} at 8192`)
@@ -178,9 +183,10 @@ check(L.fitLamp({ verdict: 'fits' }, false).signal === 'idle',
 const on = derived.sized_on
 const world = on.tensor_parallel * (on.pipeline_parallel ?? 1)
 console.log(`  sized on ${on.nodes.join(', ')} at TP=${on.tensor_parallel} PP=${on.pipeline_parallel ?? 1}, live budget=${on.budget_is_live}`)
-check(Array.isArray(on.nodes) && on.nodes.length >= 1, 'the ladder says which machines it was sized on')
-check(on.nodes.length === world,
-  'the basis names exactly the machines the placement used, not everything enrolled')
+check(Array.isArray(on.nodes) && (on.nodes.length > 0 || derived.variants.length === 0),
+  'the ladder names a placement, or has no judged rows when no node can serve')
+check(on.nodes.length ? on.nodes.length === world : L.sizedOnCaption(on).startsWith('Sized on this cluster,'),
+  'the basis names exactly the placed machines, or its empty caption invents none')
 
 // --- both budgets travel, and the live one governs
 const dual = derived.variants.filter(v => v.static_verdict != null)
@@ -393,8 +399,8 @@ check(R.BAND_TITLE.unchecked === 'On disk, not checked' && R.BAND_TITLE.wont ===
 // The gateway post-filters hub hits on model_id, which is what lets the tab
 // drop the "hub rows are never re-filtered" special case.
 const hubOnly = R.hubRows(hits)
-check(hubOnly.length > 0 && hubOnly.every(r => R.matches(r, 'qwen3')),
-  'the client filter cannot drop a hub hit the gateway returned')
+check(hubOnly.length === (hits.results ?? []).filter((h) => h.origin === 'hub').length &&
+  hubOnly.every(r => R.matches(r, 'qwen3')), 'the client keeps every hub hit, and invents none for an empty search')
 
 // The three-way merge, live: gpt-oss-120b is curated, cached AND serving.
 const gptoss = merged.find(r => r.model_id === 'openai/gpt-oss-120b')

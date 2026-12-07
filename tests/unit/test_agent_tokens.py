@@ -20,7 +20,7 @@ from backend.contracts import DeviceClass, NodeProfile
 from backend.cluster.registry.agent import NodeAgent, create_agent_app
 from backend.cluster.registry.identity import agent_token
 from backend.cluster.telemetry.journal import Journal
-from tests.unit.test_registry import FakeClient, make_profile, make_registry, run
+from tests.unit.registry_fixtures import FakeClient, make_profile, make_registry, run
 
 CLUSTER = "cluster-secret"
 NODE_ID = "spark-02"
@@ -349,20 +349,20 @@ def test_a_refusal_warning_carries_the_count_of_the_window_before(journal, caplo
 def test_a_runtime_api_key_never_reaches_the_process_list(tmp_path, monkeypatch):
     """N-2: SGLang's ``--api-key`` is the bearer that opens its port directly;
     the agent's process list is a token holder's read and must not hand it on."""
-    from backend.cluster.registry import telemetry as reg_telemetry
+    from backend.cluster.registry import procs
 
     argv = ["python3", "-m", "sglang.launch_server", "--api-key", "s3cr3t-bearer",
             "--port", "8000"]
     proc = tmp_path / "4242"
     proc.mkdir()
     (proc / "cmdline").write_bytes("\x00".join(argv).encode() + b"\x00")
-    real_path = reg_telemetry.Path
+    real_path = procs.Path
     monkeypatch.setattr(
-        reg_telemetry, "Path",
+        procs, "Path",
         lambda p: real_path(str(p).replace("/proc", str(tmp_path), 1)),
     )
-    line = reg_telemetry._proc_cmdline(4242)
+    line = procs._proc_cmdline(4242)
     assert "s3cr3t-bearer" not in line
     assert "--api-key *** --port 8000" in line
-    assert reg_telemetry.redact_api_key(["x", "--api-key=abc"]) == "x --api-key=***"
-    assert "abc" not in reg_telemetry.redact_api_key(["sh", "-c", "serve --api-key abc"])
+    assert procs.redact_api_key(["x", "--api-key=abc"]) == "x --api-key=***"
+    assert "abc" not in procs.redact_api_key(["sh", "-c", "serve --api-key abc"])

@@ -28,14 +28,14 @@ is the ceiling.
 | `bootstrap.py` | role resolution — browse, join, else coordinate — and the re-announcement |
 | `probe.py` | hardware to `NodeProfile`. Never raises |
 | `shell.py` | an interactive pty on the host, over a WebSocket. A deliberate hole |
-| `procs.py` | the narrow kill verb, bounded to PIDs holding GPU memory |
+| `procs.py` | GPU process readings, bounded command-line redaction and the narrow kill verb |
 | `enrollment.py` | short-lived, spendable enrollment tokens — not the cluster token |
 | `modelcache.py` | the downloaded weights, and getting rid of them |
 | `storage.py` | filesystem capacity and what this product is spending it on |
 | `discovery.py` | `_derate._tcp.local.`, advertised and browsed. zeroconf is a soft import |
 | `reach.py` | can these two machines talk. Explicitly not the link measurement |
 | `stub.py` | the day-0 `RegistryPort`, still reachable from two test modules |
-| `serde.py` | explicit wire encoding, because these payloads cross a version boundary |
+| `serde.py` | explicit wire encoding plus peer telemetry decoding/card rows across a version boundary |
 | `shell_config.py` | the shell's whole configuration, in one short file, off by default |
 | `config.py` | `RegistryConfig.from_env`, and every operational timing constant |
 | `identity.py` | the *cluster*'s id and permanent token, and the coordinator's banner |
@@ -112,8 +112,8 @@ the caller cannot tell a measurement from a nameplate, and the fit gate goes on 
 narrate it as "allocatable right now". `None` lets the live path drop the node so
 the gate falls back to the ceiling *and says that is what it did*.
 
-`read_gpu_processes` and `read_compute_apps` are three-valued on purpose: `None`
-means nvidia-smi could not be asked, `[]` that the GPU is idle.
+`procs.read_gpu_processes` and `telemetry.read_compute_apps` are three-valued on
+purpose: `None` means nvidia-smi could not be asked, `[]` that the GPU is idle.
 
 ## `agent.py`
 
@@ -435,6 +435,9 @@ nobody will ever release.
 
 ## `procs.py`
 
+`read_gpu_processes` owns the bounded process query and redacts command lines
+before the agent or container-enrichment path presents them.
+
 `kill_gpu_process(pid)` is the node agent's only capability that can touch a
 workload derate did not launch — a leftover `llama-server`, a driver orphaned by
 a killed load run, a vLLM the coordinator lost across a restart. All of them hold
@@ -573,6 +576,8 @@ boundary between two containers that may not be the same build: an unexpected fi
 must be ignorable and a missing one must have a defined default.
 `profile_from_dict` drops unknown keys and maps an unparseable `device_class` to
 `UNKNOWN`.
+`telemetry_from_dict` and `gpu_rows` keep peer sample decoding and per-card
+presentation together, including missing readings and lazy timestamp fallback.
 
 Three of its functions exist because the same value was computed twice and
 disagreed. `power_reading` returns `None` when `gpu_count == 0` — 0 W reads as a

@@ -21,7 +21,8 @@ which is the largest of them".
 
 | File | Lines | What it owns |
 |---|---|---|
-| `calculator.py` | 1062 | `FitCalculator.check()`, the six memory terms, and every refusal string |
+| `calculator.py` | 1739 | `FitCalculator.check()`, the six memory terms, and every refusal string |
+| `speculative_curve.py` | 70 | measured acceptance curves and the verify-step cost shared with the gate's speculative range |
 | `capacity.py` | 505 | the inverse question: what runs here, at which rung of the quantization ladder, at what context |
 | `kv.py` | 137 | KV cache sizing — `num_kv_heads`, sliding windows, MLA, uneven pipeline stages |
 | `stub.py` | 106 | the day-0 `FitPort` stub, still wired into the routes manifest |
@@ -146,7 +147,7 @@ a method that drafts with real weights and gets nothing accepted is slower than
 not speculating at all. ngram's `draft_ratio` is zero, so its floor is the
 ordinary rate exactly.
 
-`speculative_best_k` is the other half, and the one that narrows the range.
+`speculative_curve.py::speculative_best_k` is the other half, and the one that narrows the range.
 Given `accept_cumulative[i]` -- the fraction of draft rounds in which position
 `i` was accepted, read off the engine by `derate/core/backend/models/bench/metrics_scrape.py` --
 

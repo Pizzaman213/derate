@@ -14,8 +14,7 @@ is a bug in this file.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
 from backend.core.humanize import binary_bytes
 from backend.contracts import (
@@ -37,6 +36,7 @@ from backend.contracts import (
     Verdict,
 )
 
+from . import speculative_curve
 from .constants import (
     ACTIVATION_CHUNK_TOKENS,
     CONTEXT_ROUNDING,
@@ -265,7 +265,7 @@ def speculative_decode_tps_range(
     k = max(0, int(spec.num_speculative_tokens))
     if base <= 0 or k == 0:
         return base, base
-    overhead = speculative_overhead(k, draft_ratio(shape, spec.draft_params))
+    overhead = speculative_curve.speculative_overhead(k, draft_ratio(shape, spec.draft_params))
     return base / overhead, base * (k + 1) / overhead
 
 
@@ -274,74 +274,10 @@ def draft_ratio(shape: ModelShape, draft_params: int) -> float:
 
     Zero for ngram, which reads no weights to draft with, and zero for a shape
     that reports no active parameters -- in both cases the draft costs no
-    bandwidth and the overhead term below collapses to 1.
+    bandwidth and the shared overhead term collapses to 1.
     """
     active = shape.effective_active_params or 0
     return (max(0, draft_params) / active) if active > 0 else 0.0
-
-
-def speculative_overhead(k: int, ratio: float) -> float:
-    """What a verify step costs in bandwidth, relative to an ordinary one.
-
-    ``1 + k * ratio``: the target's weights are read once either way, plus the
-    draft's weights once per drafted token. Factored out rather than written
-    twice because it is the denominator of BOTH the range this module states
-    and the measured figure ``speculative_best_k`` solves for -- and a second
-    copy is how the two would come to disagree about the same launch.
-    """
-    return 1.0 + max(0, int(k)) * max(0.0, ratio)
-
-
-@dataclass(frozen=True)
-class KPoint:
-    """What one drafted-token count is worth, given measured acceptance."""
-
-    k: int
-    #: Drafted tokens settled per step, measured. Not counting the bonus token.
-    expected_accepted: float
-    tps: float
-
-
-def speculative_best_k(
-    base_tps: float, ratio: float, accept_cumulative: Sequence[float]
-) -> list[KPoint]:
-    """Throughput at every drafted-token count, from measured acceptance.
-
-    ``accept_cumulative[i]`` is the fraction of draft rounds in which position
-    ``i`` was accepted -- vLLM's own
-    ``num_accepted_tokens_per_pos / num_drafts``. It is CUMULATIVE, not
-    conditional: a draft is only checked at position 2 if position 1 was
-    accepted first. That is what makes the sum below correct without assuming
-    the positions are independent, which they are not.
-
-        E[accepted](k) = sum(accept_cumulative[:k])
-        TPS(k)         = base * (1 + E[accepted](k)) / (1 + k * ratio)
-
-    The two ends of ``speculative_decode_tps_range`` are the two ends of this:
-    all-ones acceptance reproduces its ceiling exactly and all-zeros its floor,
-    so a measured point always lands inside the range the screen already
-    showed. Both are asserted in the tests, because that invariant is the only
-    thing tying this number to the claim it narrows.
-
-    Returns a point per ``k`` from 1 to however many positions were measured,
-    in order. ``max(..., key=tps)`` is the best one; it is deliberately not
-    computed here, so a caller can show the curve rather than only its peak --
-    the shape is what says whether the optimum is sharp or flat.
-    """
-    if base_tps <= 0:
-        return []
-    points: list[KPoint] = []
-    running = 0.0
-    for k, share in enumerate(accept_cumulative, start=1):
-        running += max(0.0, float(share))
-        points.append(
-            KPoint(
-                k=k,
-                expected_accepted=running,
-                tps=base_tps * (1.0 + running) / speculative_overhead(k, ratio),
-            )
-        )
-    return points
 
 
 def speculative_weight_bytes_per_rank(

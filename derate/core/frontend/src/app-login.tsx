@@ -7,6 +7,7 @@ import '@fontsource/ibm-plex-mono/500.css'
 import '../../../../.omp/design/tokens/tokens.css'
 import './styles/base.css'
 import './styles/derate.css'
+import './styles/appPresentation.css'
 import { AppGate } from './app-gate/AppGate'
 
 createRoot(document.getElementById('root')!).render(<StrictMode><AppGate /></StrictMode>)

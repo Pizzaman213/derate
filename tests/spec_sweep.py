@@ -48,7 +48,7 @@ from urllib import error, parse, request
 
 from backend.models.Drate_infrince.engines import spec_for
 from backend.models.bench import head_scan, measurements, metrics_scrape
-from backend.models.fit.calculator import speculative_best_k, speculative_overhead
+from backend.models.fit.speculative_curve import speculative_best_k, speculative_overhead
 
 DATA = Path(__file__).resolve().parents[1] / "derate" / "core" / "backend" / "models" / "bench" / "bench_data"
 DEFAULT_BASE = "http://localhost:8088"

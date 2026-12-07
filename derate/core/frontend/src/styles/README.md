@@ -1,11 +1,11 @@
 # styles
 
-The chrome, in two sheets imported exactly once, on top of a palette that is
-generated. `main.tsx` loads them in order — `.omp/design/tokens/tokens.css`,
-`base.css`, `derate.css` — and that order is the cascade: the palette first,
-the element baseline on top of it, the structural chrome on top of that. No
-component in this app carries a literal colour, so dark mode (and high
-contrast) is a token swap rather than a second set of components.
+The main entry's shared chrome is loaded in cascade order by `main.tsx`:
+`.omp/design/tokens/tokens.css`, `base.css`, `derate.css`, then
+`appPresentation.css`. The last sheet is the former structural sheet's exact
+app-presentation suffix, kept in the same cascade position. The palette comes
+first, the element baseline next, then structural/component rules. Dark mode
+and high contrast remain token swaps rather than duplicate components.
 
 **`tokens.css` moved on 2026-11-17.** It is now generated from
 `.omp/design/tokens/tokens.json` by `cd .omp && npm run tokens:build`, and the
@@ -19,7 +19,8 @@ decisions below still hold and are now the `$description` of each token.
 |---|---|---|
 | `../../../../../.omp/design/tokens/tokens.css` | generated | the entire palette, the type scale, the spacing grid (`--space-<px>`), motion, elevation, and the dark and high-contrast blocks |
 | `base.css` | 143 | the reset, `html`/`body`/`#root` sizing, the typographic classes, and the bare control rules |
-| `derate.css` | 1762 | the structural chrome: every screen's layout, ported from the design source |
+| `derate.css` | 3671 | the structural chrome: every screen's layout, ported from the design source |
+| `appPresentation.css` | 42 | app rows/icons/Open controls and screenshot strip/viewer rules, loaded immediately after the structural sheet |
 
 ## `tokens.css` (now `.omp/design/tokens/`)
 

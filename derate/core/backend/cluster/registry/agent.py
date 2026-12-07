@@ -50,7 +50,7 @@ from backend.cluster.telemetry.events import RegistryEvents
 from .profiles import profile_diff, profile_supersedes
 from .discovery import Advertiser
 from .net import same_host
-from .procs import KillRefused, kill_gpu_process
+from .procs import KillRefused, kill_gpu_process, read_gpu_processes
 from .serde import (
     containers_to_dict,
     processes_to_dict,
@@ -61,7 +61,6 @@ from .serde import (
 from .telemetry import (
     RingBuffer,
     TelemetrySample,
-    read_gpu_processes,
     TELEMETRY_TIMEOUT_S,
     read_telemetry,
 )
