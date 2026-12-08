@@ -39,8 +39,8 @@
       "reason": "Apps on the canvas: the `app` block kind (type, builder, its own layout column), the read-only client wire from API Output, and Output's apps socket -- the sentences and the topology walk live in clients.ts"
     },
     "derate/core/backend/serving/gateway/internal_api.py": {
-      "max": 6527,
-      "reason": "Apps: /api/topology carries the coordinator's apps -- one docker ps off the event loop (+2) and the apps key on the coordinator plate (+3)"
+      "max": 6533,
+      "reason": "Apps: /api/topology carries the coordinator's apps -- one docker ps off the event loop (+2) and the apps key on the coordinator plate (+3); Qwen4 planner defaults: _plan_and_fit resolves kv_dtype after the shape (qwen4_defaults, +3), places only on machines holding the proved image (qwen4_placement, +2), and their import (+1) -- both functions live in fit/qwen4_cache.py"
     },
     "derate/core/backend/serving/apps/manager.py": {
       "max": 815,
