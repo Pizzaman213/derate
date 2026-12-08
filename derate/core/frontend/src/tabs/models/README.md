@@ -347,6 +347,14 @@ model's previous runs (each deployment's `relaunch_request`). Load and Serve
 only `applyRequest` and switch tab -- neither launches. `ProfilesList` is the
 list pane's Profiles view.
 
+Launch settings are edited with the ordinary Serve and Advanced controls;
+there is no supported-settings preset action. Loading a profile restores its
+saved request without silently correcting it. `api/modelDetail.ts` owns the
+detail DTO; it is not re-exported from `api/types.ts`.
+The command preview serializes that same `currentRequest()` as Save and Launch,
+not a plan-only subset. Its stable wire-value dependency also refetches when
+only checkpoint-Python trust or another launch-only override changes.
+
 ## `BenchmarksTab.tsx`
 
 Runs `/api/benchmarks` with `currentRequest()` after a confirm: a temporary copy

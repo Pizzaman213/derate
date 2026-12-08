@@ -191,3 +191,87 @@ def test_launch_binds_prepared_identity_and_reservation():
     result = launcher.launch(*args, **kw)
     assert result.starts[0].image == dep.image_id
     assert result.starts[0].argv[result.starts[0].argv.index("--kv-cache-dtype") + 1] == "fp8"
+
+
+@pytest.mark.parametrize("validated", [True, False])
+def test_detail_recommends_only_validated_geometry_and_request_previews(tmp_path, monkeypatch, validated):
+    """The actual detail response must survive the real planner and renderer."""
+    from backend.models.planner import Planner
+    from backend.models.resolver import support
+    from backend.models.resolver.imageprobe import ImageProbe
+    from backend.models.resolver.stub import StubResolver
+    from backend.models.fit.qwen4_cache import QWEN4_IMAGE_ID
+    from tests.unit.test_plan_preview import _preview_client
+
+    resolution = replace(
+        qwen_resolution(), architectures=("Qwen4MoeForConditionalGeneration",),
+        remote_code=True, max_position_embeddings=8192,
+    )
+    if not validated:
+        # Even a matching name/architecture is not sufficient.
+        resolution = replace(resolution, shape=replace(resolution.shape, qwen4_cache=None))
+    monkeypatch.setattr(StubResolver, "resolve_full", lambda *args, **kwargs: resolution)
+    with _preview_client(tmp_path) as client:
+        ctx = client.app.state.ctx
+        ctx.deps = replace(ctx.deps, planner=Planner())
+        adapter = ctx.deps.deployments.adapter
+        image = adapter.image_for("vllm", ["spark-01"])
+        monkeypatch.setattr(adapter, "image_id_for", lambda *args: QWEN4_IMAGE_ID, raising=False)
+        monkeypatch.setattr(adapter._real, "image_id_for", lambda *args: QWEN4_IMAGE_ID)
+        monkeypatch.setitem(support._PROBED, "vllm", ImageProbe(
+            "vllm", image, QWEN4_IMAGE_ID, "f8d35134",
+            frozenset({"Qwen4MoeForConditionalGeneration"}),
+        ))
+        detail = client.get("/api/models/detail", params={"model_id": resolution.shape.model_id})
+        assert detail.status_code == 200, detail.text
+        recommendation = detail.json()["supported_launch"]
+        if not validated:
+            assert recommendation is None
+            return
+        assert recommendation["label"] == "Use supported Qwen4 settings"
+        assert recommendation["image_id"] == QWEN4_IMAGE_ID
+        request = recommendation["request"]
+        assert request["model_id"] == resolution.shape.model_id
+        assert request["context"] == 4096 and request["concurrency"] == 1
+        assert request["engine_options"] == {
+            "prefix_caching": False, "max_num_batched_tokens": 2048, "reasoning_parser": "qwen4",
+        }
+        assert request["trust_remote_code"] is True
+        assert "node_ids" not in request and "image" not in request
+        for route in ("/api/plan", "/api/plan/command"):
+            result = client.post(route, json=request)
+            assert result.status_code == 200, result.text
+        argv = result.json()["argv"]
+        for flag, expected in (
+            ("--max-model-len", "4096"), ("--max-num-seqs", "1"),
+            ("--kv-cache-dtype", "fp8"), ("--max-num-batched-tokens", "2048"),
+            ("--reasoning-parser", "qwen4"),
+        ):
+            assert argv[argv.index(flag) + 1] == expected
+        assert "--no-enable-prefix-caching" in argv and "--trust-remote-code" in argv
+        assert "--speculative-config" not in argv
+        stale = {**request, "engine_options": {"reasoning_parser": "qwen4"}}
+        refused = client.post("/api/plan", json=stale)
+        assert refused.status_code == 400, refused.text
+        assert "engine_options.prefix_caching" in refused.json()["error"]["message"]
+        assert "engine_options.max_num_batched_tokens" in refused.json()["error"]["message"]
+        wrong_image = "sha256:another-image"
+        monkeypatch.setattr(adapter, "image_id_for", lambda *args: wrong_image)
+        refused = client.post("/api/plan", json=request)
+        assert refused.status_code == 400, refused.text
+        assert "image_id" in refused.json()["error"]["message"]
+
+
+def test_stale_parallelism_and_speculation_still_refused_with_field_names():
+    from backend.contracts import SpeculativeMethod, SpeculativeSpec
+    from backend.models.fit.qwen4_cache import require_qwen4_launch
+
+    dep = qualified_deployment()
+    with pytest.raises(ValueError) as caught:
+        require_qwen4_launch(
+            dep.shape, replace(dep.plan, tensor_parallel=2), dep.runtime,
+            dep.image_id, dep.kv_dtype, dep.engine_options,
+            SpeculativeSpec(SpeculativeMethod.NGRAM, 3, 0, 0), 0, (), (),
+        )
+    assert "parallelism.tensor_parallel" in str(caught.value)
+    assert "speculative" in str(caught.value)

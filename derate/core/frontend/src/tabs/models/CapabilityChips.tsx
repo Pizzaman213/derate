@@ -1,4 +1,4 @@
-import type { ModelDetail } from '../../api/types'
+import type { ModelDetail } from '../../api/modelDetail'
 
 /** The architectural facts, as tags.
  *

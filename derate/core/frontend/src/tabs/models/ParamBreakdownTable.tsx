@@ -1,4 +1,4 @@
-import type { ModelDetail } from '../../api/types'
+import type { ModelDetail } from '../../api/modelDetail'
 
 const ROWS: [string, string][] = [
   ['embedding', 'Embedding'],

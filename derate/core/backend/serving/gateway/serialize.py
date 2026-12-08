@@ -403,6 +403,8 @@ def resolution_payload(res: Any) -> dict:
     nothing to calculate.
     """
     shape = res.shape
+    from backend.models.fit.qwen4_cache import supported_qwen4_launch
+
     breakdown = dict(getattr(res, "param_breakdown", {}) or {})
     warnings = list(getattr(res, "warnings", []) or [])
 
@@ -416,6 +418,7 @@ def resolution_payload(res: Any) -> dict:
     kv_heads = shape.num_kv_heads or 0
     payload: dict[str, Any] = {
         "model_id": shape.model_id,
+        "supported_launch": supported_qwen4_launch(shape),
         "revision": getattr(res, "revision", None),
         "model_type": getattr(res, "model_type", ""),
         "architectures": list(getattr(res, "architectures", ()) or ()),

@@ -1553,6 +1553,7 @@ svg text.m {
 
 .mdl-tab {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-12);
 }
 /* The panes already run to the window's bottom edge (`--mdl-chrome`), so on
@@ -2658,6 +2659,7 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 /* Advanced. */
 .mdl-adv {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 .mdl-adv > div {
@@ -3037,6 +3039,7 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 /* Session: the Advanced tab's profile bar, engine facts and command preview. */
 .mdl-pbar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 .mdl-pbar-row {
