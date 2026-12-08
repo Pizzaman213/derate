@@ -44,6 +44,7 @@ from backend.contracts import (
     Verdict,
 )
 from backend.core.sigprobe import accepts_kwarg
+from backend.models.fit.qwen4_cache import qwen4_defaults, qwen4_placement
 from backend.models.fit.capacity import (
     MAX_DERIVED_CONCURRENCY,
     concurrency_for,
@@ -1622,7 +1623,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     raw_concurrency = payload.get("concurrency")
     concurrency = int(raw_concurrency) if raw_concurrency else None
     target = payload.get("target") or "throughput"
-    kv_dtype = payload.get("kv_dtype") or ctx.settings.default_kv_dtype
+    requested_kv_dtype = payload.get("kv_dtype") or None  # defaulted once the shape is known
     dtype = payload.get("dtype")
     runtime = payload.get("runtime") or "vllm"
     requested_nodes = _parse_node_ids(payload)
@@ -1676,6 +1677,9 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     else:
         shape = await asyncio.to_thread(ctx.deps.resolver.resolve, model_id, dtype)
 
+    # Absences filled before anything is priced: a Qwen4 shape has one recipe.
+    kv_dtype, engine_options = qwen4_defaults(
+        shape, requested_kv_dtype, engine_options, ctx.settings.default_kv_dtype)
     # Shrink before both planning and fit.
     if engine_options.language_model_only:
         shape, weight_bytes = _without_vision(shape, weight_bytes)
@@ -1757,6 +1761,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             )
         nodes = runnable
 
+    nodes = await asyncio.to_thread(  # only machines holding Qwen4's one proved image
+        qwen4_placement, ctx.deps.deployments, shape, runtime, nodes, placement_warnings)
     gpu_ids: tuple[int, ...] | None = None
     if requested_gpus is not None:
         nodes, gpu_ids = _restrict_to_gpus(nodes, requested_gpus, requested_nodes, runtime)

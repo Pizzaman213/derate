@@ -1,4 +1,5 @@
 """Physical Qwen4 pool for vLLM f8d35134; logical decode reads stay in kv.py."""
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, fields, replace
 from math import lcm
 
@@ -24,7 +25,10 @@ def qwen4_allocation(shape: ModelShape, plan: ParallelismPlan, context: int,
         raise ValueError("Qwen4 physical allocation requires TP=PP=EP=DP=1")
     if (type(context) is not int or context <= 0 or type(concurrency) is not int
             or concurrency <= 0 or kv_dtype != QWEN4_KV_DTYPE):
-        raise ValueError("Qwen4 requires positive integer context/concurrency and FP8 KV")
+        raise ValueError(
+            "Qwen4 requires positive integer context/concurrency and FP8 KV; got "
+            f"context={context!r}, concurrency={concurrency!r}, kv_dtype={kv_dtype!r}"
+        )
     full, linear, conv, temporal, head, ratio, ple, ple_bytes = facts
     main = shape.num_kv_heads * shape.effective_head_dim * 2
     if type(main) is not int or main <= 0:
@@ -51,6 +55,76 @@ QWEN4_DEGREES = ("tensor_parallel", "pipeline_parallel", "expert_parallel", "dat
 QWEN4_ENGINE_OPTIONS = EngineOptions(
     prefix_caching=False, max_num_batched_tokens=2048, reasoning_parser="qwen4",
 )
+
+
+def qwen4_defaults(shape: ModelShape, kv_dtype: str | None, options: EngineOptions,
+                   default_kv_dtype: str) -> tuple[str, EngineOptions]:
+    """Fill what a request LEFT to the planner with the one proved recipe.
+
+    Absence is the plan API's "the planner picks", and for a Qwen4 shape there
+    is exactly one pick: FP8 KV, prefix caching off, 2048 batched tokens. A
+    value the caller named is kept as named, so ``require_qwen4_launch`` still
+    refuses it by field rather than this quietly overriding a choice -- except
+    a contrary KV width, refused here because the planner prices it first.
+    """
+    if shape.qwen4_cache is None:
+        return kv_dtype or default_kv_dtype, options
+    if kv_dtype not in (None, QWEN4_KV_DTYPE):
+        # Refused before planning: the gate cannot price this pool at any other
+        # width, so it would otherwise raise without naming the field.
+        raise ValueError(
+            f"Qwen4 is served only with an FP8 KV cache, and kv_dtype names {kv_dtype}. "
+            "Set the KV cache dtype to fp8, or leave it on Auto."
+        )
+    return QWEN4_KV_DTYPE, replace(
+        options,
+        prefix_caching=(QWEN4_ENGINE_OPTIONS.prefix_caching
+                        if options.prefix_caching is None else options.prefix_caching),
+        max_num_batched_tokens=(QWEN4_ENGINE_OPTIONS.max_num_batched_tokens
+                                if options.max_num_batched_tokens is None
+                                else options.max_num_batched_tokens),
+    )
+
+
+def qwen4_kv_dtype(shape: ModelShape, kv_dtype: str) -> str:
+    """The KV width a catalogue row is judged at. A Qwen4 shape has one servable
+    width, so "what runs here" at any other is not a question the launch can
+    be asked -- and pricing it raises in ``qwen4_allocation``."""
+    return QWEN4_KV_DTYPE if shape.qwen4_cache is not None else kv_dtype
+
+
+def qwen4_placement(deployments, shape: ModelShape, runtime: str, nodes: list,
+                    warnings: list[str]) -> list:
+    """The candidates whose own Docker holds the one image Qwen4 is proved on.
+
+    Asked of each node's agent, because the digest is what the launch guard
+    compares and a tag can name different bytes on two machines. When none
+    holds it the set is left alone, so the guard's own refusal names the field.
+    """
+    if shape.qwen4_cache is None or runtime != QWEN4_RUNTIME or len(nodes) < 2:
+        return nodes
+    adapter = deployments.adapter  # only asked of a Qwen4 shape: a fake may have none
+
+    def held(node_id: str) -> bool:
+        try:
+            image = adapter.image_for(runtime, [node_id])
+            return adapter.image_id_for(image, [node_id]) == QWEN4_IMAGE_ID
+        except Exception:
+            # Absent, unreachable or unanswerable: not a machine to place on.
+            return False
+
+    with ThreadPoolExecutor(max_workers=len(nodes)) as pool:
+        found = list(pool.map(held, [n.node_id for n in nodes]))
+    keep = [n for n, ok in zip(nodes, found) if ok]
+    if not keep or len(keep) == len(nodes):
+        return nodes
+    skipped = [n.node_id for n, ok in zip(nodes, found) if not ok]
+    one = len(skipped) == 1
+    warnings.append(
+        f"Qwen4 runs only on vLLM image {QWEN4_IMAGE_ID}, which {', '.join(skipped)} "
+        f"{'does' if one else 'do'} not hold, so the planner left {'it' if one else 'them'} out."
+    )
+    return keep
 
 
 def supported_qwen4_launch(shape: ModelShape) -> dict | None:

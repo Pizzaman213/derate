@@ -28,6 +28,17 @@ controls and does not apply it automatically or rewrite saved profiles.
 It does not select or verify an image. The launch guard still requires the selected image's exact digest and
 refuses incompatible requests, naming the fields that disagree.
 
+What a request leaves to the planner is filled, not refused: `qwen4_defaults`
+gives an absent `kv_dtype` FP8 and absent `prefix_caching` /
+`max_num_batched_tokens` the recipe's values, in `_plan_and_fit`, so plan,
+preview and launch see one request. A value the caller named is kept and
+refused by field. A contrary `kv_dtype` is refused there, before planning,
+because the gate cannot price this pool at any other width. When there are
+several candidate machines, the planner keeps only those whose own Docker
+holds `QWEN4_IMAGE_ID` and says which it left out. The catalogue
+(`capacity.py`) judges a Qwen4 row at FP8 through `qwen4_kv_dtype`, whatever the
+request's default width.
+
 ## Layout
 
 | File | Lines | What it owns |

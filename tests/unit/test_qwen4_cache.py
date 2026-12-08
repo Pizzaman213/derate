@@ -250,11 +250,25 @@ def test_detail_recommends_only_validated_geometry_and_request_previews(tmp_path
             assert argv[argv.index(flag) + 1] == expected
         assert "--no-enable-prefix-caching" in argv and "--trust-remote-code" in argv
         assert "--speculative-config" not in argv
-        stale = {**request, "engine_options": {"reasoning_parser": "qwen4"}}
-        refused = client.post("/api/plan", json=stale)
+        # Left to the planner -- the UI's Auto -- the one recipe is filled in.
+        bare = {k: v for k, v in request.items() if k not in ("kv_dtype", "engine_options")}
+        planned = client.post("/api/plan", json=bare)
+        assert planned.status_code == 200, planned.text
+        argv = client.post("/api/plan/command", json=bare).json()["argv"]
+        assert argv[argv.index("--kv-cache-dtype") + 1] == "fp8"
+        assert argv[argv.index("--max-num-batched-tokens") + 1] == "2048"
+        assert "--no-enable-prefix-caching" in argv
+        # Named, a contrary value is never overridden: refused by field.
+        named = {**request,
+                 "engine_options": {"prefix_caching": True, "max_num_batched_tokens": 4096}}
+        refused = client.post("/api/plan", json=named)
         assert refused.status_code == 400, refused.text
-        assert "engine_options.prefix_caching" in refused.json()["error"]["message"]
-        assert "engine_options.max_num_batched_tokens" in refused.json()["error"]["message"]
+        message = refused.json()["error"]["message"]
+        for field in ("engine_options.prefix_caching", "engine_options.max_num_batched_tokens"):
+            assert field in message
+        refused = client.post("/api/plan", json={**request, "kv_dtype": "fp16"})
+        assert refused.status_code == 400, refused.text
+        assert "kv_dtype names fp16" in refused.json()["error"]["message"]
         wrong_image = "sha256:another-image"
         monkeypatch.setattr(adapter, "image_id_for", lambda *args: wrong_image)
         refused = client.post("/api/plan", json=request)
@@ -275,3 +289,58 @@ def test_stale_parallelism_and_speculation_still_refused_with_field_names():
         )
     assert "parallelism.tensor_parallel" in str(caught.value)
     assert "speculative" in str(caught.value)
+
+
+def test_catalogue_judges_qwen4_at_its_one_servable_kv_width():
+    """The default fp16 used to raise inside qwen4_allocation: an "error" row."""
+    from backend.models.fit.capacity import largest_runnable
+
+    resolution = qwen_resolution()
+    rows, _best = largest_runnable(
+        [(resolution.shape, "qwen4", resolution.effective_weight_bytes())],
+        [fx.SPARK_01], context=None, max_seqs=16, kv_dtype="fp16", ladder=(),
+    )
+    assert rows[0].verdict != "error", rows[0]
+    assert rows[0].fits
+
+
+def test_planner_places_qwen4_only_where_the_proved_image_is(tmp_path, monkeypatch):
+    """Two machines, one holding the digest: the plan must land on that one."""
+    from backend.models.planner import Planner
+    from backend.models.resolver import support
+    from backend.models.resolver.imageprobe import ImageProbe
+    from backend.models.resolver.stub import StubResolver
+    from backend.models.fit.qwen4_cache import QWEN4_IMAGE_ID
+    from tests.unit.test_gateway import make_node_profile
+    from tests.unit.test_plan_preview import _preview_client
+
+    resolution = replace(
+        qwen_resolution(), architectures=("Qwen4MoeForConditionalGeneration",),
+        remote_code=True, max_position_embeddings=8192,
+    )
+    monkeypatch.setattr(StubResolver, "resolve_full", lambda *args, **kwargs: resolution)
+    with _preview_client(tmp_path) as client:
+        ctx = client.app.state.ctx
+        ctx.deps = replace(ctx.deps, planner=Planner())
+        ctx.deps.registry.states.insert(0, fx.node_state(make_node_profile("spark-00")))
+        adapter = ctx.deps.deployments.adapter
+        image = adapter.image_for("vllm", ["spark-01"])
+
+        def image_id_for(_image, node_ids):
+            return QWEN4_IMAGE_ID if list(node_ids) == ["spark-01"] else "sha256:other"
+
+        monkeypatch.setattr(adapter, "image_id_for", image_id_for, raising=False)
+        monkeypatch.setattr(adapter._real, "image_id_for", image_id_for)
+        monkeypatch.setitem(support._PROBED, "vllm", ImageProbe(
+            "vllm", image, QWEN4_IMAGE_ID, "f8d35134",
+            frozenset({"Qwen4MoeForConditionalGeneration"}),
+        ))
+        body = {"model_id": resolution.shape.model_id, "context": 4096, "concurrency": 1,
+                "trust_remote_code": True}
+        for named in (None, ["spark-00", "spark-01"]):
+            result = client.post("/api/plan", json={**body, **({"node_ids": named} if named else {})})
+            assert result.status_code == 200, result.text
+            out = result.json()
+            assert out["plan"]["node_ids"] == ["spark-01"], out["plan"]
+            warnings = out["placement"]["warnings"]
+            assert any("spark-00" in w and QWEN4_IMAGE_ID in w for w in warnings), warnings

@@ -41,6 +41,7 @@ from backend.core.sigprobe import accepts_kwarg
 
 from .calculator import FitCalculator
 from .constants import CONTEXT_ROUNDING, QUANT_SUGGESTION_ORDER
+from .qwen4_cache import qwen4_kv_dtype
 
 log = logging.getLogger("fit.capacity")
 
@@ -449,7 +450,7 @@ def ladder_context(
     for candidate, name, wb in rungs:
         try:
             largest = calc.max_context(
-                candidate, plan, nodes, max_seqs, kv_dtype,
+                candidate, plan, nodes, max_seqs, qwen4_kv_dtype(candidate, kv_dtype),
                 weight_bytes=wb, allocatable=allocatable,
             )
         except Exception:
@@ -493,6 +494,7 @@ def _walk(
     native_window: int | None = None,
 ) -> CapacityRow:
     native = shape.dtype
+    kv_dtype = qwen4_kv_dtype(shape, kv_dtype)
     if context is None:
         context, _rung = ladder_context(
             _rungs(shape, ladder, weight_bytes), nodes, plan,
