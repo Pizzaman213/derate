@@ -298,6 +298,9 @@ def _weight_routes(api, node_agent: "NodeAgent", weights: "WeightJobs") -> None:
         node_agent.require_token(request, x_derate_token)
         from backend.models.resolver.hf import is_hub_id
 
+        resume_paused = payload.get("resume_paused", False)
+        if not isinstance(resume_paused, bool):
+            return _refuse(400, "invalid_resume_paused", "resume_paused must be a boolean.")
         repo, revision, patterns = payload.get("repo"), payload.get("revision"), payload.get("patterns")
         if not isinstance(repo, str) or not is_hub_id(repo):
             return _refuse(400, "invalid_repo", f"{repo!r} is not a hub repository id.")
@@ -311,7 +314,8 @@ def _weight_routes(api, node_agent: "NodeAgent", weights: "WeightJobs") -> None:
         if total is not None and (isinstance(total, bool) or not isinstance(total, int) or total < 0):
             return _refuse(400, "invalid_total", "total_bytes must be a non-negative integer or null.")
         try:
-            job = weights.start(repo, revision=revision, patterns=patterns, total_bytes=total)
+            job = weights.start(repo, revision=revision, patterns=patterns, total_bytes=total,
+                                resume_paused=resume_paused)
         except ValueError as exc:
             return _refuse(409, "weights_unavailable", str(exc))
         note(request, "weights_started", repo=repo, revision=revision, job_id=job["download_id"])

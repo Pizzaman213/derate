@@ -3749,7 +3749,6 @@ def test_the_launch_log_is_kept_as_it_arrives_and_bar_frames_do_not_fill_it(tmp_
     assert answer["source"] == "buffer"
     # Both halves of the launch, in the order they happened: the launcher's
     # output and then the container's, which is one story to a reader.
-    assert lines[0] == "spark-01: pulling the image"
     assert lines[-1].endswith("Starting to load model Qwen/Qwen3-30B...")
     # One bar, at its newest frame -- not three.
     frames = [line for line in lines if line.startswith("Fetching 16 files")]

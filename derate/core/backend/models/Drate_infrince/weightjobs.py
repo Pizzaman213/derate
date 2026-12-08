@@ -92,6 +92,7 @@ class WeightJobs:
         revision: str | None = None,
         patterns: tuple[str, ...] | list[str] = (),
         total_bytes: int | None,
+        resume_paused: bool = False,
     ) -> dict:
         cache = self._resolve_cache()
         wanted = (repo_id, revision, tuple(patterns))
@@ -102,6 +103,8 @@ class WeightJobs:
             for job in self._jobs.values():
                 same = (job["repo_id"], job["revision"], tuple(job["patterns"])) == wanted
                 if same and job["status"] in ("running", "paused"):
+                    if job["status"] == "paused" and resume_paused:
+                        return self._resume_locked(job["download_id"], job)
                     return _public(job)
             download_id = "dl-" + secrets.token_hex(6)
             job = {
@@ -147,20 +150,7 @@ class WeightJobs:
             job = self._jobs.get(download_id)
             if job is None:
                 return None
-            if job["status"] in ("paused", "error"):
-                job["status"] = "running"
-                job["error"] = None
-                job["finished_at"] = None
-                _reset_rate(job)
-                try:
-                    self._spawn(download_id)
-                except OSError as exc:
-                    job["status"] = "error"
-                    job["error"] = str(exc)
-                    job["finished_at"] = time.time()
-                    return _public(job)
-                self._ensure_thread()
-            return _public(job)
+            return self._resume_locked(download_id, job)
 
     def cancel(self, download_id: str) -> bool:
         """Stop and forget. Never deletes blobs: that is Delete from disk."""
@@ -219,6 +209,22 @@ class WeightJobs:
         return target if target.exists() else None
 
     # -- internals (lock held) -----------------------------------------------
+
+    def _resume_locked(self, download_id: str, job: dict) -> dict:
+        if job["status"] in ("paused", "error"):
+            job["status"] = "running"
+            job["error"] = None
+            job["finished_at"] = None
+            _reset_rate(job)
+            try:
+                self._spawn(download_id)
+            except OSError as exc:
+                job["status"] = "error"
+                job["error"] = str(exc)
+                job["finished_at"] = time.time()
+                return _public(job)
+            self._ensure_thread()
+        return _public(job)
 
     def _worker_env(self) -> dict[str, str]:
         if self._env is not None:

@@ -152,13 +152,24 @@ def prepare_node(
     if weights is not None:
         repo, revision, patterns = weights
         status, payload = agent.post(
-            ref, "/agent/weights", {"repo": repo, "revision": revision, "patterns": patterns}
+            ref, "/agent/weights",
+            {"repo": repo, "revision": revision, "patterns": patterns, "resume_paused": True},
         )
         if is_old_build(status, payload):
             raise AgentError(ref.node_id, OLD_BUILD, status=status)
         if status != 202 or not isinstance(payload, dict):
             raise AgentError(ref.node_id, f"refused to download {repo}: {error_message(payload)}",
                              status=status)
+        if payload.get("status") == "paused":
+            raise AgentError(
+                ref.node_id,
+                f"the download of {repo} is paused; update this node agent or resume the download before launching",
+            )
+        if payload.get("status") == "error":
+            raise AgentError(
+                ref.node_id,
+                f"the download of {repo} error: {payload.get('error') or 'no reason given'}",
+            )
         weights_job = str(payload["job_id"])
 
     if pulling:
@@ -219,17 +230,21 @@ def _poll_weights(agent: AgentClient, ref: NodeRef, job_id: str, report: Reporte
     state = job.get("status")
     if state in ("running", "paused", "queued", "downloading"):
         done = int(job.get("completed") or job.get("completed_bytes") or 0)
-        total = job.get("total") or job.get("total_bytes")
+        total = int(job.get("total") or job.get("total_bytes") or 0)
         rate = job.get("rate_bps")
-        text = f"{ref.node_id}: {humanize.binary_bytes(done)}"
-        if total:
-            text += f" / {humanize.binary_bytes(int(total))}"
-        if rate:
+        paused = state == "paused"
+        repo = job.get("repo_id") or "weights"
+        action = f"download paused for {repo}" if paused else f"downloading {repo}"
+        text = f"{ref.node_id}: {action} — {humanize.binary_bytes(done)}"
+        fraction = min(1.0, max(0.0, done / total)) if total > 0 else None
+        if fraction is not None:
+            text += f" / {humanize.binary_bytes(total)} ({int(fraction * 100)}%)"
+        if not paused and rate is not None and rate > 0:
             text += f" at {humanize.binary_bytes(float(rate))}/s"
         report.progress(
             "downloading", text,
-            fraction=(done / int(total)) if total else None,
-            eta_s=job.get("eta_s"),
+            fraction=fraction,
+            eta_s=None if paused else job.get("eta_s"),
         )
         return False
     if state == "done":

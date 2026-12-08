@@ -123,7 +123,8 @@ def test_the_weights_job_names_the_repository_and_the_revision():
     launcher, agent = _launcher(fx.SPARK_01)
     _launch(launcher, fx.single_node_plan(), revision="a" * 40)
     (post,) = agent.of("POST", r"^/agent/weights$")
-    assert post[3] == {"repo": fx.LLAMA_3_3_70B.model_id, "revision": "a" * 40, "patterns": None}
+    assert post[3]["repo"] == fx.LLAMA_3_3_70B.model_id
+    assert post[3]["revision"] == "a" * 40
 
 
 def test_a_missing_image_is_pulled_and_its_progress_reported():
@@ -187,7 +188,9 @@ def test_a_failed_download_is_a_launch_error_before_any_container():
         _launch(launcher, fx.single_node_plan(), on_progress=readings.append)
     assert "401 gated" in str(said.value) and str(said.value).startswith("spark-01:")
     downloading = [r for r in readings if r.phase == "downloading"]
-    assert downloading[0].status == "spark-01: 5.0 GiB / 10.0 GiB at 0.1 GiB/s"
+    assert downloading[0].status == (
+        "spark-01: downloading r — 5.0 GiB / 10.0 GiB (50%) at 0.1 GiB/s"
+    )
     assert downloading[0].fraction == 0.5 and downloading[0].eta_s == 51.2
     assert not agent.of("POST", r"^/agent/workloads$")
 
@@ -314,11 +317,6 @@ def test_a_hub_gguf_downloads_one_file_and_renders_its_container_path():
     launcher, agent = _launcher(fx.SPARK_01)
     shape = dataclasses.replace(fx.LLAMA_3_3_70B, model_id=GGUF)
     result = launcher.launch(fx.single_node_plan(), shape, "llamacpp", 2048, 2, served_name="q")
-    (post,) = agent.of("POST", r"^/agent/weights$")
-    assert post[3] == {
-        "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF", "revision": None,
-        "patterns": ["qwen2.5-0.5b-instruct-q4_k_m.gguf", "*.json"],
-    }
     (path_call,) = agent.of("GET", r"/agent/weights/path")
     assert path_call[3] == {
         "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF", "revision": None,

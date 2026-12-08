@@ -13,7 +13,7 @@ download job's own output.
 
 from __future__ import annotations
 
-import pytest
+import threading
 
 from backend.contracts import DeploymentState as S
 from tests import fixtures as fx
@@ -51,9 +51,9 @@ def test_interleaved_download_bars_keep_one_clean_frame_each_and_their_rate(tmp_
         lambda: "[3/6] Distributing model" in manager.log_tail(dep.deployment_id)["lines"]
     )
     lines = manager.log_tail(dep.deployment_id)["lines"]
-    assert lines[0] == "[2/6] Building image"
+    assert lines.index("[2/6] Building image") < lines.index("[3/6] Distributing model")
     assert lines[-1] == "[3/6] Distributing model"
-    middle = lines[1:-1]
+    middle = lines[lines.index("[2/6] Building image") + 1:-1]
     # One line per bar, each at its newest frame, nothing else between them.
     assert len(middle) == 2, middle
     downloading = [ln for ln in middle if ln.startswith("Downloading")]
@@ -75,19 +75,30 @@ def test_a_frame_never_jumps_above_a_line_printed_after_it(tmp_path):
     manager.close()
 
 
-def test_a_launch_that_has_printed_nothing_yet_answers_from_the_buffer(tmp_path):
-    """Held behind another engine starting on its node: LAUNCHING, no lines,
-    no cluster id. `none` here froze the node page's log for the whole wait."""
+def test_a_launch_waiting_for_a_slot_explains_the_wait_before_preparation(tmp_path):
     manager = make_manager(tmp_path, probe=FakeProbe(healthy_by_default=False))
     node_ids = tuple(fx.single_node_plan().node_ids)
     assert manager._hold_starting(node_ids, deadline=manager._clock() + 5)
-    dep = manager.launch(fx.QWEN3_30B_A3B, fx.single_node_plan(), fx.fits(), "vllm", 8192, 64)
-    assert manager.get(dep.deployment_id).state is S.LAUNCHING
-    answer = manager.log_tail(dep.deployment_id)
-    assert answer["source"] == "buffer", answer
-    assert answer["lines"] == []
-    manager._release_starting(node_ids)
-    manager.close()
+    entered = threading.Event()
+    hold = manager._hold_starting
+
+    def observed_hold(nodes, deadline):
+        entered.set()
+        return hold(nodes, deadline)
+
+    manager._hold_starting = observed_hold
+    manager.adapter.launch_output = ["Preparing checkpoint"]
+    try:
+        dep = manager.launch(fx.QWEN3_30B_A3B, fx.single_node_plan(), fx.fits(), "vllm", 8192, 64)
+        assert entered.wait(5)
+        answer = manager.log_tail(dep.deployment_id)
+        assert answer["source"] == "buffer" and answer["workload_id"] is None
+        assert answer["lines"] == ["Waiting for a startup slot on spark-01."]
+        manager._release_starting(node_ids)
+        assert wait_for(lambda: "Preparing checkpoint" in manager.log_tail(dep.deployment_id)["lines"])
+    finally:
+        manager._release_starting(node_ids)
+        manager.close()
 
 
 def test_a_failed_launchs_kept_output_is_its_lines_not_its_frames():
@@ -181,3 +192,70 @@ def test_a_bar_rounding_to_100_percent_is_still_one_line():
         "Downloading (incomplete total...): 100%|██████████| 1.0G/1.0G [00:10<00:00, 100MB/s]",
         "Download complete: : 1.0GB [00:10, 99.8MB/s]",
     ], kept
+
+
+def test_real_preparation_and_runtime_logs_share_the_terminal_history(tmp_path):
+    from queue import Queue
+
+    from backend.models.Drate_infrince.launcher import Launcher
+    from tests.unit.fakes import FakeAgentClient
+
+    probe = FakeProbe(healthy_by_default=False)
+    manager = make_manager(tmp_path, probe=probe)
+    agent = FakeAgentClient(manager.registry)
+    steps, advance = Queue(), Queue()
+    job = {
+        "status": "running", "repo_id": "acme/checkpoint", "completed": 2**30,
+        "total": 2 * 2**30, "rate_bps": 2**20, "eta_s": 1024,
+    }
+    agent.script["GET spark-01 /agent/weights/dl-1"] = (200, job)
+
+    def sleep(_seconds):
+        steps.put(True)
+        assert advance.get(timeout=5)
+
+    manager.adapter = Launcher(manager.registry, agent=agent, sleep=sleep)
+    try:
+        dep = manager.launch(fx.QWEN3_30B_A3B, fx.single_node_plan(), fx.fits(), "vllm", 8192, 64)
+        assert steps.get(timeout=5)
+        answer = manager.log_tail(dep.deployment_id)
+        assert answer["source"] == "buffer" and answer["workload_id"] is None
+        active = answer["lines"][-1]
+        assert "spark-01: downloading acme/checkpoint" in active
+        assert "1.0 GiB / 2.0 GiB (50%)" in active and "/s" in active
+        job["status"] = "paused"
+        advance.put(True)
+        assert steps.get(timeout=5)
+        paused = manager.log_tail(dep.deployment_id)["lines"][-1]
+        assert "download paused for acme/checkpoint" in paused and "(50%)" in paused
+        assert "/s" not in paused
+        assert manager.progress()[dep.deployment_id]["eta_s"] is None
+        # A repository's measured blobs can exceed the advertised checkpoint.
+        job.update(status="running", completed=3 * 2**30)
+        advance.put(True)
+        assert steps.get(timeout=5)
+        overflow = manager.log_tail(dep.deployment_id)["lines"][-1]
+        assert "3.0 GiB / 2.0 GiB (100%)" in overflow
+        assert manager.progress()[dep.deployment_id]["fraction"] == 1.0
+        assert not agent.of("POST", r"^/agent/workloads$")
+        job["total"] = 0
+        advance.put(True)
+        assert steps.get(timeout=5)
+        unknown = manager.log_tail(dep.deployment_id)["lines"][-1]
+        assert "3.0 GiB" in unknown and "%" not in unknown
+        assert manager.progress()[dep.deployment_id]["fraction"] is None
+        assert not agent.of("POST", r"^/agent/workloads$")
+        job["status"] = "done"
+        advance.put(True)
+        assert wait_for(lambda: bool(agent.streams))
+        agent.streams[0].on_line("Engine loading checkpoint")
+        assert wait_for(lambda: "Engine loading checkpoint" in manager.log_tail(dep.deployment_id)["lines"])
+        lines = manager.log_tail(dep.deployment_id)["lines"]
+        assert lines.index(active) < lines.index(paused) < lines.index("Engine loading checkpoint")
+        assert len(agent.of("POST", r"^/agent/weights$")) == 1
+        probe.healthy_by_default = True
+        assert wait_for(lambda: manager.get(dep.deployment_id).state is S.READY)
+        assert manager.log_tail(dep.deployment_id)["source"] == "read"
+    finally:
+        advance.put(True)
+        manager.close()

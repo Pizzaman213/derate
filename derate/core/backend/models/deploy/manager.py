@@ -1883,6 +1883,7 @@ class DeploymentManager:
         # device's free-memory delta. What remains for this gate is sglang and
         # the tts server, which still profile, and vLLM's own startup check.
         nodes = tuple(sorted(set(deployment.plan.node_ids)))
+        self._note_line(record, f"Waiting for a startup slot on {', '.join(nodes)}.", lambda _text: None)
         if not self._hold_starting(nodes, deadline):
             self._fail_launch(
                 record,
