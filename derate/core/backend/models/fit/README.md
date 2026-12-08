@@ -25,8 +25,20 @@ request: vLLM, single-rank degrees, FP8 KV, context 4096, concurrency 1, prefix
 caching off, batched tokens 2048, `qwen4` reasoning parser, and an explicit
 `trust_remote_code` opt-in. This is API metadata only; the UI uses ordinary
 controls and does not apply it automatically or rewrite saved profiles.
-It does not select or verify an image. The launch guard still requires the selected image's exact digest and
-refuses incompatible requests, naming the fields that disagree.
+It does not select or verify an image. The launch guard still requires the selected image's
+exact digest to be one of `QWEN4_IMAGES` and refuses incompatible requests, naming the fields
+that disagree.
+
+`QWEN4_IMAGES` is every image ID the recipe may run on, and all of them are vLLM
+0.35.0rc1.dev290 at commit f8d35134, so the allocator here is one piece of code in each:
+the arm64 `derate-local/qwen4-dflash:f8d35134` it was measured on, which adds only a DFlash
+patch that this recipe's no-speculation rule never exercises, and the upstream
+`vllm/vllm-openai:nightly-f8d35134...` it was built from. The nightly is listed by config
+digest (the classic overlay2 store's `Id`) and by index digest (the containerd store's).
+An x86 machine such as an RTX 5090 can hold only the nightly. The vLLM catalogue
+offers it as row `upstream-nightly-f8d35134`, last so that it is never the default, and the
+refusal tells the operator to pin it. Qwen4 is measured on GB10 only; on any other card
+the first launch is the evidence.
 
 What a request leaves to the planner is filled, not refused: `qwen4_defaults`
 gives an absent `kv_dtype` FP8 and absent `prefix_caching` /
@@ -35,7 +47,7 @@ preview and launch see one request. A value the caller named is kept and
 refused by field. A contrary `kv_dtype` is refused there, before planning,
 because the gate cannot price this pool at any other width. When there are
 several candidate machines, the planner keeps only those whose own Docker
-holds `QWEN4_IMAGE_ID` and says which it left out. The catalogue
+holds one of `QWEN4_IMAGES` and says which it left out. The catalogue
 (`capacity.py`) judges a Qwen4 row at FP8 through `qwen4_kv_dtype`, whatever the
 request's default width.
 

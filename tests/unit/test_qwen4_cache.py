@@ -310,7 +310,7 @@ def test_planner_places_qwen4_only_where_the_proved_image_is(tmp_path, monkeypat
     from backend.models.resolver import support
     from backend.models.resolver.imageprobe import ImageProbe
     from backend.models.resolver.stub import StubResolver
-    from backend.models.fit.qwen4_cache import QWEN4_IMAGE_ID
+    from backend.models.fit.qwen4_cache import QWEN4_IMAGE_ID, QWEN4_NIGHTLY
     from tests.unit.test_gateway import make_node_profile
     from tests.unit.test_plan_preview import _preview_client
 
@@ -343,4 +343,44 @@ def test_planner_places_qwen4_only_where_the_proved_image_is(tmp_path, monkeypat
             out = result.json()
             assert out["plan"]["node_ids"] == ["spark-01"], out["plan"]
             warnings = out["placement"]["warnings"]
-            assert any("spark-00" in w and QWEN4_IMAGE_ID in w for w in warnings), warnings
+            assert any("spark-00" in w and QWEN4_NIGHTLY in w for w in warnings), warnings
+
+
+@pytest.mark.parametrize("image_id", [
+    # The upstream f8d35134 nightly an x86 machine (an RTX 5090) can actually
+    # hold: config digest under overlay2, index digest under containerd.
+    "sha256:f465c95474dafc03b91911e938bb9feb0b2f58b1c31e9fd62b9e95ac133129ad",
+    "sha256:962500dbd74500dcedbb3fa25ade51912e33fe06794fb2dc58b2432acf5ae344",
+])
+def test_the_upstream_nightly_at_the_same_commit_qualifies(image_id):
+    from backend.models.fit.qwen4_cache import require_qwen4_launch
+
+    dep = qualified_deployment()
+    require_qwen4_launch(
+        dep.shape, dep.plan, dep.runtime, image_id, dep.kv_dtype, dep.engine_options,
+        None, 0, (), (),
+    )
+
+
+def test_any_other_image_is_refused_with_what_to_pin():
+    from backend.models.fit.qwen4_cache import QWEN4_NIGHTLY, require_qwen4_launch
+
+    dep = qualified_deployment()
+    with pytest.raises(ValueError) as caught:
+        require_qwen4_launch(
+            dep.shape, dep.plan, dep.runtime, "sha256:vllm-v0.34.0", dep.kv_dtype,
+            dep.engine_options, None, 0, (), (),
+        )
+    message = str(caught.value)
+    assert "image_id is sha256:vllm-v0.34.0" in message
+    assert "upstream-nightly-f8d35134" in message and QWEN4_NIGHTLY in message
+
+
+def test_the_catalogue_offers_the_qwen4_nightly_on_x86_but_never_by_default(tmp_path):
+    from backend.models.Drate_infrince import catalog
+    from backend.models.fit.qwen4_cache import QWEN4_NIGHTLY
+
+    rows, errors = catalog.load("vllm", root=tmp_path)
+    assert not errors
+    assert [r.arch for r in rows if r.image == QWEN4_NIGHTLY] == ["amd64"]
+    assert rows[-1].image == QWEN4_NIGHTLY

@@ -19,6 +19,12 @@
       "image": "vllm/vllm-openai:v0.34.0",
       "platform": {"os": "linux", "arch": "amd64", "accel": "cuda", "cc_min": 7.0, "cc_max": 12.0},
       "note": "upstream vLLM v0.34.0, the newest release tag on Docker Hub on 2026-12-04 (pushed 2026-11-16); a tag that does not move, for a pin that should not either"
+    },
+    {
+      "id": "upstream-nightly-f8d35134",
+      "image": "vllm/vllm-openai:nightly-f8d35134050854e7f3fabae9d16a070d98132e05",
+      "platform": {"os": "linux", "arch": "amd64", "accel": "cuda", "cc_min": 7.0, "cc_max": 12.0},
+      "note": "vLLM 0.35.0rc1.dev290 at commit f8d35134: the build Qwen4's physical KV allocator (fit/qwen4_cache.py) is approved on, and the first with Qwen4MoeForConditionalGeneration. Pin it to serve Qwen4 on x86; last so it is never the default. Qwen4 is measured on GB10 only"
     }
   ]
 }

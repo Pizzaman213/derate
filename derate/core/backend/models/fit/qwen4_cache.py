@@ -48,7 +48,25 @@ def qwen4_allocation(shape: ModelShape, plan: ParallelismPlan, context: int,
     return Qwen4Allocation(stride, sequence, stride + concurrency * sequence)
 
 
+#: The image the recipe was measured on (GB10, arm64): what `supported_launch` names.
 QWEN4_IMAGE_ID = "sha256:00ec9aa12b05177bb990fce7f84cfae9e1a41d344796f95e55ab0fb155871688"
+QWEN4_NIGHTLY = "vllm/vllm-openai:nightly-f8d35134050854e7f3fabae9d16a070d98132e05"
+#: Every image ID the recipe may run on, as a node's `docker image inspect {{.Id}}`
+#: reports it. All are vLLM 0.35.0rc1.dev290 at commit f8d35134, so the
+#: allocator above is one piece of code in each. The local build adds only a
+#: DFlash patch (speculation, which this recipe refuses) over the nightly's
+#: index sha256:962500db. The nightly is listed by config digest (the classic
+#: overlay2 store's Id) and by index digest (the containerd store's Id), read
+#: off the registry manifest on 2026-12-08.
+QWEN4_IMAGES = {
+    QWEN4_IMAGE_ID: "derate-local/qwen4-dflash:f8d35134 (linux/arm64, measured)",
+    "sha256:f465c95474dafc03b91911e938bb9feb0b2f58b1c31e9fd62b9e95ac133129ad":
+        QWEN4_NIGHTLY + " (linux/amd64)",
+    "sha256:8ff2a68cc617d42d5bdec17e6b564ecb3a88ba2f983a09dad2e6f74ae11b62f5":
+        QWEN4_NIGHTLY + " (linux/arm64)",
+    "sha256:962500dbd74500dcedbb3fa25ade51912e33fe06794fb2dc58b2432acf5ae344":
+        QWEN4_NIGHTLY + " (containerd image store)",
+}
 QWEN4_RUNTIME = "vllm"
 QWEN4_KV_DTYPE = "fp8"
 QWEN4_DEGREES = ("tensor_parallel", "pipeline_parallel", "expert_parallel", "data_parallel")
@@ -95,7 +113,7 @@ def qwen4_kv_dtype(shape: ModelShape, kv_dtype: str) -> str:
 
 def qwen4_placement(deployments, shape: ModelShape, runtime: str, nodes: list,
                     warnings: list[str]) -> list:
-    """The candidates whose own Docker holds the one image Qwen4 is proved on.
+    """The candidates whose own Docker holds an image Qwen4 is approved on.
 
     Asked of each node's agent, because the digest is what the launch guard
     compares and a tag can name different bytes on two machines. When none
@@ -108,7 +126,7 @@ def qwen4_placement(deployments, shape: ModelShape, runtime: str, nodes: list,
     def held(node_id: str) -> bool:
         try:
             image = adapter.image_for(runtime, [node_id])
-            return adapter.image_id_for(image, [node_id]) == QWEN4_IMAGE_ID
+            return adapter.image_id_for(image, [node_id]) in QWEN4_IMAGES
         except Exception:
             # Absent, unreachable or unanswerable: not a machine to place on.
             return False
@@ -121,8 +139,9 @@ def qwen4_placement(deployments, shape: ModelShape, runtime: str, nodes: list,
     skipped = [n.node_id for n, ok in zip(nodes, found) if not ok]
     one = len(skipped) == 1
     warnings.append(
-        f"Qwen4 runs only on vLLM image {QWEN4_IMAGE_ID}, which {', '.join(skipped)} "
-        f"{'does' if one else 'do'} not hold, so the planner left {'it' if one else 'them'} out."
+        f"Qwen4 runs only on vLLM at commit f8d35134 ({QWEN4_NIGHTLY}), which "
+        f"{', '.join(skipped)} {'does' if one else 'do'} not hold, so the planner left "
+        f"{'it' if one else 'them'} out."
     )
     return keep
 
@@ -158,10 +177,9 @@ def require_qwen4_launch(shape, plan, runtime, image_id, kv_dtype, options,
     baseline = replace(QWEN4_ENGINE_OPTIONS, reasoning_parser=None)
     memory_options = replace(options, reasoning_parser=None, tool_call_parser=None,
                              generation_overrides=())
-    incompatible = []
+    incompatible = [] if image_id in QWEN4_IMAGES else ["image_id"]
     for name, actual, expected in (
         ("runtime", runtime, QWEN4_RUNTIME),
-        ("image_id", image_id, QWEN4_IMAGE_ID),
         ("kv_dtype", kv_dtype, QWEN4_KV_DTYPE),
     ):
         if actual != expected:
@@ -184,9 +202,16 @@ def require_qwen4_launch(shape, plan, runtime, image_id, kv_dtype, options,
             ("extra_args", extra_args), ("custom_command", custom_command),
         ) if active
     )
+    if incompatible == ["image_id"]:
+        raise ValueError(
+            f"Qwen4 requires vLLM at commit f8d35134, and the selected node's vLLM image_id is "
+            f"{image_id or 'not present'}. Pin the upstream-nightly-f8d35134 row in "
+            f"Settings -> Engines (it pulls {QWEN4_NIGHTLY}, amd64 or arm64), or on a "
+            "DGX Spark use derate-local/qwen4-dflash:f8d35134; then verify the image."
+        )
     if incompatible:
         raise ValueError(
-            "Qwen4 requires vLLM image " + QWEN4_IMAGE_ID + ", TP=PP=EP=DP=1, FP8 KV, "
+            "Qwen4 requires vLLM at commit f8d35134 (" + QWEN4_NIGHTLY + "), TP=PP=EP=DP=1, FP8 KV, "
             "prefix_caching=false, max_num_batched_tokens=2048, no memory/layout or "
             "environment overrides, speculation, extra_args or custom_command. "
             "Incompatible fields: " + ", ".join(incompatible)

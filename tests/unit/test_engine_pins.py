@@ -51,7 +51,8 @@ def test_every_shipped_catalog_parses_and_names_todays_default_first():
         assert problems == [], (engine, problems)
         assert rows and rows[0].image == spec.default_image, engine
         assert all(r.shipped for r in rows)
-    assert [r.id for r in catalog.load("vllm")[0]] == ["vllm-audio-latest", "upstream-latest", "upstream-v0.34.0"]
+    assert [r.id for r in catalog.load("vllm")[0]] == ["vllm-audio-latest", "upstream-latest", "upstream-v0.34.0",
+                                                  "upstream-nightly-f8d35134"]
     assert [r.id for r in catalog.load("llamacpp")[0]] == ["ggml-server", "ggml-server-cuda"]
 
 
@@ -109,7 +110,8 @@ def test_operator_rows_merge_after_the_shipped_ones_and_a_bad_file_is_one_proble
     path = folder / "releases.json"
     path.write_text("{not json")
     rows, problems = catalog.load("vllm", root=tmp_path)
-    assert [r.id for r in rows] == ["vllm-audio-latest", "upstream-latest", "upstream-v0.34.0"]
+    assert [r.id for r in rows] == ["vllm-audio-latest", "upstream-latest", "upstream-v0.34.0",
+                                                  "upstream-nightly-f8d35134"]
     assert len(problems) == 1 and str(path) in problems[0] and "not JSON" in problems[0]
 
     path.write_text(json.dumps({"engine": "vllm", "rows": [
@@ -127,7 +129,7 @@ def test_operator_rows_merge_after_the_shipped_ones_and_a_bad_file_is_one_proble
         {"id": "bad", "image": "example/b:1", "platform": {"arch": "mips", "accel": "cuda", "cc_min": 1, "cc_max": 2}},
     ]}))
     rows, problems = catalog.load("vllm", root=tmp_path)
-    assert len(rows) == 3 and len(problems) == 1 and "rows[1]" in problems[0] and "platform.arch" in problems[0]
+    assert len(rows) == 4 and len(problems) == 1 and "rows[1]" in problems[0] and "platform.arch" in problems[0]
 
     path.write_text(json.dumps({"engine": "vllm", "rows": [
         {"id": "upstream-latest", "image": "example/dup:1", "platform": {"arch": None, "accel": "cpu", "cc_min": None, "cc_max": None}},
