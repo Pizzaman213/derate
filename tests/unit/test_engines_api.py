@@ -61,7 +61,8 @@ def test_the_listing_has_the_contracts_shape(world):
     vllm = body["engines"][0]
     assert set(vllm) == {"name", "pinned", "previous", "rows", "job", "problems", "deployments"}
     assert vllm["pinned"] is None and vllm["previous"] is None and vllm["job"] is None
-    assert [r["id"] for r in vllm["rows"]] == ["vllm-audio-latest", "upstream-latest", "upstream-v0.34.0"]
+    assert [r["id"] for r in vllm["rows"]] == ["vllm-audio-latest", "upstream-latest", "upstream-v0.34.0",
+                                                  "upstream-nightly-f8d35134"]
     row = vllm["rows"][0]
     assert row["image"] == VLLM_AUDIO and row["note"]
     assert row["platform"] == {"os": "linux", "arch": "arm64", "accel": "cuda", "cc_min": 12.1, "cc_max": 12.1}
@@ -121,7 +122,8 @@ def test_an_operator_file_that_does_not_parse_is_a_problem_line_not_a_500(world,
     assert res.status_code == 200
     vllm = res.json()["engines"][0]
     assert len(vllm["problems"]) == 1 and "not JSON" in vllm["problems"][0]
-    assert [r["id"] for r in vllm["rows"]] == ["vllm-audio-latest", "upstream-latest", "upstream-v0.34.0"]
+    assert [r["id"] for r in vllm["rows"]] == ["vllm-audio-latest", "upstream-latest", "upstream-v0.34.0",
+                                                  "upstream-nightly-f8d35134"]
 
 
 def test_pin_refuses_an_unknown_engine_or_row_and_a_missing_id(world):
