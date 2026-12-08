@@ -326,6 +326,20 @@ Parallelism offers Measure for an unmeasured pair. It mints its `DegreeFields`
 while `AppShell` keeps every destination mounted, so a hardcoded id would focus
 the other pane's field.
 
+Thinking output starts at **Auto** in a fresh session or after Reset. The pure
+`launchRequest.reasoningOptions` helper reuses Chat's `profileFor` family table
+(including Qwen4), and selects its parser only if `/api/runtimes` advertises it
+for the selected engine. The effective option is shared by plan, preview, save
+and launch. **None** is explicit; a manual choice, custom parser flag or custom
+command wins. Loading a profile or previous run restores its exact settings:
+an older request without a parser stays None, rather than silently acquiring
+Auto. Saving Auto stores the resolved parser, not an instruction that could
+change when a different runtime or model is picked later.
+`useEngineOptions.ts` owns the typed knobs, environment rows, Auto mode and
+runtime-specific remote-code default, including their profile restore/reset
+operations. It gives the session one effective option object and one stable
+JSON value for planning; family policy remains in the pure helper above.
+
 ## `ProfilesTab.tsx`, `ProfilesList.tsx`
 
 Saved profiles (`/api/profiles`, shared across browsers and admins) beside this

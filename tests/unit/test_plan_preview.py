@@ -35,12 +35,18 @@ def _preview_client(tmp_path):
     return client
 
 
-def test_command_preview_carries_the_engine_flags(tmp_path):
+@pytest.mark.parametrize("parser", ["qwen3", "qwen4"])
+def test_command_preview_carries_the_engine_flags(tmp_path, parser):
     with _preview_client(tmp_path) as client:
+        runtimes = client.get("/api/runtimes")
+        assert runtimes.status_code == 200, runtimes.text
+        assert parser in next(
+            row["reasoning_parsers"] for row in runtimes.json() if row["name"] == "vllm"
+        )
         r = client.post(
             "/api/plan/command",
             json=_plan_body(engine_options={
-                "reasoning_parser": "qwen3",
+                "reasoning_parser": parser,
                 "max_num_batched_tokens": 4096,
                 "async_scheduling": True,
             }),
@@ -49,7 +55,7 @@ def test_command_preview_carries_the_engine_flags(tmp_path):
     body = r.json()
     argv = " ".join(body["argv"])
     assert "--max-num-batched-tokens" in argv and "4096" in argv
-    assert "--reasoning-parser" in argv and "qwen3" in argv
+    assert "--reasoning-parser" in argv and parser in argv
     assert "--async-scheduling" in argv
     assert body["image"] and "recipe" not in body
     # Names only: the container's env is where the per-deployment key travels.
@@ -58,13 +64,14 @@ def test_command_preview_carries_the_engine_flags(tmp_path):
     assert isinstance(body["nccl_env"], dict)
 
 
-def test_command_preview_refuses_a_vllm_option_on_sglang(tmp_path):
+@pytest.mark.parametrize("parser", ["qwen3", "qwen4"])
+def test_command_preview_refuses_a_vllm_option_on_sglang(tmp_path, parser):
     with _preview_client(tmp_path) as client:
         r = client.post(
             "/api/plan/command",
             json=_plan_body(
                 runtime="sglang",
-                engine_options={"reasoning_parser": "qwen3"},
+                engine_options={"reasoning_parser": parser},
             ),
         )
     assert r.status_code == 400, r.text

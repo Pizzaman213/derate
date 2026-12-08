@@ -13,8 +13,17 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   const p = M.profileFor('Qwen/Qwen3-8B')
   check(p.kind === 'toggle' && p.key === 'enable_thinking' && p.defaultOn === true && p.parser === 'qwen3', 'Qwen3-8B: enable_thinking switch, default on, parser qwen3')
 }
+{
+  const p = M.profileFor('Qwen/Qwen4-27B')
+  check(p.kind === 'toggle' && p.key === 'enable_thinking' && p.defaultOn && p.parser === 'qwen4', 'Qwen4 has its own default-on thinking family and parser')
+}
 check(M.profileFor('Qwen/Qwen3-235B-A22B-Thinking-2507').kind === 'always', 'Qwen3 Thinking-2507 always thinks (no switch)')
 check(M.profileFor('Qwen/Qwen3-30B-A3B-Instruct-2507').kind === 'none', 'Qwen3 Instruct-2507 never thinks')
+for (const id of ['Qwen/Qwen3-Coder-30B-A3B-Instruct', 'Qwen/Qwen3-Next-80B-A3B-Instruct']) {
+  check(M.profileFor(id).kind === 'none', `${id} is explicitly non-thinking`)
+}
+check(M.profileFor('Qwen/Qwen3-Next-80B-A3B-Thinking').kind === 'always', 'Next Thinking retains its reasoning profile')
+check(M.profileFor('qwen4-finetunes/Llama-3.1-8B').kind === 'none' && M.profileFor('qwen3-tools/Llama-3.1-8B').kind === 'none', 'publisher names cannot invent a checkpoint family')
 check(M.profileFor('openai/gpt-oss-20b').kind === 'effort', 'gpt-oss is an effort ladder')
 check(M.profileFor('Qwen/Qwen2.5-0.5B-Instruct').kind === 'none', 'Qwen2.5 has no known switch')
 check(M.profileFor('deepseek-ai/DeepSeek-V3.1').key === 'thinking', 'DeepSeek-V3.1 reads the `thinking` key')
@@ -25,6 +34,10 @@ check(M.launchedParser({ extra_args: ['--reasoning-parser', 'qwen3'] }) === 'qwe
 check(M.launchedParser({ extra_args: ['--max-num-seqs', '4', '--reasoning-parser=qwen3'] }) === 'qwen3', 'parser read from the = form')
 check(M.launchedParser({ custom_command: ['vllm', 'serve', 'x', '--reasoning-parser', 'deepseek_r1'] }) === 'deepseek_r1', 'parser read from a custom command')
 check(M.launchedParser({ extra_args: [] }) === null && M.launchedParser({}) === null && M.launchedParser(null) === null, 'no flag, no field, no deployment: null')
+check(M.launchedParser({ engine_options: { reasoning_parser: 'qwen4' } }) === 'qwen4', 'typed engine reasoning parser is read')
+check(M.launchedParser({ engine_options: { reasoning_parser: null } }) === null, 'typed None is not a parser')
+check(M.launchedParser({ engine_options: { reasoning_parser: 'qwen4' }, extra_args: ['--reasoning-parser=qwen3'] }) === 'qwen3', 'CLI parser overrides typed parser')
+check(M.launchedParser({ engine_options: { reasoning_parser: 'qwen4' }, custom_command: ['vllm', 'serve', 'x'] }) === null, 'custom command does not inherit unused typed parser')
 
 const dep = (model_id, extra_args = []) => ({ deployment_id: 'd', served_name: 'x', model_id, extra_args })
 const localQwen3 = M.reasoningSetup('Qwen3-8B', dep('Qwen/Qwen3-8B'), false)
@@ -33,6 +46,10 @@ const gptOss = M.reasoningSetup('gpt-oss-20b', dep('openai/gpt-oss-20b', ['--rea
 const remoteQwen = M.reasoningSetup('qwen/qwen3-32b', null, true)
 const remoteNone = M.reasoningSetup('mistral-small', null, true)
 const localNone = M.reasoningSetup('tiny', dep('Qwen/Qwen2.5-0.5B-Instruct'), false)
+const localQwen4 = M.reasoningSetup('alias', { ...dep('Qwen/Qwen4-27B'), engine_options: { reasoning_parser: 'qwen4' } }, false)
+check(localQwen4.profile.family === 'Qwen4' && localQwen4.launchedParser === 'qwen4', 'Qwen4 typed deployment reaches chat setup')
+check(M.requestOptions(localQwen4, 'low').thinking_token_budget === 1024 && !M.expectsInlineThinking(localQwen4, 'default'), 'typed Qwen4 parser enables caps and avoids treating content as inline thinking')
+check(same(M.requestOptions(localQwen4, 'off'), { chat_template_kwargs: { enable_thinking: false, thinking: false } }), 'Qwen4 off sends both supported switch spellings')
 
 check(localQwen3.local && localQwen3.profile.kind === 'toggle', 'a local deployment is profiled from its HF id, not its served name')
 check(gptOss.launchedParser === 'openai_gptoss', 'the deployment launch flags reach the setup')

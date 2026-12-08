@@ -190,6 +190,15 @@ def test_a_parser_outside_the_image_registry_is_refused():
         _parse_engine_options({"engine_options": {"tool_call_parser": "nope"}})
 
 
+@pytest.mark.parametrize("parser", ["qwen3", "qwen4"])
+def test_verified_qwen_parser_survives_api_parsing_and_rendering(parser):
+    options = _parse_engine_options({"engine_options": {"reasoning_parser": parser}})
+    assert options.reasoning_parser == parser
+    assert render_engine_options(options, original_window=None) == (
+        "--reasoning-parser", parser,
+    )
+
+
 @pytest.mark.parametrize(
     "raw",
     [
