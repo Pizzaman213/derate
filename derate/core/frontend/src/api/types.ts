@@ -396,7 +396,7 @@ export interface TuningRow {
   error: string | null
 }
 
-/** A pair's NCCL calibration, as `serialize.link_tuning` reports it.
+/** A pair's NCCL calibration, as `link_serde.link_tuning` reports it.
  *
  *  `calibrated` is deliberately separate from `env`: the server answers
  *  `env: {}` both for a pair nobody has measured AND for one where the default
@@ -424,7 +424,7 @@ export interface LinkMeasurement {
   measured_at: number
   method: string
   /** Below here: present only when the measurement carries a
-   *  `links.record.LinkAnnotation` (serialize.link_payload) -- a bare
+   *  `links.record.LinkAnnotation` (link_serde.link_payload) -- a bare
    *  `LinkMeasurement` (a hand-built fixture, the stub) says nothing about
    *  estimation rather than implying "measured, not estimated". */
   estimated?: boolean

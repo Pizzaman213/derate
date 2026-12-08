@@ -359,7 +359,7 @@ never probed.
 measure: measuring saturates the interconnect for about a minute, reachability
 costs four health checks and is safe against a serving cluster.
 
-**`gateway/serialize.py::link_payload`** reads the annotation through
+**`gateway/link_serde.py::link_payload`** reads the annotation through
 `getattr(link, "annotation", None)` and omits every honesty field when there is
 none. A bare `LinkMeasurement` — the stub, a hand-built fixture — must say
 *nothing* about estimation rather than implying "measured, not estimated".

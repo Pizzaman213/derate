@@ -80,7 +80,7 @@ from backend.core.humanize import binary_bytes
 from backend.contracts.auth import AuditAction, AuthUnavailable
 
 from backend.models.Drate_infrince.platform import platform_refusal
-from . import engines_api, errors, gpu_procs, livefit, serialize, states, ui_detail
+from . import engines_api, errors, gpu_procs, link_serde, livefit, serialize, states, ui_detail
 from .authz import audit_request, client_ip, is_loopback, request_context, stores_of
 from .body import BodyTooLarge, optional_json_object, payload_too_large, read_json_object
 from .loopback import LoopbackCallback
@@ -2101,14 +2101,14 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 # worked on right now has to say so.
                 extra = {
                     "measuring": tuple(sorted((a, b))) in inflight,
-                    "tuning": serialize.link_tuning(a, b, image=image),
+                    "tuning": link_serde.link_tuning(a, b, image=image),
                 }
                 if link is None:
                     out.append(
                         {"src": a, "dst": b, "measured": False, "stale": False, **extra}
                     )
                     continue
-                payload = serialize.link_payload(link)
+                payload = link_serde.link_payload(link)
                 payload["measured"] = True
                 payload["stale"] = (time.time() - link.measured_at) > STALE_LINK_AGE_S
                 payload["medium"] = _medium(link.method)
@@ -2969,7 +2969,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 "came back empty.",
                 "server_error", "measurement_failed",
             )
-        return JSONResponse(serialize.link_payload(measurement))
+        return JSONResponse(link_serde.link_payload(measurement))
 
     @router.post("/api/links/reach")
     async def reach_check(request: Request) -> Response:

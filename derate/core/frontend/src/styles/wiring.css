@@ -1,0 +1,446 @@
+/* Cluster wiring editor: React Flow theme, blocks, sockets, wires and controls. */
+/* Wiring editor (React Flow) theme: React Flow's variables onto pack tokens. */
+.react-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: var(--graph-dots);
+  --xy-edge-stroke: var(--graph-link);
+  --xy-edge-stroke-selected: var(--graph-block-selected);
+  --xy-connectionline-stroke: var(--graph-req);
+  --xy-node-background-color: var(--graph-block-bg);
+  --xy-node-border: 1px solid var(--graph-block-border);
+  --xy-node-color: var(--ink);
+  --xy-node-border-radius: var(--radius);
+  --xy-handle-background-color: var(--graph-block-bg);
+  --xy-handle-border-color: var(--graph-block-border);
+  --xy-attribution-background-color: transparent;
+  --xy-selection-background-color: var(--hover);
+  --xy-selection-border: 1px dashed var(--graph-block-selected);
+}
+
+/* ── The wiring editor's blocks, sockets and wires ──────────────────────────
+ * Colour here encodes socket type and nothing else (--sock is set per socket
+ * from tabs/cluster/sockets.ts); red and amber are faults and warnings. */
+.wtoolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+  flex-wrap: wrap;
+}
+.wtoolbar-gap {
+  flex: 1;
+}
+.wtoolbar .wzoom {
+  min-width: calc(var(--space-16) * 3);
+  text-align: center;
+}
+/* aria-disabled rather than disabled, so the title naming the error count
+   still shows on hover and the button stays in the tab order. */
+.wtoolbar button[aria-disabled='true'] {
+  opacity: var(--opacity-45);
+  cursor: not-allowed;
+}
+.wlive {
+  margin: 0 0 var(--space-6);
+  min-height: 1.4em;
+}
+.whint {
+  display: inline-block;
+  padding: var(--space-4) var(--space-10);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--panel-raised);
+  font-size: var(--size-unit);
+}
+.wcards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(calc(var(--space-16) * 22), 1fr));
+  gap: var(--space-12);
+  margin-top: var(--space-12);
+}
+.wcards .card2 {
+  margin: 0;
+}
+.wops {
+  max-height: calc(var(--space-16) * 16);
+  overflow: auto;
+  margin: 0 0 var(--space-8);
+  font-size: var(--size-unit);
+  white-space: pre;
+}
+.wlaunches,
+.wsaved {
+  margin: 0;
+  padding-left: var(--space-16);
+  display: grid;
+  gap: var(--space-4);
+}
+.wsaved li[data-status='failed'] b,
+.wsaved li[data-status='not applied'] b {
+  color: var(--fault);
+}
+.wsaved-msg {
+  display: block;
+  white-space: pre-wrap;
+  color: var(--fault);
+}
+
+/* A block on the canvas. Rows bleed to the frame's edges so their sockets sit
+   on the border, where the wires meet them. */
+.wnode {
+  position: relative;
+  width: calc(var(--space-16) * 16);
+  font-size: var(--size-label);
+}
+.wnode.wmachine,
+.wnode.wprovider {
+  width: calc(var(--space-16) * 19);
+}
+.wnode.wmodel {
+  width: calc(var(--space-16) * 18);
+}
+.wport,
+.wrow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin: 0 calc(var(--space-12) * -1);
+  padding: var(--space-2) var(--space-12);
+  min-height: var(--space-24);
+}
+.wport-right {
+  justify-content: flex-end;
+}
+.wrow {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--space-6);
+  padding-bottom: var(--space-6);
+}
+.wrow[data-rank='true'] {
+  opacity: var(--opacity-72);
+}
+.wrow-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.wrow-title {
+  all: unset;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+button.wrow-title:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.wchips {
+  display: flex;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+.wchips:empty {
+  display: none;
+}
+.wfields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6) var(--space-10);
+}
+.wfields label {
+  display: grid;
+  gap: var(--space-2);
+}
+.wfields input[type='number'] {
+  width: calc(var(--space-16) * 5);
+}
+.wfield-wide,
+.wfield-wide input {
+  width: 100%;
+}
+.wprovider-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+.wlogo,
+.wmonogram {
+  width: var(--space-16);
+  height: var(--space-16);
+  border-radius: var(--radius-sm);
+}
+.wmonogram {
+  display: inline-grid;
+  place-items: center;
+  background: var(--fill);
+  color: var(--on-fill);
+  font-size: var(--size-micro);
+}
+.waddmodel {
+  display: grid;
+  gap: var(--space-4);
+}
+.waddmodel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: calc(var(--space-16) * 10);
+  overflow: auto;
+}
+.waddmodel li button {
+  width: 100%;
+  text-align: left;
+}
+
+/* The load balancer's triangles. */
+.wtri {
+  width: calc(var(--space-16) * 12.5);
+  height: calc(var(--space-16) * 7.5);
+}
+.wtri-shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.wtri-text {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  gap: var(--space-2);
+  max-width: 55%;
+  font-size: var(--size-unit);
+}
+.wtri-text .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wtri-text-split {
+  right: var(--space-12);
+  text-align: right;
+}
+.wtri-text-merge {
+  left: var(--space-12);
+}
+/* Port labels sit inside the triangle, beside their socket, so nothing hangs
+   into the next column. The merge's out label stays outside its point,
+   where the triangle is too thin to hold it. */
+.wtri-port {
+  position: absolute;
+  transform: translateY(-50%);
+}
+.wtri-port-local {
+  right: var(--space-12);
+  top: 25%;
+}
+.wtri-port-cloud {
+  right: var(--space-12);
+  top: 75%;
+}
+.wtri-port-in-local {
+  left: var(--space-12);
+  top: 25%;
+}
+.wtri-port-in-cloud {
+  left: var(--space-12);
+  top: 75%;
+}
+.wtri-port-out {
+  right: calc(var(--space-10) * -1);
+  top: 50%;
+  transform: translate(100%, -100%);
+}
+.wtri-limit-label {
+  position: absolute;
+  left: 50%;
+  top: 74%;
+  transform: translate(var(--space-10), var(--space-4));
+}
+/* The × on a selected wire you own. */
+.wcut {
+  position: absolute;
+  pointer-events: all;
+  padding: var(--space-2);
+  border-radius: 50%;
+  background: var(--panel-raised);
+  line-height: 0;
+}
+.wcut-below {
+  margin-top: var(--space-20);
+}
+/* A deployment's launch flags on its machine row. */
+.wflag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  /* One flag, one line: `--enforce-eager` never breaks at its hyphen. */
+  white-space: nowrap;
+  max-width: 100%;
+}
+.wflag button {
+  padding: 0 var(--space-2);
+  line-height: 1;
+}
+.wflag-removed {
+  text-decoration: line-through;
+  opacity: var(--opacity-45);
+}
+/* What Save will do to a row: relaunch it, or stop it. */
+.pill.wpending {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+/* An OpenRouter row's host table inside a provider block: the block is
+   narrower than the table, so it scrolls sideways rather than clipping. */
+.whosts {
+  max-width: 100%;
+  overflow-x: auto;
+  font-size: var(--size-unit);
+}
+/* The balancer dialog (double-click a split or merge). */
+.wbalancer h3 {
+  margin: var(--space-16) 0 var(--space-6);
+}
+.wbalancer-field select {
+  max-width: 100%;
+}
+.wbalancer-note {
+  color: var(--warn);
+}
+/* The balancer dialog takes the whole screen, so every target's slider has
+   room and they line up in one column of equal width. */
+.card.full.wbalancer {
+  width: 96vw;
+  height: 92vh;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+}
+.wbalancer-targets {
+  width: 100%;
+  table-layout: fixed;
+  font-size: var(--size-unit);
+}
+.wbalancer-targets th:nth-child(1) {
+  width: 24%;
+}
+.wbalancer-targets th:nth-child(4) {
+  width: 34%;
+}
+.wbalancer-targets td {
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+/* A target's share of the split: a slider and its whole-number percent. */
+.wshare {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  white-space: nowrap;
+}
+.wshare input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--ink);
+}
+.wshare .mono {
+  width: 4ch;
+  text-align: right;
+}
+.wbalancer-actions {
+  display: flex;
+  gap: var(--space-8);
+  margin-top: auto;
+  padding-top: var(--space-20);
+}
+.socklabel {
+  font-size: var(--size-unit);
+  white-space: nowrap;
+}
+
+/* Sockets: filled = yours to wire, hollow = fixed by the server. */
+.react-flow__handle.sock {
+  width: var(--space-10);
+  height: var(--space-10);
+  min-width: 0;
+  min-height: 0;
+  border: 2px solid var(--sock);
+  transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.react-flow__handle.sock-edit {
+  background: var(--sock);
+  cursor: crosshair;
+}
+.react-flow__handle.sock-fixed {
+  background: var(--graph-block-bg);
+  cursor: help;
+  /* React Flow turns pointer events off on a handle that cannot connect; a
+     fixed socket still answers a press with the sentence saying why. */
+  pointer-events: all;
+}
+.react-flow__handle.sock-valid {
+  transform: translate(-50%, -50%) scale(1.6);
+  box-shadow: 0 0 0 var(--space-4) color-mix(in srgb, var(--sock) 35%, transparent);
+}
+.react-flow__handle-bottom.sock-valid,
+.react-flow__handle-top.sock-valid {
+  transform: translate(-50%, -50%) scale(1.6);
+}
+.react-flow__handle.sock-dim {
+  opacity: 0.18;
+}
+.react-flow__edge-path {
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+/* Wire labels and the particle layer. */
+.wlabel {
+  position: absolute;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  font-size: var(--size-micro);
+  font-family: var(--font-mono);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.wlabel-link {
+  color: var(--ink-secondary);
+}
+.wparticles {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* The window toggle in the Nodes heading: text, not chips. */
+.winline { display: inline-flex; gap: var(--space-8); }
+.winline button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--ink-muted);
+}
+.winline button[aria-pressed='true'] {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The machine block's app count (blocks/Containers.tsx MachineApps), and an app
+   block of its own off API Output (blocks/AppBlock.tsx). */
+.wapps { display: grid; gap: var(--space-3); border-top: 1px solid var(--rule); padding-top: var(--space-4); }
+.wapp-rows { display: grid; gap: var(--space-3); min-width: 0; }
+.wapp-rows .mono { font-size: var(--size-mono-unit); overflow-wrap: anywhere; }
+.wapp-links { display: flex; align-items: center; gap: var(--space-10); flex-wrap: wrap; font-size: var(--size-unit); }
+.wapp { display: flex; align-items: center; gap: var(--space-6); font-size: var(--size-label); }
+.wapp a { color: inherit; }

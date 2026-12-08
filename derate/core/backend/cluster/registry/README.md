@@ -35,7 +35,7 @@ is the ceiling.
 | `discovery.py` | `_derate._tcp.local.`, advertised and browsed. zeroconf is a soft import |
 | `reach.py` | can these two machines talk. Explicitly not the link measurement |
 | `stub.py` | the day-0 `RegistryPort`, still reachable from two test modules |
-| `serde.py` | explicit wire encoding, because these payloads cross a version boundary |
+| `serde.py` | explicit wire encoding and peer telemetry decoding, because these payloads cross a version boundary |
 | `shell_config.py` | the shell's whole configuration, in one short file, off by default |
 | `config.py` | `RegistryConfig.from_env`, and every operational timing constant |
 | `identity.py` | the *cluster*'s id and permanent token, and the coordinator's banner |
@@ -43,7 +43,7 @@ is the ceiling.
 | `net.py` | our address, and the refusal to start on a Docker bridge |
 | `oomfloor.py` | where this machine's OOM killer fires (earlyoom's argv, else `vm.min_free_kbytes`) |
 | `nodeident.py` | this *machine*'s id, seeded once and then kept |
-| `hostfacts.py` | what the `/proc` readers fall through to on a machine with no `/proc` |
+| `hostfacts.py` | CPU/thermal kernel readers and portable fallbacks for missing host readings |
 | `__init__.py` | the exported names, the largest public surface in the tree |
 | `client.py` | the tiny HTTP interface the registry needs from other nodes |
 | `roster.py` | the durable half of the roster, written atomically |
@@ -573,6 +573,9 @@ boundary between two containers that may not be the same build: an unexpected fi
 must be ignorable and a missing one must have a defined default.
 `profile_from_dict` drops unknown keys and maps an unparseable `device_class` to
 `UNKNOWN`.
+`telemetry_from_dict` reconstructs remote samples, preserving unknown optional
+readings from older agents; `gpu_rows` renders per-card capacity and live usage
+without inventing a share of a node-wide reading.
 
 Three of its functions exist because the same value was computed twice and
 disagreed. `power_reading` returns `None` when `gpu_count == 0` — 0 W reads as a
@@ -702,19 +705,19 @@ override is *written*, the same rule `load_or_create_identity` applies to
 
 ## `hostfacts.py`
 
-What the `/proc` readers in `telemetry.py` fall through to. On macOS and Windows
-`/proc/meminfo`, `/proc/stat` and `/sys/class/thermal` all return `None` together,
-`read_host_sample` returns `None`, and such a node joins, reports healthy and shows
-nothing at all — the shape of failure this codebase most consistently refuses.
+CPU and thermal readings live here: `read_cpu_utilization` differences
+`/proc/stat`, taking a short delta for the first reading, and
+`read_host_temperature` chooses the hottest valid `/sys/class/thermal` sensor.
+`telemetry.read_host_sample` composes those readings with host memory.
 
-**It is reached by evidence, not identity.** Nothing here asks `sys.platform`; the
-trigger is that `/proc/meminfo` could not be read, which is the fact the caller
-actually needs. A name test would be wrong inside a Linux container on a Mac, under
-WSL, and on a hardened `/proc` — all cases where the Linux readers still work and
-should still win, so Linux never gets here and no existing reasoning changes.
+**Fallback is reached by evidence, not identity.** Nothing here asks
+`sys.platform`; missing `/proc/stat` falls through to psutil's CPU reading, and
+`telemetry.read_host_memory` calls `host_memory` when `/proc/meminfo` cannot be
+read. A name test would be wrong inside a Linux container on a Mac, under WSL,
+and on a hardened `/proc` — the available kernel readers must still win.
 psutil is a soft import: absent, this returns `None` and the machine reads exactly
-as before. `temperature()` is always `None` on purpose — a motherboard zone
-reported as a board temperature is a number nobody could tell from a measurement.
+as before. The portable `temperature()` fallback is always `None` on purpose —
+a motherboard zone reported as a board temperature is not a measurement.
 
 ## `__init__.py`
 

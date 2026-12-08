@@ -8,12 +8,13 @@ must be ignorable and a missing one must have a defined default.
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import Any, Callable
 
 from backend.contracts import DeviceClass, GpuDevice, GpuProcess, NodeProfile, NodeState
 
 from .net import valid_host
 from .probe import slugify_hostname
-from .telemetry import TelemetrySample
+from .telemetry import TelemetrySample, gpu_allocatable_bytes
 
 
 def profile_to_dict(profile: NodeProfile) -> dict:
@@ -304,3 +305,89 @@ def storage_to_dict(payload: dict | None, node_id: str) -> dict:
     out["available"] = True
     out["reason"] = None
     return out
+
+
+def _opt_int(value: Any) -> int | None:
+    """int(), with absence preserved. A missing reading is not a zero one."""
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _int_tuple(value: Any) -> tuple[int, ...]:
+    """A peer's per-GPU list of ints, or () -- never a partial list.
+
+    A dropped entry would shift every later card onto the wrong index."""
+    if not isinstance(value, list) or len(value) > 64:
+        return ()
+    try:
+        return tuple(max(0, int(v)) for v in value)
+    except (TypeError, ValueError):
+        return ()
+
+
+def _opt_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def telemetry_from_dict(payload: dict, *, clock: Callable[[], float]) -> TelemetrySample:
+    """Rebuild a peer's sample without inventing readings an older agent lacks."""
+    return TelemetrySample(
+        ts=float(payload.get("ts") or clock()),
+        memory_used=int(payload.get("memory_used", 0)),
+        memory_total=int(payload.get("memory_total", 0)),
+        power_watts=float(payload.get("power_w", 0.0)),
+        temperature_c=float(payload.get("temp_c", 0.0)),
+        utilization_pct=float(payload.get("util_pct", 0.0)),
+        gpu_memory_used=int(payload.get("gpu_memory_used", 0)),
+        gpu_process_count=int(payload.get("gpu_process_count", 0)),
+        host_memory_total=int(payload.get("host_memory_total", 0)),
+        host_memory_available=int(payload.get("host_memory_available", 0)),
+        swap_used=int(payload.get("swap_used", 0)),
+        # None-preserving, deliberately unlike the eleven above. This is
+        # the one place the old-agent case is decided: an agent that
+        # predates these fields sends none of them, and a `, 0` default
+        # here would fabricate "checked, and this GPU is not throttled"
+        # for a node that never looked.
+        clock_throttle_bits=_opt_int(payload.get("clock_throttle_bits")),
+        sm_clock_mhz=_opt_int(payload.get("sm_clock_mhz")),
+        sm_clock_max_mhz=_opt_int(payload.get("sm_clock_max_mhz")),
+        swap_in_bps=_opt_float(payload.get("swap_in_bps")),
+        swap_out_bps=_opt_float(payload.get("swap_out_bps")),
+        major_faults_per_s=_opt_float(payload.get("major_faults_per_s")),
+        memory_pressure_pct=_opt_float(payload.get("memory_pressure_pct")),
+        memory_used_per_gpu=_int_tuple(payload.get("memory_used_per_gpu")),
+        oom_floor_bytes=_opt_int(payload.get("oom_floor_bytes")),
+    )
+
+
+def gpu_rows(profile: NodeProfile, sample: TelemetrySample | None) -> list[dict]:
+    """One row per GPU for the screen: what the card has, and on a discrete
+    card what is in use on it and what a rank could still get.
+
+    ``used`` and ``allocatable`` are None where there is no per-card
+    reading -- GB10 is one pool, reported at node level, and an older
+    agent did not describe its cards -- never a share of the node figure.
+    """
+    each = gpu_allocatable_bytes(profile, sample)
+    per_used = sample.memory_used_per_gpu if sample else ()
+    return [
+        {
+            "index": g.index,
+            "name": g.name,
+            "total": g.total_memory,
+            "addressable": g.addressable_memory,
+            "memory_bandwidth_gbps": g.memory_bandwidth_gbps,
+            "used": per_used[g.index] if g.index < len(per_used) else None,
+            "allocatable": each.get(g.index) if each is not None else None,
+        }
+        for g in profile.gpus
+    ]

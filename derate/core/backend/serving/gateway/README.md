@@ -679,6 +679,11 @@ allowlist (`content-type`, `cache-control`, `retry-after`) plus
 ## `serialize.py`
 
 Contract types to JSON, and the last gate before anything leaves the process.
+Link measurements and their NCCL calibration evidence live in `link_serde.py`:
+`link_payload` preserves optional provenance, while `link_tuning` keeps an
+unmeasured pair distinct from a calibrated pair whose default environment won.
+Callers import that module directly; `serialize.py` does not re-export it.
+
 `provider_payload` is an allowlist rather than a dataclass dump, for the one
 unrecoverable mistake available here: this is a tool people screenshot.
 `api_key_ref` is safe -- it is an env var name and is what tells somebody which

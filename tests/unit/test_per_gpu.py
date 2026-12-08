@@ -162,7 +162,7 @@ def test_the_per_gpu_used_list_rides_the_agent_payload_and_not_the_history():
 
 
 def test_the_coordinator_rebuilds_the_per_gpu_list_from_a_peer():
-    from backend.cluster.registry.registry import _int_tuple
+    from backend.cluster.registry.serde import _int_tuple
 
     assert _int_tuple([1, 2]) == (1, 2)
     assert _int_tuple(None) == ()  # an older agent sends nothing
