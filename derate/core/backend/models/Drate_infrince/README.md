@@ -96,6 +96,13 @@ that file and the `cluster_id` branch in `manager._evidence` once no such
 record exists under `data_dir()/deployments` on any installation you care
 about.
 
+The existing launch log buffer explains startup-slot acquisition before
+preparation starts, then carries node/repository download bytes, bounded
+percentages and measured rates. A paused reading has no rate or ETA, even if
+the agent retained a stale sample; only `done` means the weights are local.
+Engine output follows in that same history until READY switches log reads
+back to the node. The terminal needs no separate progress endpoint.
+
 ## Who reads the label back
 
 `io.derate.workload` is the one fact every consumer of "what derate containers
@@ -129,6 +136,11 @@ the date beside it.
 2. Per node, work is deduplicated: one pull per image, one weights job per
    `(repo, revision, patterns)`, one `docker events` subscription, one log
    follower per rank. A second request joins the running job.
+   An explicit launch sets `resume_paused: true` on `POST /agent/weights`:
+   acquiring an exact paused match atomically resumes the same job. Ordinary
+   prefetch starts leave it paused, and a pause after acquisition takes
+   precedence; polling never resumes or recreates a job. An older agent that
+   returns paused is refused with an update/resume instruction.
 3. No polled path runs `docker ps`/`docker inspect`: the node's workload table
    is fed by events and seeded once at boot.
 4. The engine is PID 1 of its container: no `sleep infinity`, no `docker

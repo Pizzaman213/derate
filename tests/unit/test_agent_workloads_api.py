@@ -304,6 +304,76 @@ def test_weight_routes(world):
     assert path.json() == {"path": str(snap / "q4.gguf")}
 
 
+@pytest.fixture
+def weight_spawns(world, monkeypatch):
+    spawned = []
+    monkeypatch.setattr(world.weights, "_spawn", spawned.append)
+    monkeypatch.setattr(world.weights, "_ensure_thread", lambda: None)
+    return spawned
+
+
+@pytest.mark.parametrize("mode", [None, False, True])
+def test_weight_start_joins_paused_or_atomically_resumes(world, weight_spawns, mode):
+    c = world.client
+    body = {"repo": "acme/tiny", "revision": "v1", "patterns": ["*.gguf"]}
+    first = c.post("/agent/weights", json=body, headers=HEADERS)
+    assert first.status_code == 202
+    did = first.json()["job_id"]
+    assert c.post(f"/agent/weights/{did}/pause", headers=HEADERS).json()["status"] == "paused"
+    options = {} if mode is None else {"resume_paused": mode}
+    joined = c.post("/agent/weights", json={**body, **options}, headers=HEADERS)
+    assert joined.status_code == 202
+    assert joined.json()["job_id"] == did
+    assert joined.json()["status"] == ("running" if mode else "paused")
+    assert weight_spawns == ([did, did] if mode else [did])
+    if mode:
+        running = c.post("/agent/weights", json={**body, "resume_paused": True}, headers=HEADERS)
+        assert running.json()["job_id"] == did and running.json()["status"] == "running"
+        assert weight_spawns == [did, did]
+        c.post(f"/agent/weights/{did}/pause", headers=HEADERS)
+        assert c.get(f"/agent/weights/{did}", headers=HEADERS).json()["status"] == "paused"
+        assert c.post("/agent/weights", json=body, headers=HEADERS).json()["status"] == "paused"
+        assert weight_spawns == [did, did]
+
+
+@pytest.mark.parametrize("option", [None, 0, 1, 1.5, "true", "false", [], {}])
+def test_weight_start_requires_strict_boolean_after_token_gate(world, weight_spawns, option):
+    c = world.client
+    first = c.post("/agent/weights", json={"repo": "acme/tiny"}, headers=HEADERS).json()
+    did = first["job_id"]
+    world.weights.pause(did)
+    before = world.weights.list()
+    body = {"repo": "acme/tiny", "resume_paused": option}
+    for headers in ({}, {"X-Derate-Token": "wrong"}):
+        denied = c.post("/agent/weights", json=body, headers=headers)
+        assert denied.status_code == 403
+        assert world.weights.list() == before and weight_spawns == [did]
+    invalid = c.post("/agent/weights", json=body, headers=HEADERS)
+    assert invalid.status_code == 400
+    assert invalid.json() == {"code": "invalid_resume_paused", "message": "resume_paused must be a boolean."}
+    assert world.weights.list() == before and weight_spawns == [did]
+    denied_resume = c.post("/agent/weights", json={"repo": "acme/tiny", "resume_paused": True})
+    assert denied_resume.status_code == 403
+    assert world.weights.list() == before and weight_spawns == [did]
+
+
+def test_weight_start_failed_respawn_answers_error_not_running(world, weight_spawns, monkeypatch):
+    c = world.client
+    did = c.post("/agent/weights", json={"repo": "acme/tiny"}, headers=HEADERS).json()["job_id"]
+    world.weights.pause(did)
+
+    def denied(_did):
+        raise OSError("cannot respawn worker")
+
+    monkeypatch.setattr(world.weights, "_spawn", denied)
+    response = c.post("/agent/weights", json={"repo": "acme/tiny", "resume_paused": True}, headers=HEADERS)
+    assert response.status_code == 202
+    assert response.json()["job_id"] == did and response.json()["status"] == "error"
+    assert response.json()["error"] == "cannot respawn worker"
+    assert c.get(f"/agent/weights/{did}", headers=HEADERS).json()["status"] == "error"
+    assert weight_spawns == [did]
+
+
 def test_port_routes(world, monkeypatch):
     c = world.client
     monkeypatch.setattr(workloads_api, "free_port", lambda start, count=1: start + 1)
