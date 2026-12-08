@@ -1,3 +1,4 @@
+import type { ModelDetail } from '../../api/modelDetail'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
   Cluster,
@@ -6,7 +7,6 @@ import type {
   EngineOptions,
   LaunchRequest,
   Lifecycle,
-  ModelDetail,
   ParallelismRequest,
   PlanRequest,
   PlanResponse,
@@ -144,7 +144,7 @@ export interface ModelSession extends EngineOptionControls {
   modified: boolean
   /** The launch body the current knobs would send. */
   currentRequest: () => LaunchRequest
-  /** Every knob and URL field from a saved request. */
+  /** Restore every knob and record the loaded profile as the Revert baseline. */
   applyRequest: (req: LaunchRequest, source: Profile | null) => void
   /** Record that the current knobs ARE `profile` now (after a save). */
   markSaved: (profile: Profile) => void
@@ -619,29 +619,6 @@ export function useModelSession(p: {
     return () => window.clearTimeout(id)
   }, [backend, planBody, runtime, noLocalVerdict])
 
-  // The command derate would run, only while the Advanced tab is showing it.
-  // Fetched after the plan settles, so a refusal reads the same as the
-  // verdict's and is never a half-typed field's.
-  const previewSeq = useRef(0)
-  useEffect(() => {
-    const mine = ++previewSeq.current
-    if (!wantPreview || !result || checking || !servesOnCluster(runtime)) return
-    const id = window.setTimeout(() => {
-      backend
-        .planCommand({ ...planBody, runtime })
-        .then((r) => {
-          if (previewSeq.current !== mine) return
-          setCommandPreview(r)
-          setCommandPreviewError(null)
-        })
-        .catch((e: unknown) => {
-          if (previewSeq.current !== mine) return
-          setCommandPreview(null)
-          setCommandPreviewError(e instanceof Error ? e.message : String(e))
-        })
-    }, 600)
-    return () => window.clearTimeout(id)
-  }, [backend, planBody, wantPreview, result, checking, runtime])
 
   // A ticked machine can leave the cluster. Drop it rather than planning
   // against a name nothing answers to. The `every` short-circuit is not an
@@ -804,6 +781,31 @@ export function useModelSession(p: {
   }
 
   const currentRequest = () => buildLaunchRequest(launchInputs(parsedSizes(), []))
+  // The command derate would run, only while the Advanced tab is showing it.
+  // Fetched after the plan settles, so a refusal reads the same as the
+  // verdict's and is never a half-typed field's.
+  const previewSeq = useRef(0)
+  // Stable wire value: every launch-only knob (including Python trust) invalidates preview.
+  const previewJson = wantPreview ? JSON.stringify(currentRequest()) : ''
+  useEffect(() => {
+    const mine = ++previewSeq.current
+    if (!wantPreview || !result || checking || !servesOnCluster(runtime)) return
+    const id = window.setTimeout(() => {
+      backend
+        .planCommand(JSON.parse(previewJson) as LaunchRequest)
+        .then((r) => {
+          if (previewSeq.current !== mine) return
+          setCommandPreview(r)
+          setCommandPreviewError(null)
+        })
+        .catch((e: unknown) => {
+          if (previewSeq.current !== mine) return
+          setCommandPreview(null)
+          setCommandPreviewError(e instanceof Error ? e.message : String(e))
+        })
+    }, 600)
+    return () => window.clearTimeout(id)
+  }, [backend, previewJson, wantPreview, result, checking, runtime])
 
   const launch = async () => {
     if (!result) return
@@ -1022,7 +1024,7 @@ export function useModelSession(p: {
     changed,
     modified: changed.length > 0,
     currentRequest,
-    applyRequest: (req, source) => applyRequest(req, source),
+    applyRequest,
     markSaved: (profile) => {
       setActiveProfile(profile)
       setProfileBase(profile.request)

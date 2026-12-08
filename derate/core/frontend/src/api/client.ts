@@ -1,3 +1,4 @@
+import type { ModelDetail } from './modelDetail'
 // The only place the UI talks to the gateway. Live only: the coordinator is
 // always there in the deployed shape (a Compose service, a systemd unit) and
 // a UI that opens without one is not the shape this ships in. Day-0 fixture
@@ -54,7 +55,6 @@ import type {
   MintedKey,
   Modality,
   ModelDeleteResult,
-  ModelDetail,
   ModelRegistryResponse,
   ModelSearchResponse,
   NodeHealth,
