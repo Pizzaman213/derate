@@ -20,8 +20,8 @@ export type ReasoningProfile =
 
 export interface ReasoningSetup {
   profile: ReasoningProfile
-  /** The value after `--reasoning-parser` (space or `=` form) in the
-   *  deployment's extra_args/custom_command; null when absent or remote. */
+  /** The typed engine option, or `--reasoning-parser` (space or `=` form) in
+   *  extra_args/custom_command; null when absent or remote. */
   launchedParser: string | null
   /** Served by a deployment on this cluster. Template switches are only sent
    *  to one: a remote OpenAI-compatible provider refuses unknown fields. */
@@ -33,6 +33,9 @@ const NONE: ReasoningProfile = { kind: 'none', family: null, parser: null }
 /** Ordered: first match wins, so the specific Qwen3 variants sit above the
  *  general row. Parser names are the ones registered in the shipped image. */
 const FAMILIES: readonly (readonly [RegExp, ReasoningProfile])[] = [
+  [/qwen4/i, { kind: 'toggle', family: 'Qwen4', key: 'enable_thinking', defaultOn: true, parser: 'qwen4' }],
+  [/qwen3-coder/i, NONE],
+  [/qwen3-next.*-instruct/i, NONE],
   [/qwen3[^/]*-thinking/i, { kind: 'always', family: 'Qwen3 Thinking', parser: 'qwen3' }],
   [/qwen3[^/]*-instruct-2507/i, NONE],
   [/qwen3/i, { kind: 'toggle', family: 'Qwen3', key: 'enable_thinking', defaultOn: true, parser: 'qwen3' }],
@@ -51,14 +54,15 @@ const FAMILIES: readonly (readonly [RegExp, ReasoningProfile])[] = [
 ]
 
 export function profileFor(modelId: string): ReasoningProfile {
-  for (const [re, profile] of FAMILIES) if (re.test(modelId)) return profile
+  const name = modelId.split('/').pop() ?? modelId
+  for (const [re, profile] of FAMILIES) if (re.test(name)) return profile
   return NONE
 }
 
 const FLAG = '--reasoning-parser'
 
 export function launchedParser(
-  d: Pick<DeploymentDTO, 'extra_args' | 'custom_command'> | null,
+  d: Partial<Pick<DeploymentDTO, 'engine_options' | 'extra_args' | 'custom_command'>> | null,
 ): string | null {
   if (!d) return null
   for (const tokens of [d.extra_args, d.custom_command]) {
@@ -68,6 +72,7 @@ export function launchedParser(
       if (t.startsWith(`${FLAG}=`)) return t.slice(FLAG.length + 1) || null
     }
   }
+  if (!d.custom_command?.length && d.engine_options?.reasoning_parser) return d.engine_options.reasoning_parser
   return null
 }
 

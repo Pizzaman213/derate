@@ -1490,7 +1490,7 @@ function estimateHeight(b: Block): number {
   }
 }
 
-/** Widths from the `.wnode` rules in derate.css, before measurement. */
+/** Widths from the `.wnode` rules in wiring.css, before measurement. */
 function estimateWidth(b: Block): number {
   switch (b.kind) {
     case 'split':

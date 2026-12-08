@@ -93,12 +93,16 @@ the scroll to the tail unless the reader has scrolled up, the same pattern
 
 ## `reasoning.ts` and `stats.ts`
 
-`profileFor(id)` matches the HF id (the served name for a provider row) against
-an ordered family table: a `toggle` reads `chat_template_kwargs.enable_thinking`
-or `.thinking` (Qwen3, Gemma 4, GLM, Granite, DeepSeek-V3.1/3.2), an `effort`
+`profileFor(id)` matches the repository name (the final segment of the HF id,
+or a provider's served name) against an ordered family table, never its
+publisher. Qwen3 Coder and Next Instruct are explicitly non-thinking; Next
+Thinking keeps its reasoning profile. A `toggle` reads `chat_template_kwargs.enable_thinking`
+or `.thinking` (Qwen3/4, Gemma 4, GLM, Granite, DeepSeek-V3.1/3.2), an `effort`
 ladder sends `reasoning_effort` (gpt-oss, OpenAI o-series), `always` thinks with
 no switch (R1, QwQ, the Thinking checkpoints). `launchedParser` reads
-`--reasoning-parser` out of the deployment's `extra_args`/`custom_command`.
+`--reasoning-parser` out of the deployment's `extra_args`/`custom_command`, then
+its typed `engine_options.reasoning_parser` for a generated command. Chat and
+the launch form's Auto setting share this one family table.
 
 Every text model -- local or a provider's -- gets the same six chips,
 `THINKING_CHOICES`: default · off · on · low · medium · high. Which of them a

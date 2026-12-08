@@ -1,9 +1,9 @@
 # styles
 
-The chrome, in two sheets imported exactly once, on top of a palette that is
+The chrome, in three sheets imported exactly once, on top of a palette that is
 generated. `main.tsx` loads them in order — `.omp/design/tokens/tokens.css`,
-`base.css`, `derate.css` — and that order is the cascade: the palette first,
-the element baseline on top of it, the structural chrome on top of that. No
+`base.css`, `derate.css`, `wiring.css` — and that order is the cascade: the
+palette first, the element baseline, shared chrome, then the wiring editor. No
 component in this app carries a literal colour, so dark mode (and high
 contrast) is a token swap rather than a second set of components.
 
@@ -15,11 +15,12 @@ decisions below still hold and are now the `$description` of each token.
 
 ## Layout
 
-| File | Lines | What it owns |
-|---|---|---|
-| `../../../../../.omp/design/tokens/tokens.css` | generated | the entire palette, the type scale, the spacing grid (`--space-<px>`), motion, elevation, and the dark and high-contrast blocks |
-| `base.css` | 143 | the reset, `html`/`body`/`#root` sizing, the typographic classes, and the bare control rules |
-| `derate.css` | 1762 | the structural chrome: every screen's layout, ported from the design source |
+| File | What it owns |
+|---|---|
+| `../../../../../.omp/design/tokens/tokens.css` | generated: the entire palette, the type scale, the spacing grid (`--space-<px>`), motion, elevation, and the dark and high-contrast blocks |
+| `base.css` | the reset, `html`/`body`/`#root` sizing, the typographic classes, and the bare control rules |
+| `derate.css` | the shared structural chrome and screen layouts, ported from the design source |
+| `wiring.css` | the cluster wiring editor's React Flow theme, blocks, sockets, wires, window controls and app rows |
 
 ## `tokens.css` (now `.omp/design/tokens/`)
 
@@ -124,15 +125,25 @@ width breakpoints — and four `@keyframes`.
 `var(--sidebar-w)` normally, `0px` under `.wrap.narrow`, and `260px` below
 1200px. A value that changes with component state is not a palette entry.
 
+## `wiring.css`
+
+The wiring editor's rules are kept together here rather than extending the
+shared chrome. They retain their original declarations and order: React Flow's
+theme variables, the `w*` block and control families, socket states, then wire
+labels and particles. The Nodes window toggle and machine/app rows follow.
+`main.tsx` imports this sheet after `derate.css`, so editor rules still follow
+the shared card, panel and button styles they build on.
+
 ## The seam with the app
 
 `main.tsx` is the only importer, and it imports the four `@fontsource` files
-first, then these three:
+first, then React Flow's vendor sheet, then these four:
 
 ```tsx
-import './styles/tokens.css'
+import '../../../../.omp/design/tokens/tokens.css'
 import './styles/base.css'
 import './styles/derate.css'
+import './styles/wiring.css'
 ```
 
 - **`theme.ts`** owns the `data-theme` attribute — `applyTheme` sets `light` or

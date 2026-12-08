@@ -36,12 +36,12 @@ import { defaultVariant } from './quantPicks'
 import type { RouteTargetFacts } from './RouteCard'
 import {
   buildLaunchRequest,
-  engineOptionsOf,
   knobsFromRequest,
   type FlagRow,
   type LaunchInputs,
 } from './launchRequest'
 import { changedKeys, preloadChoice } from './profiles'
+import { useEngineOptions, type EngineOptionControls } from './useEngineOptions'
 import {
   cacheIndex,
   providerRowsFor,
@@ -61,7 +61,7 @@ export type { FlagRow } from './launchRequest'
  *  of them would let the verdict describe one launch while Serve started
  *  another. So this hook is the only owner, and the components below it only
  *  read and set. */
-export interface ModelSession {
+export interface ModelSession extends EngineOptionControls {
   // ── What is being served ──────────────────────────────────────────────────
   detail: ModelDetail | null
   detailError: string | null
@@ -121,21 +121,14 @@ export interface ModelSession {
   setCustomCommand: (v: boolean) => void
   customCommandText: string
   setCustomCommandText: (v: string) => void
-  trustRemoteCode: boolean
-  setTrustRemoteCode: (v: boolean) => void
   flags: FlagRow[]
   setFlags: (next: FlagRow[]) => void
   servedName: string
   setServedName: (v: string) => void
-  /** Typed engine knobs WITHOUT `env`; `envRows` holds that. */
-  engineOptions: EngineOptions
-  setEngineOptions: (next: EngineOptions) => void
   /** Sent with the launch when set. A running deployment's lifecycle is
    *  PATCHed by the Advanced tab instead. */
   lifecycle: Partial<Lifecycle> | null
   setLifecycle: (next: Partial<Lifecycle> | null) => void
-  envRows: FlagRow[]
-  setEnvRows: (next: FlagRow[]) => void
 
   // ── Profiles ──────────────────────────────────────────────────────────────
   profiles: Profile[]
@@ -501,9 +494,12 @@ export function useModelSession(p: {
   const [flags, setFlags] = useState<FlagRow[]>([])
   // The name clients pass as `model`. Blank lets the coordinator pick one.
   const [servedName, setServedName] = useState('')
-  const [engineOptions, setEngineOptions] = useState<EngineOptions>({})
+  const engineState = useEngineOptions(
+    { modelId: subjectId, flags, customCommand, customCommandText },
+    runtime,
+  )
+  const { effectiveEngineOptions, engineJson } = engineState
   const [lifecycle, setLifecycle] = useState<Partial<Lifecycle> | null>(null)
-  const [envRows, setEnvRows] = useState<FlagRow[]>([])
   const [activeProfile, setActiveProfile] = useState<Profile | null>(null)
   const [profileBase, setProfileBase] = useState<LaunchRequest | null>(null)
   const [profileSource, setProfileSource] = useState<'loaded' | 'default' | 'last-run' | null>(null)
@@ -526,22 +522,6 @@ export function useModelSession(p: {
   // width that command cannot carry is a verdict for a different launch. It
   // is in the plan effect's dependency list for that reason.
   const usingCustomCommand = customCommand && customCommandText.trim().length > 0
-  // Opt-in to the repo's own Python. Off by default, except under `tts`:
-  // every architecture that server supports is remote code transformers does
-  // not ship. Reset whenever the runtime changes so a tick under one runtime
-  // never rides into another.
-  const [trustRemoteCode, setTrustRemoteCode] = useState(() => runtime === 'tts')
-  // `applyRequest` sets the runtime and the tick together; the reset below
-  // must not undo the tick it just restored.
-  const keepTrust = useRef(false)
-  useEffect(() => {
-    if (keepTrust.current) {
-      keepTrust.current = false
-      return
-    }
-    setTrustRemoteCode(runtime === 'tts')
-  }, [runtime])
-
   // What the context fields show. `route.context` is the override, or null
   // for "the coordinator chose"; then the boxes show what it actually chose,
   // taken off the plan result, and fall back to the placeholder only until
@@ -572,10 +552,6 @@ export function useModelSession(p: {
   )
 
   // ── The plan ──────────────────────────────────────────────────────────────
-  // Keyed on its JSON so a fresh-but-equal object does not refire the plan.
-  const engineJson = usingCustomCommand
-    ? ''
-    : JSON.stringify(engineOptionsOf({ engineOptions, envRows }) ?? null)
   const planBody = useMemo<PlanRequest>(() => {
     const engine = engineJson ? (JSON.parse(engineJson) as EngineOptions | null) : null
     return {
@@ -812,10 +788,10 @@ export function useModelSession(p: {
     speculativeTokens: 0,
     // Sent only when the resolver said there is remote code AND the box is
     // ticked; absent means false on the server.
-    trustRemoteCode: Boolean((result ? result.remote_code : true) && trustRemoteCode),
-    engineOptions,
+    trustRemoteCode: Boolean((result ? result.remote_code : true) && engineState.controls.trustRemoteCode),
+    engineOptions: effectiveEngineOptions,
     lifecycle,
-    envRows,
+    envRows: engineState.controls.envRows,
     grants,
   })
 
@@ -879,7 +855,6 @@ export function useModelSession(p: {
     if (v) setVariantKeyChosen(variantKey(v))
     setTarget(knobs.target === 'latency' ? 'latency' : 'throughput')
     if (knobs.runtime && knobs.runtime !== runtime) {
-      keepTrust.current = true
       setRuntimeState(knobs.runtime as Runtime)
       setRuntimeBecause(null)
     }
@@ -891,10 +866,8 @@ export function useModelSession(p: {
     setCudagraphSizesText((knobs.cudagraphCaptureSizes ?? []).join(' '))
     setKvDtype(knobs.kvDtype)
     setForcedQuant(knobs.forcedQuant)
-    setTrustRemoteCode(knobs.trustRemoteCode)
-    setEngineOptions(knobs.engineOptions)
+    engineState.restore(knobs, Boolean(knobs.runtime && knobs.runtime !== runtime))
     setLifecycle(knobs.lifecycle)
-    setEnvRows(knobs.envRows)
     navigate(fields, { replace: true })
     setActiveProfile(source)
     setProfileBase(req)
@@ -912,9 +885,8 @@ export function useModelSession(p: {
     setCudagraphSizesText('')
     setKvDtype('')
     setForcedQuant('')
-    setEngineOptions({})
+    engineState.reset()
     setLifecycle(null)
-    setEnvRows([])
     navigate(
       { context: null, concurrency: null, on: null, tp: null, pp: null, ep: null, spec: null },
       { replace: true },
@@ -1017,8 +989,6 @@ export function useModelSession(p: {
     setCustomCommand,
     customCommandText,
     setCustomCommandText,
-    trustRemoteCode,
-    setTrustRemoteCode,
     flags,
     setFlags,
     servedName,
@@ -1042,12 +1012,9 @@ export function useModelSession(p: {
     pulled,
     serve,
     stop,
-    engineOptions,
-    setEngineOptions,
+    ...engineState.controls,
     lifecycle,
     setLifecycle,
-    envRows,
-    setEnvRows,
     profiles,
     activeProfile: liveProfile,
     profileBase,

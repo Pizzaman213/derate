@@ -38,6 +38,7 @@ test are readable, and it is the one convention a new file must keep.
 | `test_Drate_infrince.py` | 196 | the engine conformance harness, hermetic mode, every run; its drift reporter; no captured engine log carries a runtime key |
 | `test_Drate_infrince_host.py` | 696 | the launcher's node side against a scripted docker: create argv, env file, events, log followers, image jobs |
 | `test_Drate_infrince_weights.py` | 124 | `WeightJobs`: dedup on (repo, revision, patterns), the cache walk, the worker runs as the cache's owner |
+| `test_decode_measurements.py` | 299 | engine load counters, context-banded decode records, and the decode sweep's calibration arithmetic |
 | `test_deploy.py` | 4574 | deployment manager, the launcher it drives, lifecycle, Docker |
 | `test_enrollment.py` | 855 | enrollment tokens, the join paths they must not disturb, and `install.sh` |
 | `test_fit.py` | 1170 | the out-of-memory gate, and that every refusal names a term and a fix |

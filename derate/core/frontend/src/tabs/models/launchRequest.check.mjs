@@ -119,4 +119,27 @@ const roundTrip = (req) => {
   check(M.flagsToArgs(M.argsToFlags('--a 1 --b --c x')) === '--a 1 --b --c x', 'flag rows round-trip')
 }
 
+{
+  const k = { ...M.knobsFromRequest(full, ladder).knobs, modelId: 'Qwen/Qwen4-27B', engineOptions: {}, flags: [] }
+  const resolve = (patch = {}, automatic = true, supported = ['qwen3', 'qwen4']) =>
+    M.reasoningOptions({ ...k, ...patch }, automatic, supported)
+  check(resolve().reasoning_parser === 'qwen4', 'fresh Auto picks Qwen4 from the shared family mapping')
+  check(resolve({ modelId: 'Qwen/Qwen3-8B' }).reasoning_parser === 'qwen3', 'Auto follows the selected model family')
+  check(!resolve({}, true, ['qwen3']).reasoning_parser && !resolve({}, true, []).reasoning_parser, 'unsupported parser and runtime without parsers do not inject a default')
+  check(!resolve({ modelId: 'other/unknown' }).reasoning_parser && !resolve({ modelId: 'Qwen/Qwen3-30B-A3B-Instruct-2507' }).reasoning_parser, 'unknown and non-thinking checkpoints keep no parser')
+  for (const modelId of ['Qwen/Qwen3-Coder-30B-A3B-Instruct', 'Qwen/Qwen3-Next-80B-A3B-Instruct', 'qwen4-finetunes/Llama-3.1-8B']) {
+    check(!resolve({ modelId }).reasoning_parser, `${modelId}: Auto does not inject a reasoning parser`)
+  }
+  check(resolve({ engineOptions: { reasoning_parser: null } }).reasoning_parser === null, 'explicit None wins over Auto')
+  check(resolve({ engineOptions: { reasoning_parser: 'manual' } }).reasoning_parser === 'manual', 'explicit saved parser is never replaced, even if unadvertised')
+  check(!resolve({}, false).reasoning_parser, 'loaded request without parser stays None')
+  check(!resolve({ flags: [{ k: '--reasoning-parser', v: 'custom' }] }).reasoning_parser && !resolve({ flags: [{ k: '--reasoning-parser=custom', v: '' }] }).reasoning_parser, 'CLI parser forms suppress automatic selection')
+  check(!resolve({ flags: [{ k: '--reasoning-parser', v: '' }] }).reasoning_parser, 'malformed explicit parser is left for the coordinator to refuse')
+  check(!resolve({ customCommand: true, customCommandText: 'vllm serve x' }).reasoning_parser, 'custom command never acquires a typed Auto parser')
+  const none = M.withOption({ reasoning_parser: null }, { max_num_batched_tokens: 2048 })
+  check(none.reasoning_parser === null && M.engineOptionsOf({ engineOptions: none, envRows: [] }).reasoning_parser === null, 'None survives other knob edits and wire serialization')
+  check(!('reasoning_parser' in M.withOption(none, { reasoning_parser: undefined })), 'choosing Auto clears the explicit None')
+  check(roundTrip({ ...full, engine_options: { reasoning_parser: null } }).built.engine_options.reasoning_parser === null, 'explicit None survives a saved request roundtrip')
+}
+
 done()

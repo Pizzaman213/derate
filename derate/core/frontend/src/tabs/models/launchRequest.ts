@@ -24,6 +24,7 @@ import type {
 import type { Route, SpecRef } from '../../state/routes'
 import { degreesFromRoute } from '../../state/routes'
 import { launchId } from './ollamaTarget'
+import { profileFor } from '../chat/reasoning'
 
 /** One flag row in the Advanced tab: a key and an optional value. */
 export interface FlagRow {
@@ -115,6 +116,30 @@ export function engineOptionsOf(k: Pick<SessionKnobs, 'engineOptions' | 'envRows
   delete out.env
   if (Object.keys(env).length) out.env = env
   return Object.keys(out).length ? out : null
+}
+
+/** Drop default-valued knobs, except the explicit reasoning-parser None. */
+export function withOption(opts: EngineOptions, patch: EngineOptions): EngineOptions {
+  const out: Record<string, unknown> = { ...opts, ...patch }
+  for (const [k, v] of Object.entries(out)) {
+    if (k === 'reasoning_parser' && v === null) continue
+    if (v == null || v === false || v === '' || (typeof v === 'object' && !Object.keys(v).length)) delete out[k]
+  }
+  return out as EngineOptions
+}
+
+/** Fresh-session Auto follows the shared chat family table, but only where
+ *  this runtime advertises that parser. Loaded requests opt out, including
+ *  old profiles whose absent parser meant None. CLI and typed overrides win. */
+export function reasoningOptions(
+  k: Pick<SessionKnobs, 'modelId' | 'engineOptions' | 'flags' | 'customCommand' | 'customCommandText'>,
+  automatic: boolean,
+  supported: readonly string[],
+): EngineOptions {
+  if (!automatic || k.engineOptions.reasoning_parser !== undefined || usingCustomCommand(k) ||
+      k.flags.some(({ k: flag }) => flag.trim() === '--reasoning-parser' || flag.trim().startsWith('--reasoning-parser='))) return k.engineOptions
+  const parser = profileFor(k.modelId).parser
+  return parser && supported.includes(parser) ? { ...k.engineOptions, reasoning_parser: parser } : k.engineOptions
 }
 
 export function buildLaunchRequest(s: LaunchInputs): LaunchRequest {

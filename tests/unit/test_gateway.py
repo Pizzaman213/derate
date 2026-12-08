@@ -38,7 +38,7 @@ from backend.contracts import (
     RoutingPolicy,
     TargetKind,
 )
-from backend.serving.gateway import GatewayDeps, GatewaySettings, create_app
+from backend.serving.gateway import GatewayDeps, GatewaySettings, create_app, link_serde
 from backend.serving.gateway.stubs import (
     StubFit,
     StubLinks,
@@ -5906,7 +5906,6 @@ def test_candidate_payload_reports_eligibility_by_device_class():
 
 
 def test_link_payload_carries_honesty_metadata_when_annotated():
-    from backend.serving.gateway import serialize
     from backend.cluster.links.record import LinkAnnotation, annotate
 
     bare = LINKS[("spark-01", "spark-02")]
@@ -5919,7 +5918,7 @@ def test_link_payload_carries_honesty_metadata_when_annotated():
             notes=("scaled from ib_write_bw",),
         ),
     )
-    payload = serialize.link_payload(annotated)
+    payload = link_serde.link_payload(annotated)
     assert payload["estimated"] is True
     assert payload["raw_gbps"] == 24.3
     assert payload["scale_factor"] == 0.42
@@ -5927,9 +5926,8 @@ def test_link_payload_carries_honesty_metadata_when_annotated():
 
 
 def test_link_payload_omits_honesty_fields_for_a_bare_measurement():
-    from backend.serving.gateway import serialize
 
-    payload = serialize.link_payload(LINKS[("spark-01", "spark-02")])
+    payload = link_serde.link_payload(LINKS[("spark-01", "spark-02")])
     for key in ("estimated", "raw_gbps", "scale_factor", "notes"):
         assert key not in payload
 

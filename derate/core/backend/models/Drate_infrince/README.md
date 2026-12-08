@@ -46,6 +46,15 @@ The routes over `catalog.py`, `pins.py` and `pinjob.py` are
 and `node.py` builds the one `EnginePinStore` the `Launcher` and the
 `PinJobs` share.
 
+Reasoning and tool parser choices come from `flags.py`'s static, image-verified
+allowlists, exposed by `GET /api/runtimes` in `serving/gateway/capacity_api.py`;
+`GET /api/engines` is the pin catalog, not the parser registry. The API validates
+the selected parser against the same list the command renderer uses. `qwen4`
+was verified in `derate-local/qwen4-dflash:f8d35134`
+(`vllm.parser.qwen4`); this does not imply every vLLM image contains it.
+An explicit selection renders `--reasoning-parser qwen4`; changing it does
+not alter a container that is already running.
+
 ## How a pin works
 
 A pin is a row of the catalog that has been proved on this estate. `POST

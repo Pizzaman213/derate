@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from backend.serving.gateway import create_app, serialize
+from backend.serving.gateway import create_app, link_serde, serialize
 from backend.serving.gateway.admission import BLOCK_RATE_LIMITED
 from backend.serving.gateway.ui_detail import (
     admission_blocks,
@@ -300,7 +300,7 @@ def test_link_payload_carries_the_five_annotation_keys_when_present():
             duration_s=4.2,
         ),
     )
-    payload = serialize.link_payload(annotated)
+    payload = link_serde.link_payload(annotated)
     assert payload["active_ports"] == 1
     assert payload["total_ports"] == 2
     assert payload["ports_inspected_on"] == "spark-01"
@@ -309,7 +309,7 @@ def test_link_payload_carries_the_five_annotation_keys_when_present():
 
 
 def test_link_payload_omits_the_five_annotation_keys_without_an_annotation():
-    payload = serialize.link_payload(LINKS[("spark-01", "spark-02")])
+    payload = link_serde.link_payload(LINKS[("spark-01", "spark-02")])
     for key in (
         "active_ports",
         "total_ports",

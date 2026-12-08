@@ -224,7 +224,9 @@ if (!anyCached) {
 }
 
 // --- filter
-check(catRows.filter(r => R.matches(r, 'mxfp4')).length === 1, 'the filter reaches quantization text')
+const quantSearchRow = { model_id: 'fixture/model', label: 'Fixture', detail: '', dtype: 'mxfp4', quantHint: null, pipelineTag: null, tags: [], servedNames: [], providers: [], offers: [] }
+check(R.matches(quantSearchRow, 'MXFP4') && !R.matches({ ...quantSearchRow, dtype: null }, 'MXFP4'),
+  'the filter finds quantization text case-insensitively without depending on live requantization')
 
 // --- the card's red dot, read off the server's own runtime table
 const table = await get('/api/models/quant-table')

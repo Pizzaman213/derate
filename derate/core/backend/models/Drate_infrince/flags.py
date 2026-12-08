@@ -850,8 +850,8 @@ def sharding_refusal(
 
 # -- typed engine options ------------------------------------------------------
 
-#: What `--reasoning-parser` accepts, read off the pinned image's own registry
-#: (vLLM 0.28.1rc1.dev462+g9ca97b28b), never a changelog. Re-read with:
+#: Static registry from vLLM 0.28.1rc1.dev462+g9ca97b28b; qwen4 additionally
+#: verified in derate-local/qwen4-dflash:f8d35134 (vllm.parser.qwen4). Re-read:
 #:   docker run --rm --entrypoint python3 <vllm image> -c 'from vllm.reasoning \
 #:     import ReasoningParserManager as R; print(sorted(set(R.reasoning_parsers) \
 #:     | set(R.lazy_parsers)))'
@@ -861,7 +861,7 @@ VLLM_REASONING_PARSERS: frozenset[str] = frozenset({
     "hunyuan_a13b", "hy_v3", "hy_v4", "inkling", "k2_horizon", "kimi_k2",
     "kimi_k3", "ling3", "mimo", "minimax_m2", "minimax_m2_append_think",
     "minimax_m3", "mistral", "muse_glimmer", "nemotron_v3", "olmo3",
-    "openai_gptoss", "poolside_v1", "qwen3", "seed_oss", "step3", "step3p5",
+    "openai_gptoss", "poolside_v1", "qwen3", "qwen4", "seed_oss", "step3", "step3p5",
 })
 
 #: What `--tool-call-parser` accepts, same image, same version. Re-read with:

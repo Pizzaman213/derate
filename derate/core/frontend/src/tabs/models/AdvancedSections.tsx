@@ -6,7 +6,7 @@
  *  launch all see one copy. */
 
 import { useEffect, useId, useState } from 'react'
-import type { EngineOptions, Lifecycle, LifecyclePriority, RuntimeInfo, SpeculativeHead } from '../../api/types'
+import type { Lifecycle, LifecyclePriority, RuntimeInfo, SpeculativeHead } from '../../api/types'
 import { KEY_EXPIRY_DAYS } from '../../api/types'
 import { Copyable } from '../../components/Copyable'
 import { Lamp } from '../../components/Lamp'
@@ -20,18 +20,9 @@ import { profilePill } from './profiles'
 import { gib } from './verdictView'
 import { refFor } from './speculative'
 import type { ModelSession } from './useModelSession'
+import { withOption } from './launchRequest'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
-
-/** Merge a patch into the typed options, dropping every key that went back
- *  to its default -- an absent key IS the default on the wire. */
-export function withOption(opts: EngineOptions, patch: EngineOptions): EngineOptions {
-  const out: Record<string, unknown> = { ...opts, ...patch }
-  for (const [k, v] of Object.entries(out)) {
-    if (v == null || v === false || v === '' || (typeof v === 'object' && !Object.keys(v).length)) delete out[k]
-  }
-  return out as EngineOptions
-}
 
 // ── Profile bar ─────────────────────────────────────────────────────────────
 
@@ -478,9 +469,18 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
           <label htmlFor={`${uid}-reason`}>Thinking output</label>
           <Select
             id={`${uid}-reason`}
-            value={o.reasoning_parser ?? ''}
-            options={parserOptions(info.reasoning_parsers)}
-            onChange={(v) => s.setEngineOptions(withOption(o, { reasoning_parser: v || null }))}
+            value={s.autoReasoning ? '' : o.reasoning_parser ?? '__none__'}
+            options={[
+              { value: '', label: s.autoReasoning ? `Auto (${s.automaticReasoningParser ?? 'none'})` : 'Auto (model family)' },
+              { value: '__none__', label: 'None' },
+              ...info.reasoning_parsers.map((n) => ({ value: n, label: n })),
+              ...(o.reasoning_parser && !info.reasoning_parsers.includes(o.reasoning_parser)
+                ? [{ value: o.reasoning_parser, label: `${o.reasoning_parser} (not advertised)` }] : []),
+            ]}
+            onChange={(v) => {
+              s.setAutoReasoning(v === '')
+              s.setEngineOptions(withOption(o, { reasoning_parser: v === '' ? undefined : v === '__none__' ? null : v }))
+            }}
           />
         </div>
       ) : null}
