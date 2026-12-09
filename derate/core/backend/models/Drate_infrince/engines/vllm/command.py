@@ -60,8 +60,16 @@ def multinode_tokens(ctx: LaunchContext, rank: int) -> list[str]:
     return out
 
 
+ENGRAM_CONFIG = "--engram-config"
+#: One argv token, a fixed literal: nothing an operator types reaches it.
+ENGRAM_DISK_OFFLOAD = '{"disk_offload": true}'
+
+
 def argv(ctx: LaunchContext, rank: int) -> list[str]:
-    return serve_argv(ctx, model=ctx.shape.model_id, multinode=multinode_tokens(ctx, rank))
+    out = serve_argv(ctx, model=ctx.shape.model_id, multinode=multinode_tokens(ctx, rank))
+    if ctx.engram_disk_offload:
+        out += [ENGRAM_CONFIG, ENGRAM_DISK_OFFLOAD]
+    return out
 
 
 def env(ctx: LaunchContext, rank: int) -> dict[str, str]:

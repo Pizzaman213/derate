@@ -235,6 +235,7 @@ def test_detail_recommends_only_validated_geometry_and_request_previews(tmp_path
         assert request["context"] == 4096 and request["concurrency"] == 1
         assert request["engine_options"] == {
             "prefix_caching": False, "max_num_batched_tokens": 2048, "reasoning_parser": "qwen4",
+            "tool_call_parser": "qwen4",
         }
         assert request["trust_remote_code"] is True
         assert "node_ids" not in request and "image" not in request
@@ -384,3 +385,332 @@ def test_the_catalogue_offers_the_qwen4_nightly_on_x86_but_never_by_default(tmp_
     assert not errors
     assert [r.arch for r in rows if r.image == QWEN4_NIGHTLY] == ["amd64"]
     assert rows[-1].image == QWEN4_NIGHTLY
+
+
+# -- n-gram PLE tables on a discrete card -------------------------------------
+
+TABLES = 19 * 2**30
+CHECKPOINT = 44 * 2**30
+
+
+def test_tables_come_off_a_discrete_card_and_stay_on_a_unified_pool():
+    from backend.models.fit.calculator import device_weight_bytes
+    shape = replace(qwen_resolution().shape, host_table_bytes=TABLES)
+    assert device_weight_bytes(shape, CHECKPOINT, fx.WS_3090) == CHECKPOINT - TABLES
+    assert device_weight_bytes(shape, CHECKPOINT, fx.SPARK_01) == CHECKPOINT
+    # Unmeasured tables, or nothing measured to take them from: unchanged.
+    assert device_weight_bytes(qwen_resolution().shape, CHECKPOINT, fx.WS_3090) == CHECKPOINT
+    assert device_weight_bytes(shape, None, fx.WS_3090) is None
+
+
+def test_the_gate_charges_a_discrete_card_without_the_tables_and_says_so():
+    from backend.contracts import FitRequest
+    shape = replace(qwen_resolution().shape, host_table_bytes=TABLES)
+    plan = fx.single_node_plan("ws-3090")
+    req = FitRequest(shape=shape, context_length=8192, max_concurrent_seqs=1,
+                     kv_dtype="fp8", plan=plan, weight_bytes=CHECKPOINT)
+    with_tables = FitCalculator().check(replace(req, shape=qwen_resolution().shape), [fx.WS_3090])
+    without = FitCalculator().check(req, [fx.WS_3090])
+    assert with_tables.breakdown.weights - without.breakdown.weights == TABLES
+    assert any("n-gram PLE tables stay off" in w for w in without.warnings)
+    spark = FitCalculator().check(replace(req, plan=fx.single_node_plan()), [fx.SPARK_01])
+    assert spark.breakdown.weights == with_tables.breakdown.weights
+    assert not any("n-gram PLE" in w for w in spark.warnings)
+
+
+def test_table_bytes_survive_both_stores():
+    res = qwen_resolution()
+    res = replace(res, shape=replace(res.shape, host_table_bytes=TABLES))
+    assert from_dict(json.loads(json.dumps(to_dict(res)))).shape.host_table_bytes == TABLES
+    dep = replace(qualified_deployment(), shape=res.shape)
+    assert decode(json.loads(json.dumps(encode(dep)))).shape.host_table_bytes == TABLES
+
+
+def test_table_bytes_are_read_from_the_shard_headers():
+    from backend.models.resolver import weight_index
+    from backend.models.resolver.hf import ModelInfo
+
+    headers = {
+        "a.safetensors": {"x.ple.ple_embedding.ngram_embedding.shard_0.weight":
+                          {"dtype": "F8_E4M3", "shape": [4, 2], "data_offsets": [0, 8]},
+                          "x.mlp.weight": {"dtype": "BF16", "shape": [2], "data_offsets": [8, 12]}},
+        "b.safetensors": {"x.ple.ple_embedding.ngram_embedding.shard_1.weight":
+                          {"dtype": "F8_E4M3", "shape": [8, 2], "data_offsets": [0, 16]}},
+    }
+    blobs = {}
+    for name, header in headers.items():
+        raw = json.dumps(header).encode()
+        blobs[name] = len(raw).to_bytes(8, "little") + raw
+
+    class Client:
+        def read_range(self, model_id, name, start, length, revision="main"):
+            return blobs[name][start:start + length]
+
+    info = ModelInfo(model_id="o/r", sha="s", siblings=tuple(blobs), safetensors=None,
+                     gguf=None, tags=())
+    weight_map = {k: f for f, h in headers.items() for k in h}
+    assert weight_index.host_table_bytes(Client(), info, weight_map, "s") == 24
+    assert weight_index.host_table_bytes(Client(), info, {"x.mlp.weight": "a.safetensors"}, "s") is None
+
+
+def test_a_discrete_card_reads_the_tables_from_disk_and_a_spark_does_not():
+    from tests.unit.test_launcher import _launcher, IMAGE
+    dep = qualified_deployment()
+    shape = replace(dep.shape, host_table_bytes=TABLES)
+    kw = dict(kv_dtype="fp8", engine_options=dep.engine_options,
+              kv_cache_memory_bytes=dep.fit.breakdown.kv_cache)
+    for profile, plan, expected in ((fx.WS_3090, fx.single_node_plan("ws-3090"), True),
+                                    (fx.SPARK_01, dep.plan, False)):
+        launcher, agent = _launcher(profile)
+        image = launcher.image_for("vllm", list(plan.node_ids)) or IMAGE
+        agent.script[f"GET {profile.node_id} /agent/images"] = (
+            200, {image: {"present": True, "image_id": dep.image_id}})
+        argv = launcher.preview(plan, shape, "vllm", dep.context_length, 1, **kw)[0].argv
+        assert ("--engram-config" in argv) is expected
+        if expected:
+            assert argv[argv.index("--engram-config") + 1] == '{"disk_offload": true}'
+
+
+# -- the SGLang recipe ------------------------------------------------------------
+
+SGLANG_ID = "sha256:a574b8c4d271459718a64f9dacd5ba373fcd4e75ee99770abeab4203557eccbd"
+DRAFT = "RadixArk/Qwen4-35B-A3B-Dflash2"
+
+
+def _dflash(k=7):
+    from backend.contracts import SpeculativeMethod, SpeculativeSpec
+    return SpeculativeSpec(method=SpeculativeMethod.DFLASH, num_speculative_tokens=k,
+                           draft_bytes=790_000_000, draft_params=400_000_000, model=DRAFT)
+
+
+def _sglang_preview(speculative=None, profile=None, engine_options=None):
+    from tests.unit.test_launcher import _launcher
+    profile = profile or replace(fx.WS_3090, compute_capability="12.0", gpu_name="NVIDIA GeForce RTX 5090")
+    dep = qualified_deployment()
+    shape = replace(dep.shape, host_table_bytes=TABLES)
+    launcher, agent = _launcher(profile)
+    plan = fx.single_node_plan(profile.node_id)
+    image = launcher.image_for("sglang", list(plan.node_ids))
+    agent.script[f"GET {profile.node_id} /agent/images"] = (
+        200, {image: {"present": True, "image_id": SGLANG_ID}})
+    return image, launcher.preview(
+        plan, shape, "sglang", 32768, 4, kv_dtype="fp8", speculative=speculative,
+        trust_remote_code=True,
+        **({"engine_options": engine_options} if engine_options is not None else {}),
+        # What the manager hands SGLang: the gate's figure, which carries the
+        # draft's cache when DFlash is on -- never the target-only allocation.
+        kv_cache_memory_bytes=qwen4_allocation(shape, plan, 32768, 4, "fp8").total_bytes
+        + (123_456_789 if speculative is not None else 0),
+    )[0].argv
+
+
+def test_sglang_renders_the_measured_qwen4_recipe_with_dflash2_on_a_5090():
+    image, argv = _sglang_preview(_dflash())
+    assert image.startswith("lmsysorg/sglang:qwen4@sha256:a574b8c4")
+    joined = " ".join(argv)
+    for pair in ("--kv-cache-dtype fp8_e4m3", "--qsa-indexer-dtype fp8_e4m3",
+                 "--mamba-ssm-dtype bfloat16", "--cuda-graph-max-bs-decode 4",
+                 "--reasoning-parser qwen4", "--tool-call-parser qwen4",
+                 "--speculative-algorithm DFLASH", f"--speculative-draft-model-path {DRAFT}",
+                 "--speculative-dflash-block-size 8", "--speculative-draft-kv-cache-dtype bf16"):
+        assert pair in joined, pair
+    for flag in ("--ple-offload-embedding", "--disable-radix-cache",
+                 "--speculative-use-block-verification", "--trust-remote-code"):
+        assert flag in argv, flag
+    assert "--engram-config" not in argv  # vLLM's spelling never reaches SGLang
+    plain = _sglang_preview()[1]
+    assert "--speculative-algorithm" not in plain and "--ple-offload-embedding" in plain
+
+
+def test_sglang_qwen4_takes_the_operators_parsers_and_defaults_to_its_own():
+    from backend.contracts import EngineOptions
+    argv = _sglang_preview(engine_options=EngineOptions(tool_call_parser="hermes"))[1]
+    assert argv.count("--tool-call-parser") == 1 and argv.count("--reasoning-parser") == 1
+    assert argv[argv.index("--tool-call-parser") + 1] == "hermes"
+    assert argv[argv.index("--reasoning-parser") + 1] == "qwen4"
+
+
+def test_sglang_qwen4_gate_names_what_is_wrong():
+    from backend.contracts import EngineOptions, SpeculativeMethod, SpeculativeSpec
+    from backend.models.fit.qwen4_cache import require_qwen4_launch
+    shape, plan = qwen_resolution().shape, fx.single_node_plan()
+    ok = dict(shape=shape, plan=plan, runtime="sglang", image_id=SGLANG_ID, kv_dtype="fp8",
+              options=EngineOptions(), speculative=_dflash(), speculative_tokens=0,
+              extra_args=(), custom_command=())
+    require_qwen4_launch(**ok)
+    require_qwen4_launch(**{**ok, "speculative": None})
+    # The parsers move no memory, so the gate takes them.
+    require_qwen4_launch(**{**ok, "options": EngineOptions(reasoning_parser="qwen3",
+                                                            tool_call_parser="hermes")})
+    with pytest.raises(ValueError, match="requires lmsysorg/sglang:qwen4"):
+        require_qwen4_launch(**{**ok, "image_id": "sha256:other"})
+    eagle = SpeculativeSpec(method=SpeculativeMethod.EAGLE3, num_speculative_tokens=3,
+                            draft_bytes=1, draft_params=1, model="x/y")
+    for change, field in ((dict(speculative=eagle), "speculative"),
+                          (dict(kv_dtype="fp16"), "kv_dtype"),
+                          (dict(options=EngineOptions(prefix_caching=False)), "engine_options"),
+                          (dict(extra_args=("--x",)), "extra_args")):
+        with pytest.raises(ValueError, match=field):
+            require_qwen4_launch(**{**ok, **change})
+
+
+def test_sglang_qwen4_defaults_leave_vllm_engine_options_alone():
+    from backend.contracts import EngineOptions
+    from backend.models.fit.qwen4_cache import qwen4_defaults
+    shape = qwen_resolution().shape
+    assert qwen4_defaults(shape, None, EngineOptions(), "fp16", "sglang") == (
+        "fp8", EngineOptions(reasoning_parser="qwen4", tool_call_parser="qwen4"))
+    assert qwen4_defaults(shape, None, EngineOptions(), "fp16")[1].max_num_batched_tokens == 2048
+
+
+def test_only_qwen4_lets_sglang_speculate_and_take_fp8():
+    from backend.models.Drate_infrince.flags import kv_cache_dtype_refusal, speculative_refusal
+    assert speculative_refusal("sglang", "dflash", qwen4=True) is None
+    assert speculative_refusal("sglang", "dflash") is not None
+    assert speculative_refusal("sglang", "eagle3", qwen4=True) is not None
+    assert kv_cache_dtype_refusal("sglang", "fp8", qwen4=True) is None
+    assert kv_cache_dtype_refusal("sglang", "fp8") is not None
+
+
+def test_a_draft_head_in_its_own_repo_is_downloaded_with_the_target(monkeypatch):
+    from backend.models.Drate_infrince import prepare
+    from backend.models.Drate_infrince.agentclient import NodeRef
+
+    posted = []
+
+    class Agent:
+        def images_present(self, ref, images):
+            return {images[0]: {"present": True, "image_id": "sha256:x"}}
+
+        def post(self, ref, path, body):
+            posted.append(body["repo"])
+            return 202, {"job_id": f"j{len(posted)}", "status": "running"}
+
+    class Ctx:
+        image, image_source, speculative = "img", "catalog", _dflash()
+
+    monkeypatch.setattr(prepare, "_poll_weights", lambda agent, ref, job, report: True)
+    ref = NodeRef(node_id="n", host="n", agent_url="http://n", token="t")
+    prepare.prepare_node(Agent(), ref, Ctx(), ("RadixArk/Qwen4-35B-A3B-NVFP4", None, None),
+                         arch="amd64", deadline=1e18, report=None, clock=lambda: 0.0,
+                         sleep=lambda s: None)
+    assert posted == ["RadixArk/Qwen4-35B-A3B-NVFP4", DRAFT]
+
+
+def test_a_changed_probe_script_misses_the_probe_cache(tmp_path, monkeypatch):
+    from backend.models.resolver import imageprobe
+    before = imageprobe._cache_path(tmp_path, "sglang", "sha256:abc")
+    monkeypatch.setitem(imageprobe.SCRIPTS, "sglang", imageprobe.SCRIPTS["sglang"] + "\n# v2")
+    assert imageprobe._cache_path(tmp_path, "sglang", "sha256:abc") != before
+
+
+def test_the_sglang_probe_counts_qwen4s_config_time_rename():
+    from backend.models.resolver import imageprobe
+    script = imageprobe.SCRIPTS["sglang"]
+    assert "_QWEN4_ARCHITECTURES" in script and "target in servable" in script
+
+
+def test_a_cached_resolution_takes_the_verdict_of_the_probe_held_now():
+    """Pinning an engine replaces its probe; a cached card must follow it."""
+    from backend.models.resolver.imageprobe import ImageProbe
+    from backend.models.resolver import support
+    from backend.models.resolver.resolver import _refresh_support
+    res = qwen_resolution()
+    res.architectures = arch = ("Qwen4MoeForConditionalGeneration",)
+    stale = lambda arches: ImageProbe(runtime="sglang", image="img", image_id="sha256:x",
+                                      version="1", architectures=frozenset(arches))
+    try:
+        support.record_probe(stale(()))
+        _refresh_support(res)
+        assert not res.support.for_runtime("sglang").ok
+        assert any(w.startswith("sglang: ") for w in res.warnings)
+        facts = [w for w in res.warnings if not w.startswith(("sglang: ", "vllm: ", "tts: ", "llamacpp: "))]
+        support.record_probe(stale(arch))
+        _refresh_support(res)
+        assert res.support.for_runtime("sglang").ok
+        assert not any(w.startswith("sglang: ") for w in res.warnings)
+        assert [w for w in res.warnings if w in facts] == facts
+    finally:
+        support.clear_probes()
+
+
+def test_sglang_on_one_discrete_card_asks_for_the_pool_the_gate_approved():
+    """RTX 5090, Qwen4 NVFP4 + DFlash2: the general formula asked for 0.90 and
+    SGLang ended at 95% of the card, where the gateway stops admitting."""
+    from types import SimpleNamespace
+    from backend.contracts import DeviceClass
+    from backend.models.deploy.manager import DeploymentManager
+    gib = 1 << 30
+    card, used = int(31.84 * gib), int(0.31 * gib)
+    breakdown = SimpleNamespace(total=int(27.71 * gib), framework_overhead=1 * gib)
+    state = SimpleNamespace(profile=SimpleNamespace(device_class=DeviceClass.DISCRETE, gpu_count=1),
+                            memory_total=card, memory_used=used)
+    mgr = DeploymentManager.__new__(DeploymentManager)
+    mgr.registry = SimpleNamespace(get_node=lambda _id: state,
+                                   allocatable_or_none=lambda _id: int((card - used) * 0.9))
+    def share(runtime, device_class=DeviceClass.DISCRETE):
+        state.profile.device_class = device_class
+        return mgr._launch_utilization(SimpleNamespace(deployment=SimpleNamespace(
+            plan=fx.single_node_plan("n"), runtime=runtime, fit=SimpleNamespace(breakdown=breakdown))))
+    pool = share("sglang")
+    expected = (breakdown.total - gib + DeploymentManager.KV_CACHE_LAUNCH_MARGIN_BYTES) / (card - used - gib)
+    assert abs(pool - expected) < 1e-9 and pool < 0.89
+    assert share("vllm") != pool  # vLLM's flag is a share of the total, untouched
+    assert share("sglang", DeviceClass.GB10) == 0.90  # GB10 keeps the measured formula
+
+
+def test_sglang_admission_takes_an_approved_cache_that_covers_the_draft():
+    """DFlash's cache rides on the gate's figure, so SGLang's must cover the
+    target's slots rather than equal them; vLLM's still has to match."""
+    from backend.contracts import EngineOptions
+    from backend.serving.gateway.admission import AdmissionController
+    from backend.serving.gateway.settings import GatewaySettings
+    dep = qualified_deployment(2)
+    dep.runtime, dep.image_id, dep.speculative = "sglang", SGLANG_ID, _dflash()
+    dep.engine_options = EngineOptions()
+    target = qwen4_allocation(dep.shape, dep.plan, dep.context_length, 2, "fp8").total_bytes
+    gate = AdmissionController(registry=None, fit=None, deployments=None,
+                               settings=GatewaySettings(default_kv_dtype="fp16", kv_budget_fraction=1))
+    for kv, ok in ((target + 123_456_789, True), (target, True), (target - 1, False),
+                   (float("inf"), False), (None, False)):
+        dep.fit = replace(dep.fit, breakdown=replace(dep.fit.breakdown, kv_cache=kv))
+        assert (gate.check(dep, {"prompt": [264]}).code != "physical_cache_unverified") is ok, kv
+
+
+def test_sglang_always_leaves_room_outside_its_pool_on_a_discrete_card():
+    """At a 98% plan the fraction was 0.97 and graph capture ran out of memory."""
+    from types import SimpleNamespace
+    from backend.contracts import DeviceClass
+    from backend.models.deploy.manager import DeploymentManager
+    gib = 1 << 30
+    card, used = int(31.84 * gib), int(0.43 * gib)
+    state = SimpleNamespace(profile=SimpleNamespace(device_class=DeviceClass.DISCRETE, gpu_count=1),
+                            memory_total=card, memory_used=used)
+    mgr = DeploymentManager.__new__(DeploymentManager)
+    mgr.registry = SimpleNamespace(get_node=lambda _id: state, allocatable_or_none=lambda _id: card - used)
+    breakdown = SimpleNamespace(total=int(30.4 * gib), framework_overhead=gib)
+    def share(context):
+        return mgr._launch_utilization(SimpleNamespace(deployment=SimpleNamespace(
+            plan=fx.single_node_plan("n"), runtime="sglang", context_length=context,
+            fit=SimpleNamespace(breakdown=breakdown))))
+    raw_free = card - used - gib
+    for context in (32768, 96768):
+        reserve = (DeploymentManager.SGLANG_OUTSIDE_POOL_BYTES
+                   + DeploymentManager.SGLANG_PREFILL_BYTES_PER_TOKEN * context)
+        assert raw_free * (1 - share(context)) >= reserve - 1
+    assert share(96768) < share(32768)  # a longer prompt needs more room to prefill
+
+
+def test_vllm_qwen4_defaults_name_both_parsers_and_the_build_accepts_them():
+    """Unset, vLLM put the thinking in `content` and the <tool_call> blocks in
+    plain text; and `qwen4` was missing from the tool-parser list, so naming it
+    was refused."""
+    from backend.contracts import EngineOptions
+    from backend.models.Drate_infrince.flags import VLLM_REASONING_PARSERS, VLLM_TOOL_CALL_PARSERS
+    from backend.models.fit.qwen4_cache import qwen4_defaults
+    shape = qwen_resolution().shape
+    options = qwen4_defaults(shape, None, EngineOptions(), "fp16")[1]
+    assert (options.reasoning_parser, options.tool_call_parser) == ("qwen4", "qwen4")
+    assert "qwen4" in VLLM_TOOL_CALL_PARSERS and "qwen4" in VLLM_REASONING_PARSERS
+    named = qwen4_defaults(shape, None, EngineOptions(tool_call_parser="hermes"), "fp16")[1]
+    assert named.tool_call_parser == "hermes"  # a named choice is kept

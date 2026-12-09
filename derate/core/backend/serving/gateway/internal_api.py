@@ -269,11 +269,17 @@ def _parse_engine_options(payload: dict) -> EngineOptions:
     otherwise launch and report as set. The three object-valued fields are
     turned into the contract's sorted tuples of pairs.
     """
-    from backend.models.Drate_infrince.flags import (
-        NCCL_TUNABLES,
-        VLLM_REASONING_PARSERS,
-        VLLM_TOOL_CALL_PARSERS,
-    )
+    from backend.models.Drate_infrince.flags import NCCL_TUNABLES, parser_lists
+
+    # Parser names are each engine's own (SGLang's `deepseekv3` is vLLM's
+    # `deepseek_v3`). Without a runtime the planner picks one later: either
+    # engine's name passes here and the renderer re-checks it at launch.
+    runtime = payload.get("runtime") if isinstance(payload.get("runtime"), str) else None
+    lists = [parser_lists(runtime)] if runtime else [parser_lists("vllm"), parser_lists("sglang")]
+    reasoning_names = frozenset().union(*(r for r, _t in lists))
+    tool_names = frozenset().union(*(t for _r, t in lists))
+    build = f"this {'SGLang' if runtime == 'sglang' else 'vLLM' if runtime == 'vllm' else runtime} build" \
+        if runtime else "any runtime here"
 
     raw = payload.get("engine_options") if isinstance(payload, dict) else None
     if raw is None:
@@ -293,14 +299,12 @@ def _parse_engine_options(payload: dict) -> EngineOptions:
         if value is not None:
             if not isinstance(value, str) or not value:
                 raise ValueError(f"engine_options.{name} must be a parser name.")
-            allowed = (
-                VLLM_REASONING_PARSERS if name == "reasoning_parser" else VLLM_TOOL_CALL_PARSERS
-            )
+            allowed = reasoning_names if name == "reasoning_parser" else tool_names
             if value not in allowed:
                 kind = "reasoning" if name == "reasoning_parser" else "tool-call"
                 raise ValueError(
-                    f"{value} is not a {kind} parser in this vLLM build; it has: "
-                    f"{', '.join(sorted(allowed))}."
+                    f"{value} is not a {kind} parser in {build}; it has: "
+                    f"{', '.join(sorted(allowed)) or 'none'}."
                 )
             out[name] = value
     for name in ("prefix_caching",):
@@ -1192,7 +1196,7 @@ def _speculative_detect():
         return None
 
 
-def speculative_refusal(runtime: str, method: str) -> str | None:
+def speculative_refusal(runtime: str, method: str, *, qwen4: bool = False) -> str | None:
     """Why this runtime cannot be told to speculate, or None.
 
     Lazily imported for exactly the reason ``_sharding_refusal`` above is, and
@@ -1208,7 +1212,7 @@ def speculative_refusal(runtime: str, method: str) -> str | None:
     except Exception:
         return None
     try:
-        return refusal(runtime, method)
+        return refusal(runtime, method, qwen4=qwen4)
     except ValueError:
         return None
 
@@ -1679,7 +1683,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
 
     # Absences filled before anything is priced: a Qwen4 shape has one recipe.
     kv_dtype, engine_options = qwen4_defaults(
-        shape, requested_kv_dtype, engine_options, ctx.settings.default_kv_dtype)
+        shape, requested_kv_dtype, engine_options, ctx.settings.default_kv_dtype, runtime)
     # Shrink before both planning and fit.
     if engine_options.language_model_only:
         shape, weight_bytes = _without_vision(shape, weight_bytes)
@@ -1724,7 +1728,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             "checkpoint declares, and this one does not"
         )
     if speculative is not None:
-        refusal = speculative_refusal(runtime, speculative.method.value)
+        refusal = speculative_refusal(
+            runtime, speculative.method.value, qwen4=shape.qwen4_cache is not None)
         if refusal is not None:
             raise ValueError(refusal)
 
@@ -1875,7 +1880,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         found = support.probed(runtime)
         if (found is None or found.image != image or found.image_id != image_id
                 or "Qwen4MoeForConditionalGeneration" not in found.architectures):
-            raise ValueError("Qwen4 requires verifying the selected engine image via /api/engines/vllm/verify; retry afterward")
+            raise ValueError(f"Qwen4 requires verifying the selected engine image via /api/engines/{runtime}/verify; retry afterward")
         runtime_ok, runtime_unsupported_reason = support.evaluate_runtime(runtime, resolution.architectures, shape.dtype).as_tuple()
         if not runtime_ok:
             raise ValueError(runtime_unsupported_reason)

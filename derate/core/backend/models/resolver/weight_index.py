@@ -59,3 +59,50 @@ def drop_absent_mtp(mapped: Any, weight_map: dict[str, str] | None) -> list[str]
         "config declares mtp_num_hidden_layers but the weight index holds no "
         "mtp.* tensors, so this checkpoint carries no MTP module"
     ]
+
+
+#: The tensor-name segment of Qwen4's n-gram PLE tables. vLLM's Engram keeps
+#: every tensor under it off the device (pinned host RAM, or read from the
+#: checkpoint with ``disk_offload``), so a discrete card's budget must not
+#: be charged for them.
+HOST_TABLE_SEGMENT = ".ngram_embedding."
+
+
+def host_table_bytes(
+    client: Any, info: ModelInfo | None, weight_map: dict[str, str] | None, revision: str,
+) -> int | None:
+    """Stored bytes of the ``*.ngram_embedding.*`` tensors, read from the shard
+    headers they live in. ``None`` when there are none or any header cannot be
+    read: an unmeasured table is charged to the card, never guessed away."""
+    if info is None or not weight_map:
+        return None
+    files = sorted({f for name, f in weight_map.items() if HOST_TABLE_SEGMENT in name})
+    if not files:
+        return None
+    from .hf import safetensors_header
+
+    total = 0
+    for name in files:
+        try:
+            prefix = client.read_range(info.model_id, name, 0, 8, revision=revision)
+            length = int.from_bytes(prefix[:8], "little")
+            if len(prefix) < 8 or length <= 0 or length > (64 << 20) - 8:
+                return None
+            header = safetensors_header(
+                client.read_range(info.model_id, name, 0, 8 + length, revision=revision)
+            )
+        except (ResolverError, ValueError, OSError):
+            return None
+        total += sum_table_bytes(header)
+    return total or None
+
+
+def sum_table_bytes(header: dict[str, Any]) -> int:
+    """Bytes of the n-gram PLE tensors one shard header describes."""
+    total = 0
+    for name, entry in header.items():
+        if HOST_TABLE_SEGMENT not in name or not isinstance(entry, dict):
+            continue
+        start, end = entry.get("data_offsets") or (0, 0)
+        total += int(end) - int(start)
+    return total

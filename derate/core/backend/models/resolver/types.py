@@ -211,6 +211,10 @@ class Resolution:
     #: cache written before this field existed, which is why nothing may read
     #: it as "this model supports none".
     speculators: tuple["SpeculativeOption", ...] = ()
+    #: A DFlash draft head's ``block_size``: one verified position plus the
+    #: drafted ones, so it drafts ``draft_block_size - 1`` per step. 0 when the
+    #: repository is not a DFlash head or does not say.
+    draft_block_size: int = 0
     resolved_at: float = 0.0
     from_cache: bool = False
     #: The repository ships Python (``auto_map`` in config.json, or a ``.py``

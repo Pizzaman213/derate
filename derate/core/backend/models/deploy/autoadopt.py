@@ -40,6 +40,7 @@ import time
 
 from backend.contracts import FitRequest, Modality, ParallelismKind, ParallelismPlan
 from backend.models.Drate_infrince.agentclient import AgentClient, AgentError, fan_out
+from backend.models.fit.qwen4_cache import qwen4_kv_dtype
 
 from .adopt import parse_serve_command, workload_id_from_container
 from .health import probe
@@ -217,7 +218,11 @@ class ContainerAutoAdopter:
             shape=shape,
             context_length=spec.context_length,
             max_concurrent_seqs=spec.max_concurrent_seqs,
-            kv_dtype=_DEFAULT_KV_DTYPE,
+            # A Qwen4 shape has one servable width, and pricing it at any other
+            # raises: an SGLang Qwen4 container's `--kv-cache-dtype fp8_e4m3`
+            # is not parsed, so the fp16 default failed the fit check on every
+            # scan while one ran.
+            kv_dtype=qwen4_kv_dtype(shape, _DEFAULT_KV_DTYPE),
             plan=plan,
         )
         try:

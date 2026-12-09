@@ -137,6 +137,11 @@ export function defaultVariant(
     // The recommendation only when this runtime can serve it: it is
     // runtime-blind, and a default that opens on a refusal is a dead end.
     servable.find((v) => isRecommended(ladder, v)) ??
+    // Nothing recommended (an unsized ladder) is no reason to open on
+    // somebody else's repository: the page's own checkpoint comes first.
+    // RadixArk/Qwen4-35B-A3B-NVFP4 opened on Qwen/Qwen4-35B-A3B-FP8, rank 4
+    // against its own 21, and the card judged a model nobody had asked about.
+    servable.find((v) => v.source === 'self') ??
     servable[0] ??
     ladder.variants[0] ??
     null

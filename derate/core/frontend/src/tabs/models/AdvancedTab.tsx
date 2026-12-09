@@ -44,7 +44,7 @@ const ENGINE: Record<Runtime, { tile: string; logo?: string; note: string }> = {
   sglang: {
     tile: 'SG',
     logo: sglangLogo,
-    note: 'Radix prefix cache; strong when many requests share a long prompt. No speculative decoding here.',
+    note: 'Radix prefix cache; strong when many requests share a long prompt. Speculates only for Qwen4 (DFlash), on its own build.',
   },
   tts: { tile: 'TT', note: 'derate’s own speech server, one checkpoint, one process.' },
   llamacpp: { tile: 'LC', logo: llamacppLogo, note: 'GGUF on a machine with no GPU.' },

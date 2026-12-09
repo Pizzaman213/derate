@@ -19,7 +19,7 @@ from typing import AsyncIterator, Callable
 from urllib.parse import urlsplit
 
 from backend.contracts import (
-    DEFAULT_GUARDRAIL,
+    guardrail_for,
     DeviceClass,
     NodeProfile,
     NodeState,
@@ -1491,7 +1491,7 @@ class Registry:
             return_exceptions=True,
         )
 
-    def available_memory(self, node_id: str, guardrail: float = DEFAULT_GUARDRAIL) -> int:
+    def available_memory(self, node_id: str, guardrail: float | None = None) -> int:
         """Live allocatable bytes on one node. What the fit calculator should gate on.
 
         ``NodeProfile.usable_memory`` is the static ceiling this hardware could
@@ -1511,7 +1511,7 @@ class Registry:
         )
 
     def allocatable_or_none(
-        self, node_id: str, guardrail: float = DEFAULT_GUARDRAIL
+        self, node_id: str, guardrail: float | None = None
     ) -> int | None:
         """:meth:`available_memory`, with absence spelled out instead of filled in.
 
@@ -1544,7 +1544,7 @@ class Registry:
         self,
         node_id: str,
         gpu_ids: "tuple[int, ...] | None" = None,
-        guardrail: float = DEFAULT_GUARDRAIL,
+        guardrail: float | None = None,
     ) -> int | None:
         """:meth:`allocatable_or_none` for ONE rank: on a multi-GPU node, the
         fullest selected card's headroom rather than the node's sum."""
@@ -1578,6 +1578,7 @@ class Registry:
             "unified_memory": profile.device_class.unified_memory,
             "addressable": profile.addressable_memory,
             "static_ceiling": profile.usable_memory(),
+            "guardrail": guardrail_for(profile),
             "pool_used": state.memory_used,
             "gpu_used": sample.gpu_memory_used if sample else 0,
             "host_used": sample.host_memory_used if sample else 0,

@@ -12,6 +12,8 @@ import math
 
 import pytest
 
+from backend.contracts import guardrail_for
+
 from backend.models.fit.constants import DECODE_EFFICIENCY, DECODE_EFFICIENCY_BEST
 from backend.contracts import (
     COMM_BUFFER_BYTES,
@@ -819,7 +821,7 @@ def test_weight_bytes_can_flip_a_near_boundary_verdict(fit):
     # push it over.
     usable_target = baseline.total + int(1.5 * GIB)
     node = dataclasses.replace(
-        SPARK_01, addressable_memory=int(usable_target / fit.guardrail)
+        SPARK_01, addressable_memory=int(usable_target / guardrail_for(SPARK_01, fit.guardrail))
     )
 
     formula_result = fit.check(request(GPT_OSS_120B, 32768, 16, plan=plan), [node])
@@ -855,7 +857,8 @@ def test_heterogeneous_cluster_budgets_against_the_smallest_node(fit):
         request(QWEN3_30B_A3B, 4096, 8, plan=make_plan(tp=2)),
         [SPARK_01, WS_3090],
     )
-    assert result.usable_per_node == WS_3090.usable_memory(0.90)
+    # A discrete card is planned to DISCRETE_GUARDRAIL, not the GB10's 90%.
+    assert result.usable_per_node == WS_3090.usable_memory()
     assert any("not identical" in w for w in result.warnings)
 
 
@@ -1517,3 +1520,33 @@ def test_the_efficiency_argument_defaults_to_the_conservative_one():
     assert predict_decode_tps(
         LLAMA_3_3_70B, 273.0, 0, efficiency=DECODE_EFFICIENCY_BEST
     ) > predict_decode_tps(LLAMA_3_3_70B, 273.0, 0)
+
+
+def test_a_discrete_card_is_planned_to_98_and_a_spark_stays_at_90():
+    """VRAM nothing else lives in loses 2%; GB10's pool, shared with the OS, 10%."""
+    from backend.contracts import DEFAULT_GUARDRAIL, DISCRETE_GUARDRAIL
+    from backend.models.deploy.events import memory_fractions
+    assert (DEFAULT_GUARDRAIL, DISCRETE_GUARDRAIL) == (0.90, 0.98)
+    assert WS_3090.usable_memory() == int(WS_3090.addressable_memory * 0.98)
+    assert SPARK_01.usable_memory() == int(SPARK_01.addressable_memory * 0.90)
+    assert WS_3090.usable_memory(0.5) == int(WS_3090.addressable_memory * 0.5)  # explicit wins
+    assert memory_fractions(WS_3090) == (0.99, 0.995)
+    assert memory_fractions(SPARK_01) == (0.90, 0.95)
+
+
+def test_a_discrete_card_is_watched_against_its_own_total():
+    """nvidia-smi's used counts the driver's reservation; addressable_memory
+    leaves 1% out. Dividing one by the other read an RTX 5090 at 98.3% as
+    99.3% -- a warning, 53 MiB short of the gateway refusing traffic."""
+    from types import SimpleNamespace
+    from backend.models.deploy.events import memory_fraction, memory_fractions
+    mib = 1 << 20
+    card = SimpleNamespace(device_class=WS_3090.device_class,
+                           addressable_memory=int(32607 * mib * 0.99))
+    state = SimpleNamespace(profile=card, memory_used=32068 * mib, memory_total=32607 * mib)
+    warn, _critical = memory_fractions(card)
+    assert memory_fraction(state) == 32068 / 32607 < warn
+    # A unified pool is still read against what the GPU can reach (M-13).
+    spark = SimpleNamespace(profile=SPARK_01, memory_used=SPARK_01.addressable_memory // 2,
+                            memory_total=SPARK_01.addressable_memory * 2)
+    assert memory_fraction(spark) == 0.5

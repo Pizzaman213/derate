@@ -42,6 +42,7 @@ from backend.contracts.deployment import (
 )
 from backend.contracts import (
     Deployment,
+    guardrail_for,
     DeploymentOrigin,
     DeploymentState as S,
     FitResult,
@@ -94,7 +95,7 @@ from backend.models.Drate_infrince.launcher import (
     is_oom,
 )
 from .legacy import sparkrun_cutover_error
-from .utilization import utilization_for
+from .utilization import DISCRETE_FREE_HEADROOM, FREE_HEADROOM, MIN_UTILIZATION, utilization_for
 from .store import TERMINAL_RECORDS_KEPT, DeploymentStore, safe_deployment_id
 
 from backend.core.paths import data_dir
@@ -588,7 +589,8 @@ class DeploymentManager:
                 "the custom command."
             )
         if speculative is not None:
-            refusal = speculative_refusal(runtime, speculative.method.value)
+            refusal = speculative_refusal(
+                runtime, speculative.method.value, qwen4=shape.qwen4_cache is not None)
             if refusal is not None:
                 raise ValueError(refusal)
         if enforce_eager and cudagraph_capture_sizes:
@@ -617,7 +619,8 @@ class DeploymentManager:
         # this width. Silently not passing it is the one failure mode the
         # operator cannot see -- the launch succeeds, honours the halved byte
         # budget, and serves half the context the gate approved.
-        refusal = kv_cache_dtype_refusal(runtime, kv_dtype)
+        refusal = kv_cache_dtype_refusal(
+            runtime, kv_dtype, qwen4=shape.qwen4_cache is not None)
         if refusal is not None:
             raise ValueError(refusal)
         # The same rule one term heavier. `kv_dtype` decides how wide a CACHE
@@ -1592,6 +1595,16 @@ class DeploymentManager:
     #: the one `deploy/utilization.py` describes at its own module docstring.
     KV_CACHE_LAUNCH_MARGIN_BYTES = 50 * 1024**2
 
+    #: Memory SGLang needs beyond its static pool on a discrete card, measured
+    #: for Qwen4 + DFlash2 at 4 sequences on an RTX 5090: ~1.2 GB for graph
+    #: capture and DFlash's buffers (rounded up to the base), then prefill
+    #: working memory that grows with the prompt -- ~360 MiB at 5k tokens,
+    #: ~11 MiB per 1k after -- which is what killed a 90k prompt when 1.08 GB
+    #: was left. Charged at the deployment's context, the longest prompt it
+    #: admits. See `_sglang_discrete_share`.
+    SGLANG_OUTSIDE_POOL_BYTES = 2 * 1024**3
+    SGLANG_PREFILL_BYTES_PER_TOKEN = 12 * 1024
+
     def _launch_kv_cache_bytes(self, record: _Record) -> int | None:
         """The KV cache to reserve outright, instead of one derived by profiling.
 
@@ -1620,7 +1633,13 @@ class DeploymentManager:
         breakdown = getattr(record.deployment.fit, "breakdown", None)
         kv = getattr(breakdown, "kv_cache", 0) if breakdown is not None else 0
         dep = record.deployment
-        if dep.shape.qwen4_cache is not None:
+        runtime = getattr(dep, "runtime", None)
+        runtime = str(getattr(runtime, "value", runtime) or "vllm")
+        # The exact reservation is vLLM's `--kv-cache-memory-bytes`. SGLang has
+        # no such flag -- its cache is `--mem-fraction-static` of what is free
+        # -- and its Qwen4 recipe speculates, so the approved figure carries
+        # the draft's cache too and can never equal the target's allocation.
+        if dep.shape.qwen4_cache is not None and runtime == "vllm":
             from backend.models.fit.qwen4_cache import qwen4_allocation
 
             expected = qwen4_allocation(
@@ -1708,16 +1727,68 @@ class DeploymentManager:
             denominator = free if runtime == "sglang" else total
             if denominator <= 0:
                 return None
+            pool_share = self._sglang_discrete_share(record, state, device)
+            if pool_share is not None:
+                smallest = pool_share if smallest is None else min(smallest, pool_share)
+                continue
+            discrete = getattr(getattr(state.profile, "device_class", None), "value", "") == "discrete"
             share = utilization_for(
                 needed_bytes=needed,
                 device_total_bytes=denominator,
                 free_bytes=free,
+                ceiling=guardrail_for(state.profile),
+                free_headroom=DISCRETE_FREE_HEADROOM if discrete else FREE_HEADROOM,
             )
             # The plan runs on every node at once, and one flag covers them
             # all: the tightest node decides, or the launch starts on the
             # others and is refused on that one.
             smallest = share if smallest is None else min(smallest, share)
         return smallest
+
+    def _sglang_discrete_share(self, record: _Record, state: Any, device: int | None) -> float | None:
+        """`--mem-fraction-static` for SGLang on one discrete card, or None.
+
+        SGLang multiplies the fraction by the RAW free memory it measures
+        after creating its CUDA context, and spends all of it on weights and
+        the KV/state pool; CUDA graphs and workspaces come on top. The general
+        formula divides the gate's whole total (overhead included) by the
+        already-reduced allocatable figure, so it asks for more than the plan
+        on both counts: RadixArk/Qwen4-35B-A3B-NVFP4 with DFlash2 on an RTX
+        5090 got 0.90, filled 27.35 GiB of pool, and ended at 95% of the card
+        -- the critical line, where the gateway stops admitting to it.
+
+        Here the pool is the gate's total less `framework_overhead` (the term
+        that models what a runtime allocates outside it), plus the same KV
+        launch margin vLLM gets, and the denominator is the device's raw free
+        memory less that overhead, which stands in for the context SGLang has
+        already paid for when it measures. GB10 keeps the general formula: it
+        was measured there, and its free memory is shared with the host.
+        """
+        dep = record.deployment
+        if str(getattr(dep.runtime, "value", dep.runtime)) != "sglang":
+            return None
+        profile = getattr(state, "profile", None)
+        if getattr(getattr(profile, "device_class", None), "value", "") != "discrete":
+            return None
+        if device is not None:  # several cards: keep the per-card path
+            return None
+        breakdown = dep.fit.breakdown
+        overhead = int(getattr(breakdown, "framework_overhead", 0) or 0)
+        pool = int(breakdown.total) - overhead + self.KV_CACHE_LAUNCH_MARGIN_BYTES
+        raw_free = int(state.memory_total or 0) - int(state.memory_used or 0) - overhead
+        if pool <= 0 or raw_free <= 0:
+            return None
+        # What SGLang allocates after its pool -- CUDA graphs, DFlash's verify
+        # buffers, autotune workspaces -- is never left to the guardrail. At a
+        # 98% plan the fraction came out 0.97, the pool left 1.06 GB, and graph
+        # capture died asking for 32 MiB more; a working launch used ~1.2 GB
+        # there. Capping the pool instead costs KV slots, which SGLang answers
+        # by queueing rather than by failing to start.
+        reserve = self.SGLANG_OUTSIDE_POOL_BYTES + self.SGLANG_PREFILL_BYTES_PER_TOKEN * int(
+            getattr(dep, "context_length", 0) or 0
+        )
+        pool = min(pool, raw_free - reserve)
+        return max(MIN_UTILIZATION, min(pool / raw_free, guardrail_for(profile)))
 
     @staticmethod
     def _one_device(state: Any, gpu_ids: "tuple[int, ...] | None") -> int | None:
@@ -2560,13 +2631,15 @@ class DeploymentManager:
             # by that much and the two 95% watches would trip at different
             # real occupancy -- one denominator per fraction, shared everywhere
             # a fraction of "how full is this GPU" is computed.
-            total = state.profile.addressable_memory or 1
-            fraction = state.memory_used / total
+            # On a discrete card the card's own total instead: see
+            # `events.memory_fraction`, which admission.py shares.
+            fraction = ev.memory_fraction(state)
+            warn_at, critical_at = ev.memory_fractions(state.profile)
             severity = (
                 "critical"
-                if fraction >= ev.MEMORY_CRITICAL_FRACTION
+                if fraction >= critical_at
                 else "warning"
-                if fraction >= ev.MEMORY_WARN_FRACTION
+                if fraction >= warn_at
                 else "ok"
             )
             previous = record.node_severity.get(node_id, "ok")
@@ -2591,7 +2664,7 @@ class DeploymentManager:
                     ev.MEMORY_CRITICAL,
                     severity="critical",
                     admitting=False,
-                    threshold_pct=ev.MEMORY_CRITICAL_FRACTION * 100.0,
+                    threshold_pct=critical_at * 100.0,
                     **common,
                 )
             elif severity == "warning":
@@ -2599,7 +2672,7 @@ class DeploymentManager:
                     ev.MEMORY_WARNING,
                     severity="warning",
                     admitting=record.admitting(),
-                    threshold_pct=ev.MEMORY_WARN_FRACTION * 100.0,
+                    threshold_pct=warn_at * 100.0,
                     **common,
                 )
             else:

@@ -1115,7 +1115,8 @@ export interface PlanRequest {
   /** The same object `LaunchRequest.engine_options` carries; several of its
    *  fields change sizing, so plan and launch must carry the same value. */
   engine_options?: EngineOptions
-  /** Read by `/api/plan/command`, whose refusals are per runtime. */
+  /** The engine the verdict is for; absent means vllm. `/api/plan` and
+   *  `/api/plan/command` both read it, and their refusals are per runtime. */
   runtime?: string
 }
 

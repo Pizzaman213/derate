@@ -88,14 +88,35 @@ SPEC = EngineSpec(
     # are still worth setting -- Triton compiles unconditionally and
     # would otherwise recompile from cold under `HOME=/tmp` on every
     # launch, exactly as vLLM's did before `VLLM_CACHE_ROOT` was set.
+    #
+    # SGLANG_JIT_CACHE_DIR is the expensive one. SGLang builds its own CUDA
+    # kernels (`sgl_kernel_jit_*`) with nvcc on first use, into
+    # ~/.cache/sglang/jit -- under HOME=/tmp, so every launch rebuilt them.
+    # Measured on an RTX 5090 with Qwen4 + DFlash2: 13 modules, ~3.5 minutes,
+    # paid by whichever step first runs the model (the FlashInfer autotune
+    # pass, or with autotune off, CUDA graph capture: 211.8 s against 1.3 s).
+    # It does NOT follow SGLANG_CACHE_DIR, so it is set on its own.
+    #
+    # SGLANG_CACHE_DIR is the rest: CUDA_CACHE_PATH (~570 MB of PTX JIT for
+    # this model), the FlashInfer autotune JSON, CuTe AOT objects and the
+    # FlashInfer workspace. SGLang only setdefaults the per-library variables
+    # from it, so the two above still win for Inductor and Triton. On SM 12.x
+    # (RTX 50-series, GB10) FlashInfer's newer tuner is not persisted by this
+    # build whatever the directory -- the image enables its managed store for
+    # SM 9.x/10.x only -- so some autotune time remains on those cards.
     cache_env=(
         ("TORCHINDUCTOR_CACHE_DIR", RUNTIME_CACHE_DIR + "/sglang/inductor"),
         ("TRITON_CACHE_DIR", RUNTIME_CACHE_DIR + "/sglang/triton"),
+        ("SGLANG_CACHE_DIR", RUNTIME_CACHE_DIR + "/sglang/cache"),
+        ("SGLANG_JIT_CACHE_DIR", RUNTIME_CACHE_DIR + "/sglang/jit"),
     ),
     api_key_env="SGLANG_API_KEY",
     api_key_arg="--api-key {api_key}",
     revision_arg="--revision {revision}",
     cache_per_model=True,
+    # Its two parsers, rendered by `flags.render_engine_options` against
+    # SGLang's own name lists; every other engine option is vLLM's.
+    engine_options_supported=frozenset({"env", "reasoning_parser", "tool_call_parser"}),
     binary=("python3", "-m", "sglang.launch_server"),
     model_arg="--model-path",
     tp_arg="--tp-size",

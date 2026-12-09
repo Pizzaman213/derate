@@ -600,6 +600,8 @@
         "--enable-metrics"
       ],
       "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -631,6 +633,8 @@
         "--enable-metrics"
       ],
       "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -694,7 +698,7 @@
     "F13/reasoning_parser": {
       "argv": [],
       "env_names": [],
-      "refusal": "reasoning_parser is a vLLM option; sglang launches do not take it."
+      "refusal": "deepseek_r1 is not a reasoning parser in this SGLang build; it has: apertus2509, beam, cohere_command4, deepseek-r1, deepseek-v3, deepseek-v4, deepseek-v41, dots, ernie55, flint, gemma4, gigachat35, gigachat4, glm45, gpt-oss, granite_thinking_parser, hunyuan, inkling, interns1, iquest_q1, k2_horizon, kimi, kimi_k2, kimi_k3, ling3, mimo, minimax, minimax-append-think, minimax-m3, mistral, muse, nanbeige, nemotron_3, poolside_v1, qwen3, qwen3-thinking, qwen4, response_template, step3, step3p5, xing4_0."
     },
     "F13/rope_factor": {
       "argv": [],
@@ -702,9 +706,39 @@
       "refusal": "rope_factor is a vLLM option; sglang launches do not take it."
     },
     "F13/tool_call_parser": {
-      "argv": [],
-      "env_names": [],
-      "refusal": "tool_call_parser is a vLLM option; sglang launches do not take it."
+      "argv": [
+        "python3",
+        "-m",
+        "sglang.launch_server",
+        "--model-path",
+        "meta-llama/Llama-3.3-70B-Instruct",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--tp-size",
+        "1",
+        "--pp-size",
+        "1",
+        "--context-length",
+        "8192",
+        "--max-running-requests",
+        "4",
+        "--mem-fraction-static",
+        "0.90",
+        "--enable-metrics",
+        "--tool-call-parser",
+        "hermes"
+      ],
+      "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
+        "TORCHINDUCTOR_CACHE_DIR",
+        "TRITON_CACHE_DIR"
+      ],
+      "refusal": null
     },
     "F14/one-rank": {
       "argv": [],
@@ -747,6 +781,8 @@
         "NCCL_MIN_NCHANNELS",
         "NCCL_PROTO",
         "NCCL_SOCKET_IFNAME",
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -786,6 +822,8 @@
         "--trust-remote-code"
       ],
       "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -820,6 +858,8 @@
         "llama"
       ],
       "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -857,6 +897,8 @@
         "--trust-remote-code"
       ],
       "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -888,6 +930,8 @@
         "--enable-metrics"
       ],
       "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -921,6 +965,8 @@
         "0123456789abcdef0123456789abcdef01234567"
       ],
       "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -952,6 +998,8 @@
         "--enable-metrics"
       ],
       "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -986,6 +1034,8 @@
       ],
       "env_names": [
         "SGLANG_API_KEY",
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -1086,6 +1136,8 @@
         "--enable-ep-moe"
       ],
       "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -1164,6 +1216,8 @@
         "HF_HUB_OFFLINE",
         "HOME",
         "PYTHONUNBUFFERED",
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TQDM_POSITION",
         "TRANSFORMERS_OFFLINE",
@@ -1213,6 +1267,8 @@
       "env_names": [
         "GLOO_SOCKET_IFNAME",
         "NCCL_SOCKET_IFNAME",
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -1246,6 +1302,8 @@
       "env_names": [
         "GLOO_SOCKET_IFNAME",
         "NCCL_SOCKET_IFNAME",
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -1285,6 +1343,8 @@
       "env_names": [
         "GLOO_SOCKET_IFNAME",
         "NCCL_SOCKET_IFNAME",
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -1324,6 +1384,8 @@
       "env_names": [
         "GLOO_SOCKET_IFNAME",
         "NCCL_SOCKET_IFNAME",
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -1355,6 +1417,8 @@
         "--enable-metrics"
       ],
       "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -1386,6 +1450,8 @@
         "--enable-metrics"
       ],
       "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],
@@ -1424,6 +1490,8 @@
         "awq"
       ],
       "env_names": [
+        "SGLANG_CACHE_DIR",
+        "SGLANG_JIT_CACHE_DIR",
         "TORCHINDUCTOR_CACHE_DIR",
         "TRITON_CACHE_DIR"
       ],

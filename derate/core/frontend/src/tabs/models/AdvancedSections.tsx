@@ -21,6 +21,7 @@ import { gib } from './verdictView'
 import { refFor } from './speculative'
 import type { ModelSession } from './useModelSession'
 import { withOption } from './launchRequest'
+import { profileFor } from '../chat/reasoning'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -431,8 +432,14 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
   const [err, setErr] = useState<string | null>(null)
   /** Minting a key re-authenticates the signed-in admin. */
   const [currentPassword, setCurrentPassword] = useState('')
+  // Unset is "the planner picks", not "none": for Qwen4 the server fills
+  // its own tool-call parser on both engines (fit/qwen4_cache.qwen4_defaults),
+  // so the empty choice says which one rather than reading "None".
+  const autoTool =
+    profileFor(s.detail?.model_id ?? s.subjectId).family === 'Qwen4' &&
+    info?.tool_call_parsers.includes('qwen4') ? 'qwen4' : null
   const parserOptions = (names: string[]): SelectOption<string>[] => [
-    { value: '', label: 'None' },
+    { value: '', label: autoTool ? `Auto (${autoTool})` : 'None' },
     ...names.map((n) => ({ value: n, label: n })),
   ]
   // `/v1` and the key allowlist name a model by its SERVED name, never its repo

@@ -21,7 +21,8 @@ from typing import Any
 
 from backend.cluster.registry.net import valid_host
 from backend.contracts import (
-    DEFAULT_GUARDRAIL,
+    DeviceClass,
+    guardrail_for,
     EngineOptions,
     ModelShape,
     NodeProfile,
@@ -246,7 +247,13 @@ class Launcher:
         allocation = qwen4_allocation(
             ctx.shape, ctx.plan, ctx.context_length, ctx.max_concurrent_seqs, ctx.kv_dtype,
         )
-        if ctx.kv_cache_memory_bytes != allocation.total_bytes or ctx.nccl_env:
+        if ctx.nccl_env:
+            raise ValueError("Qwen4 requires no environment overrides")
+        # vLLM is handed the reservation as --kv-cache-memory-bytes and it has
+        # to be the approved one. SGLang has no such flag (its cache is
+        # --mem-fraction-static of what is free), and with DFlash the approved
+        # figure also carries the draft's cache, so it cannot equal this one.
+        if ctx.engine.name == "vllm" and ctx.kv_cache_memory_bytes != allocation.total_bytes:
             raise ValueError("Qwen4 requires the exact physical KV reservation and no environment overrides")
         return ident
 
@@ -315,7 +322,7 @@ class Launcher:
             served_name=served_name or default_served_name(shape),
             port=port if port is not None else self.base_port,
             gpu_memory_utilization=(
-                gpu_memory_utilization if gpu_memory_utilization is not None else DEFAULT_GUARDRAIL
+                gpu_memory_utilization if gpu_memory_utilization is not None else guardrail_for(head)
             ),
             kv_cache_memory_bytes=kv_cache_memory_bytes,
             speculative=speculative,
@@ -338,6 +345,12 @@ class Launcher:
             hosts=tuple(hosts),
             deployment_id=deployment_id,
             workload_id=workload_id,
+            engram_disk_offload=(
+                spec.name in ("vllm", "sglang")
+                and shape.host_table_bytes is not None
+                and head is not None
+                and head.device_class is DeviceClass.DISCRETE
+            ),
         )
 
     def preview(

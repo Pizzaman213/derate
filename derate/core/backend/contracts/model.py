@@ -65,6 +65,13 @@ class ModelShape:
     #: index_compress_ratio, ple_layers, ple_bytes); None for other layouts.
     qwen4_cache: tuple[int, ...] | None = None
 
+    #: Bytes of Qwen4's n-gram PLE tables (``*.ngram_embedding.*``), measured
+    #: from the shard headers. vLLM's Engram never puts them in device memory:
+    #: they live in pinned host RAM or are read from the checkpoint on disk. A
+    #: unified pool (GB10) still pays for them; a discrete card does not.
+    #: None means not measured, and the gate then charges the whole checkpoint.
+    host_table_bytes: int | None = None
+
     @property
     def is_moe(self) -> bool:
         return self.num_experts > 0
