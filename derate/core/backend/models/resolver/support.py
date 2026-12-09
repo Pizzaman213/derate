@@ -299,6 +299,11 @@ GGUF_ARCHITECTURE_NAMES: dict[str, str] = {
     "qwen2moe": "Qwen2MoeForCausalLM",
     "qwen3": "Qwen3ForCausalLM",
     "qwen3moe": "Qwen3MoeForCausalLM",
+    # Qwen3.5 and Qwen3.8 (unsloth's GGUFs say `qwen35`): the checkpoints
+    # declare the multimodal class, and vllm-gguf-plugin's Qwen3.5 adapter
+    # maps `qwen3_5`/`qwen3_5_moe` onto exactly these two.
+    "qwen35": "Qwen3_5ForConditionalGeneration",
+    "qwen35moe": "Qwen3_5MoeForConditionalGeneration",
     "gemma": "GemmaForCausalLM",
     "gemma2": "Gemma2ForCausalLM",
     "gemma3": "Gemma3ForCausalLM",

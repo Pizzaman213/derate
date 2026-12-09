@@ -18,6 +18,16 @@ from backend.models.resolver.gguf_names import is_hub_gguf_blob
 #: file ("Unrecognized model ... should have a model_type key").
 TOKENIZER = "--tokenizer"
 
+#: Always rendered for a GGUF on vLLM. A GGUF carries the language model only
+#: (llama.cpp ships a vision tower as a separate `mmproj` file), but vLLM
+#: builds whatever the base repository's config declares -- for Qwen3.5/3.8,
+#: `Qwen3_5ForConditionalGeneration`, a vision tower included, with no weights
+#: to load into it: 0.87 GiB the gate never charged, and nonsense for any
+#: image request. Measured on unsloth/Qwen3.8-27B-GGUF UD-Q4_K_M: 16.92 GiB
+#: loaded without it, 16.05 with. A text-only base takes the flag unchanged
+#: (Qwen3-0.6B Q8_0 went READY with it).
+TEXT_ONLY = "--language-model-only"
+
 #: What vLLM needs of that base repository: its config, tokenizer and chat
 #: template -- never its weights, which the GGUF replaces. Measured on
 #: Qwen/Qwen3-0.6B: config.json, generation_config.json, tokenizer.json,

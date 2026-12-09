@@ -18,7 +18,7 @@ import pytest
 from backend.contracts import ModelShape
 from backend.models.Drate_infrince.command import render
 from backend.models.Drate_infrince.engines.vllm.command import RENDERED_FLAGS
-from backend.models.Drate_infrince.engines.vllm.gguf import TOKENIZER
+from backend.models.Drate_infrince.engines.vllm.gguf import TEXT_ONLY, TOKENIZER
 from backend.models.Drate_infrince.engines.vllm.gguf import gguf_refusal
 from backend.models.resolver import MetadataUnavailable, ModelResolver, ShapeCache, support
 from backend.models.resolver.resolver import BASE_MODEL_UNREAD
@@ -116,6 +116,19 @@ def test_a_resolved_hub_gguf_has_an_architecture_on_record(tmp_path):
 # ---------------------------------------------------------------- the image
 
 
+@pytest.mark.parametrize("gguf_name, cls", [
+    ("qwen35", "Qwen3_5ForConditionalGeneration"),  # Qwen3.5 / Qwen3.8, unsloth's GGUFs
+    ("qwen35moe", "Qwen3_5MoeForConditionalGeneration"),
+])
+def test_qwen35_ggufs_map_to_the_class_their_checkpoints_declare(gguf_name, cls, probed):
+    from backend.models.resolver.support import GGUF_ARCHITECTURE_NAMES
+
+    assert GGUF_ARCHITECTURE_NAMES[gguf_name] == cls
+    probed(dataclasses.replace(_probe(gguf=True), architectures=frozenset({cls})))
+    verdict = support.evaluate_runtime("vllm", (gguf_name,), "q4_k_m")
+    assert verdict.ok, verdict.reason
+
+
 def test_the_probe_reads_gguf_and_an_entry_without_it_is_a_miss():
     line = 'derate-imageprobe:{"version": "0.35.0", "architectures": ["LlamaForCausalLM"], "gguf": true}'
     found = parse("vllm", "img", "sha256:aaa", line)
@@ -165,6 +178,8 @@ def test_vllm_serves_the_gguf_by_its_path_with_the_base_as_tokenizer():
     argv = render(launch_ctx(shape=SHAPE, model_path_in_container=GGUF_CONTAINER_PATH), 0).argv
     assert argv[argv.index("serve") + 1] == GGUF_CONTAINER_PATH
     assert argv[argv.index(TOKENIZER) + 1] == BASE and TOKENIZER in RENDERED_FLAGS
+    # the GGUF has no vision tower, so vLLM must not build the base's
+    assert TEXT_ONLY in argv and TEXT_ONLY in RENDERED_FLAGS
 
 
 def test_a_preview_shows_the_hub_spelling_and_a_base_less_gguf_does_not_render():
@@ -175,7 +190,8 @@ def test_a_preview_shows_the_hub_spelling_and_a_base_less_gguf_does_not_render()
 
 
 def test_an_ordinary_model_renders_as_it_did():
-    assert TOKENIZER not in render(launch_ctx(), 0).argv
+    argv = render(launch_ctx(), 0).argv
+    assert TOKENIZER not in argv and TEXT_ONLY not in argv
 
 
 def test_the_shape_round_trips_its_base_model():

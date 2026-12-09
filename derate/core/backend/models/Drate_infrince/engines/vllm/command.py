@@ -15,7 +15,7 @@ from ...flags import is_hub_gguf_blob
 from ..render import base_env, rendered_flags, serve_argv
 from ...command import LaunchContext
 from . import SPEC
-from .gguf import TOKENIZER, gguf_refusal
+from .gguf import TEXT_ONLY, TOKENIZER, gguf_refusal
 
 NNODES = "--nnodes"
 NODE_RANK = "--node-rank"
@@ -74,7 +74,7 @@ def argv(ctx: LaunchContext, rank: int) -> list[str]:
     model = ctx.model_path_in_container or ctx.shape.model_id
     return [
         *serve_argv(ctx, model=model, multinode=multinode_tokens(ctx, rank)),
-        TOKENIZER, str(ctx.shape.base_model),
+        TOKENIZER, str(ctx.shape.base_model), TEXT_ONLY,
     ]
 
 
