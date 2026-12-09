@@ -61,6 +61,10 @@
     "tests/unit/test_gateway_models_api.py": {
       "max": 1508,
       "reason": "The ladder tests follow the planner: never pairs ws-3090 by default, pools what was named, and its placement is one the Verdict ranked (+19)"
+    },
+    "derate/core/backend/models/Drate_infrince/flags.py": {
+      "max": 1008,
+      "reason": "PR A, Qwen4 parsers (+6): the 14 tool-call parser names the f8d35134 nightly registers, qwen4 among them, and where they were read"
     }
   }
 }

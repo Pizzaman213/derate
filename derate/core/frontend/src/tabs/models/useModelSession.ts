@@ -557,6 +557,11 @@ export function useModelSession(p: {
     return {
       model_id: subjectId,
       target,
+      // The engine the verdict is FOR. `/api/plan` reads it (absent is vllm),
+      // and it was never sent: every verdict on this screen was vLLM's, which
+      // went unnoticed until a gate depended on the runtime -- Qwen4 with
+      // DFlash is servable on SGLang's build and refused on vLLM's.
+      runtime,
       // Spread, never sent as null: absence is the contract for "the
       // planner picks", and an explicit null is a different request.
       ...(context ? { context } : {}),
@@ -576,7 +581,7 @@ export function useModelSession(p: {
       // tokens, the processor cache), so the plan sees what launch sends.
       ...(engine ? { engine_options: engine } : {}),
     }
-  }, [subjectId, target, context, concurrency, nodeIds, sentGpus, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson])
+  }, [subjectId, target, runtime, context, concurrency, nodeIds, sentGpus, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson])
 
   const noLocalVerdict = detailError != null && servedBy.length > 0
   const planSeq = useRef(0)

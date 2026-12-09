@@ -878,6 +878,12 @@ VLLM_TOOL_CALL_PARSERS: frozenset[str] = frozenset({
     "minicpm5", "minimax_m2", "minimax_m3", "mistral", "muse_glimmer", "olmo3",
     "openai", "phi4_mini_json", "poolside_v1", "pythonic", "qwen3_coder",
     "qwen3_xml", "seed_oss", "step3", "step3p5", "xlam",
+    # Added by the upstream f8d35134 nightly (0.35.0rc1.dev290), read off its
+    # `vllm/tool_parsers/__init__.py` registry: `qwen4` is Qwen4's own, and
+    # without it here a Qwen4 launch naming it was refused.
+    "beam", "deepseek_v41", "ergo", "granite_toolcall_parser", "hf", "muse",
+    "musespark", "plamo3", "qwen3_json", "qwen4", "ripple", "step5", "zaya",
+    "zaya_xml",
 })
 
 #: The `--hf-overrides` key YaRN goes under. transformers 5.16.1 in the pinned

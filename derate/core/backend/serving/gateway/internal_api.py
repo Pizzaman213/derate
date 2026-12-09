@@ -1875,7 +1875,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         found = support.probed(runtime)
         if (found is None or found.image != image or found.image_id != image_id
                 or "Qwen4MoeForConditionalGeneration" not in found.architectures):
-            raise ValueError("Qwen4 requires verifying the selected engine image via /api/engines/vllm/verify; retry afterward")
+            raise ValueError(f"Qwen4 requires verifying the selected engine image via /api/engines/{runtime}/verify; retry afterward")
         runtime_ok, runtime_unsupported_reason = support.evaluate_runtime(runtime, resolution.architectures, shape.dtype).as_tuple()
         if not runtime_ok:
             raise ValueError(runtime_unsupported_reason)
