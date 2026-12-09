@@ -256,3 +256,92 @@ def test_a_non_finite_setting_is_refused_and_every_read_survives(client):
         assert r.status_code == 400, r.text
         assert c.get("/api/settings").status_code == 200
         assert c.get("/api/audit").status_code == 200
+
+
+# ==========================================================================
+# Memory safeguards: the KV knobs, each read live by the code it governs
+# ==========================================================================
+
+
+def test_the_memory_safeguards_are_listed_with_their_code_defaults(client):
+    code = GatewaySettings()
+    with TestClient(client()) as c:
+        body = c.get("/api/settings").json()
+    for key in ("kv_auto_fp8", "kv_reserve_default", "kv_measured_headroom", "kv_budget_fraction"):
+        assert key in body["writable"]
+        assert body[key] == getattr(code, key)
+        assert body["sources"][key] == "default"
+
+
+def test_a_safeguard_takes_effect_live_and_survives_a_restart(client):
+    app = client()
+    with TestClient(app) as c:
+        reply = c.patch(
+            "/api/settings",
+            json={"kv_auto_fp8": False, "kv_reserve_default": "measured", "kv_measured_headroom": 1.5},
+        )
+        assert reply.status_code == 200, reply.text
+    assert app.state.ctx.settings.kv_auto_fp8 is False
+    assert app.state.ctx.settings.kv_reserve_default == "measured"
+    # A restart builds a new app on the same file: the LIVE object must obey
+    # it from the first request, not only the screen.
+    restarted = client()
+    with TestClient(restarted):
+        pass
+    assert restarted.state.ctx.settings.kv_auto_fp8 is False
+    assert restarted.state.ctx.settings.kv_measured_headroom == 1.5
+
+
+def test_every_persisted_setting_reaches_the_live_object_at_boot(client):
+    """The pre-existing half of the bug above: auto-restart switched off read
+    back as off and ran as on until somebody saved the page again."""
+    client.store.save({"auto_restart_crashed_deployments": False})
+    app = client()
+    with TestClient(app):
+        pass
+    assert app.state.ctx.settings.auto_restart_crashed_deployments is False
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"kv_reserve_default": "auto"},
+        {"kv_measured_headroom": 0.9},
+        {"kv_measured_headroom": 9},
+        {"kv_budget_fraction": 0.2},
+        {"kv_budget_fraction": 1.5},
+        {"kv_auto_fp8": "no"},
+    ],
+)
+def test_a_safeguard_out_of_bounds_is_refused(client, payload):
+    with TestClient(client()) as c:
+        reply = c.patch("/api/settings", json=payload)
+    assert reply.status_code == 400
+    assert next(iter(payload)) in reply.json()["error"]["message"]
+
+
+def test_reset_takes_a_key_out_of_the_file_and_restores_the_default(client):
+    app = client()
+    with TestClient(app) as c:
+        c.patch("/api/settings", json={"kv_budget_fraction": 0.7})
+        assert app.state.ctx.settings.kv_budget_fraction == 0.7
+        body = c.patch("/api/settings", json={"reset": ["kv_budget_fraction"]}).json()
+    assert body["kv_budget_fraction"] == GatewaySettings().kv_budget_fraction
+    assert body["sources"]["kv_budget_fraction"] == "default"
+    assert "kv_budget_fraction" not in client.store.load()
+    assert app.state.ctx.settings.kv_budget_fraction == GatewaySettings().kv_budget_fraction
+
+
+def test_reset_of_an_unknown_key_is_a_400(client):
+    with TestClient(client()) as c:
+        assert c.patch("/api/settings", json={"reset": ["critical_memory_pct"]}).status_code == 400
+
+
+def test_a_value_and_a_reset_for_one_key_is_a_400(client):
+    with TestClient(client()) as c:
+        reply = c.patch(
+            "/api/settings", json={"kv_budget_fraction": 0.7, "reset": ["kv_budget_fraction"]}
+        )
+    assert reply.status_code == 400
+    assert "kv_budget_fraction" in reply.json()["error"]["message"]
+    assert "kv_budget_fraction" not in client.store.load()

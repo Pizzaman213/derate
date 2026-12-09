@@ -27,13 +27,15 @@ email it is signed in as.
 | `TailscaleCard.tsx` | — | a button that reveals the commands to put `/v1` on your tailnet (`tailscale.ts` builds them; `tailscale.check.mjs` verifies) |
 | `CoordinatorCard.tsx` | 175 | which gateway this browser tab talks to, and a probe that finds out if it answers |
 | `NodesCard.tsx` | 167 | the node table, plus discovered candidates and the one click that admits them |
-| `ContainmentCard.tsx` | 165 | the three mutable cost and locality settings, each showing its `SettingSource` |
+| `ContainmentCard.tsx` | 159 | the three mutable cost and locality settings, each showing its `SettingSource` |
 | `allowlist.check.mjs` | 138 | the verifier that proves only switched-on provider models reach a screen |
 | `KeyField.tsx` | 137 | the two-mode credential field, shared by the add form and the per-row editor |
 | `keyfield.ts` | 131 | the pure half: shape warnings, minted names, predicted ids, key-state prose |
 | `ScopeCards.tsx` | 101 | three read-only cards — planned, reversed, and never |
 | `InstanceCard.tsx` | — | pick a node and, optionally, a deployment on it; renders NodeInspector's own panels plus `NodeLogFiles` |
-| `ReliabilityCard.tsx` | 61 | one toggle, `auto_restart_crashed_deployments`, with its source |
+| `ReliabilityCard.tsx` | 55 | one toggle, `auto_restart_crashed_deployments`, with its source |
+| `MemorySafeguardsCard.tsx` / `memory.ts` / `memory.check.mjs` | 179 / 45 / 56 | the four KV-cache safeguards, each with its source and a Reset |
+| `source.ts` | 9 | `SOURCE_LABEL`, the one copy every Policy card prints under a control |
 | `ClusterCard.tsx` | 42 | five read-only cluster facts, and two rows deliberately absent |
 | `AppearanceCard.tsx` | 29 | the theme select, moved out of the header |
 | `UpdateCard.tsx` / `update.ts` | 98 / 20 | the Update tab: the branch this node follows (read off its image name), whether a newer build exists, and a pull-and-swap button |
@@ -405,6 +407,38 @@ default. Split out of `ContainmentCard` rather than folded into it: bringing a
 crashed deployment back is a reliability concern and not a cost or locality
 one, and each card's heading names exactly one policy family.
 
+## `MemorySafeguardsCard.tsx`
+
+The four settings that decide how much memory a model's KV cache may claim,
+each read live by the code it governs, so a change applies to the next plan,
+launch or request and never to a model already running:
+
+- `kv_auto_fp8` -- `fit/capacity.py::kv_dtype_for` switches an unnamed width
+  to fp8 when fp16 would cap the context and every node has native fp8.
+- `kv_reserve_default` -- `worst_case` reserves every sequence at full context
+  (the gate's figure); `measured` reserves the deployment's recorded peak times
+  the headroom, never below one full-context sequence, and falls back to the
+  worst case when the record shows the cache ran out. Applied only on an engine
+  told a KV byte budget (vLLM); elsewhere it is not applied rather than refused.
+- `kv_measured_headroom` -- that multiplier. Blank sends `null`, the built-in.
+- `kv_budget_fraction` -- the share of the reservation admission may commit.
+
+**The client holds no bounds.** `settings_store._coerce` owns them and answers
+an out-of-range value with a sentence naming the range, which the card shows
+as is; a copy here would drift. Reset is `PATCH {reset: [key]}`, which takes
+the key out of the file so the environment or the code default applies again
+-- a list rather than a null, because null already means "no cap" and "the
+built-in headroom". It is offered only for a `file` value: an `env` value is
+the deployment's opinion, and a default has nothing to reset. It reads
+"Reset", not "Reset to default", because an env value applies before the
+default does. `memory.check.mjs` holds both rules.
+
+A refused value stays in its field, and the server's sentence is shown under
+that field (`aria-invalid` and `aria-describedby`), not at the foot of the
+card. The controls are disabled while a PATCH is in flight, because a second
+click would send a value computed from the same stale settings. After a
+reset, focus goes back to the control, since the button it was on is gone.
+
 ## `ClusterCard.tsx`
 
 Five read-only rows, four of them `ClusterSummary`'s whole surface:
@@ -442,6 +476,8 @@ the fourteen files directly; `KeyField`, `keyfield.ts` and
 <div id="st-policy" role="tabpanel" aria-labelledby="st-tab-policy" hidden={sub !== 'policy'}>
   <ContainmentCard />
   <ReliabilityCard />
+  <MemorySafeguardsCard />
+  <PricingCard />
 </div>
 ```
 

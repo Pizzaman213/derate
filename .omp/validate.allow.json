@@ -39,8 +39,8 @@
       "reason": "Apps on the canvas: the `app` block kind (type, builder, its own layout column), the read-only client wire from API Output, and Output's apps socket -- the sentences and the topology walk live in clients.ts"
     },
     "derate/core/backend/serving/gateway/internal_api.py": {
-      "max": 6533,
-      "reason": "Apps: /api/topology carries the coordinator's apps -- one docker ps off the event loop (+2) and the apps key on the coordinator plate (+3); Qwen4 planner defaults: _plan_and_fit resolves kv_dtype after the shape (qwen4_defaults, +3), places only on machines holding the proved image (qwen4_placement, +2), and their import (+1) -- both functions live in fit/qwen4_cache.py"
+      "max": 6619,
+      "reason": "Apps: /api/topology carries the coordinator's apps -- one docker ps off the event loop (+2) and the apps key on the coordinator plate (+3); Qwen4 planner defaults: _plan_and_fit resolves kv_dtype after the shape (qwen4_defaults, +3), places only on machines holding the proved image (qwen4_placement, +2), and their import (+1) -- both functions live in fit/qwen4_cache.py; KV memory: _plan_and_fit picks fp8 KV when fp16 would cap the context (kv_dtype_for, +31) and passes the draft, prefill chunk and processor cache to the concurrency/context derivations (+6); _PlanOutcome.kv_dtype_auto and its two payload fields (+6); _launch_options parses kv_reserve / kv_reserve_headroom (+20); preview and launch apply Settings > Memory safeguards' default (+20); imports (+10). The pricing (fit/capacity.mm_cache_charge) and the default (deploy/manager.kv_reserve_with_default) live outside"
     },
     "derate/core/backend/serving/apps/manager.py": {
       "max": 815,
@@ -51,8 +51,8 @@
       "reason": "The node count is priced on GateCharges (measured weights, draft head, processor cache, prefill chunk): +1 keyword on each of plan/alternatives/plan_for/_facts, +1 forward in each of the first three, +4 in _facts"
     },
     "derate/core/backend/models/fit/calculator.py": {
-      "max": 1781,
-      "reason": "min_nodes_required charges what the gate charges (speculative, extra_replicated_bytes, chunk_tokens): +3 keywords, +5 docstring, +3 forward by keyword; _nodes_phrase passes the same three (+3) so \"needs N nodes\" agrees"
+      "max": 1803,
+      "reason": "min_nodes_required charges what the gate charges (speculative, extra_replicated_bytes, chunk_tokens): +3 keywords, +5 docstring, +3 forward by keyword; _nodes_phrase passes the same three (+3) so \"needs N nodes\" agrees; max_context, max_seqs and _largest_max_seqs take the same speculative / chunk_tokens / extra_replicated_bytes the gate charges (+12 keywords and forwards), and both remedy sentences pass them (+10), so a derived concurrency is one the gate approves"
     },
     "derate/core/backend/serving/gateway/capacity_api.py": {
       "max": 2147,

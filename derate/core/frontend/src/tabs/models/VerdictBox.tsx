@@ -168,6 +168,9 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
   // would put warnings about weights nobody is loading beside "Running".
   if (result && onCluster && !s.routing && !running) {
     if (result.degrees?.rejection) push(result.degrees.rejection)
+    // A narrower cache than anyone asked for is a quality trade the gate made
+    // on its own: said first, in its own words, beside the verdict it priced.
+    push(result.kv_dtype_auto)
     for (const w of fit?.warnings ?? []) push(w)
     for (const w of live?.warnings ?? []) push(w)
     for (const w of result.resolver_warnings) push(w)

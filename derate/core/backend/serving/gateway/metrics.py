@@ -60,6 +60,9 @@ class MetricsHub:
         # _sample_prefix_cache, which already fetches once and parses twice.
         self._load_prev: dict[str, metrics_scrape.EngineLoad] = {}
         self._load: dict[str, dict[str, Any]] = {}
+        # The KV usage record each deployment is folding into, so a window is
+        # one read of memory rather than one read of disk.
+        self._kv_usage: dict[str, Any] = {}
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -128,6 +131,7 @@ class MetricsHub:
         """
         targets: list[tuple[str, str]] = []
         served: dict[str, str] = {}
+        by_id: dict[str, Any] = {}
         for dep in self._deployments.list():
             # Only vLLM exports these series, and only a READY backend is
             # listening. sglang and tts would answer nothing useful and cost a
@@ -137,6 +141,7 @@ class MetricsHub:
             if dep.backend_url:
                 targets.append((dep.deployment_id, dep.backend_url))
                 served[dep.deployment_id] = dep.served_name
+                by_id[dep.deployment_id] = dep
 
         # Concurrently, so one slow engine costs one timeout rather than
         # delaying every engine behind it.
@@ -187,10 +192,9 @@ class MetricsHub:
             )
 
             if previous_load is not None:
-                self._remember_workload(
-                    served.get(deployment_id),
-                    metrics_scrape.load_delta(previous_load, load),
-                )
+                window = metrics_scrape.load_delta(previous_load, load)
+                self._remember_workload(served.get(deployment_id), window)
+                self._remember_kv_usage(by_id.get(deployment_id), load, window)
 
             spec = metrics_scrape.spec_decode(body)
             seen_spec[deployment_id] = spec
@@ -209,6 +213,7 @@ class MetricsHub:
         self._spec = spec_frame
         self._load_prev = seen_load
         self._load = load_frame
+        self._kv_usage = {k: v for k, v in self._kv_usage.items() if k in seen_load}
         self._prefix_hit = prefix_hit
         self._cache_hit_pct = (
             round(hits / queries * 100.0, 1) if queries > 0.0 else None
@@ -250,6 +255,50 @@ class MetricsHub:
             )
         except Exception:
             log.debug("could not record the workload shape", exc_info=True)
+
+    def _remember_kv_usage(self, dep, latest, window) -> None:
+        """Fold this window's KV usage into the deployment's record.
+
+        What it buys is the `measured` reservation on the next launch
+        (`deploy/manager.py::_kv_reservation`): the gate reserves every
+        sequence at full context, and only what the engine actually held says
+        how much of that a model's traffic ever needed. Bytes are reckoned
+        against what the engine was GIVEN -- `kv_reserved_bytes` when the last
+        launch trimmed it, the gate's figure otherwise -- because the gauge is
+        a fraction of that.
+
+        Best effort, like `_remember_workload`: a record that cannot be
+        written costs a future trim, never this frame.
+        """
+        if dep is None or latest.kv_cache_usage is None:
+            return
+        try:
+            from backend.models.bench import kv_usage as M
+
+            approved = int(getattr(dep.fit.breakdown, "kv_cache", 0) or 0)
+            reserved = int(dep.kv_reserved_bytes or approved)
+            if reserved <= 0:
+                return
+            previous = self._kv_usage.get(dep.deployment_id)
+            if previous is None:
+                previous = M.load_kv_usage(dep.served_name, dep.kv_dtype, dep.context_length)
+            record = M.fold_kv_usage(
+                previous,
+                served_name=dep.served_name,
+                kv_dtype=dep.kv_dtype,
+                context_length=dep.context_length,
+                reserved_bytes=reserved,
+                approved_bytes=approved,
+                usage=latest.kv_cache_usage,
+                running=latest.requests_running,
+                waiting=latest.requests_waiting,
+                preemptions=getattr(window, "preemptions", None),
+                now=time.time(),
+            )
+            self._kv_usage[dep.deployment_id] = record
+            M.save_kv_usage(record)
+        except Exception:
+            log.debug("could not record KV usage", exc_info=True)
 
     @staticmethod
     def _load_window(

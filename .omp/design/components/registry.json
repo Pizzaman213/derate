@@ -2207,6 +2207,18 @@
       "icons": []
     },
     {
+      "name": "MemorySafeguardsCard",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/settings/MemorySafeguardsCard.tsx",
+      "tokens": [
+        "fault",
+        "space-10",
+        "space-24",
+        "space-3"
+      ],
+      "icons": []
+    },
+    {
       "name": "ScopeCards",
       "kind": "screen",
       "path": "derate/core/frontend/src/tabs/settings/ScopeCards.tsx",

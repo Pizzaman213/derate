@@ -1,16 +1,10 @@
-import type { SettingSource } from '../../api/types'
 import { useState } from 'react'
 import { useSettings } from '../../state/resources'
 import { useBackend } from '../../state/backend'
+import { SOURCE_LABEL } from './source'
 
 // A reliability concern, not a cost/locality one -- split from ContainmentCard
 // rather than folded in, so each card's heading names one policy family.
-
-const SOURCE_LABEL: Record<SettingSource, string> = {
-  env: 'set by env',
-  file: 'file',
-  default: 'default',
-}
 
 export function ReliabilityCard() {
   const settings = useSettings()

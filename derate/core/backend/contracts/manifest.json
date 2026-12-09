@@ -572,6 +572,24 @@
           "type": "int | None",
           "optional": true,
           "default": null
+        },
+        {
+          "name": "kv_reserved_bytes",
+          "type": "int | None",
+          "optional": true,
+          "default": null
+        },
+        {
+          "name": "kv_reserve",
+          "type": "str",
+          "optional": true,
+          "default": "worst_case"
+        },
+        {
+          "name": "kv_reserve_headroom",
+          "type": "float | None",
+          "optional": true,
+          "default": null
         }
       ]
     },
@@ -2377,6 +2395,20 @@
     "KEY_SECRET_BYTES": {
       "module": "backend.contracts.auth",
       "value": 32
+    },
+    "KV_RESERVE_HEADROOM_RANGE": {
+      "module": "backend.contracts.deployment",
+      "value": [
+        1.05,
+        3.0
+      ]
+    },
+    "KV_RESERVE_POLICIES": {
+      "module": "backend.contracts.deployment",
+      "value": [
+        "worst_case",
+        "measured"
+      ]
     },
     "LIMIT_TYPES": {
       "module": "backend.contracts.auth",

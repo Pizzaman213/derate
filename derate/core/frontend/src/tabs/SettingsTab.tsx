@@ -10,6 +10,7 @@ import { ProvidersCard } from './settings/ProvidersCard'
 import { ClusterCard } from './settings/ClusterCard'
 import { ContainmentCard } from './settings/ContainmentCard'
 import { ReliabilityCard } from './settings/ReliabilityCard'
+import { MemorySafeguardsCard } from './settings/MemorySafeguardsCard'
 import { AdminsCard } from './settings/AdminsCard'
 import { SessionsCard } from './settings/SessionsCard'
 import { PricingCard } from './settings/PricingCard'
@@ -161,6 +162,7 @@ export function SettingsTab() {
       <div id="st-policy" role="tabpanel" aria-labelledby="st-tab-policy" hidden={sub !== 'policy'}>
         <ContainmentCard />
         <ReliabilityCard />
+        <MemorySafeguardsCard />
         {/* What a local model's tokens cost, for the dollar limits on keys.
             Policy, because it decides what a request is charged. */}
         <PricingCard />

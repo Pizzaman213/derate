@@ -631,6 +631,12 @@ def deployment_payload(deployment: Deployment, *, error_chars: int | None = None
         ),
         "lifecycle": asdict(getattr(deployment, "lifecycle", Lifecycle())),
         "original_window": getattr(deployment, "original_window", None),
+        # The KV policy, what the engine was actually given (None: the gate's
+        # full figure), and the most of it this model has held -- the evidence
+        # a "measured" reservation is computed from, on screen whether or not
+        # anything used it yet.
+        "kv_reserve": getattr(deployment, "kv_reserve", "worst_case"),
+        "kv_reserved_bytes": getattr(deployment, "kv_reserved_bytes", None),
         # The launch body that reproduces this deployment, for "roll back"
         # and "serve again": one builder, the same one a crash relaunch uses.
         "relaunch_request": (

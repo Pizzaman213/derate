@@ -513,3 +513,26 @@ def test_an_auto_relaunch_leaves_an_audit_row(monkeypatch, tmp_path):
     assert row.after["previous_deployment_id"] == deployment.deployment_id
     assert row.after["attempt"] == 1
     assert row.after["served_name"] == deployment.served_name
+
+
+def test_a_crash_restart_keeps_the_kv_reservation_policy():
+    """A measured deployment that crashed came back as worst case: the
+    relaunch spread every launch option but this one."""
+    import dataclasses
+
+    ctx, deployments = build_ctx()
+    seen: dict = {}
+    real = deployments.launch
+
+    def spy(*args, **kwargs):
+        seen.update(kwargs)
+        kwargs.pop("kv_reserve", None)
+        kwargs.pop("kv_reserve_headroom", None)
+        return real(*args, **kwargs)
+
+    deployments.launch = spy
+    dep = dataclasses.replace(crashed_deployment(), kv_reserve="measured", kv_reserve_headroom=1.5)
+    deployments.deployments.append(dep)
+    outcome, _new, _detail = asyncio.run(restart_module._attempt_relaunch(ctx, dep))
+    assert outcome == "launched"
+    assert (seen.get("kv_reserve"), seen.get("kv_reserve_headroom")) == ("measured", 1.5)

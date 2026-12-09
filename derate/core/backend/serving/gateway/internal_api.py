@@ -29,6 +29,8 @@ from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingR
 
 from backend.contracts.constants import JOIN_PER_ADDRESS_PER_MIN
 from backend.contracts.deployment import (
+    check_kv_reserve,
+    check_kv_reserve_headroom,
     EngineOptions,
     Lifecycle,
     check_speculative_tokens,
@@ -49,7 +51,12 @@ from backend.models.fit.capacity import (
     MAX_DERIVED_CONCURRENCY,
     concurrency_for,
     context_for,
+    kv_dtype_for,
+    mm_cache_charge,
+    AUTO_NARROW_KV_DTYPE,
 )
+from backend.models.Drate_infrince.flags import kv_cache_dtype_refusal
+from backend.models.deploy.kv_reserve import kv_reserve_refusal, kv_reserve_with_default
 from backend.models.planner.constants import LATENCY_CONCURRENCY_CEILING
 from backend.serving.providers import (
     AdapterUnsupportedError,
@@ -249,6 +256,10 @@ class _PlanOutcome:
     original_window: int | None = None
     #: The window the plan sized against: the trained one, times rope_factor.
     native_window: int | None = None
+    #: The sentence saying derate narrowed the KV cache to fp8 on its own,
+    #: and why; None when the width is the caller's or the default. Rendered
+    #: verbatim beside the verdict, which was computed at `kv_dtype`.
+    kv_dtype_auto: str | None = None
 
 _ENGINE_ENV_VALUE = re.compile(r"^[A-Za-z0-9_.,:/=+-]*$")
 _MM_KEYS = ("image", "video", "audio")
@@ -1599,6 +1610,13 @@ def _launch_options(payload: dict) -> dict:
         if not isinstance(value, bool):
             raise ValueError("%s must be true or false." % field)
         out[field] = value
+    # How much of the approved KV cache to reserve. Only when named: the
+    # coordinator's default is applied by `deploy/kv_reserve.kv_reserve_with_default`, where the
+    # settings are, so this stays a pure reading of the body.
+    if payload.get("kv_reserve") is not None:
+        out["kv_reserve"] = check_kv_reserve(payload["kv_reserve"])
+    if payload.get("kv_reserve_headroom") is not None:
+        out["kv_reserve_headroom"] = check_kv_reserve_headroom(payload["kv_reserve_headroom"])
     sizes = payload.get("cudagraph_capture_sizes")
     if sizes is not None:
         if not isinstance(sizes, list) or not sizes or not all(
@@ -1771,11 +1789,9 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
 
     # An explicitly named node set is the planning request, not a suggestion.
     pool = requested_nodes is not None
-    extra_replicated = (
-        int(engine_options.mm_processor_cache_gb * 2**30)
-        if engine_options.mm_processor_cache_gb
-        else 0
-    )
+    extra_replicated, mm_said = mm_cache_charge(engine_options.mm_processor_cache_gb, nodes)
+    if mm_said:
+        placement_warnings.append(mm_said)
     charges = GateCharges(
         weight_bytes=weight_bytes,
         speculative=speculative,
@@ -1890,6 +1906,37 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     if not budgets and live_reason is None:
         live_reason = "every node was excluded from the live memory budget"
 
+    # A width nobody named is narrowed to fp8 only when the full-width cache
+    # leaves no context worth having. Decided once the plan and the budgets
+    # are known, before either derivation, so the concurrency, the context
+    # and the verdict are all taken at the width the launch will be told.
+    kv_dtype_auto: str | None = None
+    if (
+        requested_kv_dtype is None
+        and shape.qwen4_cache is None
+        and ctx.settings.kv_auto_fp8
+    ):
+        choice = await asyncio.to_thread(
+            partial(
+                kv_dtype_for,
+                ctx.deps.fit,
+                shape,
+                plan,
+                plan_nodes,
+                kv_dtype=kv_dtype,
+                narrow_servable=kv_cache_dtype_refusal(runtime, AUTO_NARROW_KV_DTYPE) is None,
+                context=context_length,
+                max_seqs=concurrency,
+                native_window=native_window,
+                weight_bytes=weight_bytes,
+                allocatable=budgets or None,
+                speculative=speculative,
+                chunk_tokens=engine_options.max_num_batched_tokens,
+                extra_replicated_bytes=extra_replicated,
+            )
+        )
+        kv_dtype, kv_dtype_auto = choice.kv_dtype, choice.said
+
     if concurrency is None:
         concurrency = await asyncio.to_thread(
             partial(
@@ -1907,6 +1954,9 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
                 ),
                 weight_bytes=weight_bytes,
                 allocatable=budgets or None,
+                speculative=speculative,
+                chunk_tokens=engine_options.max_num_batched_tokens,
+                extra_replicated_bytes=extra_replicated,
             )
         )
 
@@ -1924,6 +1974,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
                 allocatable=budgets or None,
                 native_window=native_window,
                 speculative=speculative,
+                chunk_tokens=engine_options.max_num_batched_tokens,
+                extra_replicated_bytes=extra_replicated,
             )
         )
 
@@ -2032,6 +2084,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         engine_options=engine_options,
         original_window=original_window,
         native_window=native_window,
+        kv_dtype_auto=kv_dtype_auto,
     )
 
 
@@ -4426,6 +4479,12 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 # it were actually computed under.
                 "speculative_options": out.speculative_options,
                 "speculative": serialize.speculative_payload(out.speculative),
+                # The KV width the verdict was taken at, and -- when derate
+                # narrowed it rather than the caller -- the sentence saying
+                # so. Echoed for the reason `context` is: the number beside a
+                # verdict must be the one it was computed under.
+                "kv_dtype": out.kv_dtype,
+                "kv_dtype_auto": out.kv_dtype_auto,
             }
         )
 
@@ -4474,7 +4533,10 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 "server_error", "preview_unavailable",
             )
         try:
-            options = _launch_options(payload)
+            options = kv_reserve_with_default(
+                _launch_options(payload), payload.get("runtime") or "vllm",
+                settings.kv_reserve_default, settings.kv_measured_headroom,
+            )
         except ValueError as exc:
             return errors.error_response(
                 400, str(exc), "invalid_request_error", "invalid_request"
@@ -4960,6 +5022,23 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         # Launch-only: changes startup time, not memory sizing.
         enforce_eager = launch_opts["enforce_eager"]
         cudagraph_capture_sizes = launch_opts.get("cudagraph_capture_sizes")
+        kv_reserve_opts = {
+            k: v
+            for k, v in kv_reserve_with_default(
+                launch_opts, payload.get("runtime") or "vllm",
+                settings.kv_reserve_default, settings.kv_measured_headroom,
+            ).items()
+            if k in ("kv_reserve", "kv_reserve_headroom")
+        }
+        kv_reserve_said = kv_reserve_refusal(
+            payload.get("runtime") or "vllm",
+            kv_reserve_opts.get("kv_reserve", "worst_case"),
+            kv_reserve_opts.get("kv_reserve_headroom"),
+        )
+        if kv_reserve_said:
+            return errors.error_response(
+                400, kv_reserve_said, "invalid_request_error", "invalid_request"
+            )
 
         # Local, like `sharding_refusal` and `speculative_refusal` above:
         # the gateway does not import deploy internals at module scope.
@@ -5311,6 +5390,13 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                     ),
                     # Same spread: a port that predates lifecycle keeps working.
                     **({"lifecycle": lifecycle} if lifecycle != Lifecycle() else {}),
+                    # And again: only a launch that asked for something other
+                    # than the worst case passes it.
+                    **(
+                        kv_reserve_opts
+                        if kv_reserve_opts.get("kv_reserve", "worst_case") != "worst_case"
+                        else {}
+                    ),
                 )
             )
         except ValueError as exc:

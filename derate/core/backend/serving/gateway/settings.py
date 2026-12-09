@@ -200,9 +200,23 @@ class GatewaySettings:
     chars_per_token: float = 4.0
     tokens_per_message_overhead: int = 4
     retry_after_default_s: int = 2
-    # Deployment does not carry a KV dtype, so admission assumes the runtime
-    # default. The fit calculator's kv_bytes_per_token supersedes this when available.
+    # The width admission charges a deployment whose record names none
+    # (`Deployment.kv_dtype is None`, "the model's own"). A record that names
+    # one is charged at that width: see `AdmissionController.kv_dtype_of`.
     default_kv_dtype: str = "fp16"
+    # Narrow a KV cache nobody named to fp8 when the full-width one leaves no
+    # context worth serving (`fit.capacity.kv_dtype_for`). Only ever when the
+    # request named no width, the engine can be told it, and every node holds
+    # fp8 natively; the verdict says so when it happens.
+    kv_auto_fp8: bool = True
+    # The KV reservation policy for a launch that names none
+    # (`Deployment.kv_reserve`): "worst_case" reserves what the gate approved,
+    # "measured" this model's measured peak plus headroom. Applied only where
+    # the engine is told a KV byte budget (`deploy/kv_reserve.py`).
+    kv_reserve_default: str = "worst_case"
+    # The headroom over the measured peak a "measured" launch that names none
+    # gets; None is `kv_usage.KV_MEASURED_HEADROOM`.
+    kv_measured_headroom: float | None = None
 
     # --- failover ---
     # A node that dies mid-request is resent to another target serving the same

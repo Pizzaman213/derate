@@ -949,6 +949,13 @@ export interface PlanResponse {
    *  YaRN is on -- and the model's trained one. Absent on an older gateway. */
   native_window?: number | null
   original_window?: number | null
+  /** The KV cache width this verdict was taken at. Absent on an older
+   *  gateway. */
+  kv_dtype?: string | null
+  /** Set only when derate narrowed a width nobody named to fp8 because the
+   *  full-width cache left no context worth serving: the gate's own sentence,
+   *  rendered verbatim. Null when the width is the caller's or the default. */
+  kv_dtype_auto?: string | null
 }
 
 export interface LaunchRequest {
@@ -1224,6 +1231,11 @@ export interface DeploymentDTO {
   engine_options?: EngineOptions
   /** The model's trained window when YaRN stretched it, else null. */
   original_window?: number | null
+  /** How much of the approved KV cache the launch reserves. */
+  kv_reserve?: KvReservePolicy
+  /** Per-rank KV bytes the last launch handed the engine when a measured
+   *  reservation trimmed it; null is the full figure the gate approved. */
+  kv_reserved_bytes?: number | null
 }
 
 // ── Routing: GET /api/routing, PUT /api/routing/{served_name} ────────────────
@@ -1552,7 +1564,7 @@ export type ProviderPatch = Partial<
 
 export type SettingSource = 'file' | 'env' | 'default'
 
-/** The four settings a human can change at runtime (gateway/settings_store.py
+/** The settings a human can change at runtime (gateway/settings_store.py
  *  `MUTABLE_FIELDS`) -- everything else in `GatewaySettings` is a code-level
  *  tunable, not a preference, and has no UI control. */
 export interface Settings {
@@ -1564,15 +1576,19 @@ export interface Settings {
   /** Relaunch a deployment automatically after a crash (not an operator
    *  stop), up to a small bounded number of attempts. Defaults true. */
   auto_restart_crashed_deployments: boolean
+  /* Memory safeguards (Settings > Policy). Each applies to the next plan,
+   * launch or request; running deployments keep what they launched with. */
+  /** Fall back to an fp8 KV cache when fp16 would cap the context. */
+  kv_auto_fp8: boolean
+  /** The KV reservation a launch makes when it does not name one. */
+  kv_reserve_default: KvReservePolicy
+  /** Multiplier over the measured KV peak; null is the server's built-in headroom. */
+  kv_measured_headroom: number | null
+  /** Share of a deployment's KV reservation admission may commit. */
+  kv_budget_fraction: number
   /** Where each value above came from, so "0.00 because nobody set it" and
    *  "0.00 because someone set it to zero" can render differently. */
-  sources: Record<
-    | 'electricity_rate_usd_per_kwh'
-    | 'local_only'
-    | 'daily_spend_cap_usd'
-    | 'auto_restart_crashed_deployments',
-    SettingSource
-  >
+  sources: Record<SettingKey, SettingSource>
   writable: string[]
   /** The honesty gate on the cap: false when no provider port reports spend,
    *  so there is nothing to enforce the cap against. The UI renders the cap
@@ -1581,15 +1597,25 @@ export interface Settings {
   daily_spend_cap_enforceable: boolean
 }
 
-export type SettingsPatch = Partial<
-  Pick<
-    Settings,
-    | 'electricity_rate_usd_per_kwh'
-    | 'local_only'
-    | 'daily_spend_cap_usd'
-    | 'auto_restart_crashed_deployments'
-  >
->
+export type KvReservePolicy = 'worst_case' | 'measured'
+
+/** gateway/settings_store.py `MUTABLE_FIELDS`. */
+export type SettingKey =
+  | 'electricity_rate_usd_per_kwh'
+  | 'local_only'
+  | 'daily_spend_cap_usd'
+  | 'auto_restart_crashed_deployments'
+  | 'kv_auto_fp8'
+  | 'kv_reserve_default'
+  | 'kv_measured_headroom'
+  | 'kv_budget_fraction'
+
+/** A partial update. `reset` takes keys OUT of the settings file, so the
+ *  environment or the code default applies again -- a list rather than a
+ *  null, because null already means something for the cap and the headroom. */
+export type SettingsPatch = Partial<Pick<Settings, SettingKey>> & {
+  reset?: SettingKey[]
+}
 
 // ── SSE: GET /api/metrics/stream ─────────────────────────────────────────────
 

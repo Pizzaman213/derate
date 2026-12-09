@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import type { SettingSource } from '../../api/types'
 import { useSettings } from '../../state/resources'
 import { useBackend } from '../../state/backend'
+import { SOURCE_LABEL } from './source'
 
 // Ported from mockups-next/derate.html's "Containment" card (moved here from
 // the old Spend tab in the approved plan -- this is the only place these
@@ -24,12 +24,6 @@ import { useBackend } from '../../state/backend'
 // actually lives.
 const CAP_UNENFORCEABLE_SENTENCE =
   'A daily spend cap cannot be enforced: no provider port reports spend, so there is nothing to measure the cap against.'
-
-const SOURCE_LABEL: Record<SettingSource, string> = {
-  env: 'set by env',
-  file: 'file',
-  default: 'default',
-}
 
 export function ContainmentCard() {
   const settings = useSettings()

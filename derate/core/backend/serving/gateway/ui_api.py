@@ -31,6 +31,7 @@ from . import errors
 from .body import BodyTooLarge, payload_too_large, read_json_object
 from .authz import audit_request
 from .deps import GatewayContext
+from .settings import GatewaySettings
 from .settings_store import (
     MUTABLE_FIELDS,
     _coerce as _coerce_public,
@@ -68,8 +69,8 @@ def create_router(
     def _env_values() -> dict[str, Any]:
         """What the environment asked for.
 
-        Only the electricity rate has an env var today; the other three are new
-        and have none. `main.py` owns env reading, so this reads the resolved
+        Only the electricity rate has an env var today; the other settings have
+        none. `main.py` owns env reading, so this reads the resolved
         settings object rather than `os.environ` a second time -- one place
         parses the environment, not two.
         """
@@ -82,12 +83,21 @@ def create_router(
         return out
 
     def _defaults() -> dict[str, Any]:
-        return {
-            "electricity_rate_usd_per_kwh": 0.0,
-            "local_only": False,
-            "daily_spend_cap_usd": None,
-            "auto_restart_crashed_deployments": True,
-        }
+        # The code's own defaults, read rather than retyped, so the screen's
+        # "default" can never drift from what runs.
+        code = GatewaySettings()
+        return {key: getattr(code, key) for key in MUTABLE_FIELDS}
+
+    # What the file says is what runs, from the first request. Until this the
+    # file reached the live object only on the next PATCH, so after a restart
+    # the screen read a persisted choice back (`_view` reads the file) while
+    # the code that obeys it ran the default: auto-restart switched off stayed
+    # on, and a memory safeguard turned off was on again. The environment's
+    # own values are kept first: once the file is applied the live object no
+    # longer shows them, and a reset has to restore them.
+    env_at_boot = _env_values()
+    for _key, _value in store.load().items():
+        setattr(settings, _key, _value)
 
     def _view() -> dict[str, Any]:
         resolved = resolve(store.load(), _env_values(), _defaults())
@@ -121,11 +131,36 @@ def create_router(
                 "invalid_request",
             )
 
+        # `reset` names keys to take OUT of the file, so the environment or the
+        # code default applies again. A separate list rather than a null value,
+        # because null already means something for some keys (no spend cap,
+        # the built-in headroom) and a reset must not be confused with that.
+        reset = patch.pop("reset", [])
+        if not isinstance(reset, list) or any(k not in MUTABLE_FIELDS for k in reset):
+            return errors.error_response(
+                400,
+                f"reset must be a list of setting names: {', '.join(MUTABLE_FIELDS)}.",
+                "invalid_request_error",
+                "invalid_request",
+            )
+        both = sorted(set(reset) & set(patch))
+        if both:
+            # A value and a reset for one key are two contradictory
+            # instructions; picking one silently drops the other.
+            return errors.error_response(
+                400,
+                f"{', '.join(both)}: give a value or a reset, not both.",
+                "invalid_request_error",
+                "invalid_request",
+            )
+
         # Validate the VALUES first. A negative cap is malformed whether or not
         # anything could enforce it, and answering 501 "cannot enforce" to a
         # number that was never legal tells the caller the wrong thing to fix.
         try:
             merged = {**store.load(), **{k: _coerce_public(k, v) for k, v in patch.items()}}
+            for key in reset:
+                merged.pop(key, None)
         except SettingsError as exc:
             return errors.error_response(
                 400, str(exc), "invalid_request_error", "invalid_request"
@@ -166,6 +201,11 @@ def create_router(
         merged = store.load()
         for key, value in merged.items():
             setattr(settings, key, value)
+        # A reset key is back to what the environment or the code says.
+        defaults = _defaults()
+        for key in reset:
+            if key not in merged:
+                setattr(settings, key, env_at_boot.get(key, defaults.get(key)))
 
         rebuild = getattr(ctx.router, "rebuild", None)
         if callable(rebuild):
@@ -175,7 +215,14 @@ def create_router(
                 log.exception("router rebuild after settings change failed")
 
         after_view = _view()
-        changed = [k for k in MUTABLE_FIELDS if before_view.get(k) != after_view.get(k)]
+        # A change of SOURCE is a change: a reset that leaves the value equal
+        # still hands the key from the operator's file to env or the default.
+        source = lambda view, k: view["sources"].get(k)  # noqa: E731
+        changed = [
+            k for k in MUTABLE_FIELDS
+            if before_view.get(k) != after_view.get(k)
+            or source(before_view, k) != source(after_view, k)
+        ]
         audit_request(
             request, AuditAction.SETTINGS_CHANGED, "settings", ",".join(changed) or "-",
             before={k: before_view.get(k) for k in changed},

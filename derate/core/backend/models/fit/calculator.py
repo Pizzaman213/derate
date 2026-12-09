@@ -1201,6 +1201,8 @@ class FitCalculator:
         *,
         allocatable: Mapping[str, int] | None = None,
         speculative: SpeculativeSpec | None = None,
+        chunk_tokens: int | None = None,
+        extra_replicated_bytes: int = 0,
     ) -> int:
         """Largest context that fits this plan on these nodes, on a
         ``CONTEXT_ROUNDING`` grain. Verified, never extrapolated. 0 means not
@@ -1226,6 +1228,8 @@ class FitCalculator:
             kv_dtype,
             weight_bytes=weight_bytes,
             speculative=speculative,
+            chunk_tokens=chunk_tokens,
+            extra_replicated_bytes=extra_replicated_bytes,
         )
 
     def max_seqs(
@@ -1239,6 +1243,9 @@ class FitCalculator:
         weight_bytes: int | None = None,
         *,
         allocatable: Mapping[str, int] | None = None,
+        speculative: SpeculativeSpec | None = None,
+        chunk_tokens: int | None = None,
+        extra_replicated_bytes: int = 0,
     ) -> int:
         """Most concurrent sequences that fit at this context. The public seam
         onto the search ``_largest_max_seqs`` already performs.
@@ -1256,7 +1263,9 @@ class FitCalculator:
         used, _ = self._participating(plan, nodes)
         _, usable, _, _ = self._budget(used, allocatable)
         return self._largest_max_seqs(
-            shape, plan, usable, context, kv_dtype, ceiling, weight_bytes
+            shape, plan, usable, context, kv_dtype, ceiling, weight_bytes,
+            speculative=speculative, chunk_tokens=chunk_tokens,
+            extra_replicated_bytes=extra_replicated_bytes,
         )
 
     # -- internals --------------------------------------------------------
@@ -1321,15 +1330,27 @@ class FitCalculator:
         kv_dtype: str,
         ceiling: int,
         weight_bytes: int | None = None,
+        speculative: SpeculativeSpec | None = None,
+        *,
+        chunk_tokens: int | None = None,
+        extra_replicated_bytes: int = 0,
     ) -> int:
         """Most concurrent sequences that fit at this context. Verified, like
-        the context search: both KV and the logits buffer scale with it."""
+        the context search: both KV and the logits buffer scale with it.
+
+        Judged by ``_fits_at``, the same predicate the context search and the
+        verdict use. It used to call ``memory_breakdown`` without the draft
+        head, the request's activation chunk or its replicated extras, so the
+        "reduce concurrency to N" remedy -- and the concurrency a request with
+        none is given -- named an N the very next check refused: a draft's
+        positions are charged per sequence, so leaving them out is wrong in
+        exactly the direction that matters here."""
 
         def fits(seqs: int) -> bool:
-            breakdown, _ = memory_breakdown(
-                shape, plan, context, seqs, kv_dtype, self.chunk_tokens, weight_bytes
+            return self._fits_at(
+                shape, plan, context, seqs, kv_dtype, usable, weight_bytes, speculative,
+                chunk_tokens=chunk_tokens, extra_replicated_bytes=extra_replicated_bytes,
             )
-            return breakdown.total <= usable
 
         if ceiling < 1 or not fits(1):
             return 0
@@ -1695,7 +1716,8 @@ class FitCalculator:
             fixes.append(f"drop context to {max_ctx} tokens")
         seqs = self._largest_max_seqs(
             shape, plan, usable, req.context_length, req.kv_dtype,
-            req.max_concurrent_seqs - 1, req.weight_bytes,
+            req.max_concurrent_seqs - 1, req.weight_bytes, req.speculative,
+            chunk_tokens=req.chunk_tokens, extra_replicated_bytes=req.extra_replicated_bytes,
         )
         if seqs >= 1:
             fixes.append(f"reduce concurrency to {seqs} sequences")
@@ -1764,7 +1786,8 @@ class FitCalculator:
         fixes = [self._nodes_phrase(req, node, usable if basis == "live" else None)]
         seqs = self._largest_max_seqs(
             req.shape, req.plan, usable, req.context_length, req.kv_dtype,
-            req.max_concurrent_seqs - 1, req.weight_bytes,
+            req.max_concurrent_seqs - 1, req.weight_bytes, req.speculative,
+            chunk_tokens=req.chunk_tokens, extra_replicated_bytes=req.extra_replicated_bytes,
         )
         if seqs >= 1:
             fixes.append(f"reduce concurrency to {seqs} sequences")

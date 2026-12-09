@@ -74,6 +74,13 @@ def launch_request_from(dep: Deployment) -> dict:
         body["cudagraph_capture_sizes"] = list(dep.cudagraph_capture_sizes)
     if dep.trust_remote_code:
         body["trust_remote_code"] = True
+    # Only a non-default policy is named, like every key here: the worst case
+    # left unsaid takes Settings > Memory safeguards' default on the relaunch,
+    # exactly as an unset kv_dtype takes the coordinator's.
+    if dep.kv_reserve != "worst_case":
+        body["kv_reserve"] = dep.kv_reserve
+    if dep.kv_reserve_headroom is not None:
+        body["kv_reserve_headroom"] = dep.kv_reserve_headroom
     options = engine_options_wire(dep.engine_options)
     if options:
         body["engine_options"] = options

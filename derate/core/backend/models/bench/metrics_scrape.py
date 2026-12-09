@@ -26,6 +26,7 @@ a window is taken, and every caller here takes one.
 
 from __future__ import annotations
 
+import math
 import re
 import urllib.error
 import urllib.request
@@ -211,7 +212,11 @@ def parse(text: str) -> list[Sample]:
         try:
             value = float(match.group("value"))
         except ValueError:
-            continue  # NaN, +Inf and anything else non-numeric are not counts
+            continue  # anything non-numeric is not a count
+        if not math.isfinite(value):
+            # float() ACCEPTS "NaN" and "+Inf", so they need their own test:
+            # neither is a count, and one kept rides every max() after it.
+            continue
         raw = match.group("labels") or ""
         labels = {m.group("key"): m.group("value") for m in _LABEL.finditer(raw)}
         out.append(Sample(match.group("name"), labels, value))

@@ -32,3 +32,13 @@ def accepts_kwarg(fn: Callable[..., Any], name: str) -> bool:
         if param.kind is inspect.Parameter.VAR_KEYWORD:
             return True
     return False
+
+
+def accepted_kwargs(fn: Callable[..., Any], **values: Any) -> dict[str, Any]:
+    """The keyword arguments *fn* declares, with the unset (None) ones dropped:
+    what to spread into a call to a port that may predate some of them."""
+    return {
+        name: value
+        for name, value in values.items()
+        if value is not None and accepts_kwarg(fn, name)
+    }

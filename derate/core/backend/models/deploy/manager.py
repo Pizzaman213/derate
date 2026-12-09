@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Iterable
 
-from backend.models.bench import measurements
+from backend.models.bench import kv_usage, measurements
 from backend.contracts.deployment import (
     EngineOptions,
     Lifecycle,
@@ -75,6 +75,7 @@ from .progress import (
     not_in_launcher_dump,
 )
 from backend.models.Drate_infrince.engines import spec_for
+from backend.models.deploy.kv_reserve import engine_told_kv_bytes, kv_reserve_refusal
 from backend.models.Drate_infrince.flags import (
     graph_capture_refusal,
     kv_cache_dtype_refusal,
@@ -321,6 +322,11 @@ class _Record:
     #: records the operator's request rather than a crash, so the restart
     #: policy (which keys on the reason) leaves it alone.
     stop_requested: bool = False
+    #: This launch's measured KV reservation, read ONCE: the record behind it
+    #: is rewritten by the metrics loop every scrape, and the sentence logged,
+    #: the bytes stored, the flag rendered and the utilization trim must all
+    #: be the same reading. None until `_begin_kv_reservation` runs.
+    kv_reservation: "kv_usage.KvReservation | None" = None
 
     @property
     def workload_id(self) -> str | None:
@@ -431,6 +437,8 @@ class DeploymentManager:
         engine_options: EngineOptions = EngineOptions(),
         original_window: int | None = None,
         lifecycle: Lifecycle = Lifecycle(),
+        kv_reserve: str = "worst_case",
+        kv_reserve_headroom: float | None = None,
     ) -> Deployment:
         """Refuse, render, run, then watch for readiness.
 
@@ -454,6 +462,9 @@ class DeploymentManager:
             raise LaunchRefused(fit)
 
         name = served_name or default_served_name(shape)
+        said = kv_reserve_refusal(runtime, kv_reserve, kv_reserve_headroom)
+        if said:
+            raise ValueError(said)
         self._refuse(
             shape,
             plan,
@@ -509,6 +520,8 @@ class DeploymentManager:
                 engine_options=engine_options,
                 lifecycle=lifecycle,
                 original_window=original_window,
+                kv_reserve=kv_reserve,
+                kv_reserve_headroom=kv_reserve_headroom,
             )
             port = self._allocate_port()
             # H3: the engine listens on 0.0.0.0 on the host network; this key
@@ -704,6 +717,8 @@ class DeploymentManager:
         trust_remote_code: bool = False,
         engine_options: EngineOptions = EngineOptions(),
         original_window: int | None = None,
+        kv_reserve: str = "worst_case",
+        kv_reserve_headroom: float | None = None,
     ) -> dict:
         """What `launch` would run, rendered and refused exactly as it would
         be, with nothing started and nothing stored.
@@ -713,6 +728,9 @@ class DeploymentManager:
         and omits the key, and says so in `notes`.
         """
         name = served_name or default_served_name(shape)
+        said = kv_reserve_refusal(runtime, kv_reserve, kv_reserve_headroom)
+        if said:
+            raise ValueError(said)
         self._refuse(
             shape,
             plan,
@@ -755,8 +773,11 @@ class DeploymentManager:
             trust_remote_code=bool(trust_remote_code),
             engine_options=engine_options,
             original_window=original_window,
+            kv_reserve=kv_reserve,
+            kv_reserve_headroom=kv_reserve_headroom,
         )
         record = _Record(deployment=deployment)
+        reservation = self._begin_kv_reservation(record)
         share = self._launch_utilization(record)
         kv_bytes = self._launch_kv_cache_bytes(record)
         nccl_env = self._nccl_env_for(plan, name, dict(engine_options.env))
@@ -795,7 +816,7 @@ class DeploymentManager:
             "notes": [
                 "The launch adds a per-deployment API key and picks the port; "
                 "both are omitted here."
-            ],
+            ] + ([reservation.said] if reservation is not None else []),
         }
 
     def stop(self, deployment_id: str, *, reason: str | None = None) -> None:
@@ -1633,7 +1654,57 @@ class DeploymentManager:
             kv = int(kv)
         except (TypeError, ValueError):
             return None
-        return kv + self.KV_CACHE_LAUNCH_MARGIN_BYTES if kv > 0 else None
+        if kv <= 0:
+            return None
+        reservation = getattr(record, "kv_reservation", None)
+        if reservation is not None and reservation.bytes is not None:
+            kv = reservation.bytes
+        return kv + self.KV_CACHE_LAUNCH_MARGIN_BYTES
+
+    def _begin_kv_reservation(self, record: _Record) -> "kv_usage.KvReservation | None":
+        """Read this launch's reservation onto the record, and return it.
+
+        Called once at the start of every launch (and preview), so a relaunch
+        reads fresh evidence and everything within one launch agrees.
+        """
+        record.kv_reservation = self._kv_reservation(record)
+        return record.kv_reservation
+
+    def _kv_reservation(self, record: _Record) -> "kv_usage.KvReservation | None":
+        """The `measured` policy's reservation for this launch, or None when
+        the policy is not in force here.
+
+        Not in force: the worst-case policy (the default, and what None on
+        the record means), a Qwen4 shape (its cache is a physical slot layout
+        derived exactly, never a byte budget to trim), and an engine that is
+        not told a KV byte budget at all -- a reservation it never hears is a
+        sentence with nothing behind it.
+
+        The floor is one sequence at the full context: every term of the
+        gate's ``kv_cache`` is linear in the sequence count (the cache, the
+        drafted positions, the draft's own cache), so the gate's figure over
+        ``max_concurrent_seqs`` is exactly one sequence's share.
+        """
+        dep = record.deployment
+        # getattr: a record rebuilt from a stand-in (tests, adopted rows)
+        # predates the field, and that is the worst case.
+        if getattr(dep, "kv_reserve", "worst_case") != "measured":
+            return None
+        if dep.shape.qwen4_cache is not None:
+            return None
+        if not engine_told_kv_bytes(dep.runtime):
+            return None
+        worst = int(getattr(dep.fit.breakdown, "kv_cache", 0) or 0)
+        if worst <= 0:
+            return None
+        seqs = max(1, int(dep.max_concurrent_seqs or 1))
+        floor = -(-worst // seqs)
+        return kv_usage.measured_kv_reservation(
+            kv_usage.load_kv_usage(dep.served_name, dep.kv_dtype, dep.context_length),
+            worst_case_bytes=worst,
+            floor_bytes=floor,
+            headroom=dep.kv_reserve_headroom or kv_usage.KV_MEASURED_HEADROOM,
+        )
 
     def _launch_utilization(self, record: _Record) -> float | None:
         """What share of the device this launch should ask the runtime for.
@@ -1679,6 +1750,12 @@ class DeploymentManager:
         if not node_ids or self.registry is None:
             return None
         needed = record.deployment.fit.breakdown.total
+        # A measured reservation asks the device for that much less: the
+        # claim is the budget the engine will fill, and the KV term is the
+        # part of it the policy trimmed.
+        reservation = getattr(record, "kv_reservation", None)
+        if reservation is not None and reservation.bytes is not None:
+            needed -= max(0, record.deployment.fit.breakdown.kv_cache - reservation.bytes)
         runtime = record.deployment.runtime
         smallest: float | None = None
         for node_id in node_ids:
@@ -1919,6 +1996,7 @@ class DeploymentManager:
         deployment = record.deployment
         # After the gate, not before: this reads what the device has free, and
         # the answer is worthless while another engine is mid-profile.
+        reservation = self._begin_kv_reservation(record)
         share = self._launch_utilization(record)
         if share is not None:
             logger.info(
@@ -1928,6 +2006,13 @@ class DeploymentManager:
                 share,
                 deployment.fit.breakdown.total / 1024**3,
             )
+        if reservation is not None:
+            # Said either way, so a launch that kept the worst case under
+            # the measured policy says why as plainly as one that trimmed.
+            self._note_line(record, reservation.said, lambda _text: None)
+        deployment.kv_reserved_bytes = (
+            reservation.bytes if reservation is not None else None
+        )
         try:
             kv_bytes = self._launch_kv_cache_bytes(record)
             result = self.adapter.launch(

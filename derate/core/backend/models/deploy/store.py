@@ -21,7 +21,12 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
-from backend.contracts.deployment import EngineOptions, Lifecycle
+from backend.contracts.deployment import (
+    EngineOptions,
+    Lifecycle,
+    check_kv_reserve,
+    check_kv_reserve_headroom,
+)
 from backend.models.resolver.qwen4_layout import from_json
 from backend.contracts import (
     Deployment,
@@ -275,6 +280,9 @@ def encode(d: Deployment) -> dict[str, Any]:
         "engine_options": asdict(d.engine_options),
         "lifecycle": asdict(d.lifecycle),
         "original_window": d.original_window,
+        "kv_reserved_bytes": d.kv_reserved_bytes,
+        "kv_reserve": d.kv_reserve,
+        "kv_reserve_headroom": d.kv_reserve_headroom,
         "qwen4_cache_required": d.shape.qwen4_cache is not None,
     }
 
@@ -357,7 +365,32 @@ def decode(raw: dict[str, Any]) -> Deployment:
         original_window=(
             int(raw["original_window"]) if raw.get("original_window") else None
         ),
+        # Absent from every record written before it existed, each of which
+        # reserved the full approved figure -- which is what None means.
+        kv_reserved_bytes=(
+            int(raw["kv_reserved_bytes"]) if raw.get("kv_reserved_bytes") else None
+        ),
+        kv_reserve=_decode_kv_reserve(raw.get("kv_reserve")),
+        kv_reserve_headroom=_decode_kv_reserve_headroom(raw.get("kv_reserve_headroom")),
     )
+
+
+def _decode_kv_reserve(raw: Any) -> str:
+    """The stored policy, or the worst case for an absent or damaged one: a
+    hand-edited record must not hand every relaunch a value it is refused."""
+    try:
+        return check_kv_reserve(raw)
+    except ValueError:
+        return "worst_case"
+
+
+def _decode_kv_reserve_headroom(raw: Any) -> float | None:
+    if raw is None:
+        return None
+    try:
+        return check_kv_reserve_headroom(raw)
+    except ValueError:
+        return None
 
 
 def _decode_speculative(raw: dict[str, Any] | None) -> SpeculativeSpec | None:

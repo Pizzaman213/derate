@@ -1,6 +1,6 @@
 """Persistence for the handful of settings a human may change at runtime.
 
-`GatewaySettings` has 42 fields. Exactly four of them are things an operator
+`GatewaySettings` has dozens of fields. A handful are things an operator
 sets and expects to survive a restart; the rest are code-level tunables whose
 values are a decision, not a preference. So this persists an explicit allowlist
 rather than the dataclass: persisting all of them would let a stale file on disk
@@ -47,6 +47,10 @@ SettingKey = Literal[
     "local_only",
     "daily_spend_cap_usd",
     "auto_restart_crashed_deployments",
+    "kv_auto_fp8",
+    "kv_reserve_default",
+    "kv_measured_headroom",
+    "kv_budget_fraction",
 ]
 
 #: The allowlist. A key not named here cannot reach the file, whatever a caller
@@ -56,7 +60,18 @@ MUTABLE_FIELDS: tuple[SettingKey, ...] = (
     "local_only",
     "daily_spend_cap_usd",
     "auto_restart_crashed_deployments",
+    # Memory safeguards: Settings > Memory. Each is read live by the code it
+    # governs, so a change applies to the next plan, launch or request.
+    "kv_auto_fp8",
+    "kv_reserve_default",
+    "kv_measured_headroom",
+    "kv_budget_fraction",
 )
+
+#: The range `kv_budget_fraction` may be set to from the screen. Below one
+#: half, admission refuses requests a cache sized for them would hold; above
+#: one, it admits past the reservation the gate approved.
+KV_BUDGET_FRACTION_RANGE: tuple[float, float] = (0.5, 1.0)
 
 Source = Literal["file", "env", "default"]
 
@@ -99,7 +114,7 @@ def _finite(value: int | float) -> bool:
 def _coerce(key: str, value: Any) -> Any:
     """Validate one field. Raises SettingsError with a reason, never silently
     coerces a nonsense value into a plausible one."""
-    if key in ("local_only", "auto_restart_crashed_deployments"):
+    if key in ("local_only", "auto_restart_crashed_deployments", "kv_auto_fp8"):
         if not isinstance(value, bool):
             raise SettingsError(f"{key} must be true or false, got {type(value).__name__}")
         return value
@@ -126,6 +141,28 @@ def _coerce(key: str, value: Any) -> Any:
             raise SettingsError(f"{key} must be a finite number, got {value!r}")
         if value < 0:
             raise SettingsError(f"{key} must not be negative, got {value}")
+        return float(value)
+
+    if key in ("kv_reserve_default", "kv_measured_headroom"):
+        # The launch's own rules (contracts/deployment.py), so a default can
+        # never be one a launch would refuse.
+        from backend.contracts.deployment import check_kv_reserve, check_kv_reserve_headroom
+
+        if key == "kv_measured_headroom" and value is None:
+            # None is "the built-in headroom", an instruction in its own right.
+            return None
+        check = check_kv_reserve if key == "kv_reserve_default" else check_kv_reserve_headroom
+        try:
+            return check(value, key)
+        except ValueError as exc:
+            raise SettingsError(str(exc)) from None
+
+    if key == "kv_budget_fraction":
+        low, high = KV_BUDGET_FRACTION_RANGE
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise SettingsError(f"{key} must be a number, got {type(value).__name__}")
+        if not _finite(value) or not low <= float(value) <= high:
+            raise SettingsError(f"{key} must be from {low:g} to {high:g}, got {value!r}")
         return float(value)
 
     raise SettingsError(

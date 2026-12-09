@@ -147,6 +147,9 @@ Every value that crosses the wire as a string.
 | `engine_options` | `EngineOptions` | yes |
 | `lifecycle` | `Lifecycle` | yes |
 | `original_window` | `int | None` | yes |
+| `kv_reserved_bytes` | `int | None` | yes |
+| `kv_reserve` | `str` | yes |
+| `kv_reserve_headroom` | `float | None` | yes |
 
 ### `EngineOptions`
 
@@ -612,6 +615,8 @@ The interfaces components hold each other to.
 | `KEY_REFUSALS_PER_ADDRESS_ANY_KEY_PER_MIN` | `200` | `backend.contracts.auth` |
 | `KEY_REFUSALS_PER_ADDRESS_PER_MIN` | `20` | `backend.contracts.auth` |
 | `KEY_SECRET_BYTES` | `32` | `backend.contracts.auth` |
+| `KV_RESERVE_HEADROOM_RANGE` | `[1.05, 3.0]` | `backend.contracts.deployment` |
+| `KV_RESERVE_POLICIES` | `['worst_case', 'measured']` | `backend.contracts.deployment` |
 | `LIMIT_TYPES` | `['tokens_total_cycle', 'tokens_input_cycle', 'tokens_output_cycle', 'requests_cycle', 'budget_usd_cycle', 'local_tokens_cycle', 'local_usd_cycle', 'cloud_tokens_cycle', 'cloud_usd_cycle', 'rpm', 'tpm', 'max_concurrent', 'max_output_tokens_per_request', 'max_prompt_tokens_per_request', 'model:<id>:tokens_cycle', 'model:<id>:usd_cycle', 'model:<id>:rpm', 'model:<id>:tpm']` | `backend.contracts.auth` |
 | `LOGIN_DELAY_MAX_S` | `8` | `backend.contracts.auth` |
 | `LOGIN_INFLIGHT_PER_IP` | `2` | `backend.contracts.auth` |

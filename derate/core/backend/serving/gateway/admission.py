@@ -243,18 +243,41 @@ class AdmissionController:
         return int(asked[1]) if asked is not None else None
 
     def kv_budget(self, deployment: Deployment) -> int:
-        breakdown = getattr(deployment.fit, "breakdown", None)
-        kv = getattr(breakdown, "kv_cache", 0) if breakdown else 0
+        # What the engine HOLDS: a `kv_reserve="measured"` launch trims its
+        # cache below the gate's figure, and admitting against the approved
+        # figure would let in work the engine then has to preempt.
+        kv = getattr(deployment, "kv_reserved_bytes", None)
+        if not kv:
+            breakdown = getattr(deployment.fit, "breakdown", None)
+            kv = getattr(breakdown, "kv_cache", 0) if breakdown else 0
         return int(kv * self._settings.kv_budget_fraction)
 
     @staticmethod
-    def kv_divisor(deployment: Deployment) -> int:
+    def kv_divisor(deployment: Deployment) -> float:
+        """The fit gate's own divisor, never a second copy of it.
+
+        ``kv_budget`` is ``fit.breakdown.kv_cache``, a PER-RANK figure the gate
+        computed with ``fit.kv.kv_divisor``, so a request has to be priced per
+        rank by the same rule or the two sides disagree. They did: this used
+        to be ``tp * pp``, which splits past the KV head count (TP=8 on a
+        4-KV-head model divides by 8 where each rank really holds 1/4) and
+        splits an MLA latent that every TP rank holds whole -- both under-
+        charging a request against a budget sized correctly."""
         plan = deployment.plan
         if plan is None:
-            return 1
-        # KV is sharded across tensor-parallel ranks and split by layer across
-        # pipeline stages, so the per-node share is divided by both.
-        return max(1, plan.tensor_parallel * plan.pipeline_parallel)
+            return 1.0
+        from backend.models.fit.kv import kv_divisor
+
+        return max(1e-9, float(kv_divisor(deployment.shape, plan)))
+
+    def kv_dtype_of(self, deployment: Deployment) -> str:
+        """The width the deployment's cache was SIZED at, which is the width it
+        must be charged at. Pricing an fp8 deployment at the settings default
+        (fp16) charged every request twice its real cost against a budget the
+        gate had computed at one byte, so it admitted half what it holds.
+        ``None`` on the record means "the model's own", which is what the
+        settings default stands for."""
+        return deployment.kv_dtype or self._settings.default_kv_dtype
 
     def committed(self, deployment_id: str) -> int:
         return self._committed.get(deployment_id, 0)
@@ -335,7 +358,7 @@ class AdmissionController:
             # `live` of them, each at most the longest, are resident at once.
             requested = min(requested, (sequence_tokens + per_copy) * live)
         per_token = self.kv_bytes_per_token(
-            deployment.shape, self._settings.default_kv_dtype
+            deployment.shape, self.kv_dtype_of(deployment)
         )
         kv_cost = int(per_token * requested / self.kv_divisor(deployment))
 

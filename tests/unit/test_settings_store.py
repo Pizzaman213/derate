@@ -32,14 +32,20 @@ def store(tmp_path):
 # ==========================================================================
 
 
-def test_the_writable_set_is_exactly_four_fields():
-    """GatewaySettings has 42 fields. Persisting all of them would let a stale
-    file pin a code default forever."""
+def test_the_writable_set_is_exactly_these_fields():
+    """GatewaySettings has dozens of fields. Persisting all of them would let a stale
+    file pin a code default forever. The four memory safeguards are each read
+    live by the code they govern (fit.capacity.kv_dtype_for, the launch's KV
+    reservation, admission), which is what earns them a place here."""
     assert MUTABLE_FIELDS == (
         "electricity_rate_usd_per_kwh",
         "local_only",
         "daily_spend_cap_usd",
         "auto_restart_crashed_deployments",
+        "kv_auto_fp8",
+        "kv_reserve_default",
+        "kv_measured_headroom",
+        "kv_budget_fraction",
     )
 
 

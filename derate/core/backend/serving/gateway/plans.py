@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 
-from backend.core.sigprobe import accepts_kwarg
+from backend.core.sigprobe import accepted_kwargs
 
 log = logging.getLogger("gateway.plans")
 
@@ -68,10 +68,6 @@ def rank_plans(
     }
     if callable(alternatives):
         offered["allow_mixed_hardware"] = allow_mixed_hardware
-    kwargs = {
-        name: value
-        for name, value in offered.items()
-        if value is not None and accepts_kwarg(method, name)
-    }
+    kwargs = accepted_kwargs(method, **offered)
     ranked = method(shape, nodes, link, target, concurrency, **kwargs)
     return ranked if callable(alternatives) else [ranked]

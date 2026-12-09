@@ -5,6 +5,7 @@ Day-0 file. Transcribed from the architecture doc, not designed here.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 
@@ -216,6 +217,59 @@ class Deployment:
     # The model's trained window when YaRN (engine_options.rope_factor)
     # stretched it; None otherwise.
     original_window: int | None = None
+    # The per-rank KV cache the last launch actually handed the engine, when
+    # it was less than `fit.breakdown.kv_cache` (Deployment.kv_reserve =
+    # "measured"). None means the full figure the gate approved, which is
+    # what every launch before this field existed reserved. The metrics loop
+    # turns the engine's usage FRACTION into bytes against this, so it has to
+    # be what was given, not what was approved.
+    kv_reserved_bytes: int | None = None
+    # How much of the approved KV cache a launch reserves. "worst_case" is
+    # every sequence at full context -- what the gate approved, and what every
+    # launch before this field existed reserved. "measured" is this model's
+    # measured peak plus headroom (`bench/kv_usage.py::
+    # measured_kv_reservation`), never below one full-context sequence and
+    # never above the worst case. A launch-only choice like `enforce_eager`:
+    # the verdict is still taken at the worst case, so "fits" keeps its
+    # meaning, and an engine that is not told a KV byte budget is refused it.
+    kv_reserve: str = "worst_case"
+    # The multiplier over the measured peak under "measured"; None takes
+    # `kv_usage.KV_MEASURED_HEADROOM`.
+    kv_reserve_headroom: float | None = None
+
+
+#: The two KV reservation policies `Deployment.kv_reserve` may name.
+KV_RESERVE_POLICIES: tuple[str, ...] = ("worst_case", "measured")
+#: The range `Deployment.kv_reserve_headroom` may take: below 1.05 a gauge
+#: read once per scrape leaves no room for a burst between reads, and above
+#: 3 a "measured" reservation is a worst case with extra steps.
+KV_RESERVE_HEADROOM_RANGE: tuple[float, float] = (1.05, 3.0)
+
+
+def check_kv_reserve(value: object, name: str = "kv_reserve") -> str:
+    """A KV reservation policy, or ValueError naming the choices. The one rule
+    the request parser, the launch and the settings store all apply."""
+    if not isinstance(value, str) or value not in KV_RESERVE_POLICIES:
+        raise ValueError(
+            f"{name} must be one of {', '.join(KV_RESERVE_POLICIES)}, got {value!r}."
+        )
+    return value
+
+
+def check_kv_reserve_headroom(value: object, name: str = "kv_reserve_headroom") -> float:
+    """A headroom multiplier, or ValueError naming the range. Finite first:
+    a 400-digit integer must be refused, not raise OverflowError in float()."""
+    low, high = KV_RESERVE_HEADROOM_RANGE
+    refusal = ValueError(f"{name} must be a number from {low:g} to {high:g}.")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise refusal
+    try:
+        number = float(value)
+    except OverflowError:
+        raise refusal from None
+    if not math.isfinite(number) or not low <= number <= high:
+        raise refusal
+    return number
 
 
 #: Upper bound on Deployment.speculative_tokens.

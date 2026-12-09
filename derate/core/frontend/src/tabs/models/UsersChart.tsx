@@ -55,9 +55,14 @@ export function UsersChart({ s }: { s: ModelSession }) {
   // launch request so engine options size the chart as they size the card.
   // Only the keys `/api/plan` takes; model_id and contexts are per series.
   const reqJson = result ? JSON.stringify(s.currentRequest()) : null
+  // The width the verdict was taken at: the request's, or the fp8 the planner
+  // chose on its own (`kv_dtype_auto`). A chart re-planned at one user never
+  // narrows by itself, so without this it is drawn at fp16 beside an fp8 card.
+  const planKvDtype = result?.kv_dtype ?? null
   const base = useMemo(() => {
     if (!reqJson) return null
     const r = JSON.parse(reqJson) as ReturnType<ModelSession['currentRequest']>
+    const kvDtype = r.kv_dtype ?? planKvDtype
     const b: Omit<ConcurrencyRequest, 'model_id' | 'contexts'> = {
       target: r.target,
       runtime: r.runtime,
@@ -65,12 +70,12 @@ export function UsersChart({ s }: { s: ModelSession }) {
       ...(r.node_ids ? { node_ids: r.node_ids } : {}),
       ...(r.parallelism ? { parallelism: r.parallelism } : {}),
       ...(r.speculative ? { speculative: r.speculative } : {}),
-      ...(r.kv_dtype ? { kv_dtype: r.kv_dtype } : {}),
+      ...(kvDtype ? { kv_dtype: kvDtype } : {}),
       ...(r.dtype ? { dtype: r.dtype } : {}),
       ...(r.engine_options ? { engine_options: r.engine_options } : {}),
     }
     return b
-  }, [reqJson])
+  }, [reqJson, planKvDtype])
 
   const picks = useMemo(() => (ladder ? recommendedPicks(ladder, runtime).slice(0, 3) : []), [ladder, runtime])
   // The override in the URL, or null while the planner picks. The chips list

@@ -37,6 +37,7 @@ REQUEST_KEYS: frozenset[str] = frozenset({
     "gpu_ids", "parallelism", "kv_dtype", "dtype", "speculative", "speculative_tokens",
     "extra_args", "custom_command", "enforce_eager", "cudagraph_capture_sizes",
     "trust_remote_code", "engine_options", "lifecycle", "target",
+    "kv_reserve", "kv_reserve_headroom",
 })
 
 MAX_REQUEST_BYTES = 16 * 1024

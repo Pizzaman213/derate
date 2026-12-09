@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from backend.contracts import (
+    DeviceClass,
     FitRequest,
     ModelShape,
     NodeProfile,
@@ -37,10 +38,12 @@ from backend.contracts import (
     ParallelismPlan,
     Verdict,
 )
-from backend.core.sigprobe import accepts_kwarg
+from backend.contracts.quant import quant_info
+from backend.core.sigprobe import accepted_kwargs
 
 from .calculator import FitCalculator
 from .constants import CONTEXT_ROUNDING, QUANT_SUGGESTION_ORDER
+from .kv import kv_elem_bytes
 from .qwen4_cache import qwen4_kv_dtype
 
 log = logging.getLogger("fit.capacity")
@@ -259,6 +262,9 @@ def concurrency_for(
     ceiling: int = MAX_DERIVED_CONCURRENCY,
     weight_bytes: int | None = None,
     allocatable: Mapping[str, int] | None = None,
+    speculative: Any | None = None,
+    chunk_tokens: int | None = None,
+    extra_replicated_bytes: int = 0,
 ) -> int:
     """The concurrency to serve one model at, when the caller named none.
 
@@ -293,9 +299,13 @@ def concurrency_for(
         # refusal is not this function's to pre-empt.
         return 1
 
-    kwargs: dict[str, Any] = {}
-    if allocatable is not None and accepts_kwarg(solve, "allocatable"):
-        kwargs["allocatable"] = allocatable
+    kwargs = accepted_kwargs(
+        solve,
+        allocatable=allocatable,
+        speculative=speculative,
+        chunk_tokens=chunk_tokens,
+        extra_replicated_bytes=extra_replicated_bytes or None,
+    )
 
     try:
         fits = solve(shape, plan, nodes, context, kv_dtype, ceiling, weight_bytes, **kwargs)
@@ -304,6 +314,126 @@ def concurrency_for(
         return 1
 
     return max(1, min(int(fits), ceiling))
+
+
+#: The narrow width ``kv_dtype_for`` falls back to: one byte per element, the
+#: only sub-two-byte width every engine with a KV-dtype flag can be told.
+AUTO_NARROW_KV_DTYPE = "fp8"
+
+
+@dataclass(frozen=True)
+class KvDtypeChoice:
+    """The width the gate will size the cache at, and why, when derate chose
+    it. ``said`` is None when nothing was chosen -- the width is the one the
+    caller already had -- and a sentence for the Verdict card otherwise."""
+
+    kv_dtype: str
+    said: str | None = None
+
+
+def fp8_kv_native(nodes: Sequence[NodeProfile]) -> bool:
+    """Whether every node can hold an fp8 cache natively.
+
+    Read off ``QUANT_INFO["fp8"]``, the one place this project records where
+    native FP8 starts (Ada and Hopper, 8.9). Below it vLLM may still run an
+    fp8 cache through a conversion path, but derate does not pick a slower,
+    less proven path on the operator's behalf -- they can still name it. A
+    node that reports no compute capability is not assumed to have one."""
+    floor = quant_info("fp8").native_compute_capability or 0.0
+    if not nodes:
+        return False
+    for node in nodes:
+        if node.device_class not in (DeviceClass.GB10, DeviceClass.DISCRETE):
+            return False
+        try:
+            if float(node.compute_capability) < floor:
+                return False
+        except (TypeError, ValueError):
+            return False
+    return True
+
+
+def kv_dtype_for(
+    fit: Any,
+    shape: ModelShape,
+    plan: ParallelismPlan,
+    nodes: list[NodeProfile],
+    *,
+    kv_dtype: str,
+    narrow_servable: bool,
+    context: int | None,
+    max_seqs: int | None,
+    native_window: int | None = None,
+    weight_bytes: int | None = None,
+    allocatable: Mapping[str, int] | None = None,
+    speculative: Any | None = None,
+    chunk_tokens: int | None = None,
+    extra_replicated_bytes: int = 0,
+) -> KvDtypeChoice:
+    """fp8 KV, but only when the full-width cache leaves nothing worth having.
+
+    Called only when the request named no width. Halving the cache costs a
+    little accuracy, so it is never the default: it is chosen when the
+    full-width cache cannot hold the context the operator ASKED for, or --
+    when they asked for none -- cannot hold even ``MIN_USEFUL_CONTEXT`` (or
+    the model's own window, if smaller) for the sequences in question. In both
+    cases fp8 must actually do better, or nothing changes.
+
+    ``narrow_servable`` is the caller's: whether the runtime can be TOLD the
+    width (``flags.kv_cache_dtype_refusal``). A width the engine never hears
+    is a cache the gate sized at half that the engine fills at full width --
+    the bug ``test_integration_kv.py`` exists for -- so an engine with no flag
+    is never handed one here.
+    """
+    keep = KvDtypeChoice(kv_dtype)
+    if (
+        not narrow_servable
+        or kv_elem_bytes(kv_dtype, shape) <= kv_elem_bytes(AUTO_NARROW_KV_DTYPE, shape)
+        or not fp8_kv_native(nodes)
+    ):
+        return keep
+    solve = getattr(fit, "max_context", None)
+    if not callable(solve):
+        return keep
+    seqs = max(1, int(max_seqs or 1))
+    kwargs = accepted_kwargs(
+        solve,
+        weight_bytes=weight_bytes,
+        allocatable=allocatable,
+        speculative=speculative,
+        chunk_tokens=chunk_tokens,
+        extra_replicated_bytes=extra_replicated_bytes or None,
+    )
+    try:
+        wide = int(solve(shape, plan, nodes, seqs, kv_dtype, **kwargs))
+        narrow = int(solve(shape, plan, nodes, seqs, AUTO_NARROW_KV_DTYPE, **kwargs))
+    except Exception:
+        log.exception("kv dtype derivation failed for %s", shape.model_id)
+        return keep
+    if narrow <= wide:
+        return keep
+    sequences = f"{seqs} sequence{'s' if seqs != 1 else ''}"
+    width = kv_dtype if kv_dtype not in ("", "auto") else "full-width"
+    if context is not None:
+        if wide >= context or narrow < context:
+            return keep
+        return KvDtypeChoice(
+            AUTO_NARROW_KV_DTYPE,
+            f"A {width} KV cache holds {wide:,} tokens at {sequences}, short of "
+            f"the {context:,} asked for; fp8 holds {narrow:,}. Sized the cache "
+            f"at fp8 -- name a kv_dtype to keep the full width.",
+        )
+    floor = MIN_USEFUL_CONTEXT
+    if native_window:
+        floor = min(floor, int(native_window))
+    if wide >= floor:
+        return keep
+    return KvDtypeChoice(
+        AUTO_NARROW_KV_DTYPE,
+        f"A {width} KV cache holds {wide:,} tokens at {sequences}, under the "
+        f"{floor:,}-token minimum worth serving; fp8 holds {narrow:,}. Sized "
+        f"the cache at fp8 -- name a kv_dtype to keep the full width.",
+    )
 
 
 def _clamp_context(largest: int, native_window: int | None) -> int:
@@ -331,6 +461,8 @@ def context_for(
     allocatable: Mapping[str, int] | None = None,
     native_window: int | None = None,
     speculative: Any | None = None,
+    chunk_tokens: int | None = None,
+    extra_replicated_bytes: int = 0,
 ) -> int:
     """The context to judge one model at, when the caller named none.
 
@@ -361,15 +493,14 @@ def context_for(
         # fit gate at all; that refusal is not this function's to pre-empt.
         return _clamp_context(0, native_window)
 
-    kwargs: dict[str, Any] = {
-        name: value
-        for name, value in (
-            ("weight_bytes", weight_bytes),
-            ("allocatable", allocatable),
-            ("speculative", speculative),
-        )
-        if value is not None and accepts_kwarg(solve, name)
-    }
+    kwargs = accepted_kwargs(
+        solve,
+        weight_bytes=weight_bytes,
+        allocatable=allocatable,
+        speculative=speculative,
+        chunk_tokens=chunk_tokens,
+        extra_replicated_bytes=extra_replicated_bytes or None,
+    )
 
     try:
         largest = solve(shape, plan, nodes, max_seqs, kv_dtype, **kwargs)
@@ -575,3 +706,30 @@ def _row(
         context=context,
         max_seqs=max_seqs,
     )
+
+
+def mm_cache_charge(
+    cache_gb: float | None, nodes: Sequence[NodeProfile]
+) -> tuple[int, str | None]:
+    """Bytes of the multimodal processor cache the gate charges per rank, and
+    the sentence saying why it charged nothing, when it did not.
+
+    vLLM keeps that cache in HOST memory, one copy per API and engine-core
+    process, never on the GPU. On unified memory (GB10, a CPU host pool) host
+    memory IS the pool the gate budgets, so it is charged there. On a discrete
+    card it was being charged against VRAM it never touches -- 4 GiB asked of
+    a 24 GB card for bytes that live in system RAM -- so a box made only of
+    discrete GPUs is not charged, and the sentence says where the bytes went.
+    A mix is charged: one unified node is enough for it to cost the pool.
+    """
+    if not cache_gb:
+        return 0, None
+    if nodes and all(
+        not n.device_class.unified_memory and n.device_class is not DeviceClass.CPU
+        for n in nodes
+    ):
+        return 0, (
+            f"The {cache_gb:g} GiB multimodal processor cache lives in host RAM on "
+            "discrete GPUs, so it is not charged against GPU memory here."
+        )
+    return int(cache_gb * 2**30), None

@@ -165,6 +165,11 @@ async def _attempt_relaunch(
                    if out.engine_options != EngineOptions() else {}),
                 **({"lifecycle": deployment.lifecycle}
                    if deployment.lifecycle != Lifecycle() else {}),
+                # The crashed copy's KV reservation policy, or a restart
+                # quietly turns a measured deployment into a worst-case one.
+                **({"kv_reserve": deployment.kv_reserve,
+                    "kv_reserve_headroom": deployment.kv_reserve_headroom}
+                   if getattr(deployment, "kv_reserve", "worst_case") != "worst_case" else {}),
             )
         )
     except Exception as exc:
