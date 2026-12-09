@@ -314,6 +314,14 @@ const linked = M.defaultVariant(plugin, 'vllm', 'Q4_K_M')
 check(linked?.gguf_file != null && offered.includes(linked), 'with the plugin, a pasted GGUF link selects a row vllm can serve')
 check(!partitionForRuntime(LADDER.variants, 'vllm', LADDER.gguf_runtimes).servable.includes(M.defaultVariant(LADDER, 'vllm', 'Q4_K_M')), 'without it, the same link selects a row vllm cannot')
 const onlyGguf = { ...plugin, recommended: null, variants: plugin.variants.filter((x) => x.gguf_file != null) }
+check(M.recommendedPicks(onlyGguf, 'vllm').length > 0 && M.recommendedPicks(onlyGguf, 'vllm').every((p) => p.variant.gguf_file != null), 'a repository of GGUF files alone still has cards under vllm with the plugin')
+// ollama loads GGUF and nothing else: holding GGUF back from vllm's cards
+// must not empty its cards, nor move its default off the recommendation.
+check(M.recommendedPicks(plugin, 'ollama').length > 0 && M.recommendedPicks(LADDER, 'ollama').length > 0, 'ollama still has cards')
+check(M.defaultVariant(LADDER, 'ollama', null)?.label === LADDER.recommended.label, 'ollama still opens on the recommendation')
+// A coordinator older than the UI sends no gguf_runtimes: no plugin, no throw.
+const older = structuredClone(LADDER); delete older.gguf_runtimes
+check(M.defaultVariant(older, 'vllm', null)?.gguf_file == null && M.repoGroups(older, 'vllm').length > 0 && M.recommendedPicks(older, 'vllm').length > 0, 'a ladder without gguf_runtimes reads as no plugin')
 check(M.defaultVariant(onlyGguf, 'vllm', null)?.gguf_file != null && partitionForRuntime(onlyGguf.variants, 'vllm', onlyGguf.gguf_runtimes).servable.includes(M.defaultVariant(onlyGguf, 'vllm', null)), 'a repository of GGUF files alone opens on a servable one')
 
 const groups = M.repoGroups(LADDER, 'vllm')

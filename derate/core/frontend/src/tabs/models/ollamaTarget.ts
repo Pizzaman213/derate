@@ -117,10 +117,10 @@ export function launchId(variant: QuantVariant): string {
 export function partitionForRuntime(
   variants: QuantVariant[],
   runtime: Runtime,
-  ggufRuntimes: readonly string[],
+  ggufRuntimes: readonly string[] | undefined,
 ): { servable: QuantVariant[]; reference: QuantVariant[] } {
   const ggufOnly = memoryPool(runtime) === 'host'
-  const loadsGguf = ggufOnly || ggufRuntimes.includes(runtime)
+  const loadsGguf = ggufOnly || (ggufRuntimes ?? []).includes(runtime)
   const canServe = servesOnCluster(runtime)
     ? (v: QuantVariant) => v.launchable && (v.gguf_file ? loadsGguf : !ggufOnly)
     : runnableOnOllama

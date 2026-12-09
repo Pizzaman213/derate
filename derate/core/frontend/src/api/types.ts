@@ -2380,8 +2380,10 @@ export interface VariantLadder {
   recommended: { repo_id: string; label: string; dtype: string; reason: string } | null
   /** The runtimes that load a GGUF file right now: always `llamacpp`, and
    *  `vllm` when its image's probe found vllm-gguf-plugin
-   *  (`support.gguf_runtimes`). Read per response, never cached with the rows. */
-  gguf_runtimes: string[]
+   *  (`support.gguf_runtimes`). Read per response, never cached with the rows.
+   *  Absent from a coordinator older than the UI it serves (a `vite build` is
+   *  live without a restart): read as no plugin. */
+  gguf_runtimes?: string[]
   /** Always true, and shown: names are the only signal most quantizers leave. */
   heuristic: boolean
   note: string
