@@ -300,6 +300,12 @@ check(M.defaultVariant(LADDER, 'vllm', 'Q4_K_M')?.label === 'Q4_K_M', 'a preferr
 check(M.defaultVariant(LADDER, 'vllm', 'Q4_K_XL')?.label === 'UD-Q4_K_XL', 'a link label without UD- finds the Dynamic row')
 check(M.defaultVariant(LADDER, 'llamacpp', null)?.label === LADDER.recommended.label, 'no preference selects the recommendation where it is servable')
 check(M.defaultVariant(null, 'vllm', null) === null, 'no ladder, no selection')
+// A pasted unsloth link names unsloth's file, not the first publisher's with that label.
+const twoPublishers = structuredClone(LADDER)
+const theirs = twoPublishers.variants.find((x) => x.label === 'Q4_K_M')
+twoPublishers.variants.unshift({ ...theirs, repo_id: 'someone/Qwen3-8B-GGUF' })
+twoPublishers.model_id = theirs.repo_id
+check(M.defaultVariant(twoPublishers, 'llamacpp', 'Q4_K_M')?.repo_id === theirs.repo_id, 'a pasted link selects its own repository\'s file when two publish the label')
 
 // vllm-gguf-plugin in vllm's image: GGUF rows are OFFERED under vllm -- a
 // pasted link selects one and the list marks it servable -- but never picked

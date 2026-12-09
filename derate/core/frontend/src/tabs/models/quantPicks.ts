@@ -141,10 +141,12 @@ export function defaultVariant(
   const { servable, reference } = partitionForRuntime(ladder.variants, runtime, ladder.gguf_runtimes)
   if (preferLabel) {
     const want = preferLabel.toUpperCase()
-    const hit = [...servable, ...reference].find((v) => {
+    const named = [...servable, ...reference].filter((v) => {
       const l = v.label.toUpperCase()
       return l === want || l.replace(/^UD-/, '') === want
     })
+    // Several publishers ship a `Q8_0`: the linked repository's own wins.
+    const hit = named.find((v) => v.repo_id === ladder.model_id) ?? named[0]
     if (hit) return hit
   }
   return (
