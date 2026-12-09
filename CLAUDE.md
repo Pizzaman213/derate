@@ -819,7 +819,10 @@ so `resolver/gguf.py` can measure its tensor directory). The launch asks every
 node's agent for the file's host path once its weights job is done
 (`prepare.gguf_container_path`, over `GET /agent/weights/path`), refuses nodes
 that hold different snapshots, and renders `-m <container path>` from it --
-which is why `adopt.py` reads `-m`.
+which is why `adopt.py` reads `-m`. A blob llama.cpp split
+(`-00001-of-0000N.gguf`) may be named by any part: `gguf.read_whole` measures
+every part, every part is downloaded, and `-m` is always part 1, the only one
+llama.cpp loads a split from.
 
 **A RESOLVED id has no scheme, and two functions tested for one.** This is the
 bug the paragraph above was describing while not doing, found 2026-09-11 the

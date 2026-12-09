@@ -612,17 +612,29 @@ class ModelResolver:
             filename = "/".join(parts[2:])
             if not is_hub_id(repo) or ".." in parts[2:] or "" in parts[2:]:
                 raise ModelNotFound("expected hf://owner/repo/file.gguf")
-            reader = gguf_mod.RangeReader(
-                lambda start, length: self.client.read_range(repo, filename, start, length)
-            )
-            header = gguf_mod.read_header(reader)
             name = f"{repo}/{filename}"
+
+            def read(file: str) -> gguf_mod.GGUFHeader:
+                return gguf_mod.read_header(gguf_mod.RangeReader(
+                    lambda start, length: self.client.read_range(repo, file, start, length)
+                ))
+
+            header = gguf_mod.read_whole(read, filename, name)
         else:
             local = _local_model_path(path)
             if local is None or not local.is_file():
                 raise ModelNotFound(_LOCAL_REFUSED)
-            header = gguf_mod.read_gguf_file(str(local))
             name = str(local)
+
+            def read(file: str) -> gguf_mod.GGUFHeader:
+                part = _local_model_path(file)  # every part confined as the named one is
+                if part is None or not part.is_file():
+                    raise ModelNotFound(f"{file} is part of the split GGUF {name} and is not beside it")
+                return gguf_mod.read_gguf_file(str(part))
+
+            # The parts are named beside the path as given: in the HF cache each
+            # is a symlink into blobs/, where the names are hashes.
+            header = gguf_mod.read_whole(read, str(Path(path).expanduser()), name)
 
         res = _resolution_from_gguf(header, name, dtype)
         res.elapsed_ms = (time.perf_counter() - started) * 1000.0
@@ -682,9 +694,6 @@ class ModelResolver:
         return ()
 
     # ---- quantization variants -------------------------------------------
-
-    #: Shard suffix llama.cpp writes when a quantization spans several files.
-    _SHARD_RE = re.compile(r"-\d{5}-of-\d{5}(?=\.gguf$)", re.IGNORECASE)
 
     #: Suffixes a quantizer appends to a repository name. Stripped from both
     #: sides of a comparison so a repo differing only by its quantization is

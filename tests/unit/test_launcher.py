@@ -348,6 +348,20 @@ def test_weights_request_and_container_path():
     assert container_path("/var/lib/x/weights/file.gguf") is None
 
 
+@pytest.mark.parametrize("named", ["00001", "00002"])
+def test_a_split_gguf_downloads_every_part_and_serves_the_first(named):
+    """llama.cpp loads a split model from its FIRST file and refuses any other
+    ("model must be loaded with the first split"), and finds the rest beside it
+    -- so every part is downloaded, and the first is listed first, which is the
+    file `gguf_container_path` asks the node for and `-m` names."""
+    model = f"unsloth/Qwen4-35B-A3B-GGUF/UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-{named}-of-00002.gguf"
+    assert weights_request(model, None) == ("unsloth/Qwen4-35B-A3B-GGUF", None, [
+        "UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf",
+        "UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf",
+        "*.json",
+    ])
+
+
 # --------------------------------------------------------------------------
 # Preview
 # --------------------------------------------------------------------------

@@ -76,7 +76,12 @@ from .types import (
 #: half its weights uncounted and its 51B n-gram table missing -- and would be
 #: served for a day after the fix that corrects both. A cached under-charge is
 #: the one stale value that can OOM a launch, so it is invalidated, not aged.
-SCHEMA_VERSION = 9
+#:
+#: 10 changes no field and the numbers of every split GGUF. An entry written
+#: by 9 measured only the file it was named by: unsloth's 1-bit
+#: Qwen4-35B-A3B at 9.07 GiB of 19.8, its per-layer table uncounted in the
+#: second file. The same under-charge as 8, invalidated for the same reason.
+SCHEMA_VERSION = 10
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 

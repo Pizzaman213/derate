@@ -39,8 +39,8 @@
       "reason": "Apps on the canvas: the `app` block kind (type, builder, its own layout column), the read-only client wire from API Output, and Output's apps socket -- the sentences and the topology walk live in clients.ts"
     },
     "derate/core/backend/serving/gateway/internal_api.py": {
-      "max": 6533,
-      "reason": "Apps: /api/topology carries the coordinator's apps -- one docker ps off the event loop (+2) and the apps key on the coordinator plate (+3); Qwen4 planner defaults: _plan_and_fit resolves kv_dtype after the shape (qwen4_defaults, +3), places only on machines holding the proved image (qwen4_placement, +2), and their import (+1) -- both functions live in fit/qwen4_cache.py"
+      "max": 6534,
+      "reason": "Apps: /api/topology carries the coordinator's apps -- one docker ps off the event loop (+2) and the apps key on the coordinator plate (+3); Qwen4 planner defaults: _plan_and_fit resolves kv_dtype after the shape (qwen4_defaults, +3), places only on machines holding the proved image (qwen4_placement, +2), and their import (+1) -- both functions live in fit/qwen4_cache.py; split GGUF (+1): POST /api/downloads asks prepare.weights_request for a GGUF's files, so the Download button fetches every part of a split -- the same files the launch downloads"
     },
     "derate/core/backend/serving/apps/manager.py": {
       "max": 815,
@@ -61,6 +61,10 @@
     "tests/unit/test_gateway_models_api.py": {
       "max": 1508,
       "reason": "The ladder tests follow the planner: never pairs ws-3090 by default, pools what was named, and its placement is one the Verdict ranked (+19)"
+    },
+    "derate/core/backend/models/resolver/resolver.py": {
+      "max": 1466,
+      "reason": "split GGUF measured whole (+9 net): resolve_gguf_full hands gguf.read_whole a reader per source -- a range read of a hub file, or a local part confined by _local_model_path like the named file -- so every part of a llama.cpp split is measured; the joining itself lives in gguf.py, and the unread ModelResolver._SHARD_RE is gone (-3)"
     }
   }
 }

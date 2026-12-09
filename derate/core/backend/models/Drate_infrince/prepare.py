@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from backend.core import humanize
+from backend.models.resolver.gguf_names import shard_names
 
 from .agentclient import OLD_BUILD, AgentClient, AgentError, NodeRef, error_message, fan_out, is_old_build
 from .flags import is_hub_gguf_blob
@@ -72,10 +73,12 @@ class Reporter:
 
 def weights_request(model_id: str, revision: str | None) -> WeightsRequest:
     """The whole repository for a model id; the one file plus its JSON for a
-    hub GGUF blob (``flags.is_hub_gguf_blob`` decides)."""
+    hub GGUF blob (``flags.is_hub_gguf_blob`` decides) -- every file of it when
+    llama.cpp split it, the first first, because the first is the one
+    :func:`gguf_container_path` asks for and llama.cpp loads no other."""
     if is_hub_gguf_blob(model_id):
         repo, file = gguf_split(model_id)
-        return repo, revision, [file, "*.json"]
+        return repo, revision, [*shard_names(file), "*.json"]
     return model_id, revision, None
 
 
@@ -268,7 +271,7 @@ def gguf_container_path(
     """Where the GGUF sits inside the cache mount, asked of every node; the
     nodes must agree, or the snapshot differs and the launch is refused."""
     repo, revision, patterns = weights
-    file = (patterns or [""])[0]
+    file = shard_names((patterns or [""])[0])[0]  # llama.cpp loads a split from part 1 only
     params = {"repo": repo, "revision": revision, "file": file}
     answers = fan_out(
         refs,

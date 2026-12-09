@@ -105,6 +105,25 @@ def shard_family(filename: str) -> tuple[str, int, int] | None:
     return stem, int(match.group(1)), int(match.group(2))
 
 
+def shard_names(filename: str) -> list[str]:
+    """Every file of the split *filename* belongs to, the first first; or just
+    *filename* when it is not a shard.
+
+    llama.cpp loads a split model from its first file only and finds the rest
+    beside it by this suffix, so the suffix is how the other files are named
+    here too -- for measuring them and for downloading them.
+    """
+    match = _SHARD_RE.search(filename)
+    if match is None or not 1 <= int(match.group(1)) <= int(match.group(2)):
+        return [filename]
+    total = int(match.group(2))
+    of = filename[match.start(1) + 5 : match.start(2)]  # "-of-", spelled as the file spells it
+    return [
+        f"{filename[: match.start()]}-{index:05d}{of}{total:05d}{filename[match.end():]}"
+        for index in range(1, total + 1)
+    ]
+
+
 def variant_stem(filename: str) -> str:
     """The filename a shard family shares. The grouping key for a variant.
 

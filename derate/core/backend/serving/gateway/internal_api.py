@@ -5755,7 +5755,8 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         if problem:
             return errors.error_response(400, problem, "invalid_request_error", "invalid_request")
         model_id = model_id.strip()
-        patterns = (gguf_file,) if gguf_file else _PREFETCH_DEFAULT_PATTERNS
+        from backend.models.Drate_infrince.prepare import weights_request  # the launch's own files
+        patterns = tuple(weights_request(f"{model_id}/{gguf_file}", None)[2]) if gguf_file else _PREFETCH_DEFAULT_PATTERNS
         try:
             sizes = await asyncio.to_thread(_prefetch_sizes, model_id, revision)
         except Exception as exc:  # noqa: BLE001 -- the hub's sentence is the answer
