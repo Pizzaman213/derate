@@ -15,12 +15,15 @@ Minimum set required by README.md:
 
 from __future__ import annotations
 
+import dataclasses
+
 from backend.contracts import (
     GB10_ADDRESSABLE,
     GB10_MEM_BANDWIDTH,
     GB10_TOTAL_MEMORY,
     DeviceClass,
     FitResult,
+    GpuDevice,
     LinkMeasurement,
     MemoryBreakdown,
     ModelShape,
@@ -178,6 +181,41 @@ WS_3090 = NodeProfile(
     compute_capability="8.6",
     driver_version="580.95.05",
     arch="amd64",
+)
+
+
+def _rtx_5090(index: int) -> GpuDevice:
+    return GpuDevice(index=index, uuid=f"GPU-5090-{index}", name="NVIDIA GeForce RTX 5090",
+                     total_memory=32 * GIB, addressable_memory=int(31.68 * GIB),
+                     memory_bandwidth_gbps=1792.0)
+
+
+#: The discrete card the Qwen4 review ran on (32 GiB, Blackwell), one and two
+#: to a box. Not in NODE_PROFILES: that is the shipped estate.
+RTX_5090 = NodeProfile(
+    node_id="rtx-5090",
+    hostname="workstation-5090",
+    address="192.168.11.21",
+    device_class=DeviceClass.DISCRETE,
+    gpu_name="NVIDIA GeForce RTX 5090",
+    gpu_count=1,
+    total_memory=32 * GIB,
+    addressable_memory=int(31.68 * GIB),
+    memory_bandwidth_gbps=1792.0,
+    compute_capability="12.0",
+    driver_version="580.95.05",
+    arch="amd64",
+    gpus=(_rtx_5090(0),),
+)
+TWO_5090 = dataclasses.replace(
+    RTX_5090,
+    node_id="two-5090",
+    hostname="workstation-2x5090",
+    address="192.168.11.22",
+    gpu_count=2,
+    total_memory=64 * GIB,
+    addressable_memory=2 * int(31.68 * GIB),
+    gpus=(_rtx_5090(0), _rtx_5090(1)),
 )
 
 NODE_PROFILES: dict[str, NodeProfile] = {

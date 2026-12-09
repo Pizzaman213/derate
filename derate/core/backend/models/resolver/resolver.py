@@ -40,7 +40,7 @@ from .hf import (
     count_safetensors_params,
     is_hub_id,
     loaded_shards,
-    safetensors_header,
+    read_local_header,
 )
 from . import weight_index
 from .params import ParamBreakdown, analytic_breakdown, reconcile
@@ -328,6 +328,7 @@ class ModelResolver:
             measured_total=measured,
             weight_bytes=weight_bytes,
             files=tuple(p.name for p in path.glob("*.py")),
+            host_table_bytes=weight_index.local_table_bytes(path),
         )
         res.elapsed_ms = (time.perf_counter() - started) * 1000.0
         return res
@@ -345,6 +346,7 @@ class ModelResolver:
         measured_total: int | None = None,
         weight_bytes: int | None = None,
         files: tuple[str, ...] = (),
+        host_table_bytes: int | None = None,
     ) -> Resolution:
         warnings: list[str] = []
         try:
@@ -401,6 +403,18 @@ class ModelResolver:
         )
 
         shape = _shape_from(model_id, mapped, accounting, dtype)
+        if mapped.qwen4_cache is not None:
+            tables = host_table_bytes
+            if tables is None:
+                tables = weight_index.host_table_bytes(self.client, info, weight_map, revision)
+            if tables:
+                shape = dataclasses.replace(shape, host_table_bytes=tables)
+            else:
+                warnings.append(
+                    "the n-gram PLE tables could not be measured from the shard "
+                    "headers, so they are charged to the GPU; on a discrete card "
+                    "that overstates the footprint"
+                )
         verdict = support.build_verdict(mapped.architectures, dtype)
         for entry in verdict.runtimes:
             if not entry.ok:
@@ -1266,13 +1280,7 @@ def _count_local_shards(path: Path) -> tuple[int | None, int | None]:
     nbytes = 0
     for shard in shards:
         try:
-            with open(shard, "rb") as handle:
-                prefix = handle.read(8)
-                header_len = int.from_bytes(prefix, "little")
-                if header_len <= 0 or header_len > 200 * 1024 * 1024:
-                    return None, None
-                blob = prefix + handle.read(header_len)
-            header = safetensors_header(blob)
+            header = read_local_header(shard)
         except (OSError, MetadataUnavailable):
             return None, None
         shard_params, shard_bytes = count_safetensors_params(header)

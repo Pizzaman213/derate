@@ -9,9 +9,10 @@ RadixArk's `layer-*-experts-*` shards not counted at all).
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
-from .hf import ModelInfo
+from .hf import ModelInfo, loaded_shards, read_local_header, safetensors_header
 from .types import ResolverError
 
 INDEX = "model.safetensors.index.json"
@@ -59,3 +60,66 @@ def drop_absent_mtp(mapped: Any, weight_map: dict[str, str] | None) -> list[str]
         "config declares mtp_num_hidden_layers but the weight index holds no "
         "mtp.* tensors, so this checkpoint carries no MTP module"
     ]
+
+
+#: The tensor-name segment of Qwen4's n-gram PLE tables. vLLM's Engram keeps
+#: every tensor under it off the device (pinned host RAM, or read from the
+#: checkpoint with ``disk_offload``), so a discrete card's budget must not
+#: be charged for them.
+HOST_TABLE_SEGMENT = ".ngram_embedding."
+
+
+def host_table_bytes(
+    client: Any, info: ModelInfo | None, weight_map: dict[str, str] | None, revision: str,
+) -> int | None:
+    """Stored bytes of the ``*.ngram_embedding.*`` tensors, read from the shard
+    headers they live in. ``None`` when there are none or any header cannot be
+    read: an unmeasured table is charged to the card, never guessed away."""
+    if info is None or not weight_map:
+        return None
+    files = sorted({f for name, f in weight_map.items() if HOST_TABLE_SEGMENT in name})
+    if not files:
+        return None
+    total = 0
+    for name in files:
+        try:
+            prefix = client.read_range(info.model_id, name, 0, 8, revision=revision)
+            length = int.from_bytes(prefix[:8], "little")
+            if len(prefix) < 8 or length <= 0 or length > (64 << 20) - 8:
+                return None
+            header = safetensors_header(
+                client.read_range(info.model_id, name, 0, 8 + length, revision=revision)
+            )
+            total += sum_table_bytes(header)
+        except (ResolverError, ValueError, OSError):
+            return None
+    return total or None
+
+
+def sum_table_bytes(header: dict[str, Any]) -> int:
+    """Bytes of the n-gram PLE tensors one shard header describes. Raises
+    ValueError on a header that does not describe them, so a caller charges
+    the tables to the card rather than taking a guess off it."""
+    total = 0
+    for name, entry in header.items():
+        if HOST_TABLE_SEGMENT not in name:
+            continue
+        offsets = entry.get("data_offsets") if isinstance(entry, dict) else None
+        if (not isinstance(offsets, list) or len(offsets) != 2
+                or not all(type(o) is int for o in offsets) or not 0 <= offsets[0] <= offsets[1]):
+            raise ValueError(f"{name} has no readable data_offsets")
+        total += offsets[1] - offsets[0]
+    return total
+
+
+def local_table_bytes(path: Path) -> int | None:
+    """Bytes of the n-gram PLE tensors in a local directory's shard headers,
+    over the shards a runtime loads (a duplicate ``consolidated`` file is not
+    one). ``None`` when there are none or any header cannot be read."""
+    total = 0
+    for name in loaded_shards(p.name for p in path.glob("*.safetensors")):
+        try:
+            total += sum_table_bytes(read_local_header(path / name))
+        except (OSError, ResolverError, ValueError):
+            return None
+    return total or None

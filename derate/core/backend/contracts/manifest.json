@@ -1400,6 +1400,12 @@
           "type": "tuple[int, ...] | None",
           "optional": true,
           "default": null
+        },
+        {
+          "name": "host_table_bytes",
+          "type": "int | None",
+          "optional": true,
+          "default": null
         }
       ]
     },

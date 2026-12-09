@@ -51,8 +51,8 @@
       "reason": "The node count is priced on GateCharges (measured weights, draft head, processor cache, prefill chunk): +1 keyword on each of plan/alternatives/plan_for/_facts, +1 forward in each of the first three, +4 in _facts"
     },
     "derate/core/backend/models/fit/calculator.py": {
-      "max": 1781,
-      "reason": "min_nodes_required charges what the gate charges (speculative, extra_replicated_bytes, chunk_tokens): +3 keywords, +5 docstring, +3 forward by keyword; _nodes_phrase passes the same three (+3) so \"needs N nodes\" agrees"
+      "max": 1815,
+      "reason": "min_nodes_required charges what the gate charges (speculative, extra_replicated_bytes, chunk_tokens): +3 keywords, +5 docstring, +3 forward by keyword; _nodes_phrase passes the same three (+3) so \"needs N nodes\" agrees; PR D, PLE tables off a discrete card (+35): device_weight_bytes, the one rule for what the card is charged, applied by check() with a warning, by the node-count search, and by max_context/max_seqs so the searches charge what check() charges; the node hint says its weights are already the card's (weights_on_card) so the tables come off once"
     },
     "derate/core/backend/serving/gateway/capacity_api.py": {
       "max": 2147,
@@ -67,8 +67,12 @@
       "reason": "PR A, Qwen4 parsers (+6): the 14 tool-call parser names the f8d35134 nightly registers, qwen4 among them, and where they were read"
     },
     "derate/core/backend/models/resolver/resolver.py": {
-      "max": 1476,
-      "reason": "PR B, resolver correctness (+19): a DFlash head's draft_block_size read off its class (_dflash_block_size) and carried on the Resolution, and a cache hit's support verdict refreshed from the probes held now on both hit paths (the refresh itself is support.refresh_verdict)"
+      "max": 1484,
+      "reason": "PR B, resolver correctness (+19): a DFlash head's draft_block_size read off its class (_dflash_block_size) and carried on the Resolution, and a cache hit's support verdict refreshed from the probes held now on both hit paths (the refresh itself is support.refresh_verdict); PR D, PLE tables (+8 net): measured from the shard headers for a Qwen4 shape, with a warning when they cannot be; the local header reading moved to hf.read_local_header, shared with _count_local_shards"
+    },
+    "derate/core/backend/models/Drate_infrince/launcher.py": {
+      "max": 804,
+      "reason": "PR D, PLE tables off a discrete card (+6): engram_disk_offload decided from the head node's device class, and its import"
     }
   }
 }

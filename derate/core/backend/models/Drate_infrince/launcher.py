@@ -22,6 +22,7 @@ from typing import Any
 from backend.cluster.registry.net import valid_host
 from backend.contracts import (
     guardrail_for,
+    is_discrete,
     EngineOptions,
     ModelShape,
     NodeProfile,
@@ -338,6 +339,11 @@ class Launcher:
             hosts=tuple(hosts),
             deployment_id=deployment_id,
             workload_id=workload_id,
+            engram_disk_offload=(
+                spec.name == "vllm"
+                and shape.host_table_bytes is not None
+                and is_discrete(head)
+            ),
         )
 
     def preview(

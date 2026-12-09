@@ -459,6 +459,13 @@ class LaunchContext:
     #: Set for a GGUF after the weights job answers ``path``: the ``-m``
     #: value llama-server reads, inside the container's cache mount.
     model_path_in_container: str | None = None
+    #: Qwen4 on a discrete card: the n-gram PLE tables stay off the device,
+    #: which is what the fit gate assumed when it left them off the card's
+    #: bill (``fit/calculator.device_weight_bytes``). vLLM reads them from the
+    #: checkpoint (``--engram-config {"disk_offload": true}``: its pinned-RAM
+    #: default did not fit a 30 GB host). Set by the launcher from the head
+    #: node's device class; never by an operator.
+    engram_disk_offload: bool = False
     deployment_id: str = ""
     workload_id: str = ""
 
