@@ -114,7 +114,7 @@ def test_every_charge_is_a_fit_request_field():
     gate = {f.name for f in dataclasses.fields(FitRequest)}
     charges = {f.name for f in dataclasses.fields(GateCharges)}
     assert charges <= gate, charges - gate
-    assert set(GateCharges(1, DRAFT, 2, 3).kwargs()) == charges
+    assert set(GateCharges(1, DRAFT, 2, 3, 4, 5).kwargs()) == charges
 
 
 def test_fallback_fit_prefers_a_measured_figure_above_the_formula():

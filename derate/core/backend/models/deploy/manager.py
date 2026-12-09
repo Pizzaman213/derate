@@ -41,6 +41,7 @@ from backend.contracts.deployment import (
     check_speculative_tokens,
 )
 from backend.contracts import (
+    FRAMEWORK_OVERHEAD,
     Deployment,
     DeploymentOrigin,
     DeploymentState as S,
@@ -77,6 +78,7 @@ from .progress import (
     not_in_launcher_dump,
 )
 from backend.models.Drate_infrince.engines import spec_for
+from backend.models.Drate_infrince.engines.sglang import outside_pool as sglang_outside_pool
 from backend.models.Drate_infrince.flags import (
     graph_capture_refusal,
     kv_cache_dtype_refusal,
@@ -96,7 +98,7 @@ from backend.models.Drate_infrince.launcher import (
     is_oom,
 )
 from .legacy import sparkrun_cutover_error
-from .utilization import DISCRETE_FREE_HEADROOM, FREE_HEADROOM, utilization_for
+from .utilization import DISCRETE_FREE_HEADROOM, FREE_HEADROOM, MIN_UTILIZATION, utilization_for
 from .store import TERMINAL_RECORDS_KEPT, DeploymentStore, safe_deployment_id
 
 from backend.core.paths import data_dir
@@ -590,7 +592,8 @@ class DeploymentManager:
                 "the custom command."
             )
         if speculative is not None:
-            refusal = speculative_refusal(runtime, speculative.method.value)
+            refusal = speculative_refusal(
+                runtime, speculative.method.value, qwen4=shape.qwen4_cache is not None)
             if refusal is not None:
                 raise ValueError(refusal)
         if enforce_eager and cudagraph_capture_sizes:
@@ -619,7 +622,8 @@ class DeploymentManager:
         # this width. Silently not passing it is the one failure mode the
         # operator cannot see -- the launch succeeds, honours the halved byte
         # budget, and serves half the context the gate approved.
-        refusal = kv_cache_dtype_refusal(runtime, kv_dtype)
+        refusal = kv_cache_dtype_refusal(
+            runtime, kv_dtype, qwen4=shape.qwen4_cache is not None)
         if refusal is not None:
             raise ValueError(refusal)
         # The same rule one term heavier. `kv_dtype` decides how wide a CACHE
@@ -1622,7 +1626,10 @@ class DeploymentManager:
         breakdown = getattr(record.deployment.fit, "breakdown", None)
         kv = getattr(breakdown, "kv_cache", 0) if breakdown is not None else 0
         dep = record.deployment
-        if dep.shape.qwen4_cache is not None:
+        # The exact reservation is vLLM's `--kv-cache-memory-bytes`. SGLang has
+        # no such flag -- its cache is `--mem-fraction-static` of what is free
+        # -- so there is no reservation of its to hold to the allocation.
+        if dep.shape.qwen4_cache is not None and dep.runtime == "vllm":
             from backend.models.fit.qwen4_cache import qwen4_allocation
 
             expected = qwen4_allocation(
@@ -1710,6 +1717,10 @@ class DeploymentManager:
             denominator = free if runtime == "sglang" else total
             if denominator <= 0:
                 return None
+            pool_share = self._sglang_discrete_share(record, node_id, state, device)
+            if pool_share is not None:
+                smallest = pool_share if smallest is None else min(smallest, pool_share)
+                continue
             share = utilization_for(
                 needed_bytes=needed,
                 device_total_bytes=denominator,
@@ -1722,6 +1733,75 @@ class DeploymentManager:
             # others and is refused on that one.
             smallest = share if smallest is None else min(smallest, share)
         return smallest
+
+    def _sglang_discrete_share(
+        self, record: _Record, node_id: str, state: Any, device: int | None
+    ) -> float | None:
+        """`--mem-fraction-static` for SGLang on one discrete card, or None.
+
+        SGLang multiplies the fraction by the RAW free memory it measures
+        after creating its CUDA context, and spends all of it on weights and
+        the KV/state pool; CUDA graphs and workspaces come on top. The general
+        formula divides the gate's whole total (overhead included) by the
+        already-reduced allocatable figure, so it asks for more than the plan
+        on both counts: RadixArk/Qwen4-35B-A3B-NVFP4 with DFlash2 on an RTX
+        5090 got 0.90, filled 27.35 GiB of pool, and ended at 95% of the card
+        -- the critical line, where the gateway stops admitting to it.
+
+        Here the pool is the gate's total less `framework_overhead` (the term
+        that models what a runtime allocates outside it, SGLang's outside-pool
+        figure included -- engines/sglang::outside_pool, which the gate
+        charged), plus the same KV launch margin vLLM gets. The denominator is
+        the card's raw free memory less FRAMEWORK_OVERHEAD, which stands in
+        for the context SGLang has already paid for when it measures -- the
+        fullest card the plan uses on this node when it uses several, since
+        one fraction covers them all. Every discrete node takes this path:
+        the gate charged the outside-pool room whenever the plan has a
+        discrete card (engines/sglang::outside_pool). GB10 keeps the general
+        formula: it was measured there, and its free memory is shared with
+        the host.
+        """
+        dep = record.deployment
+        profile = getattr(state, "profile", None)
+        outside = sglang_outside_pool(dep.runtime, [profile] if profile else [])
+        if not any(outside):
+            return None
+        breakdown = dep.fit.breakdown
+        overhead = int(getattr(breakdown, "framework_overhead", 0) or 0)
+        pool = int(breakdown.total) - overhead + self.KV_CACHE_LAUNCH_MARGIN_BYTES
+        raw_free = self._raw_free(node_id, state, device, dep.plan.gpu_ids)
+        if raw_free is None:
+            return None
+        raw_free -= int(FRAMEWORK_OVERHEAD)
+        if pool <= 0 or raw_free <= 0:
+            return None
+        # What SGLang allocates after its pool -- CUDA graphs, DFlash's verify
+        # buffers, autotune workspaces -- is never left to the guardrail. At a
+        # 98% plan the fraction came out 0.97, the pool left 1.06 GB, and graph
+        # capture died asking for 32 MiB more; a working launch used ~1.2 GB
+        # there. Capping the pool instead costs KV slots, which SGLang answers
+        # by queueing rather than by failing to start.
+        pool = min(pool, raw_free - outside.at(getattr(dep, "context_length", 0) or 0))
+        return max(MIN_UTILIZATION, min(pool / raw_free, guardrail_for(profile)))
+
+    def _raw_free(
+        self, node_id: str, state: Any, device: int | None, gpu_ids: "tuple[int, ...] | None"
+    ) -> int | None:
+        """Free memory on the card SGLang will measure, before its own context.
+
+        The node's own figures on a one-card machine. With several cards, the
+        fullest card the plan uses: its total less what is in use on it, read
+        from the registry's per-card headroom at a guardrail of 1.0
+        (addressable less used). None when there is no such reading.
+        """
+        if device is None:
+            return int(state.memory_total or 0) - int(state.memory_used or 0)
+        cards = [g for g in state.profile.gpus if gpu_ids is None or g.index in gpu_ids]
+        headroom = self._live_rank_allocatable(node_id, gpu_ids, guardrail=1.0)
+        if not cards or headroom is None:
+            return None
+        card = min(cards, key=lambda g: g.total_memory)
+        return int(card.total_memory) - max(0, int(card.addressable_memory) - int(headroom))
 
     @staticmethod
     def _one_device(state: Any, gpu_ids: "tuple[int, ...] | None") -> int | None:
@@ -1739,15 +1819,17 @@ class DeploymentManager:
         return int(state.memory_total) // profile.gpu_count
 
     def _live_rank_allocatable(
-        self, node_id: str, gpu_ids: "tuple[int, ...] | None"
+        self, node_id: str, gpu_ids: "tuple[int, ...] | None", guardrail: float | None = None
     ) -> int | None:
         """What one rank on *node_id* can get now: the registry's per-card
-        reading, the same one the fit gate budgeted the rank with."""
+        reading, the same one the fit gate budgeted the rank with. At
+        ``guardrail=1.0`` it is the fullest card's addressable less used."""
         probe = getattr(self.registry, "rank_allocatable_or_none", None)
         if not callable(probe):
             return None
         try:
-            value = probe(node_id, gpu_ids)
+            value = probe(node_id, gpu_ids) if guardrail is None else probe(
+                node_id, gpu_ids, guardrail=guardrail)
         except Exception:
             logger.debug("could not read a rank's allocatable on %s", node_id, exc_info=True)
             return None

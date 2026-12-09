@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from ..render import base_env, rendered_flags, serve_argv
 from ...command import LaunchContext
-from . import SPEC
+from . import SPEC, qwen4
 
 NNODES = "--nnodes"
 NODE_RANK = "--node-rank"
@@ -38,7 +38,10 @@ def multinode_tokens(ctx: LaunchContext, rank: int) -> list[str]:
 
 
 def argv(ctx: LaunchContext, rank: int) -> list[str]:
-    return serve_argv(ctx, model=ctx.shape.model_id, multinode=multinode_tokens(ctx, rank))
+    out = serve_argv(ctx, model=ctx.shape.model_id, multinode=multinode_tokens(ctx, rank))
+    if not ctx.custom_command:
+        out += qwen4.recipe_tokens(ctx)
+    return out
 
 
 def env(ctx: LaunchContext, rank: int) -> dict[str, str]:

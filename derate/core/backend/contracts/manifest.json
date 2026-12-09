@@ -777,6 +777,18 @@
           "type": "int",
           "optional": true,
           "default": 0
+        },
+        {
+          "name": "outside_pool_bytes",
+          "type": "int",
+          "optional": true,
+          "default": 0
+        },
+        {
+          "name": "outside_pool_bytes_per_token",
+          "type": "int",
+          "optional": true,
+          "default": 0
         }
       ]
     },

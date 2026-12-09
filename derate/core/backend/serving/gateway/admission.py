@@ -305,7 +305,19 @@ class AdmissionController:
                     deployment.shape, deployment.plan, deployment.context_length,
                     deployment.max_concurrent_seqs, deployment.kv_dtype,
                 )
-                if allocation.total_bytes != deployment.fit.breakdown.kv_cache:
+                approved = deployment.fit.breakdown.kv_cache
+                if not isinstance(approved, int) or isinstance(approved, bool):
+                    raise ValueError("stored physical cache reservation does not match the configured slots")
+                # vLLM is handed exactly this reservation
+                # (`--kv-cache-memory-bytes`), so the two must be equal. SGLang
+                # has no such flag -- its pool is `--mem-fraction-static` of what
+                # is free -- and a DFlash draft's cache rides on the gate's
+                # figure, so it only has to COVER the target's slots.
+                matches = (
+                    approved >= allocation.total_bytes if deployment.runtime == "sglang"
+                    else approved == allocation.total_bytes
+                )
+                if not matches:
                     raise ValueError("stored physical cache reservation does not match the configured slots")
             except (ValueError, TypeError, AttributeError) as exc:
                 return AdmissionDecision(

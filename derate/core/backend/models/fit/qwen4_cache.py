@@ -1,4 +1,5 @@
-"""Physical Qwen4 pool for vLLM f8d35134; logical decode reads stay in kv.py."""
+"""Physical Qwen4 pool for vLLM f8d35134 (SGLang is priced on the same pool);
+logical decode reads stay in kv.py."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, fields, replace
 from math import lcm
@@ -69,6 +70,18 @@ QWEN4_IMAGES = {
 }
 QWEN4_RUNTIME = "vllm"
 QWEN4_KV_DTYPE = "fp8"
+#: SGLang is the second Qwen4 runtime, for the one build that carries the
+#: Qwen4 kernels (QSA indexer, PLE offload, DFlash block verification).
+#: Image IDs as `docker image inspect {{.Id}}` reports them; the recipe it
+#: renders is `Drate_infrince/engines/sglang/qwen4.py`, measured on an RTX
+#: 5090 on 2026-12-08.
+QWEN4_SGLANG_RUNTIME = "sglang"
+QWEN4_SGLANG_IMAGE = "lmsysorg/sglang:qwen4"
+QWEN4_SGLANG_IMAGES = {
+    "sha256:a574b8c4d271459718a64f9dacd5ba373fcd4e75ee99770abeab4203557eccbd":
+        QWEN4_SGLANG_IMAGE + " (SGLang 0.5.24.dev1+gcd1dc28, linux/amd64, measured)",
+}
+QWEN4_RUNTIMES = (QWEN4_RUNTIME, QWEN4_SGLANG_RUNTIME)
 QWEN4_DEGREES = ("tensor_parallel", "pipeline_parallel", "expert_parallel", "data_parallel")
 QWEN4_ENGINE_OPTIONS = EngineOptions(
     prefix_caching=False, max_num_batched_tokens=2048, reasoning_parser="qwen4",
@@ -77,7 +90,7 @@ QWEN4_ENGINE_OPTIONS = EngineOptions(
 
 
 def qwen4_defaults(shape: ModelShape, kv_dtype: str | None, options: EngineOptions,
-                   default_kv_dtype: str) -> tuple[str, EngineOptions]:
+                   default_kv_dtype: str, runtime: str = QWEN4_RUNTIME) -> tuple[str, EngineOptions]:
     """Fill what a request LEFT to the planner with the one proved recipe.
 
     Absence is the plan API's "the planner picks", and for a Qwen4 shape there
@@ -95,6 +108,16 @@ def qwen4_defaults(shape: ModelShape, kv_dtype: str | None, options: EngineOptio
             f"Qwen4 is served only with an FP8 KV cache, and kv_dtype names {kv_dtype}. "
             "Set the KV cache dtype to fp8, or leave it on Auto."
         )
+    if runtime == QWEN4_SGLANG_RUNTIME:
+        # SGLang's recipe renders its own radix-cache and chunk flags; of the
+        # engine options it takes only the parsers, filled like vLLM's.
+        return QWEN4_KV_DTYPE, replace(
+            options,
+            reasoning_parser=(QWEN4_ENGINE_OPTIONS.reasoning_parser
+                              if options.reasoning_parser is None else options.reasoning_parser),
+            tool_call_parser=(QWEN4_ENGINE_OPTIONS.tool_call_parser
+                              if options.tool_call_parser is None else options.tool_call_parser),
+        )
     return QWEN4_KV_DTYPE, replace(
         options,
         prefix_caching=(QWEN4_ENGINE_OPTIONS.prefix_caching
@@ -105,6 +128,7 @@ def qwen4_defaults(shape: ModelShape, kv_dtype: str | None, options: EngineOptio
         # The parsers too: left unset, vLLM returned the model's thinking in
         # `content` and its <tool_call> blocks as plain text, with no
         # `tool_calls` -- an agent saw a model that never calls a tool.
+        # SGLang's recipe renders the same two itself.
         reasoning_parser=(QWEN4_ENGINE_OPTIONS.reasoning_parser
                           if options.reasoning_parser is None else options.reasoning_parser),
         tool_call_parser=(QWEN4_ENGINE_OPTIONS.tool_call_parser
@@ -127,14 +151,15 @@ def qwen4_placement(deployments, shape: ModelShape, runtime: str, nodes: list,
     compares and a tag can name different bytes on two machines. When none
     holds it the set is left alone, so the guard's own refusal names the field.
     """
-    if shape.qwen4_cache is None or runtime != QWEN4_RUNTIME or len(nodes) < 2:
+    if shape.qwen4_cache is None or runtime not in QWEN4_RUNTIMES or len(nodes) < 2:
         return nodes
+    approved = QWEN4_SGLANG_IMAGES if runtime == QWEN4_SGLANG_RUNTIME else QWEN4_IMAGES
     adapter = deployments.adapter  # only asked of a Qwen4 shape: a fake may have none
 
     def held(node_id: str) -> bool:
         try:
             image = adapter.image_for(runtime, [node_id])
-            return adapter.image_id_for(image, [node_id]) in QWEN4_IMAGES
+            return adapter.image_id_for(image, [node_id]) in approved
         except Exception:
             # Absent, unreachable or unanswerable: not a machine to place on.
             return False
@@ -146,8 +171,10 @@ def qwen4_placement(deployments, shape: ModelShape, runtime: str, nodes: list,
         return nodes
     skipped = [n.node_id for n, ok in zip(nodes, found) if not ok]
     one = len(skipped) == 1
+    build = QWEN4_SGLANG_IMAGE if runtime == QWEN4_SGLANG_RUNTIME else (
+        f"vLLM at commit f8d35134 ({QWEN4_NIGHTLY})")
     warnings.append(
-        f"Qwen4 runs only on vLLM at commit f8d35134 ({QWEN4_NIGHTLY}), which "
+        f"Qwen4 on {runtime} runs only on {build}, which "
         f"{', '.join(skipped)} {'does' if one else 'do'} not hold, so the planner left "
         f"{'it' if one else 'them'} out."
     )
@@ -182,6 +209,9 @@ def require_qwen4_launch(shape, plan, runtime, image_id, kv_dtype, options,
     """Only the proved allocator/runtime recipe may claim this physical pool."""
     if shape.qwen4_cache is None:
         return
+    if runtime == QWEN4_SGLANG_RUNTIME:
+        return _require_qwen4_sglang(plan, image_id, kv_dtype, options, speculative,
+                                     speculative_tokens, extra_args, custom_command)
     baseline = replace(QWEN4_ENGINE_OPTIONS, reasoning_parser=None, tool_call_parser=None)
     memory_options = replace(options, reasoning_parser=None, tool_call_parser=None,
                              generation_overrides=())
@@ -223,4 +253,47 @@ def require_qwen4_launch(shape, plan, runtime, image_id, kv_dtype, options,
             "prefix_caching=false, max_num_batched_tokens=2048, no memory/layout or "
             "environment overrides, speculation, extra_args or custom_command. "
             "Incompatible fields: " + ", ".join(incompatible)
+        )
+
+
+def _require_qwen4_sglang(plan, image_id, kv_dtype, options, speculative,
+                          speculative_tokens, extra_args, custom_command) -> None:
+    """The SGLang recipe's own gate: the measured image, one rank, FP8 KV, no
+    engine options but the two parsers, and speculation only as a
+    named DFlash draft -- the one method its block was measured with."""
+    from backend.contracts import SpeculativeMethod
+
+    incompatible = [] if image_id in QWEN4_SGLANG_IMAGES else ["image_id"]
+    if kv_dtype != QWEN4_KV_DTYPE:
+        incompatible.append("kv_dtype")
+    incompatible.extend(
+        "parallelism." + axis for axis in QWEN4_DEGREES
+        if type(getattr(plan, axis)) is not int or getattr(plan, axis) != 1
+    )
+    if len(plan.node_ids) != 1:
+        incompatible.append("node_ids")
+    # The parsers move no memory and SGLang takes them; nothing else.
+    if replace(options, env=(), reasoning_parser=None, tool_call_parser=None) != EngineOptions():
+        incompatible.append("engine_options")
+    if speculative is not None and (
+        speculative.method is not SpeculativeMethod.DFLASH or not speculative.model
+    ):
+        incompatible.append("speculative")
+    incompatible.extend(
+        name for name, active in (
+            ("speculative_tokens", speculative_tokens),
+            ("extra_args", extra_args), ("custom_command", custom_command),
+        ) if active
+    )
+    if incompatible == ["image_id"]:
+        raise ValueError(
+            f"Qwen4 on SGLang requires {QWEN4_SGLANG_IMAGE}, and the selected node's SGLang "
+            f"image_id is {image_id or 'not present'}. Pull {QWEN4_SGLANG_IMAGE} on that "
+            "node (linux/amd64, sm120), or serve Qwen4 on vLLM."
+        )
+    if incompatible:
+        raise ValueError(
+            f"Qwen4 on SGLang requires {QWEN4_SGLANG_IMAGE}, TP=PP=EP=DP=1, FP8 KV, no engine "
+            "options but the reasoning and tool-call parsers, speculation only as a DFlash draft head, and no extra_args or "
+            "custom_command. Incompatible fields: " + ", ".join(incompatible)
         )

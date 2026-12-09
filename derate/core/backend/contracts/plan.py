@@ -232,3 +232,9 @@ class FitRequest:
     # Bytes every rank holds beyond the model's own replicated terms -- today
     # the multimodal processor cache (--mm-processor-cache-gb).
     extra_replicated_bytes: int = 0
+    # What the engine allocates beyond the pool it is told to fill, charged as
+    # framework overhead: a fixed part plus a part per token of context.
+    # SGLang's on one discrete card (engines/sglang::outside_pool); 0 for
+    # every other launch, so every existing request prices exactly as before.
+    outside_pool_bytes: int = 0
+    outside_pool_bytes_per_token: int = 0

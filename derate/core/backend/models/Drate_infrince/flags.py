@@ -447,7 +447,9 @@ def quantization_refusal(runtime: str, dtype: str | None) -> str | None:
     return None
 
 
-def kv_cache_dtype_refusal(runtime: str, kv_dtype: str | None) -> str | None:
+def kv_cache_dtype_refusal(
+    runtime: str, kv_dtype: str | None, *, qwen4: bool = False
+) -> str | None:
     """Why this runtime cannot be told to use *kv_dtype*, or None.
 
     Asked before a launch rather than discovered by one, exactly like
@@ -471,6 +473,9 @@ def kv_cache_dtype_refusal(runtime: str, kv_dtype: str | None) -> str | None:
     if rendered is None:
         return None
     spec = spec_for(runtime)
+    if qwen4 and runtime == "sglang" and rendered == "fp8":
+        # The SGLang Qwen4 recipe renders `--kv-cache-dtype fp8_e4m3` itself.
+        return None
     if not spec.kv_cache_dtype_arg:
         return (
             f"the {runtime} runtime is not told its KV cache dtype by this "
@@ -522,7 +527,7 @@ _SPECULATIVE_CONFIG_SAFE = re.compile(
 )
 
 
-def speculative_refusal(runtime: str, method: str) -> str | None:
+def speculative_refusal(runtime: str, method: str, *, qwen4: bool = False) -> str | None:
     """Why this runtime cannot be told to speculate, or None.
 
     Asked before a launch rather than discovered by one, exactly like
@@ -533,6 +538,10 @@ def speculative_refusal(runtime: str, method: str) -> str | None:
     """
     spec = spec_for(runtime)
     if spec.speculative_config_arg:
+        return None
+    if qwen4 and runtime == "sglang" and method == "dflash":
+        # The SGLang Qwen4 recipe renders its own DFlash block
+        # (engines/sglang/qwen4.py); nothing else on SGLang speculates.
         return None
     return (
         f"the {runtime} runtime is not told about speculative decoding by this "
@@ -996,12 +1005,69 @@ def _engine_option_items(
     return items
 
 
+#: What SGLang's `--reasoning-parser` and `--tool-call-parser` accept, read
+#: off `lmsysorg/sglang:qwen4` (0.5.24.dev1+gcd1dc28) with
+#:   docker run --rm --entrypoint python3 <image> -c 'from sglang.srt.parser.\
+#:     reasoning_parser import ReasoningParser as R; from sglang.srt.\
+#:     function_call.function_call_parser import FunctionCallParser as F;\
+#:     print(sorted(R.DetectorMap)); print(sorted(F.ToolCallParserEnum))'
+#: SGLang spells several differently from vLLM (`deepseekv3`, `qwen` for
+#: Qwen2.5/3's hermes-style calls), so the two lists are never shared.
+SGLANG_REASONING_PARSERS: frozenset[str] = frozenset({
+    "apertus2509", "beam", "cohere_command4", "deepseek-r1", "deepseek-v3",
+    "deepseek-v4", "deepseek-v41", "dots", "ernie55", "flint", "gemma4",
+    "gigachat35", "gigachat4", "glm45", "gpt-oss", "granite_thinking_parser",
+    "hunyuan", "inkling", "interns1", "iquest_q1", "k2_horizon", "kimi", "kimi_k2",
+    "kimi_k3", "ling3", "mimo", "minimax", "minimax-append-think", "minimax-m3",
+    "mistral", "muse", "nanbeige", "nemotron_3", "poolside_v1", "qwen3",
+    "qwen3-thinking", "qwen4", "response_template", "step3", "step3p5", "xing4_0",
+})
+SGLANG_TOOL_CALL_PARSERS: frozenset[str] = frozenset({
+    "apertus2509", "beam", "cohere_command4", "deepseekv3", "deepseekv31",
+    "deepseekv32", "deepseekv4", "deepseekv41", "dots", "ernie55", "flint", "gemma4",
+    "gigachat3", "gigachat35", "gigachat4", "glm", "glm47", "gpt-oss",
+    "granite_toolcall_parser", "hermes", "hunyuan", "inkling", "inkling2", "interns1",
+    "iquest_q1", "k2_horizon", "kimi_k2", "kimi_k3", "lfm2", "ling3", "llama3", "mimo",
+    "minicpm5", "minimax-m2", "minimax-m3", "mistral", "muse", "nanbeige",
+    "poolside_v1", "pythonic", "qwen", "qwen3_coder", "qwen4", "response_template",
+    "spark25", "step3", "step3p5", "trinity", "xing4_0",
+})
+
+def parser_lists(runtime: str) -> tuple[frozenset[str], frozenset[str]]:
+    """(reasoning, tool-call) parser names *runtime* accepts; empty for one
+    that takes neither."""
+    if runtime == "vllm":
+        return VLLM_REASONING_PARSERS, VLLM_TOOL_CALL_PARSERS
+    if runtime == "sglang":
+        return SGLANG_REASONING_PARSERS, SGLANG_TOOL_CALL_PARSERS
+    return frozenset(), frozenset()
+
+
+def _sglang_parser_items(options: EngineOptions) -> list[tuple[str, str | None]]:
+    items: list[tuple[str, str | None]] = []
+    for flag, name, known, what in (
+        ("--reasoning-parser", options.reasoning_parser, SGLANG_REASONING_PARSERS, "reasoning"),
+        ("--tool-call-parser", options.tool_call_parser, SGLANG_TOOL_CALL_PARSERS, "tool-call"),
+    ):
+        if name is None:
+            continue
+        if name not in known:
+            raise ValueError(
+                f"{name} is not a {what} parser in this SGLang build; it has: "
+                f"{', '.join(sorted(known))}."
+            )
+        items.append((flag, name))
+    return items
+
+
 def render_engine_options(
-    options: EngineOptions, *, original_window: int | None
+    options: EngineOptions, *, original_window: int | None, runtime: str = "vllm"
 ) -> tuple[str, ...]:
     """The serve-command tokens for *options*, JSON values unquoted."""
     tokens: list[str] = []
-    for flag, value in _engine_option_items(options, original_window=original_window):
+    items = (_sglang_parser_items(options) if runtime == "sglang"
+             else _engine_option_items(options, original_window=original_window))
+    for flag, value in items:
         tokens.append(flag)
         if value is not None:
             tokens.append(value)

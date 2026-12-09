@@ -463,8 +463,9 @@ class LaunchContext:
     #: which is what the fit gate assumed when it left them off the card's
     #: bill (``fit/calculator.device_weight_bytes``). vLLM reads them from the
     #: checkpoint (``--engram-config {"disk_offload": true}``: its pinned-RAM
-    #: default did not fit a 30 GB host). Set by the launcher from the head
-    #: node's device class; never by an operator.
+    #: default did not fit a 30 GB host); SGLang keeps them in pinned host RAM
+    #: (``--ple-offload-embedding``). Set by the launcher from the head node's
+    #: device class; never by an operator.
     engram_disk_offload: bool = False
     deployment_id: str = ""
     workload_id: str = ""

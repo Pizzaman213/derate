@@ -165,8 +165,26 @@ def test_a_custom_command_refuses_engine_options():
 
 
 def test_sglang_refuses_a_vllm_option_by_name():
-    refusal = engine_options_refusal(EngineOptions(reasoning_parser="qwen3"), "sglang")
-    assert refusal == "reasoning_parser is a vLLM option; sglang launches do not take it."
+    refusal = engine_options_refusal(EngineOptions(prefix_caching=True), "sglang")
+    assert refusal == "prefix_caching is a vLLM option; sglang launches do not take it."
+
+
+def test_sglang_takes_its_parsers_by_its_own_names():
+    """SGLang spells several parsers differently from vLLM, so each engine's
+    names are checked against its own list, and SGLang needs no
+    --enable-auto-tool-choice."""
+    both = EngineOptions(reasoning_parser="qwen3", tool_call_parser="deepseekv3")
+    assert engine_options_refusal(both, "sglang") is None
+    assert render_engine_options(both, original_window=None, runtime="sglang") == (
+        "--reasoning-parser", "qwen3", "--tool-call-parser", "deepseekv3")
+    with pytest.raises(ValueError, match="not a tool-call parser in this SGLang build"):
+        render_engine_options(EngineOptions(tool_call_parser="deepseek_v3"),
+                              original_window=None, runtime="sglang")
+    with pytest.raises(ValueError, match="not a tool-call parser in this SGLang build"):
+        _parse_engine_options({"runtime": "sglang",
+                               "engine_options": {"tool_call_parser": "deepseek_v3"}})
+    assert _parse_engine_options({"runtime": "sglang", "engine_options": {
+        "tool_call_parser": "deepseekv3"}}).tool_call_parser == "deepseekv3"
 
 
 def test_env_alone_is_not_a_vllm_only_option():
@@ -184,6 +202,9 @@ def test_env_on_a_single_rank_launch_is_refused():
 def test_a_parser_outside_the_image_registry_is_refused():
     with pytest.raises(ValueError, match="not a reasoning parser in this vLLM build"):
         render_engine_options(EngineOptions(reasoning_parser="nope"), original_window=None)
+    with pytest.raises(ValueError, match="not a reasoning parser in this vLLM build"):
+        _parse_engine_options({"runtime": "vllm", "engine_options": {"reasoning_parser": "nope"}})
+    # No runtime named is vLLM, the runtime the planner serves on then.
     with pytest.raises(ValueError, match="not a reasoning parser in this vLLM build"):
         _parse_engine_options({"engine_options": {"reasoning_parser": "nope"}})
     with pytest.raises(ValueError, match="not a tool-call parser"):
