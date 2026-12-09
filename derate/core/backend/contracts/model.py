@@ -65,6 +65,14 @@ class ModelShape:
     #: index_compress_ratio, ple_layers, ple_bytes); None for other layouts.
     qwen4_cache: tuple[int, ...] | None = None
 
+    # The HuggingFace repository a GGUF was quantized from, read off the GGUF
+    # repository's own `base_model:quantized:` tag. vLLM (through
+    # vllm-gguf-plugin) takes a GGUF's config and tokenizer from it
+    # (`--tokenizer`), and without one refuses the file outright. None for
+    # anything that is not a hub GGUF, and for a GGUF whose repository names
+    # no single base -- which vLLM then refuses up front.
+    base_model: str | None = None
+
     @property
     def is_moe(self) -> bool:
         return self.num_experts > 0

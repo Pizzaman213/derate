@@ -99,11 +99,13 @@ export function launchId(variant: QuantVariant): string {
  *  On the cluster this is the gateway's own `launchable` AND the file format
  *  this runtime loads. `launchable` stopped meaning "vllm can load it" when
  *  the llamacpp runtime arrived: a GGUF row is launchable now, by llamacpp,
- *  and the gateway's ladder says so without saying by which runtime. vllm and
- *  sglang still refuse one at the plan (`serve.allowed: false`, "this shape
- *  is for planning, not for a launch through either runtime"), and llamacpp
- *  loads nothing else -- so offering a GGUF row under vllm is offering a
- *  refusal, and was the default pick on every popular model. Under ollama it
+ *  and the gateway's ladder says so without saying by which runtime. sglang
+ *  refuses one at the plan, and vllm does too unless its image carries
+ *  vllm-gguf-plugin -- which this list cannot see, and even then only on one
+ *  rank and with a base model on the hub card. llamacpp loads nothing else,
+ *  so a GGUF row stays reference under vllm: offering it is offering a likely
+ *  refusal, and was the default pick on every popular model. Naming the
+ *  hf:// file in the Serve panel still plans and launches it. Under ollama it
  *  is `runnableOnOllama`, and the two are very nearly inverses.
  *
  *  This is not a second answer to the gateway's question: `launchable` is

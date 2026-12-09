@@ -6667,6 +6667,46 @@ class TestMixedHardwareGate:
         assert response.json()["placement"]["mixed_hardware"] is False
 
 
+class _GGUFResolver(StubResolver):
+    """The stub, answering one hub GGUF as the real resolver now does: its
+    architecture on record and its base model read off the hub (or not)."""
+
+    def __init__(self, base_model):
+        super().__init__()
+        self._gguf = dataclasses.replace(
+            self.resolve("meta-llama/Llama-3.3-70B-Instruct"),
+            model_id="someone/m-GGUF/m.gguf", dtype="q4_k_m", base_model=base_model,
+        )
+
+    def resolve(self, model_id, dtype=None):
+        if model_id in ("hf://someone/m-GGUF/m.gguf", "someone/m-GGUF/m.gguf"):
+            return self._gguf
+        return super().resolve(model_id, dtype)
+
+    def supported_by(self, shape, runtime):
+        return (True, "supported") if shape.model_id == self._gguf.model_id else super().supported_by(shape, runtime)
+
+
+@pytest.mark.parametrize("runtime, base, said", [
+    # The rule a NAMED node was already held to: llama.cpp cannot be budgeted
+    # on a machine with a GPU. The planner's own choice skipped it, hidden
+    # while the support check refused every hub GGUF first.
+    ("llamacpp", "a/base", "serves from host RAM"),
+    # What the launch refuses, said by the plan first.
+    ("vllm", None, "names no single base model"),
+])
+def test_the_plan_refuses_a_gguf_launch_the_launch_would_refuse(runtime, base, said):
+    deps = build_deps()
+    deps.resolver = _GGUFResolver(base)
+    with TestClient(create_app(deps)) as client:
+        response = client.post("/api/plan", json={
+            "model_id": "hf://someone/m-GGUF/m.gguf", "runtime": runtime, "context": 4096, "concurrency": 2,
+        })
+    assert response.status_code == 200, response.text
+    serve = response.json()["serve"]
+    assert serve["allowed"] is False and said in serve["reason"], serve["reason"]
+
+
 def test_a_machine_with_no_memory_cannot_be_named_as_a_serving_node():
     """Found live: a Raspberry Pi in the roster, named by hand, reached the
     scorer and produced `plan_failed: ZeroDivisionError`. The fit gate already

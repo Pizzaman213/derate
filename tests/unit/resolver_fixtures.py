@@ -112,9 +112,11 @@ class FilesRangeClient:
     """A hub serving GGUF blobs by filename through ``read_range``, counting
     calls; a GGUF resolve that asks for anything else is a test failure."""
 
-    def __init__(self, files: dict[str, bytes]) -> None:
+    def __init__(self, files: dict[str, bytes], tags: tuple[str, ...] = ()) -> None:
         self._files = files
+        self._tags = tags
         self.calls = 0
+        self.info_calls = 0
 
     def read_range(self, model_id: str, filename: str, start: int, length: int) -> bytes:
         from backend.models.resolver import ModelNotFound
@@ -125,7 +127,13 @@ class FilesRangeClient:
         return self._files[filename][start : start + length]
 
     def model_info(self, model_id: str, revision: str = "main"):
-        raise AssertionError("GGUF resolution must not call model_info")
+        """The repository's tags and nothing else: a GGUF resolve reads them for
+        its base model (`gguf_names.base_model`), and its sizes come from the
+        file itself."""
+        from types import SimpleNamespace
+
+        self.info_calls += 1
+        return SimpleNamespace(tags=self._tags)
 
     def config(self, model_id: str, revision: str = "main"):
         raise AssertionError("GGUF resolution must not fetch config.json")

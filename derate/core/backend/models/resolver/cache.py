@@ -81,7 +81,11 @@ from .types import (
 #: by 9 measured only the file it was named by: unsloth's 1-bit
 #: Qwen4-35B-A3B at 9.07 GiB of 19.8, its per-layer table uncounted in the
 #: second file. The same under-charge as 8, invalidated for the same reason.
-SCHEMA_VERSION = 10
+#:
+#: 11 adds the shape's `base_model`. An entry from 10 decodes it to None,
+#: which refuses every hub GGUF on vLLM for want of a tokenizer repository
+#: the hub does name -- so those are re-read rather than kept.
+SCHEMA_VERSION = 11
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 

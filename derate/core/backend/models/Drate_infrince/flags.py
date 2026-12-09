@@ -30,6 +30,7 @@ import dataclasses
 from typing import Any, Mapping, Sequence
 
 from backend.contracts.deployment import EngineOptions
+from backend.models.resolver.gguf_names import is_hub_gguf_blob as _is_hub_gguf_blob
 from backend.contracts.quant import BYTES_PER_PARAM
 from .engines import ENGINES, RUNTIME_CACHE_DIR, EngineSpec, spec_for
 
@@ -397,7 +398,8 @@ def render_quantization(dtype: str | None) -> str | None:
             f"runtime would load this repository's own weights at their real "
             f"precision while the fit check budgeted for something smaller. "
             f"Forceable: {', '.join(forceable_quantizations())}. A GGUF "
-            f"scheme is llama.cpp's format and is not launchable here at all; "
+            f"scheme is a file, not a flag: name it as hf://owner/repo/file.gguf "
+            f"(llamacpp serves it, and vLLM from an image with vllm-gguf-plugin); "
             f"nf4 needs a bitsandbytes loader this image does not carry. For "
             f"those, pass that quantization's own repository id as model_id "
             f"-- it is a different repository, not a flag"
@@ -751,12 +753,7 @@ def is_hub_gguf_blob(model_id: str) -> bool:
     and stay refusable; ``owner/repo-GGUF`` has two segments and no ``.gguf``
     suffix, so a plain repository id is untouched.
     """
-    name = model_id.strip()
-    if name.startswith(("/", "~", ".")):
-        return False
-    if not name.lower().endswith(".gguf"):
-        return False
-    return len(name.split("/")) >= 3
+    return _is_hub_gguf_blob(model_id)
 
 
 def llamacpp_model_refusal(runtime: str, model_id: str) -> str | None:

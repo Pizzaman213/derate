@@ -73,6 +73,10 @@ _VLLM_SCRIPT = """
 import json
 import vllm
 import vllm.model_executor.models.registry as r
+from vllm.plugins import load_general_plugins
+from vllm.model_executor.layers.quantization import QUANTIZATION_METHODS
+
+load_general_plugins()
 
 cat = lambda n: set(getattr(r, n, ()))
 pooling = (cat("_EMBEDDING_MODELS") | cat("_REWARD_MODELS")
@@ -89,6 +93,7 @@ print("derate-imageprobe:" + json.dumps({
     "speculators": sorted(speculators),
     "removed": dict(getattr(r, "_PREVIOUSLY_SUPPORTED_MODELS", {})),
     "out_of_tree": dict(getattr(r, "_OOT_SUPPORTED_MODELS", {})),
+    "gguf": "gguf" in QUANTIZATION_METHODS,
 }))
 """
 
@@ -195,6 +200,13 @@ class ImageProbe:
     #: ``_OOT_SUPPORTED_MODELS``. Lets a refusal name the plugin rather than
     #: just say the architecture is missing.
     out_of_tree: dict[str, str] = field(default_factory=dict)
+    #: Whether this image loads GGUF. vLLM removed its own loader
+    #: (vllm-project/vllm#39583) and `gguf` is a quantization method only
+    #: once vllm-gguf-plugin's register() has run, so the probe runs vLLM's
+    #: own plugin loader first: a plugin that is installed and fails to
+    #: import -- the first build of docker/vllm-gguf.Dockerfile -- reads False
+    #: here, exactly as it would fail the launch.
+    gguf: bool = False
 
     @property
     def provenance(self) -> str:
@@ -217,11 +229,12 @@ class ImageProbe:
             "speculators": sorted(self.speculators),
             "removed": dict(self.removed),
             "out_of_tree": dict(self.out_of_tree),
+            "gguf": self.gguf,
         }
 
     @classmethod
     def from_dict(cls, data: dict) -> "ImageProbe":
-        # `speculators`, `removed` and `out_of_tree` are required, not
+        # `speculators`, `removed`, `out_of_tree` and `gguf` are required, not
         # defaulted, and that is the point. The cache is keyed by image id, so
         # an entry written before one of these fields existed would otherwise
         # be served forever as "this image registers no speculators" / "vLLM
@@ -238,6 +251,7 @@ class ImageProbe:
             speculators=frozenset(data["speculators"]),
             removed=dict(data["removed"]),
             out_of_tree=dict(data["out_of_tree"]),
+            gguf=bool(data["gguf"]),
         )
 
 
@@ -349,6 +363,7 @@ def parse(runtime: str, image: str, image_id: str, stdout: str) -> ImageProbe | 
         speculators=frozenset(payload.get("speculators") or ()),
         removed=dict(payload.get("removed") or {}),
         out_of_tree=dict(payload.get("out_of_tree") or {}),
+        gguf=bool(payload.get("gguf")),
     )
 
 

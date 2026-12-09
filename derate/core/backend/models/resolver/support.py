@@ -610,7 +610,7 @@ def _quant_hint(runtime: str, dtype: str) -> str:
             )
         return ""
     if family == "gguf":
-        return "; GGUF is llama.cpp's format and belongs on a llama.cpp backend"
+        return "; GGUF is llama.cpp's format and belongs on a llama.cpp backend, or on vLLM with vllm-gguf-plugin"
     return ""
 
 
@@ -637,6 +637,20 @@ def evaluate_runtime(
     #: was never refused a word about which build okayed it.
     version = found.version if found is not None else None
     quant_level = profile.quants.get(dtype, SupportLevel.UNSUPPORTED)
+    # vLLM loads GGUF only through vllm-gguf-plugin, so for an image that has
+    # been asked the static "unverified" gives way to its answer: SUPPORTED
+    # where the plugin registered `gguf`, refused where it did not.
+    if key == "vllm" and found is not None and quant_info(dtype).family == "gguf":
+        if not found.gguf:
+            return RuntimeSupport(
+                key,
+                SupportLevel.UNSUPPORTED,
+                f"{found.provenance} cannot load GGUF: vLLM removed its own GGUF "
+                f"loader, and this image does not carry vllm-gguf-plugin "
+                f"(docker/vllm-gguf.Dockerfile builds one that does)",
+                version,
+            )
+        quant_level = SupportLevel.SUPPORTED
     if quant_level is SupportLevel.UNSUPPORTED:
         return RuntimeSupport(
             key,

@@ -25,6 +25,7 @@ import re
 #: ``-00001-of-00002`` immediately before the extension.
 _SHARD_RE = re.compile(r"-(\d{5})-of-(\d{5})(?=\.gguf$)", re.IGNORECASE)
 
+
 #: Split the basename the way publishers punctuate it. Every rule below is
 #: expressed over these tokens rather than over the raw string, because
 #: substring tests are how "be" matches "bert" and "draft" matches nothing you
@@ -184,3 +185,15 @@ def quant_token(filename: str) -> str | None:
     token = match.group("token")
     bpw = _BPW_RE.search(base)
     return f"{token}-{bpw.group(1)}bpw" if bpw else token
+
+
+def is_hub_gguf_blob(model_id: str) -> bool:
+    """Whether this is a hub GGUF blob as a resolve leaves it: ``owner/repo/
+    file.gguf``, the ``hf://`` gone. The resolver and the launcher both ask, so
+    it lives here, where both may import it; `flags.is_hub_gguf_blob` is this
+    function, and its docstring is the history. A local path also ends in
+    ``.gguf`` and has slashes -- the leading sigil is the whole distinction."""
+    name = model_id.strip()
+    if name.startswith(("/", "~", ".")):
+        return False
+    return name.lower().endswith(".gguf") and len(name.split("/")) >= 3
