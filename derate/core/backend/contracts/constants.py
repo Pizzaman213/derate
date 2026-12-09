@@ -33,6 +33,11 @@ EP_VIABLE_THRESHOLD = 40.0  # GB/s below which cross-node expert parallel is ref
 DEGRADED_TPS_THRESHOLD = 10.0  # decode tok/s below which we call a fit degraded
 
 DEFAULT_GUARDRAIL = 0.90  # fraction of addressable memory we will spend
+#: The same, on a card with its own VRAM. The OS does not live in that pool, and
+#: each model is already charged FRAMEWORK_OVERHEAD for its CUDA context, so the
+#: 10% reserve was idle memory there; on GB10 the OS shares the pool and the
+#: 90% stays. Asked of a profile through ``hardware.guardrail_for``.
+DISCRETE_GUARDRAIL = 0.98
 COMM_BUFFER_BYTES = int(1.5 * 1024**3)
 EP_EXTRA_BUFFER_BYTES = int(2.0 * 1024**3)
 FRAMEWORK_OVERHEAD = int(1.0 * 1024**3)

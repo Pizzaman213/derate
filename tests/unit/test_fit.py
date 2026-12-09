@@ -819,7 +819,7 @@ def test_weight_bytes_can_flip_a_near_boundary_verdict(fit):
     # push it over.
     usable_target = baseline.total + int(1.5 * GIB)
     node = dataclasses.replace(
-        SPARK_01, addressable_memory=int(usable_target / fit.guardrail)
+        SPARK_01, addressable_memory=int(usable_target / 0.90)  # a Spark's own guardrail
     )
 
     formula_result = fit.check(request(GPT_OSS_120B, 32768, 16, plan=plan), [node])
@@ -855,7 +855,7 @@ def test_heterogeneous_cluster_budgets_against_the_smallest_node(fit):
         request(QWEN3_30B_A3B, 4096, 8, plan=make_plan(tp=2)),
         [SPARK_01, WS_3090],
     )
-    assert result.usable_per_node == WS_3090.usable_memory(0.90)
+    assert result.usable_per_node == WS_3090.usable_memory()  # its own 98%, not a Spark's 90%
     assert any("not identical" in w for w in result.warnings)
 
 

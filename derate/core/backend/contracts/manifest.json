@@ -2305,6 +2305,10 @@
       "module": "backend.contracts.constants",
       "value": 10.0
     },
+    "DISCRETE_GUARDRAIL": {
+      "module": "backend.contracts.hardware",
+      "value": 0.98
+    },
     "EMAIL_MAX_LEN": {
       "module": "backend.contracts.auth",
       "value": 254

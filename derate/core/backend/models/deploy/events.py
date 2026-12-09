@@ -19,6 +19,8 @@ import time
 from collections import deque
 from typing import Any, AsyncIterator
 
+from backend.contracts.hardware import is_discrete
+
 logger = logging.getLogger(__name__)
 
 # Event type names. The gateway codes against these constants, not string literals.
@@ -60,6 +62,38 @@ MEMORY_WARN_FRACTION = 0.90
 #: Memory fraction at which the gateway must stop admitting. We never kill;
 #: shedding load is recoverable, killing a loaded 120B model is not.
 MEMORY_CRITICAL_FRACTION = 0.95
+#: The same two on a discrete card, which derate now plans to 98%
+#: (`contracts.DISCRETE_GUARDRAIL`): at 0.90/0.95 every model sized to the
+#: card would sit past the line and the gateway would refuse it traffic.
+DISCRETE_MEMORY_WARN_FRACTION = 0.99
+DISCRETE_MEMORY_CRITICAL_FRACTION = 0.995
+
+
+def memory_fractions(profile) -> tuple[float, float]:
+    """(warn, critical) for *profile*: the discrete pair on a card with its own
+    VRAM, the general pair everywhere else."""
+    if is_discrete(profile):
+        return DISCRETE_MEMORY_WARN_FRACTION, DISCRETE_MEMORY_CRITICAL_FRACTION
+    return MEMORY_WARN_FRACTION, MEMORY_CRITICAL_FRACTION
+
+
+def memory_fraction(state) -> float:
+    """How full *state*'s GPU memory is, for the warn/critical watches.
+
+    The denominator is the GPU-reachable ceiling (`addressable_memory`, M-13)
+    everywhere except a discrete card, where it is the card's own reported
+    total. There `memory_used` and `memory_total` are one nvidia-smi reading,
+    `used` including the driver's own reservation, while `addressable_memory`
+    is that total less `DISCRETE_MEMORY_RESERVE_SHARE` -- so dividing the one
+    by the other read 99.3% on an RTX 5090 that was 98.3% full, tripping the
+    warning on a vLLM sized to the card and sitting 53 MiB under the line
+    where the gateway stops admitting. Running out is the physical card's
+    end, so that is what the fraction is of.
+    """
+    profile = state.profile
+    if is_discrete(profile) and (state.memory_total or 0) > 0:
+        return state.memory_used / state.memory_total
+    return state.memory_used / (profile.addressable_memory or 1)
 
 _HISTORY = 256
 _QUEUE_MAX = 512

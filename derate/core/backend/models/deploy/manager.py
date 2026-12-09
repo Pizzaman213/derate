@@ -52,6 +52,8 @@ from backend.contracts import (
     RegistryPort,
     SpeculativeSpec,
     Verdict,
+    guardrail_for,
+    is_discrete,
 )
 from backend.core.sigprobe import accepts_kwarg
 from backend.core.procmatch import matches_deployment
@@ -94,7 +96,7 @@ from backend.models.Drate_infrince.launcher import (
     is_oom,
 )
 from .legacy import sparkrun_cutover_error
-from .utilization import utilization_for
+from .utilization import DISCRETE_FREE_HEADROOM, FREE_HEADROOM, utilization_for
 from .store import TERMINAL_RECORDS_KEPT, DeploymentStore, safe_deployment_id
 
 from backend.core.paths import data_dir
@@ -1712,6 +1714,8 @@ class DeploymentManager:
                 needed_bytes=needed,
                 device_total_bytes=denominator,
                 free_bytes=free,
+                ceiling=guardrail_for(state.profile),
+                free_headroom=DISCRETE_FREE_HEADROOM if is_discrete(state.profile) else FREE_HEADROOM,
             )
             # The plan runs on every node at once, and one flag covers them
             # all: the tightest node decides, or the launch starts on the
@@ -1727,7 +1731,7 @@ class DeploymentManager:
         profile = getattr(state, "profile", None)
         if profile is None or getattr(profile, "gpu_count", 0) <= 1:
             return None
-        if getattr(profile.device_class, "value", "") != "discrete":
+        if not is_discrete(profile):
             return None
         cards = [g for g in profile.gpus if gpu_ids is None or g.index in gpu_ids]
         if cards:
@@ -2559,14 +2563,16 @@ class DeploymentManager:
             # below total (128 GiB), so dividing by total under-reads pressure
             # by that much and the two 95% watches would trip at different
             # real occupancy -- one denominator per fraction, shared everywhere
-            # a fraction of "how full is this GPU" is computed.
-            total = state.profile.addressable_memory or 1
-            fraction = state.memory_used / total
+            # a fraction of "how full is this GPU" is computed. On a discrete
+            # card that denominator is the card's own total instead -- see
+            # `events.memory_fraction`, which admission.py shares.
+            fraction = ev.memory_fraction(state)
+            warn_at, critical_at = ev.memory_fractions(state.profile)
             severity = (
                 "critical"
-                if fraction >= ev.MEMORY_CRITICAL_FRACTION
+                if fraction >= critical_at
                 else "warning"
-                if fraction >= ev.MEMORY_WARN_FRACTION
+                if fraction >= warn_at
                 else "ok"
             )
             previous = record.node_severity.get(node_id, "ok")
@@ -2591,7 +2597,7 @@ class DeploymentManager:
                     ev.MEMORY_CRITICAL,
                     severity="critical",
                     admitting=False,
-                    threshold_pct=ev.MEMORY_CRITICAL_FRACTION * 100.0,
+                    threshold_pct=critical_at * 100.0,
                     **common,
                 )
             elif severity == "warning":
@@ -2599,7 +2605,7 @@ class DeploymentManager:
                     ev.MEMORY_WARNING,
                     severity="warning",
                     admitting=record.admitting(),
-                    threshold_pct=ev.MEMORY_WARN_FRACTION * 100.0,
+                    threshold_pct=warn_at * 100.0,
                     **common,
                 )
             else:

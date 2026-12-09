@@ -21,7 +21,6 @@ from collections.abc import Mapping
 
 from backend.contracts import (
     COMM_BUFFER_BYTES,
-    DEFAULT_GUARDRAIL,
     FRAMEWORK_OVERHEAD,
     FitRequest,
     FitResult,
@@ -52,13 +51,13 @@ class StubFit:
         # tested against it with zero coverage of that branch.
         if allocatable:
             usable = min(
-                allocatable.get(n.node_id, n.usable_memory(DEFAULT_GUARDRAIL))
+                allocatable.get(n.node_id, n.usable_memory())
                 for n in nodes
             ) if nodes else 100 * GIB
             basis = "live"
         else:
             usable = (
-                min(n.usable_memory(DEFAULT_GUARDRAIL) for n in nodes)
+                min(n.usable_memory() for n in nodes)
                 if nodes
                 else 100 * GIB
             )

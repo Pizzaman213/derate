@@ -21,9 +21,9 @@ from backend.core.humanize import binary_bytes
 from backend.contracts import (
     BYTES_PER_PARAM,
     COMM_BUFFER_BYTES,
-    DEFAULT_GUARDRAIL,
     DEGRADED_TPS_THRESHOLD,
     DeviceClass,
+    guardrail_for,
     EP_EXTRA_BUFFER_BYTES,
     FRAMEWORK_OVERHEAD,
     FitRequest,
@@ -463,7 +463,7 @@ def min_nodes_required(
     context: int,
     max_seqs: int,
     kv_dtype: str = "auto",
-    guardrail: float = DEFAULT_GUARDRAIL,
+    guardrail: float | None = None,
     weight_bytes: int | None = None,
     *,
     usable: int | None = None,
@@ -749,7 +749,7 @@ class FitCalculator:
 
     def __init__(
         self,
-        guardrail: float = DEFAULT_GUARDRAIL,
+        guardrail: float | None = None,
         chunk_tokens: int = ACTIVATION_CHUNK_TOKENS,
     ) -> None:
         self.guardrail = guardrail
@@ -1632,7 +1632,7 @@ class FitCalculator:
             where = f"on {node.node_id}, which serves from host memory"
         elif live:
             where = (
-                f"on {node.node_id}; its {self.guardrail:.0%} static ceiling is "
+                f"on {node.node_id}; its {guardrail_for(node, self.guardrail):.0%} static ceiling is "
                 f"{_gib(node.rank_memory(self.guardrail))}"
             )
         elif node.addressable_memory <= 0:
@@ -1656,13 +1656,13 @@ class FitCalculator:
         elif node.gpu_count > 1:
             # One rank is one card, so the ceiling quoted is one card's.
             where = (
-                f"{self.guardrail:.0%} of {_gib(node.rank_memory(1.0))} "
+                f"{guardrail_for(node, self.guardrail):.0%} of {_gib(node.rank_memory(1.0))} "
                 f"addressable on one {node.gpu_name or 'GPU'} of "
                 f"{node.gpu_count} on {node.node_id}"
             )
         else:
             where = (
-                f"{self.guardrail:.0%} of {_gib(node.addressable_memory)} "
+                f"{guardrail_for(node, self.guardrail):.0%} of {_gib(node.addressable_memory)} "
                 f"addressable on {node.gpu_name or node.node_id}"
             )
         return (
