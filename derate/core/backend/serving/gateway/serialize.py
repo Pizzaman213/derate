@@ -362,10 +362,15 @@ def _launchable(res: Any, shape: Any) -> dict:
     path on THIS machine. The launch happens on the node the plan placed it
     on, and a local path names nothing there -- the same refusal
     `flags.llamacpp_model_refusal` makes at the door, said early enough to
-    keep the button from being drawn.
+    keep the button from being drawn. A resolved hub GGUF has lost its
+    ``hf://`` (`flags.is_hub_gguf_blob`), so testing for the scheme here
+    refused every one of them and drew no Serve button for any.
     """
+    from backend.models.Drate_infrince.flags import is_hub_gguf_blob
+
     model_id = str(shape.model_id or "")
-    if model_id.lower().endswith(".gguf") and not model_id.startswith("hf://"):
+    hub = model_id.startswith("hf://") or is_hub_gguf_blob(model_id)
+    if model_id.lower().endswith(".gguf") and not hub:
         return {
             "ok": False,
             "reason": (

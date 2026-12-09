@@ -59,8 +59,8 @@
       "reason": "/api/models/variants places the ladder with the planner (_ladder_placement, ~45 lines with its grouped fallback), sized_on.pipeline_parallel (+2), budget_is_live only when every placed node is sampled (+3), docstring fix (+1); Drate_infrince cutover: the engine table and the image rule are two imports where recipes.container_image was one (+1)"
     },
     "tests/unit/test_gateway_models_api.py": {
-      "max": 1508,
-      "reason": "The ladder tests follow the planner: never pairs ws-3090 by default, pools what was named, and its placement is one the Verdict ranked (+19)"
+      "max": 1514,
+      "reason": "The ladder tests follow the planner: never pairs ws-3090 by default, pools what was named, and its placement is one the Verdict ranked (+19); GGUF on vLLM (+6): the remote-GGUF launchable test runs on the RESOLVED spelling too, which has no hf:// and was refused for every hub GGUF"
     },
     "derate/core/backend/models/resolver/resolver.py": {
       "max": 1504,
