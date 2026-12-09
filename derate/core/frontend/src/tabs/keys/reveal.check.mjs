@@ -18,7 +18,9 @@ import { report } from '../../check/harness.mjs'
 
 const { check, note, done } = report()
 const KEY_PATTERN = /\bderate-[a-z0-9]{10}_[A-Za-z0-9_-]{32,}/
-const PASSWORD = process.env.DERATE_CHECK_ADMIN_PASSWORD ?? ''
+// The admin's password, for the form that asks for it again (check/env.mjs:
+// the variable, or the file DERATE_CHECK_ADMIN_PASSWORD_FILE names).
+import { PASSWORD } from '../../check/env.mjs'
 
 const browser = findBrowser()
 if (!browser.path) {

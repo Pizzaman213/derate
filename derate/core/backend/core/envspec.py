@@ -250,13 +250,22 @@ _DECLARED = (
     _v("DERATE_CHECK_BROWSER", None, "derate/core/frontend/src/check/browser.mjs",
        "an explicit Chromium path, for a machine whose Playwright cache is "
        "somewhere the finder does not look"),
-    _v("DERATE_CHECK_ADMIN_USER", "", "derate/core/frontend/src/check/auth.mjs",
+    _v("DERATE_CHECK_ADMIN_USER", "", "derate/core/frontend/src/check/env.mjs",
        "the admin the live-API verifiers log in as; the gateway answers /api "
        "only to a session"),
-    _v("DERATE_CHECK_ADMIN_PASSWORD", "", "derate/core/frontend/src/check/auth.mjs",
+    _v("DERATE_CHECK_ADMIN_PASSWORD", "", "derate/core/frontend/src/check/env.mjs",
        "that admin's password"),
-    _v("DERATE_CHECK_API_KEY", "", "derate/core/frontend/src/check/auth.mjs",
+    _v("DERATE_CHECK_API_KEY", "", "derate/core/frontend/src/check/env.mjs",
        "a derate- key for verifiers that call /v1 directly"),
+    _v("DERATE_CHECK_ADMIN_PASSWORD_FILE", None, "derate/core/frontend/src/check/env.mjs",
+       "a file holding that password (the testbed's creds); wins over "
+       "DERATE_CHECK_ADMIN_PASSWORD, and keeps it off command lines"),
+    _v("DERATE_CHECK_LIVE", None, "derate/core/frontend/src/check/uitask.mjs",
+       "1 makes a UI task read-only and lets it drive any coordinator: writes "
+       "from the page, the request API, WebSockets and node's fetch are blocked"),
+    _v("DERATE_CHECK_UI_OUT", None, "derate/core/frontend/src/check/uitask.mjs",
+       "where a UI task writes its report, screenshots and aria trees; "
+       "one folder per task under it; default a new ~/.cache/derate-ui/<task>-XXXXXX"),
     _v("DERATE_GALLERY_ONLY", None, ".omp/tests/ui/layout.check.mjs",
        "comma-separated component names; run.mjs sets it to scope the gallery "
        "layout matrix to the components a ui:check path names"),

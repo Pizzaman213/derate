@@ -27,7 +27,7 @@
 // the cached browser's revision.
 
 // First, for its side effect: logs in, and authenticates every fetch below.
-import { sessionCookie } from '../check/auth.mjs'
+import { ORIGIN, sessionCookie } from '../check/auth.mjs'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -36,12 +36,12 @@ import { chromium } from 'playwright-core'
 import { findBrowser } from '../check/browser.mjs'
 import { load, report, PY_ROOT } from '../check/harness.mjs'
 import { alignmentAudit } from '../check/alignment.mjs'
+import { FREEZE_CSS, watchPage } from '../check/pagewatch.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const uiRoot = join(here, '..', '..')
 const outDir = join(uiRoot, 'screens')
 
-const ORIGIN = process.env.DERATE_CHECK_ORIGIN ?? 'http://localhost:8088'
 const captureOnly = process.argv.includes('--capture-only')
 
 const { check, note, done } = report()
@@ -165,34 +165,30 @@ for (const [name, path] of SCREENS) {
   const errors = []
   const badRequests = []
   const offsite = []
-  const onConsole = (m) => {
-    // 'Failed to load resource' is a response the handler below already judges,
-    // by origin. Counting it here too would fail the run on a third party.
-    if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text())
-  }
-  const onPageError = (e) => errors.push(`uncaught: ${e.message}`)
-  const onResponse = (r) => {
-    if (r.status() < 400) return
-    // Only this coordinator's own answers are this UI's fault. The publisher
-    // avatars come straight from huggingface.co and come back 429 in bulk, and
-    // failing the gate on somebody else's rate limiter would make it useless.
-    // They are still recorded -- see screens/console.txt.
-    if (r.url().startsWith(ORIGIN)) badRequests.push(`${r.status()} ${r.url()}`)
-    else offsite.push(`${r.status()} ${r.url()}`)
-  }
-  page.on('console', onConsole)
-  page.on('pageerror', onPageError)
-  page.on('response', onResponse)
+  // What counts as an error is check/pagewatch.mjs's call, shared with
+  // uitask.mjs. Off-site answers and unanswered requests are recorded, not
+  // gated -- see screens/console.txt.
+  const watcher = watchPage(page, {
+    origin: ORIGIN,
+    scrub: (t) => t.replace(new RegExp(KEY_PATTERN.source, 'g'), '***'),
+    record: (kind, text) => {
+      if (kind === 'console') errors.push(text)
+      else if (kind === 'uncaught') errors.push(`uncaught: ${text.split('\n')[0]}`)
+      else if (kind === 'http') badRequests.push(text)
+      else offsite.push(text)
+    },
+  })
 
   await page.goto(`${ORIGIN}${path}`, { waitUntil: 'domcontentloaded' })
   await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {})
   // The particle field never goes idle; give it one frame and freeze it, so a
   // screenshot is of a screen rather than of an animation mid-stride.
-  await page.addStyleTag({ content: '*,*::before,*::after{animation:none !important;transition:none !important}' })
+  await page.addStyleTag({ content: FREEZE_CSS })
 
   const shot = join(outDir, `${name}.png`)
   await page.screenshot({ path: shot })
 
+  await Promise.allSettled(watcher.pending)
   const rootHeight = await page.evaluate(() => document.getElementById('root')?.getBoundingClientRect().height ?? 0)
   const text = await page.evaluate(() => document.body.innerText ?? '')
   // Alignment breaks where text wraps, and at 1440 almost nothing wraps: the
@@ -229,9 +225,7 @@ for (const [name, path] of SCREENS) {
   for (const e of errors) transcript.push(`    console: ${e}`)
   note(`${name} -> screens/${name}.png`)
 
-  page.off('console', onConsole)
-  page.off('pageerror', onPageError)
-  page.off('response', onResponse)
+  watcher.stop()
 }
 
 // The deep-path fallback, which routes.ts names and nothing checked: a screen

@@ -3100,23 +3100,33 @@
     },
     "DERATE_CHECK_ADMIN_PASSWORD": {
       "default": "",
-      "owner": "derate/core/frontend/src/check/auth.mjs",
+      "owner": "derate/core/frontend/src/check/env.mjs",
       "note": "that admin's password"
+    },
+    "DERATE_CHECK_ADMIN_PASSWORD_FILE": {
+      "default": null,
+      "owner": "derate/core/frontend/src/check/env.mjs",
+      "note": "a file holding that password (the testbed's creds); wins over DERATE_CHECK_ADMIN_PASSWORD, and keeps it off command lines"
     },
     "DERATE_CHECK_ADMIN_USER": {
       "default": "",
-      "owner": "derate/core/frontend/src/check/auth.mjs",
+      "owner": "derate/core/frontend/src/check/env.mjs",
       "note": "the admin the live-API verifiers log in as; the gateway answers /api only to a session"
     },
     "DERATE_CHECK_API_KEY": {
       "default": "",
-      "owner": "derate/core/frontend/src/check/auth.mjs",
+      "owner": "derate/core/frontend/src/check/env.mjs",
       "note": "a derate- key for verifiers that call /v1 directly"
     },
     "DERATE_CHECK_BROWSER": {
       "default": null,
       "owner": "derate/core/frontend/src/check/browser.mjs",
       "note": "an explicit Chromium path, for a machine whose Playwright cache is somewhere the finder does not look"
+    },
+    "DERATE_CHECK_LIVE": {
+      "default": null,
+      "owner": "derate/core/frontend/src/check/uitask.mjs",
+      "note": "1 makes a UI task read-only and lets it drive any coordinator: writes from the page, the request API, WebSockets and node's fetch are blocked"
     },
     "DERATE_CHECK_ORIGIN": {
       "default": "http://localhost:8088",
@@ -3127,6 +3137,11 @@
       "default": null,
       "owner": "derate/core/frontend/check.mjs",
       "note": "1 makes an unmet requirement a failure rather than its own column, which is the mode for a box where the coordinator is actually up"
+    },
+    "DERATE_CHECK_UI_OUT": {
+      "default": null,
+      "owner": "derate/core/frontend/src/check/uitask.mjs",
+      "note": "where a UI task writes its report, screenshots and aria trees; one folder per task under it; default a new ~/.cache/derate-ui/<task>-XXXXXX"
     },
     "DERATE_CLUSTER_ID": {
       "default": null,

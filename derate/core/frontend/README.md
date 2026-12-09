@@ -27,6 +27,10 @@ already in the Playwright cache (nothing is downloaded) over every destination
 in `state/routes.ts` and leaves a PNG per screen in `derate/core/frontend/screens/`, which is how
 you see what a change actually did rather than inferring it from the source.
 
+To prove a *flow* rather than a screen -- create a key, plan a launch, finish
+setup -- drive it with `src/check/uitask.mjs` against a throwaway coordinator;
+`.omp/skills/derate-ui-test/SKILL.md` is how.
+
 ## Running before there is a cluster
 
 The client is **live only**. `src/api/fixtures.ts` and `VITE_API_MODE` are gone

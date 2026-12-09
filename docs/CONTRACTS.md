@@ -963,12 +963,15 @@ default. A blank default means absence is itself the answer.
 | `DERATE_BASE_URL` | `http://localhost:8088` | `tests/load/loadtest.py` |
 | `DERATE_BUILD` |  | `derate/core/backend/core/version.py` — stamped into the image; absent means a source checkout |
 | `DERATE_CACHE_DIR` |  | `derate/core/backend/models/resolver/cache.py` — also read by registry/storage.py |
-| `DERATE_CHECK_ADMIN_PASSWORD` | `` | `derate/core/frontend/src/check/auth.mjs` — that admin's password |
-| `DERATE_CHECK_ADMIN_USER` | `` | `derate/core/frontend/src/check/auth.mjs` — the admin the live-API verifiers log in as; the gateway answers /api only to a session |
-| `DERATE_CHECK_API_KEY` | `` | `derate/core/frontend/src/check/auth.mjs` — a derate- key for verifiers that call /v1 directly |
+| `DERATE_CHECK_ADMIN_PASSWORD` | `` | `derate/core/frontend/src/check/env.mjs` — that admin's password |
+| `DERATE_CHECK_ADMIN_PASSWORD_FILE` |  | `derate/core/frontend/src/check/env.mjs` — a file holding that password (the testbed's creds); wins over DERATE_CHECK_ADMIN_PASSWORD, and keeps it off command lines |
+| `DERATE_CHECK_ADMIN_USER` | `` | `derate/core/frontend/src/check/env.mjs` — the admin the live-API verifiers log in as; the gateway answers /api only to a session |
+| `DERATE_CHECK_API_KEY` | `` | `derate/core/frontend/src/check/env.mjs` — a derate- key for verifiers that call /v1 directly |
 | `DERATE_CHECK_BROWSER` |  | `derate/core/frontend/src/check/browser.mjs` — an explicit Chromium path, for a machine whose Playwright cache is somewhere the finder does not look |
+| `DERATE_CHECK_LIVE` |  | `derate/core/frontend/src/check/uitask.mjs` — 1 makes a UI task read-only and lets it drive any coordinator: writes from the page, the request API, WebSockets and node's fetch are blocked |
 | `DERATE_CHECK_ORIGIN` | `http://localhost:8088` | `derate/core/frontend/src/**/*.check.mjs` — which coordinator the live-API verifiers talk to |
 | `DERATE_CHECK_STRICT` |  | `derate/core/frontend/check.mjs` — 1 makes an unmet requirement a failure rather than its own column, which is the mode for a box where the coordinator is actually up |
+| `DERATE_CHECK_UI_OUT` |  | `derate/core/frontend/src/check/uitask.mjs` — where a UI task writes its report, screenshots and aria trees; one folder per task under it; default a new ~/.cache/derate-ui/<task>-XXXXXX |
 | `DERATE_CLUSTER_ID` |  | `derate/core/backend/cluster/registry/config.py` |
 | `DERATE_DATA` | `/data` | `docker/entrypoint.sh` — SHELL ONLY. The entrypoint bridges it onto DERATE_DATA_DIR; no Python reads it. Overriding this alone moves nothing (audit defect M-17) |
 | `DERATE_DATA_DIR` |  | `derate/core/backend/core/paths.py` — unset: /data when writable, else the platform application-state dir |

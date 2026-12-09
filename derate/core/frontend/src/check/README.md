@@ -1,8 +1,9 @@
 # check
 
 Shared machinery for the verifier suite. The verifiers here are
-`alignment.check.mjs`, which proves `alignment.mjs`, and `requires.check.mjs`,
-which pins `requires.mjs`; the rest is machinery:
+`alignment.check.mjs`, which proves `alignment.mjs`, `uitask.check.mjs`,
+which proves `uitask.mjs` (and through it `pagewatch.mjs`), and
+`requires.check.mjs`, which pins `requires.mjs`; the rest is machinery:
 `harness.mjs` is the prelude a new `*.check.mjs` starts from, so writing one
 begins at its first assertion rather than at thirty lines of bundling and
 counting, and `browser.mjs` answers "where is the Chromium" without ever
@@ -17,6 +18,9 @@ and `requires.mjs`; `harness.mjs` is imported by verifiers alone.
 | `browser.mjs` | 84 | `findBrowser()`: a Chromium already on this machine, or an honest reason there is none |
 | `requires.mjs` | 29 | `parseRequires()`: a verifier's `// requires:` line as a list of requirements, every word before `--`; an empty line or a bare `fixtures` becomes an unknown word, which fails. Pinned by `requires.check.mjs` (hermetic) |
 | `alignment.mjs` | 163 | `alignmentAudit()`, run inside every page by `shell/screens.check.mjs`: controls on one line of a flex row share a centre line, and a table row's cells share a first-line baseline (1px tolerance). Its own verifier, `alignment.check.mjs` (`requires: browser`), proves it on hand-built pages: the margin-hung `.chips` group that made `/usage/requests` bounce, a centred two-line status cell, and the wrapped-line, stacked-item and checkbox cases it must leave alone |
+| `env.mjs` | 45 | `ORIGIN`, `USER`, `PASSWORD`, `API_KEY` and `urlOf`/`methodOf`, read with no side effect. `auth.mjs` and `uitask.mjs` both import them. `DERATE_CHECK_ADMIN_PASSWORD_FILE` wins over `DERATE_CHECK_ADMIN_PASSWORD`, so a shell holding the live admin's password never sends it to a test bed |
+| `pagewatch.mjs` | 77 | `watchPage()`: what counts as an error on a page (console, uncaught, http, failed, offsite), with origins compared parsed and 4xx bodies read under a time limit. Shared by `shell/screens.check.mjs` and `uitask.mjs`; `FREEZE_CSS` |
+| `uitask.mjs` | 703 | `runUiTask()`: drive the real UI through one task, step by step, and report every error on the way, with a screenshot and an aria tree per step. Refuses any origin but a throwaway 18xxx one unless `DERATE_CHECK_LIVE=1`, which makes the run read-only. Proved by `uitask.check.mjs` (`requires: browser`) on fixture pages; taught by `.omp/skills/derate-ui-test/SKILL.md` |
 
 ## `harness.mjs`
 
@@ -88,6 +92,28 @@ note(`chromium: ${browser.why}`)       // the cache dir, printed, never asserted
 on its own — `node src/tabs/models/rows.check.mjs` — because that is the inner
 loop, and a harness that only worked under `npm run check` would have taken it
 away.
+
+## `uitask.mjs`
+
+The error kinds, the fences and what is kept out of the output are listed in
+the file's header; how to use it is the skill's
+(`.omp/skills/derate-ui-test/SKILL.md`). Three things here are not obvious
+from either:
+
+- **Idle is counted, not asked.** A step waits until no request has been in
+  flight for 500 ms (up to `settleMs`, default 5 s).
+  `waitForLoadState('networkidle')` resolves at once when the page reached
+  that state before, so after a click it waited for nothing and the click's
+  own 500 was filed under the next step. Screens with live telemetry never go
+  idle; the report says so per step, and a late answer says which step sent it.
+- **`runUiTask` never exits the process.** It sets `process.exitCode`, so a
+  script can run a scouting task and then the real one, one after the other
+  (two at once are refused: node's `fetch` is one global, fenced per run).
+  `driveUiTask` is the same run with no guard and no login, for
+  `uitask.check.mjs`'s fixtures, and it is read-only unless told otherwise.
+- **The output folder is cleared only if uitask made it** (`.uitask-out`
+  marker) or it is empty. Under `DERATE_CHECK_UI_OUT` each task gets its own
+  folder; the default is a fresh `~/.cache/derate-ui/<task>-*`, mode 0700.
 
 ## Things that look like details and are not
 

@@ -14,10 +14,10 @@
 //   import '../../check/auth.mjs'                  // side effect, before any fetch
 //   import { sessionCookie } from '../../check/auth.mjs'   // for a browser context
 
-export const ORIGIN = process.env.DERATE_CHECK_ORIGIN ?? 'http://localhost:8088'
-const USER = process.env.DERATE_CHECK_ADMIN_USER ?? ''
-const PASSWORD = process.env.DERATE_CHECK_ADMIN_PASSWORD ?? ''
-export const API_KEY = process.env.DERATE_CHECK_API_KEY ?? ''
+import { API_KEY, ORIGIN, PASSWORD, USER, originOf, urlOf } from './env.mjs'
+
+// The settings themselves are in env.mjs, which has no side effect.
+export { API_KEY, ORIGIN }
 
 /** The coordinator's own fetch, unwrapped. For a verifier that has to see
  *  what an unauthenticated caller sees. */
@@ -56,8 +56,8 @@ try {
 export const sessionCookie = session ? { ...session, url: ORIGIN } : null
 
 globalThis.fetch = (input, init = {}) => {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-  if (!url.startsWith(ORIGIN)) return rawFetch(input, init)
+  const url = urlOf(input)
+  if (originOf(url) !== ORIGIN) return rawFetch(input, init)
   const path = new URL(url).pathname
   const headers = new Headers(init.headers ?? (typeof input === 'object' && 'headers' in input ? input.headers : undefined))
   if (path.startsWith('/api') && session && !headers.has('cookie')) {
