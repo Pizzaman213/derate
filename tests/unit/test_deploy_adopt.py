@@ -439,3 +439,38 @@ def test_a_disabled_adopter_or_a_stub_port_scans_nothing():
         registry=None, resolver=None, fit=None, deployments=None, enabled=False
     )) == []
     assert agent.calls == []
+
+
+def test_a_qwen4_container_is_left_alone_rather_than_adopted_unservable(tmp_path, monkeypatch, caplog):
+    """Admission serves a Qwen4 deployment only when its image, FP8 KV and
+    options are the proved recipe, and none of that can be read from outside
+    a running container. Adopting one made a READY record whose every request
+    answered 503 physical_cache_unverified, so the adopter declines, says
+    why, and prices nothing."""
+    from tests.unit.test_qwen4_cache import qualified_deployment
+    qwen4 = qualified_deployment().shape
+    asked = []
+
+    class Resolver:
+        def resolve(self, model_id):
+            return qwen4
+
+    class Fit:
+        def check(self, req, profiles, *, allocatable=None):
+            asked.append(req.kv_dtype)
+            return fx.fits()
+
+    import backend.models.deploy.autoadopt as mod
+    monkeypatch.setattr(mod, "probe", lambda url, *, timeout, expect_model: (True, None))
+    manager = _manager(tmp_path)
+    agent = FakeAgentClient(FakeRegistry(fx.SPARK_01))
+    agent.script["GET spark-01 /agent/workloads"] = (
+        200, {"workloads": [_row(WID)], "available": True, "reason": None},
+    )
+    agent.script[f"GET spark-01 /agent/workloads/{WID}/command"] = (200, {"argv": VLLM_COMMAND.split()})
+    with caplog.at_level("INFO", logger=mod.log.name):
+        _scan(ContainerAutoAdopter(registry=agent.registry, resolver=Resolver(), fit=Fit(),
+                                   deployments=manager, agent=agent))
+    assert manager.list() == []
+    assert asked == []
+    assert "Qwen4" in caplog.text and "not adopted" in caplog.text

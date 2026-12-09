@@ -721,6 +721,25 @@ def build_verdict(architectures: tuple[str, ...], dtype: str) -> SupportVerdict:
     )
 
 
+def refresh_verdict(res) -> None:
+    """Re-derive a cached resolution's support verdict from the probes now held.
+
+    The cache keeps facts about the model and this build's opinion of it side
+    by side, and only the facts stay true: pinning an engine replaces the probe
+    that opinion was read from. Without this, pinning vLLM's Qwen4 nightly left
+    "not in the model registry of vllm/vllm-openai:latest" on the card for the
+    rest of the TTL. The verdict's own "<runtime>: reason" lines are swapped
+    with it; every other warning is a fact about the checkpoint and stays.
+    """
+    if not res.architectures:
+        return
+    verdict = build_verdict(tuple(res.architectures), res.shape.dtype)
+    names = {r.runtime for r in res.support.runtimes} | {r.runtime for r in verdict.runtimes}
+    kept = [w for w in res.warnings if not any(w.startswith(f"{n}: ") for n in names)]
+    res.support = verdict
+    res.warnings = kept + [f"{r.runtime}: {r.reason}" for r in verdict.runtimes if not r.ok]
+
+
 def check_nodes(
     dtype: str, nodes: list[NodeProfile]
 ) -> tuple[bool, list[str]]:

@@ -144,33 +144,17 @@ def prepare_node(
     """
     image = ctx.image
     check_pin = ctx.image_source == "pin" and bool(pinned_image_id)
+    # A draft head published in its own repository is weights the engine
+    # loads too, and the container runs HF_HUB_OFFLINE=1: download it here
+    # with the target's, or a launch on a fresh node dies at load.
+    draft = getattr(ctx.speculative, "model", None) if ctx.speculative is not None else None
     held = (agent.images_present(ref, [image]).get(image) or {})
     if check_pin and held.get("present") and held.get("image_id") != pinned_image_id:
         raise AgentError(ref.node_id, not_the_pinned_build(image, held.get("image_id"), pinned_image_id))
     pulling = not held.get("present")
     weights_job: str | None = None
     if weights is not None:
-        repo, revision, patterns = weights
-        status, payload = agent.post(
-            ref, "/agent/weights",
-            {"repo": repo, "revision": revision, "patterns": patterns, "resume_paused": True},
-        )
-        if is_old_build(status, payload):
-            raise AgentError(ref.node_id, OLD_BUILD, status=status)
-        if status != 202 or not isinstance(payload, dict):
-            raise AgentError(ref.node_id, f"refused to download {repo}: {error_message(payload)}",
-                             status=status)
-        if payload.get("status") == "paused":
-            raise AgentError(
-                ref.node_id,
-                f"the download of {repo} is paused; update this node agent or resume the download before launching",
-            )
-        if payload.get("status") == "error":
-            raise AgentError(
-                ref.node_id,
-                f"the download of {repo} error: {payload.get('error') or 'no reason given'}",
-            )
-        weights_job = str(payload["job_id"])
+        weights_job = _start_weights(agent, ref, weights)
 
     if pulling:
         # The pull is polled by the client; the weights job rides along with
@@ -195,6 +179,15 @@ def prepare_node(
         if _poll_weights(agent, ref, weights_job, report):
             break
         sleep(min(WEIGHTS_POLL_S, max(0.05, deadline - clock())))
+    if draft and weights is not None and draft != weights[0]:
+        draft_job: str | None = _start_weights(agent, ref, (draft, None, None))
+        while draft_job is not None:
+            if clock() >= deadline:
+                raise AgentError(
+                    ref.node_id, f"was still downloading the draft {draft} when the launch deadline passed")
+            if _poll_weights(agent, ref, draft_job, report):
+                break
+            sleep(min(WEIGHTS_POLL_S, max(0.05, deadline - clock())))
 
     try:
         held = agent.images_present(ref, [image]).get(image) or {}
@@ -203,6 +196,32 @@ def prepare_node(
     if check_pin and pulling and held.get("present") and held.get("image_id") != pinned_image_id:
         raise AgentError(ref.node_id, not_the_pinned_build(image, held.get("image_id"), pinned_image_id))
     return held.get("image_id")
+
+
+def _start_weights(agent: AgentClient, ref: NodeRef, weights: WeightsRequest) -> str:
+    """Post one weights job to *ref*'s agent; its job id. ``AgentError`` names
+    what the node refused."""
+    repo, revision, patterns = weights
+    status, payload = agent.post(
+        ref, "/agent/weights",
+        {"repo": repo, "revision": revision, "patterns": patterns, "resume_paused": True},
+    )
+    if is_old_build(status, payload):
+        raise AgentError(ref.node_id, OLD_BUILD, status=status)
+    if status != 202 or not isinstance(payload, dict):
+        raise AgentError(ref.node_id, f"refused to download {repo}: {error_message(payload)}",
+                         status=status)
+    if payload.get("status") == "paused":
+        raise AgentError(
+            ref.node_id,
+            f"the download of {repo} is paused; update this node agent or resume the download before launching",
+        )
+    if payload.get("status") == "error":
+        raise AgentError(
+            ref.node_id,
+            f"the download of {repo} error: {payload.get('error') or 'no reason given'}",
+        )
+    return str(payload["job_id"])
 
 
 def _report_pull(ref: NodeRef, image: str, job: dict, report: Reporter) -> None:

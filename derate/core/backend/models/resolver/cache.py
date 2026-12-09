@@ -13,6 +13,7 @@ mean "no TTL configured, so do not cache."
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -76,7 +77,11 @@ from .types import (
 #: half its weights uncounted and its 51B n-gram table missing -- and would be
 #: served for a day after the fix that corrects both. A cached under-charge is
 #: the one stale value that can OOM a launch, so it is invalidated, not aged.
-SCHEMA_VERSION = 9
+#:
+#: 10 adds `draft_block_size`. An entry from 9 decodes it to 0, which
+#: prices a DFlash head by its depth -- 5 tokens for Qwen4-35B-A3B-Dflash2
+#: instead of the 7 its block holds -- so those are invalidated too.
+SCHEMA_VERSION = 10
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 
@@ -146,6 +151,7 @@ def to_dict(res: Resolution) -> dict[str, Any]:
         "max_position_embeddings": res.max_position_embeddings,
         "param_breakdown": dict(res.param_breakdown),
         "speculators": [opt.as_dict() for opt in res.speculators],
+        "draft_block_size": res.draft_block_size,
         "resolved_at": res.resolved_at,
         "remote_code": res.remote_code,
     }
@@ -194,6 +200,7 @@ def from_dict(data: dict[str, Any]) -> Resolution:
         ),
         resolved_at=data.get("resolved_at", 0.0),
         remote_code=bool(data.get("remote_code", False)),
+        draft_block_size=int(data.get("draft_block_size", 0) or 0),
     )
 
 
@@ -279,22 +286,17 @@ class ShapeCache:
 
 
 def _as_hit(res: Resolution) -> Resolution:
-    """A copy marked as served from cache, so callers can tell."""
-    return Resolution(
-        shape=res.shape,
-        revision=res.revision,
-        param_source=res.param_source,
-        quant_source=res.quant_source,
-        support=res.support,
+    """A copy marked as served from cache, so callers can tell.
+
+    ``dataclasses.replace`` rather than a field-by-field constructor: the
+    hand-written copy silently dropped ``draft_block_size``, so a DFlash head
+    priced right on a fresh resolve and wrong on every cache hit after it.
+    The mutable fields are copied so a caller cannot edit the cached entry.
+    """
+    return dataclasses.replace(
+        res,
         warnings=list(res.warnings),
-        weight_bytes=res.weight_bytes,
-        architectures=res.architectures,
-        model_type=res.model_type,
-        target_model_type=res.target_model_type,
-        max_position_embeddings=res.max_position_embeddings,
         param_breakdown=dict(res.param_breakdown),
         speculators=tuple(res.speculators),
-        resolved_at=res.resolved_at,
         from_cache=True,
-        remote_code=res.remote_code,
     )

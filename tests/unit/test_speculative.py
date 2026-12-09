@@ -711,3 +711,51 @@ def test_the_declared_type_is_checked_after_the_dimensions():
     option = speculators.head_option(head, BASE, target_model_type="qwen3_moe")
     assert not option.launchable
     assert "hidden size" in option.note
+
+
+def test_a_dflash_head_drafts_its_block_less_the_verified_position():
+    """RadixArk/Qwen4-35B-A3B-Dflash2: 5 layers, block_size 8, 7 drafted tokens.
+
+    Counting layers -- the MTP rule -- capped it at 5, and the plan refused the
+    k=7 it was trained for and measured at on an RTX 5090.
+    """
+    head = _eagle_head(model_id="RadixArk/Qwen4-35B-A3B-Dflash2", arch="DFlash2DraftModel", layers=5)
+    head.draft_block_size = 8
+    option = speculators.head_option(head, BASE)
+    assert option.method is SpeculativeMethod.DFLASH
+    assert option.default_tokens == option.max_tokens == 7
+    head.draft_block_size = 0  # a head that does not say keeps the depth rule
+    assert speculators.head_option(head, BASE).max_tokens == 5
+
+
+def test_the_resolver_reads_block_size_only_off_a_dflash_class():
+    from backend.models.resolver.resolver import _dflash_block_size
+    assert _dflash_block_size(("DFlash2DraftModel",), {"block_size": 8}) == 8
+    assert _dflash_block_size(("LlamaForCausalLM",), {"block_size": 8}) == 0
+    assert _dflash_block_size(("DFlash2DraftModel",), {}) == 0
+    assert _dflash_block_size(("DFlash2DraftModel",), {"block_size": 1}) == 0
+    assert _dflash_block_size(("DFlash2DraftModel",), {"block_size": "x"}) == 0
+
+
+def test_a_cache_hit_keeps_every_field_of_the_resolution(tmp_path):
+    """The hit is a copy; a copy that names fields by hand drops new ones.
+    Walks `dataclasses.fields`, so the next field added is covered too."""
+    import dataclasses
+    from backend.models.resolver.cache import ShapeCache
+    from tests.unit.test_qwen4_cache import qwen_resolution
+    res = qwen_resolution()
+    res.draft_block_size = 8
+    res.remote_code = True
+    ShapeCache(tmp_path).put("o/m", "main", None, res)
+    cache = ShapeCache(tmp_path)
+    disk = cache.get("o/m", "main", None)  # the disk tier
+    memory = cache.get("o/m", "main", None)  # the memory tier
+    skip = {"from_cache", "elapsed_ms", "resolved_at", "support"}
+    for hit in (disk, memory):
+        assert hit.from_cache
+        for f in dataclasses.fields(res):
+            if f.name not in skip:
+                assert getattr(hit, f.name) == getattr(res, f.name), f.name
+    # A hit is a copy: editing it does not edit the cached entry.
+    memory.warnings.append("edited")
+    assert "edited" not in cache.get("o/m", "main", None).warnings
