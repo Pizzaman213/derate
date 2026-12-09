@@ -99,14 +99,14 @@ export function launchId(variant: QuantVariant): string {
  *  On the cluster this is the gateway's own `launchable` AND the file format
  *  this runtime loads. `launchable` stopped meaning "vllm can load it" when
  *  the llamacpp runtime arrived: a GGUF row is launchable now, by llamacpp,
- *  and the gateway's ladder says so without saying by which runtime. sglang
- *  refuses one at the plan, and vllm does too unless its image carries
- *  vllm-gguf-plugin -- which this list cannot see, and even then only on one
- *  rank and with a base model on the hub card. llamacpp loads nothing else,
- *  so a GGUF row stays reference under vllm: offering it is offering a likely
- *  refusal, and was the default pick on every popular model. Naming the
- *  hf:// file in the Serve panel still plans and launches it. Under ollama it
- *  is `runnableOnOllama`, and the two are very nearly inverses.
+ *  and the gateway's ladder says so without saying by which runtime.
+ *  llamacpp loads GGUF and nothing else. Every other runtime loads the rest,
+ *  plus GGUF when `ggufRuntimes` -- the ladder's `gguf_runtimes`, the image
+ *  probe's answer -- names it: vllm from an image carrying vllm-gguf-plugin.
+ *  sglang never. Offered is not recommended: `quantPicks` keeps a GGUF out of
+ *  vllm's default and its cards, because it was the default pick on every
+ *  popular model once and it serves on one rank only. Under ollama it is
+ *  `runnableOnOllama`, and the two are very nearly inverses.
  *
  *  This is not a second answer to the gateway's question: `launchable` is
  *  still required, and the format test only narrows it to the runtime that
@@ -117,10 +117,12 @@ export function launchId(variant: QuantVariant): string {
 export function partitionForRuntime(
   variants: QuantVariant[],
   runtime: Runtime,
+  ggufRuntimes: readonly string[],
 ): { servable: QuantVariant[]; reference: QuantVariant[] } {
   const ggufOnly = memoryPool(runtime) === 'host'
+  const loadsGguf = ggufOnly || ggufRuntimes.includes(runtime)
   const canServe = servesOnCluster(runtime)
-    ? (v: QuantVariant) => v.launchable && Boolean(v.gguf_file) === ggufOnly
+    ? (v: QuantVariant) => v.launchable && (v.gguf_file ? loadsGguf : !ggufOnly)
     : runnableOnOllama
   const servable: QuantVariant[] = []
   const reference: QuantVariant[] = []

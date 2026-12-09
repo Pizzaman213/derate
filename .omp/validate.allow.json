@@ -55,8 +55,8 @@
       "reason": "min_nodes_required charges what the gate charges (speculative, extra_replicated_bytes, chunk_tokens): +3 keywords, +5 docstring, +3 forward by keyword; _nodes_phrase passes the same three (+3) so \"needs N nodes\" agrees"
     },
     "derate/core/backend/serving/gateway/capacity_api.py": {
-      "max": 2147,
-      "reason": "/api/models/variants places the ladder with the planner (_ladder_placement, ~45 lines with its grouped fallback), sized_on.pipeline_parallel (+2), budget_is_live only when every placed node is sampled (+3), docstring fix (+1); Drate_infrince cutover: the engine table and the image rule are two imports where recipes.container_image was one (+1)"
+      "max": 2151,
+      "reason": "/api/models/variants places the ladder with the planner (_ladder_placement, ~45 lines with its grouped fallback), sized_on.pipeline_parallel (+2), budget_is_live only when every placed node is sampled (+3), docstring fix (+1); Drate_infrince cutover: the engine table and the image rule are two imports where recipes.container_image was one (+1); GGUF on vLLM (+4): GET /api/models/variants carries gguf_runtimes (support.gguf_runtimes, the image probe's answer) so the Models screen offers GGUF rows under vllm when its image has vllm-gguf-plugin; read per response, never cached with the rows"
     },
     "tests/unit/test_gateway_models_api.py": {
       "max": 1514,

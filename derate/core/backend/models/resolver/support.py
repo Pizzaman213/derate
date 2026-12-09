@@ -531,6 +531,20 @@ def probed(runtime: str):
     return _PROBED.get(runtime.strip().lower())
 
 
+def gguf_runtimes() -> list[str]:
+    """The runtimes that load a GGUF FILE right now, for the Models screen.
+
+    llamacpp loads nothing else; vllm only from an image whose probe found
+    vllm-gguf-plugin (`ImageProbe.gguf`) -- an unprobed image is not offered,
+    the same strength of claim `evaluate_runtime` makes. sglang and tts never.
+    The plan still judges each file (one rank, a base model on the hub card);
+    this only decides which rows the screen offers instead of filing them as
+    reference.
+    """
+    found = probed("vllm")
+    return ["llamacpp", "vllm"] if found is not None and found.gguf else ["llamacpp"]
+
+
 def architectures_for(runtime: str) -> frozenset[str]:
     """What *runtime* loads: the image's answer when there is one, else ours."""
     key = runtime.strip().lower()

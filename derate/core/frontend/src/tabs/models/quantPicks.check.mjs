@@ -1,6 +1,6 @@
 import { load, report } from '../../check/harness.mjs'
 const M = await load(import.meta.url, './quantPicks.ts')
-const { variantKey } = await load(import.meta.url, './ollamaTarget.ts')
+const { variantKey, partitionForRuntime } = await load(import.meta.url, './ollamaTarget.ts')
 const { sizedOnCaption, namedPlacement } = await load(import.meta.url, './ladder.ts')
 const { check, done } = report()
 
@@ -268,6 +268,7 @@ const LADDER = {
     "usable_per_node": 115674206698,
     "budget_is_live": true
   },
+  "gguf_runtimes": ["llamacpp"],
   "heuristic": true,
   "note": "Names are the only signal most quantizers leave, so this is a shortlist to offer a user, not a promise that each one loads.",
   "from_cache": false
@@ -299,6 +300,21 @@ check(M.defaultVariant(LADDER, 'vllm', 'Q4_K_M')?.label === 'Q4_K_M', 'a preferr
 check(M.defaultVariant(LADDER, 'vllm', 'Q4_K_XL')?.label === 'UD-Q4_K_XL', 'a link label without UD- finds the Dynamic row')
 check(M.defaultVariant(LADDER, 'llamacpp', null)?.label === LADDER.recommended.label, 'no preference selects the recommendation where it is servable')
 check(M.defaultVariant(null, 'vllm', null) === null, 'no ladder, no selection')
+
+// vllm-gguf-plugin in vllm's image: GGUF rows are OFFERED under vllm -- a
+// pasted link selects one and the list marks it servable -- but never picked
+// for the operator. It serves on one rank, through a plugin, and as the
+// smallest file that fits it would otherwise win every card.
+const plugin = { ...structuredClone(LADDER), gguf_runtimes: ['llamacpp', 'vllm'] }
+const offered = partitionForRuntime(plugin.variants, 'vllm', plugin.gguf_runtimes).servable
+check(offered.some((x) => x.gguf_file != null) && offered.some((x) => x.gguf_file == null), 'with the plugin, vllm offers GGUF and safetensors rows')
+check(M.recommendedPicks(plugin, 'vllm').every((p) => p.variant.gguf_file == null), 'with the plugin, no vllm card is a GGUF')
+check(M.defaultVariant(plugin, 'vllm', null)?.gguf_file == null, 'with the plugin, the vllm default is still not a GGUF')
+const linked = M.defaultVariant(plugin, 'vllm', 'Q4_K_M')
+check(linked?.gguf_file != null && offered.includes(linked), 'with the plugin, a pasted GGUF link selects a row vllm can serve')
+check(!partitionForRuntime(LADDER.variants, 'vllm', LADDER.gguf_runtimes).servable.includes(M.defaultVariant(LADDER, 'vllm', 'Q4_K_M')), 'without it, the same link selects a row vllm cannot')
+const onlyGguf = { ...plugin, recommended: null, variants: plugin.variants.filter((x) => x.gguf_file != null) }
+check(M.defaultVariant(onlyGguf, 'vllm', null)?.gguf_file != null && partitionForRuntime(onlyGguf.variants, 'vllm', onlyGguf.gguf_runtimes).servable.includes(M.defaultVariant(onlyGguf, 'vllm', null)), 'a repository of GGUF files alone opens on a servable one')
 
 const groups = M.repoGroups(LADDER, 'vllm')
 check(groups[0]?.repo === 'Qwen/Qwen3-8B', 'the base repo is the first group')

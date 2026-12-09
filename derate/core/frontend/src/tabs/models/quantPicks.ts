@@ -4,6 +4,7 @@
 
 import type { QuantVariant, VariantLadder } from '../../api/types'
 import type { Runtime } from '../../state/runtime'
+import { memoryPool } from '../../state/runtime'
 import { partitionForRuntime, variantKey } from './ollamaTarget'
 
 export type Tier = '16' | '8' | '6' | '5' | '4' | '3' | '2' | '1' | 'other'
@@ -67,9 +68,18 @@ function isRecommended(ladder: VariantLadder, v: QuantVariant): boolean {
 
 const ROOMY: ReadonlySet<Tier> = new Set<Tier>(['16', '8', '6', '5', '4'])
 
+/** The servable rows this runtime may RECOMMEND or open on. A GGUF on a
+ *  runtime that also loads safetensors (vllm with vllm-gguf-plugin) is
+ *  offered -- selectable in the list, launchable from a pasted link -- but
+ *  never picked for the operator: it serves on one rank only, through a
+ *  plugin, and as the smallest file that fits it would win every ranking. */
+function recommendable(servable: QuantVariant[], runtime: Runtime): QuantVariant[] {
+  return memoryPool(runtime) === 'host' ? servable : servable.filter((v) => !v.gguf_file)
+}
+
 /** The Recommended tab's cards, in the gateway's rank order. */
 export function recommendedPicks(ladder: VariantLadder, runtime: Runtime): Pick[] {
-  const servable = partitionForRuntime(ladder.variants, runtime).servable
+  const servable = recommendable(partitionForRuntime(ladder.variants, runtime, ladder.gguf_runtimes).servable, runtime)
   const picks: Pick[] = []
 
   // The gateway's recommendation is runtime-blind (it can name a GGUF while
@@ -124,7 +134,7 @@ export function defaultVariant(
   preferLabel: string | null,
 ): QuantVariant | null {
   if (!ladder) return null
-  const { servable, reference } = partitionForRuntime(ladder.variants, runtime)
+  const { servable, reference } = partitionForRuntime(ladder.variants, runtime, ladder.gguf_runtimes)
   if (preferLabel) {
     const want = preferLabel.toUpperCase()
     const hit = [...servable, ...reference].find((v) => {
@@ -136,7 +146,9 @@ export function defaultVariant(
   return (
     // The recommendation only when this runtime can serve it: it is
     // runtime-blind, and a default that opens on a refusal is a dead end.
-    servable.find((v) => isRecommended(ladder, v)) ??
+    // A GGUF only when the repository offers this runtime nothing else.
+    recommendable(servable, runtime).find((v) => isRecommended(ladder, v)) ??
+    recommendable(servable, runtime)[0] ??
     servable[0] ??
     ladder.variants[0] ??
     null
@@ -154,7 +166,7 @@ export interface RepoGroup {
 /** The ladder by repository, base model first, each with the row a `Use`
  *  button should select. */
 export function repoGroups(ladder: VariantLadder, runtime: Runtime): RepoGroup[] {
-  const servable = new Set(partitionForRuntime(ladder.variants, runtime).servable)
+  const servable = new Set(partitionForRuntime(ladder.variants, runtime, ladder.gguf_runtimes).servable)
   const byRepo = new Map<string, QuantVariant[]>()
   for (const v of ladder.variants) {
     const list = byRepo.get(v.repo_id)

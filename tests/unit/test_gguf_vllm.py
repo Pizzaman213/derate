@@ -198,3 +198,39 @@ def test_the_shape_round_trips_its_base_model():
     restored = ModelShape(**dataclasses.asdict(SHAPE))
     assert restored.base_model == BASE
     assert ModelShape(**{k: v for k, v in dataclasses.asdict(SHAPE).items() if k != "base_model"}).base_model is None
+
+
+# ---------------------------------------------------------------- the screen
+
+
+@pytest.mark.parametrize("gguf, expected", [
+    (True, ["llamacpp", "vllm"]),
+    (False, ["llamacpp"]),
+    (None, ["llamacpp"]),  # an unprobed image is not offered
+])
+def test_the_runtimes_that_load_a_gguf_file_are_the_probes_answer(gguf, expected, probed):
+    if gguf is not None:
+        probed(_probe(gguf=gguf))
+    assert support.gguf_runtimes() == expected
+
+
+def test_the_variants_ladder_carries_them_for_the_models_screen(probed):
+    """`ollamaTarget.partitionForRuntime` reads this to offer GGUF rows under
+    vllm; without it the screen files every one as reference and blocks Serve,
+    which is how a GGUF that planned and launched could not be started from
+    the Models screen."""
+    from fastapi.testclient import TestClient
+
+    from backend.models.resolver import StubResolver
+    from backend.serving.gateway import create_app
+    from tests.unit.test_gateway import build_deps
+
+    probed(_probe(gguf=True))
+    deps = build_deps()
+    resolver = StubResolver()
+    resolver.quant_variants = lambda model_id: []
+    deps.resolver = resolver
+    with TestClient(create_app(deps)) as client:
+        body = client.get("/api/models/variants?model_id=acme/Plugged").json()
+    assert body["gguf_runtimes"] == ["llamacpp", "vllm"], body
+
