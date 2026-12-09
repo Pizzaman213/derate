@@ -1400,6 +1400,12 @@
           "type": "tuple[int, ...] | None",
           "optional": true,
           "default": null
+        },
+        {
+          "name": "host_table_bytes",
+          "type": "int | None",
+          "optional": true,
+          "default": null
         }
       ]
     },
@@ -2304,6 +2310,10 @@
     "DEGRADED_TPS_THRESHOLD": {
       "module": "backend.contracts.constants",
       "value": 10.0
+    },
+    "DISCRETE_GUARDRAIL": {
+      "module": "backend.contracts.hardware",
+      "value": 0.98
     },
     "EMAIL_MAX_LEN": {
       "module": "backend.contracts.auth",

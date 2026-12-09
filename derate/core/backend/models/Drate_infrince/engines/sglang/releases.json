@@ -5,8 +5,26 @@
     {
       "id": "scitrera-0.5.9-t5",
       "image": "scitrera/dgx-spark-sglang:0.5.9-t5@sha256:a055011be7feb2e43ad8dbc365e3903f869c63b992864691f7edf83015bb941d",
-      "platform": {"os": "linux", "arch": "arm64", "accel": "cuda", "cc_min": 12.1, "cc_max": 12.1},
+      "platform": {
+        "os": "linux",
+        "arch": "arm64",
+        "accel": "cuda",
+        "cc_min": 12.1,
+        "cc_max": 12.1
+      },
       "note": "scitrera's DGX Spark SGLang 0.5.9 (sm121); the only SGLang image anything here has launched"
+    },
+    {
+      "id": "lmsysorg-qwen4-0.5.24",
+      "image": "lmsysorg/sglang:qwen4@sha256:a574b8c4d271459718a64f9dacd5ba373fcd4e75ee99770abeab4203557eccbd",
+      "platform": {
+        "os": "linux",
+        "arch": "amd64",
+        "accel": "cuda",
+        "cc_min": 12.0,
+        "cc_max": 12.0
+      },
+      "note": "lmsysorg's Qwen4 build of SGLang 0.5.24.dev1+gcd1dc28 (sm120); measured serving RadixArk/Qwen4-35B-A3B-NVFP4 with DFlash2 on an RTX 5090, 2026-12-08"
     }
   ]
 }

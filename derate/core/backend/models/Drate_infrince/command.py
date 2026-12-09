@@ -461,6 +461,14 @@ class LaunchContext:
     model_path_in_container: str | None = None
     deployment_id: str = ""
     workload_id: str = ""
+    #: Qwen4 on a discrete card: the n-gram PLE tables stay off the device,
+    #: which is what the fit gate assumed when it left them off the card's
+    #: bill. vLLM reads them from the checkpoint (``--engram-config
+    #: {"disk_offload": true}``: its pinned-RAM default did not fit a 30 GB
+    #: host); SGLang keeps them in pinned host RAM (``--ple-offload-embedding``).
+    #: Set by the launcher from the head node's device class; never by an
+    #: operator.
+    engram_disk_offload: bool = False
 
     @property
     def pinned_revision(self) -> str | None:

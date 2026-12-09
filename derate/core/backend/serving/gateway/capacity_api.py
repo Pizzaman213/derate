@@ -164,7 +164,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             binding = "gpu"
 
         body["binding_limit"] = binding
-        body["guardrail"] = DEFAULT_GUARDRAIL
+        body.setdefault("guardrail", DEFAULT_GUARDRAIL)
         # Three named percentages rather than one ambiguous one. The pressure
         # figure is the only one that accounts for both the foreign load and
         # the host reserve, and it is the one to colour on.
@@ -1087,9 +1087,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 out["static"] = None
             else:
                 side = await _side(None)
-                side["usable_per_node"] = profiles[0].usable_memory(
-                    DEFAULT_GUARDRAIL
-                )
+                side["usable_per_node"] = profiles[0].usable_memory()
                 out["static"] = side
 
         return JSONResponse(out)
@@ -1192,8 +1190,6 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
     from backend.models.Drate_infrince.engines import ENGINES
     from backend.models.Drate_infrince.images import image_for
 
-    reasoning = sorted(getattr(flags, "VLLM_REASONING_PARSERS", ()) or ())
-    tools = sorted(getattr(flags, "VLLM_TOOL_CALL_PARSERS", ()) or ())
     out: list[dict] = []
     for name, spec in ENGINES.items():
         image = image_for(spec, pins=pins)
@@ -1229,8 +1225,11 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
                 if name in KV_ELEM_BYTES
             } if is_vllm else {},
             "engine_options": sorted(supported),
-            "reasoning_parsers": reasoning if is_vllm else [],
-            "tool_call_parsers": tools if is_vllm else [],
+            # Each engine's own names (`flags.parser_lists`): SGLang spells
+            # several differently from vLLM, so one list would offer a name
+            # the other refuses.
+            "reasoning_parsers": sorted(flags.parser_lists(name)[0]),
+            "tool_call_parsers": sorted(flags.parser_lists(name)[1]),
             "nccl_tunables": sorted(flags.NCCL_TUNABLES),
             "version": current.engine_version if current is not None else None,
         })
@@ -1444,7 +1443,7 @@ def _variant_verdicts(
             basis["budget_is_live"] = bool(budgets) and len(budgets) == len(placed)
         if placed and not host_basis:
             basis["usable_per_node"] = min(
-                p.usable_memory(DEFAULT_GUARDRAIL) for p in placed
+                p.usable_memory() for p in placed
             )
         shapes = []
         for index, variant in enumerate(variants):

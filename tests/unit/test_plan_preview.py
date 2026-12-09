@@ -64,18 +64,29 @@ def test_command_preview_carries_the_engine_flags(tmp_path, parser):
     assert isinstance(body["nccl_env"], dict)
 
 
-@pytest.mark.parametrize("parser", ["qwen3", "qwen4"])
-def test_command_preview_refuses_a_vllm_option_on_sglang(tmp_path, parser):
+def test_command_preview_refuses_a_vllm_option_on_sglang(tmp_path):
     with _preview_client(tmp_path) as client:
         r = client.post(
             "/api/plan/command",
-            json=_plan_body(
-                runtime="sglang",
-                engine_options={"reasoning_parser": parser},
-            ),
+            json=_plan_body(runtime="sglang", engine_options={"prefix_caching": True}),
         )
     assert r.status_code == 400, r.text
-    assert "reasoning_parser" in r.json()["error"]["message"]
+    assert "prefix_caching" in r.json()["error"]["message"]
+
+
+@pytest.mark.parametrize("parser", ["qwen3", "qwen4"])
+def test_command_preview_renders_a_parser_on_sglang(tmp_path, parser):
+    with _preview_client(tmp_path) as client:
+        r = client.post(
+            "/api/plan/command",
+            json=_plan_body(runtime="sglang", engine_options={
+                "reasoning_parser": parser, "tool_call_parser": "qwen"}),
+        )
+    assert r.status_code == 200, r.text
+    argv = r.json()["argv"]
+    assert argv[argv.index("--reasoning-parser") + 1] == parser
+    assert argv[argv.index("--tool-call-parser") + 1] == "qwen"
+    assert "--enable-auto-tool-choice" not in argv
 
 
 def test_concurrency_wall_drops_as_context_grows_and_one_user_is_the_card():

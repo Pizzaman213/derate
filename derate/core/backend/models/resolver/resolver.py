@@ -237,6 +237,7 @@ class ModelResolver:
         if not refresh:
             hit = self.cache.get(model_id, revision, dtype)
             if hit is not None:
+                _refresh_support(hit)
                 hit.elapsed_ms = (time.perf_counter() - started) * 1000.0
                 return hit
 
@@ -327,6 +328,7 @@ class ModelResolver:
             measured_total=measured,
             weight_bytes=weight_bytes,
             files=tuple(p.name for p in path.glob("*.py")),
+            host_table_bytes=_local_table_bytes(path),
         )
         res.elapsed_ms = (time.perf_counter() - started) * 1000.0
         return res
@@ -344,6 +346,7 @@ class ModelResolver:
         measured_total: int | None = None,
         weight_bytes: int | None = None,
         files: tuple[str, ...] = (),
+        host_table_bytes: int | None = None,
     ) -> Resolution:
         warnings: list[str] = []
         try:
@@ -400,6 +403,18 @@ class ModelResolver:
         )
 
         shape = _shape_from(model_id, mapped, accounting, dtype)
+        if mapped.qwen4_cache is not None:
+            tables = host_table_bytes
+            if tables is None:
+                tables = weight_index.host_table_bytes(self.client, info, weight_map, revision)
+            if tables:
+                shape = dataclasses.replace(shape, host_table_bytes=tables)
+            else:
+                warnings.append(
+                    "the n-gram PLE tables could not be measured from the shard "
+                    "headers, so they are charged to the GPU; on a discrete card "
+                    "that overstates the footprint"
+                )
         verdict = support.build_verdict(mapped.architectures, dtype)
         for entry in verdict.runtimes:
             if not entry.ok:
@@ -430,6 +445,7 @@ class ModelResolver:
             max_position_embeddings=mapped.max_position_embeddings,
             param_breakdown=breakdown.as_dict(),
             speculators=speculators,
+            draft_block_size=_dflash_block_size(mapped.architectures, config),
             resolved_at=time.time(),
             remote_code=bool(remote_code),
         )
@@ -1278,6 +1294,23 @@ def _count_local_shards(path: Path) -> tuple[int | None, int | None]:
     return (params or None), (nbytes or None)
 
 
+def _local_table_bytes(path: Path) -> int | None:
+    """Bytes of the n-gram PLE tensors in a local directory's shard headers."""
+    total = 0
+    for shard in sorted(path.glob("*.safetensors")):
+        try:
+            with open(shard, "rb") as handle:
+                prefix = handle.read(8)
+                header_len = int.from_bytes(prefix, "little")
+                if header_len <= 0 or header_len > 200 * 1024 * 1024:
+                    return None
+                header = safetensors_header(prefix + handle.read(header_len))
+        except (OSError, MetadataUnavailable):
+            return None
+        total += weight_index.sum_table_bytes(header)
+    return total or None
+
+
 def _weight_byte_warnings(
     total_params: int, dtype: str, weight_bytes: int | None
 ) -> list[str]:
@@ -1455,3 +1488,38 @@ def _resolution_from_gguf(
         },
         resolved_at=time.time(),
     )
+
+
+def _refresh_support(res: Resolution) -> None:
+    """Re-derive a cached resolution's support verdict from the probes now held.
+
+    The cache keeps facts about the model and this build's opinion of it side
+    by side, and only the facts stay true: pinning an engine replaces the probe
+    that opinion was read from. Without this, pinning vLLM's Qwen4 nightly left
+    "not in the model registry of vllm/vllm-openai:latest" on the card for the
+    rest of the TTL. The verdict's own "<runtime>: reason" lines are swapped
+    with it; every other warning is a fact about the checkpoint and stays.
+    """
+    if not res.architectures:
+        return
+    verdict = support.build_verdict(tuple(res.architectures), res.shape.dtype)
+    names = {r.runtime for r in res.support.runtimes} | {r.runtime for r in verdict.runtimes}
+    kept = [w for w in res.warnings if not any(w.startswith(f"{n}: ") for n in names)]
+    res.support = verdict
+    res.warnings = kept + [f"{r.runtime}: {r.reason}" for r in verdict.runtimes if not r.ok]
+
+
+def _dflash_block_size(architectures, config) -> int:
+    """A DFlash head's ``block_size``, read only off a DFlash class.
+
+    ``block_size`` is a common key with other meanings (paged attention, the
+    vision tower), so the class name gates the read. RadixArk/Qwen4-35B-A3B-
+    Dflash2 declares ``DFlash2DraftModel`` and ``block_size: 8``.
+    """
+    if not any("dflash" in str(a).lower() for a in architectures or ()):
+        return 0
+    try:
+        block = int((config or {}).get("block_size") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return block if block > 1 else 0

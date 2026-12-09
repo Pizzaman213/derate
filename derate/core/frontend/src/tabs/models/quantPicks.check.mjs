@@ -300,6 +300,21 @@ check(M.defaultVariant(LADDER, 'vllm', 'Q4_K_XL')?.label === 'UD-Q4_K_XL', 'a li
 check(M.defaultVariant(LADDER, 'llamacpp', null)?.label === LADDER.recommended.label, 'no preference selects the recommendation where it is servable')
 check(M.defaultVariant(null, 'vllm', null) === null, 'no ladder, no selection')
 
+// An unsized ladder recommends nothing, and the page's own checkpoint is
+// then the default -- not whichever repository ranks first. Seen with
+// RadixArk/Qwen4-35B-A3B-NVFP4 opening on Qwen/Qwen4-35B-A3B-FP8.
+{
+  const unsized = structuredClone(LADDER)
+  unsized.recommended = null
+  for (const r of unsized.variants) { r.fits = null; r.source = 'repo_name' }
+  const safetensors = unsized.variants.filter((r) => r.gguf_file == null && r.launchable)
+  const own = safetensors[safetensors.length - 1]
+  own.source = 'self'
+  check(M.defaultVariant(unsized, 'vllm', null) === own, 'with nothing recommended, the page\'s own checkpoint is the default')
+  own.source = 'repo_name'
+  check(M.defaultVariant(unsized, 'vllm', null) === safetensors[0], 'with no own row either, the first servable row still is')
+}
+
 const groups = M.repoGroups(LADDER, 'vllm')
 check(groups[0]?.repo === 'Qwen/Qwen3-8B', 'the base repo is the first group')
 check(groups.find((g) => g.repo === 'unsloth/Qwen3-8B-GGUF')?.variants.length === 5, 'rows group by repository')

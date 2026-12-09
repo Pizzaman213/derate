@@ -439,3 +439,34 @@ def test_a_disabled_adopter_or_a_stub_port_scans_nothing():
         registry=None, resolver=None, fit=None, deployments=None, enabled=False
     )) == []
     assert agent.calls == []
+
+
+def test_a_qwen4_container_is_priced_at_its_one_servable_kv_width(tmp_path, monkeypatch):
+    """An SGLang Qwen4 container spells its cache `--kv-cache-dtype fp8_e4m3`,
+    which the parser does not read; the fp16 default raised in the Qwen4 fit
+    on every scan while one ran on the box."""
+    from dataclasses import replace as _replace
+    from tests.unit.test_qwen4_cache import TABLES, qualified_deployment
+    qwen4 = _replace(qualified_deployment().shape, host_table_bytes=TABLES)
+    asked = []
+
+    class Resolver:
+        def resolve(self, model_id):
+            return qwen4
+
+    class Fit:
+        def check(self, req, profiles, *, allocatable=None):
+            asked.append(req.kv_dtype)
+            return fx.fits()
+
+    import backend.models.deploy.autoadopt as mod
+    monkeypatch.setattr(mod, "probe", lambda url, *, timeout, expect_model: (True, None))
+    manager = _manager(tmp_path)
+    agent = FakeAgentClient(FakeRegistry(fx.SPARK_01))
+    agent.script["GET spark-01 /agent/workloads"] = (
+        200, {"workloads": [_row(WID)], "available": True, "reason": None},
+    )
+    agent.script[f"GET spark-01 /agent/workloads/{WID}/command"] = (200, {"argv": VLLM_COMMAND.split()})
+    _scan(ContainerAutoAdopter(registry=agent.registry, resolver=Resolver(), fit=Fit(),
+                               deployments=manager, agent=agent))
+    assert asked == ["fp8"]

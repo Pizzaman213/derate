@@ -15,6 +15,7 @@ import logging
 from dataclasses import dataclass
 
 from backend.contracts import Deployment, DeploymentState, ModelShape
+from backend.models.deploy.events import DISCRETE_MEMORY_CRITICAL_FRACTION, memory_fraction
 from backend.access.limits.service import (
     completions_requested,
     largest_batch_prompt,
@@ -191,7 +192,15 @@ class AdmissionController:
         critical_nodes = set()
         for node_id, state in nodes.items():
             limit = state.profile.addressable_memory
-            if limit > 0 and state.memory_used / limit >= self._settings.critical_memory_pct:
+            # A discrete card is planned to 98%, so its line moves with it;
+            # an operator's higher setting still wins.
+            critical = self._settings.critical_memory_pct
+            if getattr(state.profile.device_class, "value", "") == "discrete":
+                critical = max(critical, DISCRETE_MEMORY_CRITICAL_FRACTION)
+            # Same fraction as the manager's watch (`memory_fraction`): of
+            # the card's own total on a discrete GPU, of the GPU-reachable
+            # ceiling elsewhere.
+            if limit > 0 and memory_fraction(state) >= critical:
                 critical_nodes.add(node_id)
 
         for dep in deployments:
@@ -285,7 +294,18 @@ class AdmissionController:
                     deployment.shape, deployment.plan, deployment.context_length,
                     deployment.max_concurrent_seqs, deployment.kv_dtype,
                 )
-                if allocation.total_bytes != deployment.fit.breakdown.kv_cache:
+                approved = deployment.fit.breakdown.kv_cache
+                if not isinstance(approved, int) or isinstance(approved, bool):
+                    raise ValueError("stored physical cache reservation does not match the configured slots")
+                runtime = str(getattr(deployment.runtime, "value", deployment.runtime) or "vllm")
+                # vLLM is handed exactly this reservation. SGLang's Qwen4 recipe
+                # speculates with DFlash, so the gate's figure also carries the
+                # draft's cache: it must cover the target's slots, not equal them.
+                matches = (
+                    approved >= allocation.total_bytes if runtime == "sglang"
+                    else approved == allocation.total_bytes
+                )
+                if not matches:
                     raise ValueError("stored physical cache reservation does not match the configured slots")
             except (ValueError, TypeError, AttributeError) as exc:
                 return AdmissionDecision(
