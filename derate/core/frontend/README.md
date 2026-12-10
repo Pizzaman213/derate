@@ -903,6 +903,24 @@ resolve that from. The directory is `mkdtemp`ed and removed by the last line of
 the file, so every one still on disk is a run that was killed or that threw --
 there were eleven when this was written.
 
+**One metrics stream per browser, and hidden tabs do not poll.** The
+coordinator is plain HTTP/1.1, where a browser allows six connections to one
+host across all its tabs. Each tab used to hold its own
+`/api/metrics/stream` for as long as it existed, so five open tabs left one
+socket for every request of every tab. On 2026-12-10, measured on spark-26af,
+one browser held six connections, five of them streams. Requests crossed one at
+a time, a tab's `/api/cluster` read never landed, and the Models board and the
+Cluster tab drew no machines, with every response a 200 and no console error.
+`api/sharedStream.ts` now gives the stream to whichever tab holds a Web Lock.
+That tab republishes each frame on a BroadcastChannel, and closing it hands
+the lock, and so the stream, to the next tab. A tab you are looking at takes
+over from a holder that has been silent for `QUIET_MS`. `useKeyedResource`
+skips its interval while the tab is hidden and reads at once when the tab
+becomes visible again. `sharedStream.check.mjs` pins the handover with fakes, and
+`sharedStream.browser.check.mjs` counts the open streams across five real tabs.
+Against the build from before this change it counts five. Do not open an
+`EventSource` anywhere but through `shareStream`.
+
 ## Failure behaviour
 
 - **No coordinator on `$DERATE_CHECK_ORIGIN`.** Six verifiers skip, each named

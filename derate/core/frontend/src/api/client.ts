@@ -5,7 +5,9 @@ import type { ModelDetail } from './modelDetail'
 // data lived here through bring-up; it is gone as of the derate port.
 
 import { apiToken } from './apiToken'
-import { apiUrl } from './origin'
+import { apiUrl, coordinatorBase } from './origin'
+import { openMetricsStream } from './metricsStream'
+import { shareStream } from './sharedStream'
 import { scrub } from './redact'
 import { createThinkSplitter } from './think'
 import type { UpdateStatus } from './updateTypes'
@@ -1600,53 +1602,15 @@ export const httpBackend: Backend = {
     }),
 
   subscribe(onFrame, onState) {
-    let es: EventSource | null = null
-    let timer: number | undefined
-    let attempt = 0
-    let closed = false
-    let staleSince = 0
-
-    // 1s, 2s, 4s ... capped at 30s. A coordinator restart should be picked up
-    // quickly; a coordinator that is gone should not be hammered.
-    const backoffMs = () => Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5))
-
-    const connect = () => {
-      if (closed) return
-      if (attempt === 0) onState({ status: 'connecting' })
-      es = new EventSource(apiUrl('/api/metrics/stream'))
-
-      es.onopen = () => {
-        attempt = 0
-        staleSince = 0
-        onState({ status: 'open' })
-      }
-
-      es.onmessage = (ev) => {
-        try {
-          onFrame(scrub(JSON.parse(ev.data) as MetricsFrame))
-        } catch {
-          // A malformed frame is not a disconnect. Drop it, keep the stream.
-        }
-      }
-
-      es.onerror = () => {
-        es?.close()
-        es = null
-        if (closed) return
-        if (!staleSince) staleSince = Date.now()
-        const wait = backoffMs()
-        attempt += 1
-        onState({ status: 'stale', since: staleSince, retryInMs: wait, attempt })
-        timer = window.setTimeout(connect, wait)
-      }
-    }
-
-    connect()
-    return () => {
-      closed = true
-      es?.close()
-      if (timer) window.clearTimeout(timer)
-    }
+    // One stream per browser and coordinator, shared across tabs
+    // (`sharedStream.ts`). The base is in the name so two tabs on two
+    // coordinators do not share one.
+    return shareStream(
+      `derate.metrics-stream ${coordinatorBase()}`,
+      openMetricsStream,
+      onFrame,
+      onState,
+    )
   },
 
   authState: () => req<AuthState>('/api/auth/state'),
