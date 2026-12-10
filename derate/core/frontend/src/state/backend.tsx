@@ -58,6 +58,11 @@ export function useBackend() {
   return useContext(Ctx)
 }
 
+/** True when the operator cannot see this tab. */
+function pageHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+}
+
 export interface Resource<T> {
   data: T | null
   error: Error | null
@@ -128,11 +133,23 @@ export function useKeyedResource<T>(
       }
     }
 
+    // A hidden tab does not poll. Every tab polling every resource is what
+    // filled the browser's six connections to the coordinator (see
+    // `api/sharedStream.ts`), and nobody reads a tab they cannot see. The first
+    // read still runs, so a tab opened in the background is not blank, and
+    // coming back into view reads at once instead of waiting out the interval.
     void tick()
-    const id = window.setInterval(tick, intervalMs)
+    const id = window.setInterval(() => {
+      if (!pageHidden()) void tick()
+    }, intervalMs)
+    const onVisible = () => {
+      if (!pageHidden()) void tick()
+    }
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       alive = false
       window.clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [backend, intervalMs, revision, fullKey])
 
