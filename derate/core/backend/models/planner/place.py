@@ -152,13 +152,18 @@ def _where(s: Shape, machines: list[NodeProfile]) -> str:
 def _plan(s: Shape, machines: list[NodeProfile], ask: Ask, tried: list[str], *, fits: bool = True) -> ParallelismPlan:
     where = _where(s, machines)
     gpus = f"{s.gpus} GPU{'s' if s.gpus != 1 else ''}"
-    if not fits:
-        reason = (f"Nothing on these machines holds this model; {s.label()} on {where} is the "
+    if not fits and ask.degrees is not None:
+        reason = (f"{s.label()} on {where}: the degrees you set, which these machines cannot hold "
+                  "right now; the fit check says what to change.")
+    elif not fits:
+        reason = (f"Nothing on these machines holds this model right now; {s.label()} on {where} is the "
                   "widest split, and the fit check says what to change.")
     elif ask.degrees is not None:
         reason = f"{s.label()} on {where}: the degrees you set."
     elif ask.pinned:
-        reason = f"{s.label()} on {where}, the machines you chose: the fewest GPUs per machine ({gpus}) that hold this model."
+        each = s.gpus // s.machines
+        reason = (f"{s.label()} on {where}, the machines you chose: "
+                  f"{each} GPU{'s' if each != 1 else ''} on each, the fewest that hold this model.")
     elif s.machines == 1:
         reason = f"{s.label()} on {where}: the fewest GPUs ({gpus}) that hold this model."
     else:

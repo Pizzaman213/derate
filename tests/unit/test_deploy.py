@@ -449,7 +449,9 @@ def test_the_vllm_image_is_the_one_that_can_read_an_audio_file():
     upstream one cannot do.
     """
     spec = ENGINES["vllm"]
-    assert spec.default_image == "ghcr.io/pizzaman213/derate/vllm-audio:latest"
+    # vllm-gguf is vllm-audio plus vllm-gguf-plugin (docker/vllm-gguf.Dockerfile
+    # over docker/audio.Dockerfile's image), so it keeps the decoder.
+    assert spec.default_image == "ghcr.io/pizzaman213/derate/vllm-gguf:latest"
     assert spec.default_image_env == "DERATE_VLLM_IMAGE"
     # Still one knob, and it still points anywhere: the operator who wants
     # exactly the upstream image can have it.

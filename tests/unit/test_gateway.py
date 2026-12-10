@@ -5966,7 +5966,7 @@ def test_a_link_carries_its_tuning_and_whether_a_probe_is_running(tmp_path, monk
 
     records = tmp_path / "nccl"
     monkeypatch.setattr(M, "nccl_records_dir", lambda: records)
-    image = "ghcr.io/pizzaman213/derate/vllm-audio:latest"
+    image = "ghcr.io/pizzaman213/derate/vllm-gguf:latest"
     for env, decode_us, bulk in (({}, 17.7, 8.1), ({"NCCL_MAX_NCHANNELS": "2"}, 17.4, 17.7)):
         for size, us, bw in ((M.DECODE_COLLECTIVE_BYTES, decode_us, 0.3),
                              (M.BULK_COLLECTIVE_BYTES, 1.0, bulk)):

@@ -30,6 +30,7 @@ from tests.unit.fakes import FakeAgentClient, FakeRegistry
 
 FLAGS_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "engine_flags" / "vllm.json"
 VLLM_AUDIO = "ghcr.io/pizzaman213/derate/vllm-audio:latest"
+VLLM_GGUF = "ghcr.io/pizzaman213/derate/vllm-gguf:latest"
 NO_ENV: dict[str, str] = {}
 
 
@@ -51,15 +52,15 @@ def test_every_shipped_catalog_parses_and_names_todays_default_first():
         assert problems == [], (engine, problems)
         assert rows and rows[0].image == spec.default_image, engine
         assert all(r.shipped for r in rows)
-    assert [r.id for r in catalog.load("vllm")[0]] == ["vllm-audio-latest", "upstream-latest", "upstream-v0.34.0",
-                                                  "upstream-nightly-f8d35134"]
+    assert [r.id for r in catalog.load("vllm")[0]] == ["vllm-gguf-gb10", "vllm-gguf-sm86", "vllm-audio-latest", "upstream-latest",
+                                                  "upstream-v0.34.0", "upstream-nightly-f8d35134"]
     assert [r.id for r in catalog.load("llamacpp")[0]] == ["ggml-server", "ggml-server-cuda"]
 
 
 @pytest.mark.parametrize(
     "key,expected",
     [
-        ("gb10", {"vllm": "vllm-audio-latest", "sglang": "scitrera-0.5.9-t5", "tts": "derate-tts-latest", "llamacpp": "ggml-server"}),
+        ("gb10", {"vllm": "vllm-gguf-gb10", "sglang": "scitrera-0.5.9-t5", "tts": "derate-tts-latest", "llamacpp": "ggml-server"}),
         ("h100", {"vllm": "upstream-latest", "sglang": None, "tts": None, "llamacpp": "ggml-server"}),
         ("rtx4090", {"vllm": "upstream-latest", "sglang": None, "tts": None, "llamacpp": "ggml-server"}),
         ("orin", {"vllm": None, "sglang": None, "tts": None, "llamacpp": "ggml-server"}),
@@ -110,8 +111,8 @@ def test_operator_rows_merge_after_the_shipped_ones_and_a_bad_file_is_one_proble
     path = folder / "releases.json"
     path.write_text("{not json")
     rows, problems = catalog.load("vllm", root=tmp_path)
-    assert [r.id for r in rows] == ["vllm-audio-latest", "upstream-latest", "upstream-v0.34.0",
-                                                  "upstream-nightly-f8d35134"]
+    assert [r.id for r in rows] == ["vllm-gguf-gb10", "vllm-gguf-sm86", "vllm-audio-latest", "upstream-latest",
+                                                  "upstream-v0.34.0", "upstream-nightly-f8d35134"]
     assert len(problems) == 1 and str(path) in problems[0] and "not JSON" in problems[0]
 
     path.write_text(json.dumps({"engine": "vllm", "rows": [
@@ -129,7 +130,7 @@ def test_operator_rows_merge_after_the_shipped_ones_and_a_bad_file_is_one_proble
         {"id": "bad", "image": "example/b:1", "platform": {"arch": "mips", "accel": "cuda", "cc_min": 1, "cc_max": 2}},
     ]}))
     rows, problems = catalog.load("vllm", root=tmp_path)
-    assert len(rows) == 4 and len(problems) == 1 and "rows[1]" in problems[0] and "platform.arch" in problems[0]
+    assert len(rows) == 6 and len(problems) == 1 and "rows[1]" in problems[0] and "platform.arch" in problems[0]
 
     path.write_text(json.dumps({"engine": "vllm", "rows": [
         {"id": "upstream-latest", "image": "example/dup:1", "platform": {"arch": None, "accel": "cpu", "cc_min": None, "cc_max": None}},
@@ -180,14 +181,17 @@ def test_image_source_ranks_env_over_pin_over_catalog_over_default(tmp_path):
     # The pin was verified on the Spark's platform, not the 3090's: the 3090
     # keeps its catalog row.
     rtx = images.image_source(spec, derive(fx.WS_3090), pins=pins, env=NO_ENV)
-    assert (rtx.source, rtx.image) == ("catalog", "vllm/vllm-openai:latest")
+    assert (rtx.source, rtx.image) == ("catalog", VLLM_GGUF)
     # No profile at all: the engine's default, never a pin or a row.
     assert images.image_source(spec, None, pins=pins, env=NO_ENV).source == "default"
     orin, _ = platform_profile("orin")
     assert images.image_source(spec, derive(orin), pins=pins, env=NO_ENV) is None
     # The arch-only rule the callers without a profile use agrees.
     assert images.image_for(spec, "arm64", NO_ENV, pins=pins) == "example/pinned:1"
-    assert images.image_for(spec, "amd64", NO_ENV, pins=pins) == "vllm/vllm-openai:latest"
+    # An x86 machine with no compute capability on record matches the first
+    # x86 row, derate's sm86 build: its base is upstream vLLM unchanged, so
+    # only a GGUF depends on the card being the one the plugin was built for.
+    assert images.image_for(spec, "amd64", NO_ENV, pins=pins) == VLLM_GGUF
     assert images.image_for(spec, "", NO_ENV) == spec.default_image
 
 
@@ -437,7 +441,7 @@ def test_the_launcher_records_the_pinned_version_and_image(tmp_path):
     pins = _store(tmp_path)
     launcher = Launcher(registry, agent=agent, pins=pins)
     assert launcher.version() is None and launcher.engine_version("vllm") == "unpinned"
-    assert launcher.image_for("vllm", ["spark-01"]) == VLLM_AUDIO
+    assert launcher.image_for("vllm", ["spark-01"]) == VLLM_GGUF
     pins.set_current("vllm", _pin(image="example/pinned:1", version="0.29.0"))
     assert launcher.version() == "0.29.0" and launcher.engine_version("vllm") == "0.29.0"
     assert launcher.image_for("vllm", ["spark-01"]) == "example/pinned:1"

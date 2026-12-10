@@ -795,3 +795,27 @@ class TestAnUnmeasuredNodeIsNotALiveReading:
         assert registry.allocatable_or_none(SPARK_01.node_id) is None, (
             "an old reading of a shared pool is not a fact about now"
         )
+
+
+def test_a_machine_reading_zero_is_dropped_by_the_planner_as_by_the_gate():
+    """Seen on the Spark bed 2026-12-10: one named machine's live budget read
+    zero, the gate dropped it and said fits, and the plan's own sentence beside
+    that verdict said "Nothing on these machines holds this model right now",
+    because `place()` sized against the zero."""
+    from tests.fixtures import SPARK_02
+
+    reg = LiveRegistry(
+        [node_state(SPARK_01, memory_used_pct=20.0), node_state(SPARK_02, memory_used_pct=20.0)],
+        {SPARK_01.node_id: 100 * GIB, SPARK_02.node_id: 0},
+    )
+    deps = dataclasses.replace(build_deps(registry=reg), fit=FitCalculator())
+    with TestClient(create_app(deps)) as client:
+        body = client.post(
+            "/api/plan",
+            json={"model_id": "Qwen/Qwen3-30B-A3B", "context": 4096, "concurrency": 4,
+                  "node_ids": [SPARK_01.node_id, SPARK_02.node_id]},
+        ).json()
+
+    assert body["fit_live"]["verdict"] != "wont_fit"
+    assert "Nothing on these machines" not in body["plan"]["reason"]
+    assert "the machines you chose" in body["plan"]["reason"]

@@ -28,7 +28,10 @@ VLLM = flags.ENGINES["vllm"]
 
 def test_vllm_gets_upstream_on_amd64_and_the_spark_image_on_arm64(monkeypatch):
     monkeypatch.delenv("DERATE_VLLM_IMAGE", raising=False)
-    assert image_for(VLLM, "amd64") == "vllm/vllm-openai:latest"
+    # amd64 known by arch alone matches the first x86 row, derate's sm86 build
+    # (upstream vLLM plus vllm-gguf-plugin); arm64 the GB10 one. One tag, a
+    # build per platform, as with tts.
+    assert image_for(VLLM, "amd64") == "ghcr.io/pizzaman213/derate/vllm-gguf:latest"
     assert image_for(VLLM, "arm64") == VLLM.default_image
 
 
@@ -71,7 +74,7 @@ def test_upstream_vllm_runs_with_the_engine_as_entrypoint_like_every_image(monke
     plan = fx.single_node_plan(fx.WS_3090.node_id)
     x86 = render(launch_ctx(plan=plan, image=image_for(VLLM, "amd64")), 0)
     arm = render(launch_ctx(plan=plan, image=image_for(VLLM, "arm64")), 0)
-    assert x86.image == "vllm/vllm-openai:latest" and arm.image == VLLM.default_image
+    assert x86.image == "ghcr.io/pizzaman213/derate/vllm-gguf:latest" and arm.image == VLLM.default_image
     for start in (x86, arm):
         args = create_args(start, hf_cache_root=Path("/cache"), uid_gid=(1000, 1000), infiniband=False)
         assert args[args.index("--entrypoint") + 1 :][:2] == ["vllm", start.image]

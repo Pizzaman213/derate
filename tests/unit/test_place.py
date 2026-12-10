@@ -130,7 +130,7 @@ def test_nothing_fits_returns_the_widest_shape_for_the_gate_to_refuse():
     plan = run(LLAMA_3_3_70B, [TWO_5090]).plan
     assert (plan.tensor_parallel, plan.pipeline_parallel) == (2, 1)
     assert plan.rejected == ["one GPU on two-5090: does not fit"]
-    assert plan.reason.startswith("Nothing on these machines holds this model; TP=2 on two-5090")
+    assert plan.reason.startswith("Nothing on these machines holds this model right now; TP=2 on two-5090")
 
 
 # -- rule 2 and the hard refusals ---------------------------------------------
@@ -177,7 +177,8 @@ def test_pick_engine_takes_the_first_that_loads_it_and_can_run_here():
 def test_named_machines_are_all_used_in_the_order_given():
     plan = run(QWEN3_8B, [SPARK_02, SPARK_01], pinned=True).plan
     assert (plan.tensor_parallel, plan.pipeline_parallel, plan.node_ids) == (1, 2, ["spark-02", "spark-01"])
-    assert "the machines you chose" in plan.reason
+    assert plan.reason == ("PP=2 on 2 machines (spark-02, spark-01), the machines you chose: "
+                           "1 GPU on each, the fewest that hold this model.")
 
 
 def test_degrees_the_operator_set_are_used_exactly_even_across_machines():
@@ -185,6 +186,16 @@ def test_degrees_the_operator_set_are_used_exactly_even_across_machines():
     plan = run(LLAMA_3_3_70B, [SPARK_01, SPARK_02], degrees=d).plan
     assert (plan.tensor_parallel, plan.pipeline_parallel, plan.kind) == (2, 1, ParallelismKind.TENSOR)
     assert plan.reason.endswith("the degrees you set.")
+
+
+def test_degrees_that_do_not_fit_say_they_are_the_operators():
+    # TP=2 on a machine with one GPU: the plan is the operator's, never "the
+    # widest split" the planner searched to (seen on a Spark bed, 2026-12-10).
+    d = {"tensor_parallel": 2, "pipeline_parallel": 1, "expert_parallel": 1, "data_parallel": 1}
+    plan = run(QWEN3_8B, [SPARK_01], degrees=d, pinned=True).plan
+    assert (plan.tensor_parallel, plan.node_ids) == (2, ["spark-01"])
+    assert plan.reason == ("TP=2 on spark-01: the degrees you set, which these machines cannot hold "
+                           "right now; the fit check says what to change.")
 
 
 def test_illegal_degrees_are_refused_by_axis():

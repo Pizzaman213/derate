@@ -32,7 +32,7 @@ from backend.models.Drate_infrince.prepare import container_path, weights_reques
 from tests import fixtures as fx
 from tests.unit.fakes import GGUF_HOST_PATH, FakeAgentClient, FakeRegistry
 
-IMAGE = "ghcr.io/pizzaman213/derate/vllm-audio:latest"
+IMAGE = "ghcr.io/pizzaman213/derate/vllm-gguf:latest"  # the GB10 catalog row a Spark gets
 GGUF = "Qwen/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf"
 NOT_FOUND = {"detail": "Not Found"}  # FastAPI's own 404: a build without the verb
 
@@ -514,7 +514,7 @@ def test_a_pinned_launch_refuses_a_node_whose_copy_of_the_tag_is_another_build(t
 
     store = EnginePinStore(tmp_path / "engines.json")
     store.set_current("vllm", Pin(
-        id="vllm-audio-latest", image=IMAGE, digest=None, engine_version="0.28.1",
+        id="vllm-gguf-gb10", image=IMAGE, digest=None, engine_version="0.28.1",
         platforms=(derive(fx.SPARK_01).key,), verified_at="2026-12-04T00:00:00+00:00",
         image_id="sha256:verified",
     ))

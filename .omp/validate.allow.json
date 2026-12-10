@@ -79,6 +79,14 @@
     "derate/core/backend/models/Drate_infrince/launcher.py": {
       "max": 810,
       "reason": "PR D, PLE tables off a discrete card (+6): engram_disk_offload decided from the head node's device class, and its import; PR E (+6): the exact-KV check is vLLM's alone (SGLang has no --kv-cache-memory-bytes), and SGLang's PLE offload beside vLLM's"
+    },
+    "derate/core/backend/models/resolver/support.py": {
+      "max": 819,
+      "reason": "merge of the Qwen4 (dev) and GGUF-on-vLLM (#94/#97) lines (+19): dev's support refresh and the GGUF branch's gguf_runtimes / probe-backed GGUF verdict each fit alone and overflow together; gguf_runtimes is also what /api/runtimes now reads for vLLM's formats, so it stays beside the verdict it agrees with"
+    },
+    "tests/unit/test_live_memory.py": {
+      "max": 821,
+      "reason": "planner (+12): a named machine whose live budget reads zero is dropped by place() as by the gate -- the plan's sentence said nothing fits beside a verdict that said fits, seen on the Spark bed 2026-12-10"
     }
   }
 }

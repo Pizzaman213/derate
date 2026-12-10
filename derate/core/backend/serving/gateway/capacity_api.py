@@ -1199,7 +1199,12 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
     from backend.models.Drate_infrince import flags
     from backend.models.Drate_infrince.engines import ENGINES
     from backend.models.Drate_infrince.images import image_for
+    from backend.models.resolver import support
 
+    # GGUF is read off the image probe, the same answer the quant ladder's
+    # `gguf_runtimes` gives: vLLM with vllm-gguf-plugin loads one, and the
+    # engine list said it did not while the same GGUF served on it.
+    gguf = set(support.gguf_runtimes())
     out: list[dict] = []
     for name, spec in ENGINES.items():
         image = image_for(spec, pins=pins)
@@ -1213,7 +1218,8 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
             "name": name,
             "display_name": RUNTIME_DISPLAY.get(name, name),
             "memory_pool": spec.memory_pool,
-            "formats": ["gguf"] if spec.memory_pool == "host" else ["safetensors"],
+            "formats": ["gguf"] if spec.memory_pool == "host"
+            else ["safetensors"] + (["gguf"] if name in gguf else []),
             "image": image,
             "image_present": _image_present(image),
             "supports": {
@@ -1755,6 +1761,12 @@ def _placer(
 
     if not profiles:
         return None
+    if allocatable:
+        from . import livefit
+
+        # As `/api/plan` and the gate do: a machine whose budget reads zero is
+        # dropped, or every shape on it reads "does not fit".
+        allocatable, _ = livefit.drop_unbudgetable(list(profiles), dict(allocatable))
 
     def build(shape):
         ask = Ask(

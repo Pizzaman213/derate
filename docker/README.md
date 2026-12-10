@@ -277,8 +277,9 @@ per cluster with `DERATE_TTS_IMAGE`, exactly as `DERATE_VLLM_IMAGE` and
 
 ## The vLLM image is ours too, by one layer
 
-`DERATE_VLLM_IMAGE` defaults to `ghcr.io/pizzaman213/derate/vllm-audio`, not
-to `ghcr.io/spark-arena/dgx-vllm-eugr-nightly`. `docker/audio.Dockerfile` is
+`DERATE_VLLM_IMAGE` defaults to `ghcr.io/pizzaman213/derate/vllm-gguf`
+(vllm-audio plus vllm-gguf-plugin, below), not to
+`ghcr.io/spark-arena/dgx-vllm-eugr-nightly`. `docker/audio.Dockerfile` is
 that upstream image and two pip packages -- about 100 MB on top of layers a
 node that has served anything already has.
 
@@ -476,15 +477,26 @@ image they load into, so this is a layer over the vLLM image derate already
 runs rather than a wheel:
 
 ```bash
+# GB10 (DGX Spark): over the vLLM image derate already serves there
 docker build -f docker/vllm-gguf.Dockerfile \
-    --build-arg BASE=derate-local/qwen4-dflash:f8d35134 \
+    --build-arg BASE=ghcr.io/pizzaman213/derate/vllm-audio:latest \
     --build-arg TORCH_CUDA_ARCH_LIST=12.1 \
-    -t derate-local/vllm-gguf:f8d35134 .
+    -t ghcr.io/pizzaman213/derate/vllm-gguf:latest .
+# RTX 3090 (x86): over upstream vLLM
+docker build -f docker/vllm-gguf.Dockerfile \
+    --build-arg BASE=vllm/vllm-openai:v0.35.0 \
+    --build-arg TORCH_CUDA_ARCH_LIST=8.6 \
+    -t ghcr.io/pizzaman213/derate/vllm-gguf:latest .
 ```
 
-`TORCH_CUDA_ARCH_LIST` is the one GPU it is for: 12.1 on GB10, 8.6 on an RTX
-3090, 12.0 on an RTX 5090. On a Spark the plugin builds in under half a
-minute. Point `DERATE_VLLM_IMAGE` at the result (or pin it): the coordinator's
+This is derate's vLLM: the first rows of `engines/vllm/releases.json`
+(`vllm-gguf-gb10`, `vllm-gguf-sm86`) name it, so every vLLM launch on those
+platforms can read a GGUF with nothing set. `TORCH_CUDA_ARCH_LIST` is the one
+GPU a build is for (12.1 on GB10, 8.6 on an RTX 3090, 12.0 on an RTX 5090), and
+a row claims only the capability its build was compiled for: another x86 card
+falls through to upstream, which has no GGUF loader, until a row for its build
+is added. On a Spark the plugin builds in under half a minute. The tag is not
+published yet; build it on each node, as with the tts image. The coordinator's
 image probe then reports `gguf`, and a hub GGUF plans and launches on vLLM.
 
 Two things in it are not obvious. The plugin is pinned to a `main` commit, not
@@ -526,7 +538,7 @@ The two model images are consumed by name, from
 `derate/core/backend/models/Drate_infrince/flags.py::RUNTIMES`:
 
 ```python
-ENGINES["vllm"].default_image      # ghcr.io/pizzaman213/derate/vllm-audio:latest
+ENGINES["vllm"].default_image      # ghcr.io/pizzaman213/derate/vllm-gguf:latest
 ENGINES["vllm"].default_image_env  # DERATE_VLLM_IMAGE
 ENGINES["tts"].default_image       # ghcr.io/pizzaman213/derate/tts:latest
 ENGINES["tts"].default_image_env   # DERATE_TTS_IMAGE

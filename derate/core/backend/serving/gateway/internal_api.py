@@ -1756,6 +1756,10 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     sizing_budgets, _, _ = livefit.allocatable_map(
         ctx.deps.registry, [n.node_id for n in nodes], gpu_ids
     )
+    # The gate drops a machine whose budget reads zero (below); sizing with it
+    # kept made every shape "not fit" while the gate on the same request said
+    # fits, and the plan's sentence contradicted the verdict beside it.
+    sizing_budgets, _ = livefit.drop_unbudgetable(nodes, sizing_budgets)
     ask = Ask(
         shape=shape,
         nodes=nodes,

@@ -13,6 +13,7 @@ import { Lamp } from '../../components/Lamp'
 import { Verbatim } from '../../components/Verbatim'
 import { planShortFromDegrees } from '../../format'
 import { useBackend } from '../../state/backend'
+import { linkMeasured } from './board'
 import { DegreeFields } from './DegreeFields'
 import type { ModelSession } from './useModelSession'
 
@@ -40,18 +41,44 @@ export function MachinesSplit({ s, open, onToggle }: { s: ModelSession; open: bo
   // The pairs the plan actually crosses, once each.
   const used = new Set(plan?.node_ids ?? [])
   const seen = new Set<string>()
-  const links = (s.cluster?.links ?? []).filter((l) => {
+  // `Cluster.links` carries never-probed pairs too, as `{measured: false}`
+  // with no method; those read "measured over undefined" until they were
+  // sent through `linkMeasured`, the board's one definition of measured.
+  const crossed = (s.cluster?.links ?? []).filter((l) => used.has(l.src) && used.has(l.dst))
+  const links = crossed.filter((l) => {
     const pair = [l.src, l.dst].sort().join(' ')
-    if (!used.has(l.src) || !used.has(l.dst) || seen.has(pair)) return false
+    if (!linkMeasured({ measured: l.measured === true, all_reduce_gbps: l.all_reduce_gbps }) || seen.has(pair)) {
+      return false
+    }
     seen.add(pair)
     return true
   })
-  const unmeasured = s.board.unmeasuredPairs.filter(([a, b]) => used.has(a) && used.has(b))
+  const unmeasured: [string, string][] = []
+  for (const [a, b] of [
+    ...s.board.unmeasuredPairs,
+    ...crossed.map((l) => [l.src, l.dst] as [string, string]),
+  ]) {
+    const pair = [a, b].sort().join(' ')
+    if (!used.has(a) || !used.has(b) || seen.has(pair)) continue
+    seen.add(pair)
+    unmeasured.push([a, b])
+  }
 
   const shape = plan ? `${planShortFromDegrees(plan)} on ${plan.node_ids.length} machine${plan.node_ids.length === 1 ? '' : 's'}` : 'planning'
+  // Preloaded degrees are a saved run's (relaunch_request carries the split
+  // the planner chose), not ones typed here: say whose, as ProfileBar does.
+  const whose = !s.degrees
+    ? ''
+    : s.modified || !s.profileSource
+      ? ', your degrees'
+      : s.profileSource === 'last-run'
+        ? ', from your last run'
+        : s.profileSource === 'default'
+          ? ', from your starred default'
+          : ', from the loaded setup'
   return (
     <Disclosure
-      summary={`Machines & split — ${shape}${s.degrees ? ', your degrees' : ''}`}
+      summary={`Machines & split — ${shape}${whose}`}
       open={open}
       onToggle={onToggle}
     >

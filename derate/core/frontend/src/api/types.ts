@@ -423,6 +423,11 @@ export interface LinkMeasurement {
   gpudirect_rdma: boolean
   measured_at: number
   method: string
+  /** `/api/links` lists every pair, and a pair nobody has probed arrives as
+   *  `{src, dst, measured: false, stale, measuring, tuning}` with none of the
+   *  figures above. Optional because a hand-built fixture omits it; ask
+   *  `board.ts::linkMeasured` rather than reading a figure. */
+  measured?: boolean
   /** Below here: present only when the measurement carries a
    *  `links.record.LinkAnnotation` (link_serde.link_payload) -- a bare
    *  `LinkMeasurement` (a hand-built fixture, the stub) says nothing about
