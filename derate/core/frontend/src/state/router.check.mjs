@@ -361,53 +361,18 @@ check(
   '/usage',
 )
 
-check('spec parses', parse('/models?spec=ngram:5').spec, { method: 'ngram', tokens: 5 })
-// A bare colon, not %3A -- the same reading `open=node:spark-01` gets above.
-// `enc` leaves it alone deliberately: a colon is legal in a query value and
-// escaping it would make the one part of this UI that people paste to each
-// other harder to read for nothing.
-check('spec round trips', href(parse('/models?spec=ngram:5')), '/models?spec=ngram:5')
-check('an escaped colon reads the same', parse('/models?spec=ngram%3A5').spec, {
-  method: 'ngram',
-  tokens: 5,
-})
-check('no spec is one token per step', parse('/models').spec, null)
-// An unknown method is NOT dropped here. Which methods a checkpoint offers is
-// the coordinator's answer, and it gives it as a sentence naming what this
-// model does support; swallowing the value in the parser would turn a shared
-// link into a silently different launch.
-check('an unknown method survives the parser', parse('/models?spec=eagle:3').spec, {
-  method: 'eagle',
-  tokens: 3,
-})
-// A count, unlike a method, has no honest reading when it is unreadable --
-// there is no server-side answer to "draft NaN tokens".
-check('a spec with no count is no spec', parse('/models?spec=ngram').spec, null)
-check('a spec with no method is no spec', parse('/models?spec=:5').spec, null)
-check('a garbage count is no spec', parse('/models?spec=ngram:abc').spec, null)
-check('a zero count is no spec', parse('/models?spec=ngram:0').spec, null)
-check('a head rides beside its method', parse('/models?spec=eagle3:3&head=Angel/Q_eagle3').spec, {
-  method: 'eagle3',
-  tokens: 3,
-  model: 'Angel/Q_eagle3',
-})
-// Bare slashes and a bare colon, like every other id in this scheme -- a
-// model id keeps its slashes in the path, and a head repository keeps them
-// here for the same reason: these URLs get pasted into messages.
+// Speculative decoding is not a route field (tabs/models/README.md, "The
+// speculative choice is the model session's"). An old link drops it.
+check('an old ?spec= is not a route field', 'spec' in parse('/models?spec=ngram:5'), false)
 check(
-  'a head round trips',
-  href(parse('/models?spec=eagle3:3&head=Angel/Q_eagle3')),
-  '/models?spec=eagle3:3&head=Angel/Q_eagle3',
+  'an old ?spec=&head= link canonicalises without them',
+  href(parse(`/models/${HF}?ctx=32768&spec=eagle3:3&head=AngelSlim/Qwen3-4B_eagle3`)),
+  `/models/${HF}?ctx=32768`,
 )
-// A head with no method and no count is not a request the fit gate can price,
-// so it is ignored rather than half-honoured -- the same rule `spec=ngram`
-// with no count follows.
-check('a head alone is no spec', parse('/models?head=Angel/Q_eagle3').spec, null)
-check('a head alone is not written', href(parse('/models?head=Angel/Q_eagle3')), '/models')
 check(
-  'spec is dropped off the models tab',
-  href({ ...parse('/usage'), spec: { method: 'ngram', tokens: 5 } }),
-  '/usage',
+  'opening another model carries no speculative choice',
+  href({ ...parse(`/models/${HF}?spec=dflash:7&head=z-lab/Qwen4-DFlash2`), model: 'Audio8/Audio8-TTS-Preview-0.6b' }),
+  '/models/Audio8/Audio8-TTS-Preview-0.6b',
 )
 
 // ── The properties themselves, over every URL above ──────────────────────────
@@ -440,9 +405,7 @@ const URLS = [
   // "let the coordinator choose".
   `/models/${HF}?ctx=8192&seq=1`,
   `/usage?open=model:${HF}&on=spark-01&tp=1&pp=2&ep=1`,
-  `/models/${HF}?ctx=32768&spec=mtp:1`,
-  '/models?on=spark-4d38&tp=2&pp=1&ep=1&spec=ngram:5',
-  `/models/${HF}?spec=eagle3:3&head=AngelSlim/Qwen3-4B_eagle3`,
+  '/models?on=spark-4d38&tp=2&pp=1&ep=1',
   '/usage?win=all',
   '/usage/requests/r-1?win=30d&model=m&target=t',
   '/usage?dep=claude-opus-5-5',

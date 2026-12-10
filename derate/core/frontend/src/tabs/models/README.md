@@ -1007,5 +1007,16 @@ selecting "a draft head I will name" used to send a placeholder `eagle3` with no
 head, which the coordinator correctly refused, which nulled `result` -- and
 since the control renders inside the card that `result` builds, **it unmounted
 the instant you selected it**. A mode is not a request. And the mode itself is
-local state, not `?head=`: an empty head is dropped by `href`, so the URL round
-trip silently lost it.
+local state: an empty head is not a request, so nothing outside the control can
+remember it.
+
+**The speculative choice is the model session's state, never the URL.** It was
+`?spec=method:k&head=<repo>`, and every navigation merges its patch into the
+current URL, so opening another model kept the last one's head: a Qwen4 DFlash2
+head (hidden 2048) was priced against a 0.6B TTS model (hidden 896), refused,
+and since the refusal nulled `result` and the field rendered only with one, the
+control that could undo it was gone. Now `useModelSession` holds `spec`, the
+pane is keyed by model so it starts empty, `applyRequest` restores it from a
+profile or relaunch, and the field renders on every plan, refused or not, with
+the last answered plan's options. A head belongs to one target; state that
+outlives the target is wrong by construction.

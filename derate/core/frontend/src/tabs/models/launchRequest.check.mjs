@@ -63,7 +63,7 @@ const roundTrip = (req) => {
 
 {
   const { back, built } = roundTrip(full)
-  check(eq(built, full), 'every field round-trips through knobs and the URL')
+  check(eq(built, full), 'every field round-trips through knobs and the URL fields')
   if (!eq(built, full)) console.log(JSON.stringify(sortKeys(built)), '\n', JSON.stringify(sortKeys(full)))
   check(back.variant?.label === 'BF16', 'model_id selects the ladder row whose launchId equals it')
   check(back.route.tp === 2 && back.route.on.join(',') === 'spark-01,spark-02', 'degrees and machines go to the URL')
@@ -114,8 +114,23 @@ const roundTrip = (req) => {
 }
 
 {
-  check(M.routeFields({ context: null, concurrency: null, on: null, tp: null, pp: null, ep: null, spec: { method: 'eagle3', tokens: 3, model: '' } }, { context: 1, concurrency: 2 }).speculative === null,
+  check(M.specRequest({ method: 'eagle3', tokens: 3, model: '' }) === null,
     'a head picked but not yet typed is not a request')
+  check(M.specRequest(null) === null, 'no selection is one token per step')
+  for (const wire of [{ method: 'mtp', num_speculative_tokens: 1 }, { method: 'dflash', num_speculative_tokens: 7, model: 'z/Qwen4-DFlash2' }]) {
+    check(eq(M.specRequest(M.specFromRequest(wire)), wire), `specFromRequest undoes specRequest (${wire.method})`)
+  }
+  check(M.specFromRequest({ method: 'mtp', num_speculative_tokens: 1, model: null }).model === undefined,
+    'a planned spec with a null head reads as no head')
+  check(M.specFromRequest(null) === null, 'no speculative request is no selection')
+  for (const n of [0, -1, 1.5, undefined]) {
+    check(M.specFromRequest({ method: 'mtp', num_speculative_tokens: n }) === null, `a saved count of ${n} is no selection`)
+  }
+  check(eq(M.specRequest({ method: 'mtp', tokens: 1 }), { method: 'mtp', num_speculative_tokens: 1 }),
+    'a checkpoint method sends no head')
+  const back = M.knobsFromRequest(full, ladder)
+  check(eq(back.knobs.spec, { method: 'eagle3', tokens: 4, model: 'org/Qwen3-8B_eagle3' }) && !('spec' in back.route),
+    'a saved speculative choice comes back as session state, never as a URL field')
   check(M.flagsToArgs(M.argsToFlags('--a 1 --b --c x')) === '--a 1 --b --c x', 'flag rows round-trip')
 }
 
