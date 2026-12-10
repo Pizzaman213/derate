@@ -1165,7 +1165,7 @@ async def _hub_stats(ctx: GatewayContext, model_id: str) -> dict | None:
     return stats
 
 
-_RUNTIME_DISPLAY = {
+RUNTIME_DISPLAY = {
     "vllm": "vLLM", "sglang": "SGLang", "tts": "TTS server", "llamacpp": "llama.cpp",
 }
 
@@ -1190,8 +1190,6 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
     from backend.models.Drate_infrince.engines import ENGINES
     from backend.models.Drate_infrince.images import image_for
 
-    reasoning = sorted(getattr(flags, "VLLM_REASONING_PARSERS", ()) or ())
-    tools = sorted(getattr(flags, "VLLM_TOOL_CALL_PARSERS", ()) or ())
     out: list[dict] = []
     for name, spec in ENGINES.items():
         image = image_for(spec, pins=pins)
@@ -1203,7 +1201,7 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
             supported = frozenset({"env"})
         out.append({
             "name": name,
-            "display_name": _RUNTIME_DISPLAY.get(name, name),
+            "display_name": RUNTIME_DISPLAY.get(name, name),
             "memory_pool": spec.memory_pool,
             "formats": ["gguf"] if spec.memory_pool == "host" else ["safetensors"],
             "image": image,
@@ -1227,8 +1225,11 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
                 if name in KV_ELEM_BYTES
             } if is_vllm else {},
             "engine_options": sorted(supported),
-            "reasoning_parsers": reasoning if is_vllm else [],
-            "tool_call_parsers": tools if is_vllm else [],
+            # Each engine's own names (`flags.parser_lists`): SGLang spells
+            # several differently from vLLM, so one list would offer a name
+            # the other refuses.
+            "reasoning_parsers": sorted(flags.parser_lists(name)[0]),
+            "tool_call_parsers": sorted(flags.parser_lists(name)[1]),
             "nccl_tunables": sorted(flags.NCCL_TUNABLES),
             "version": current.engine_version if current is not None else None,
         })

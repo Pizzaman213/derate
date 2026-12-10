@@ -362,8 +362,9 @@ built by `flags.render_speculative_config` from an enum member and an int and
 validated as the *rendered string* against a whole-string grammar, which is
 why it cannot go through `extra_args` (`command.py::_EXTRA_ARG_SAFE` rejects
 `{`, `"` and spaces, correctly, for operator text) and why
-`speculative_refusal()` refuses sglang and tts up front rather than let a
-launch quietly decode one token per step; the four slow things on a 0.5B
+`speculative_refusal()` refuses tts, and sglang for anything but a named
+DFlash head on a Qwen4 checkpoint, up front rather than let a launch quietly
+decode one token per step; the four slow things on a 0.5B
 launch with image and weights local are CUDA graph capture 40s+, python/vLLM
 import ~26s (twice: APIServer, then the EngineCore fork), image/prepare and
 `docker create` well under sparkrun's 19s, cold `torch.compile` 7.5s and

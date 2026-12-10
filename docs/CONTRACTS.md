@@ -182,6 +182,8 @@ Every value that crosses the wire as a string.
 | `speculative` | `SpeculativeSpec | None` | yes |
 | `chunk_tokens` | `int | None` | yes |
 | `extra_replicated_bytes` | `int` | yes |
+| `outside_pool_bytes` | `int` | yes |
+| `outside_pool_bytes_per_token` | `int` | yes |
 
 ### `FitResult`
 

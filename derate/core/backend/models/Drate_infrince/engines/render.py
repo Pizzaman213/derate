@@ -45,6 +45,12 @@ ENGINE_OPTION_FLAGS: tuple[str, ...] = (
 )
 
 
+#: An engine that takes only the two parsers (SGLang) renders only these.
+PARSER_OPTIONS = frozenset({"reasoning_parser", "tool_call_parser"})
+PARSER_OPTION_FLAGS = (("--reasoning-parser", "reasoning_parser"),
+                       ("--tool-call-parser", "tool_call_parser"))
+
+
 def flag_of(template: str | None) -> str | None:
     """The flag token of a spec field that may still carry a ``{placeholder}``
     (``--kv-cache-memory-bytes {kv_cache_memory_bytes}`` -> the first word)."""
@@ -178,7 +184,8 @@ def serve_argv(ctx: "LaunchContext", *, model: str, multinode: Sequence[str] = (
         out.append(spec.expert_parallel_arg)
     out += multinode
     out += _conditional_flags(ctx)
-    out += flags.render_engine_options(ctx.engine_options, original_window=ctx.original_window)
+    out += flags.render_engine_options(
+        ctx.engine_options, original_window=ctx.original_window, runtime=spec.name)
     out += ctx.extra_args
     out += pins(ctx)
     return out
@@ -225,7 +232,10 @@ def rendered_flags(spec: EngineSpec, *extra: str) -> tuple[str, ...]:
         if template:
             out += [t for t in template.split() if t.startswith("-")]
     out += [t for t in spec.fixed_args if t.startswith("-")]
-    if spec.engine_options_supported - {"env"}:
+    options = spec.engine_options_supported - {"env"}
+    if options and options <= PARSER_OPTIONS:
+        out += [flag for flag, name in PARSER_OPTION_FLAGS if name in options]
+    elif options:
         out += ENGINE_OPTION_FLAGS
     out += extra
     seen: dict[str, None] = {}

@@ -111,3 +111,21 @@ class TestTheSeamItRestsOn:
             [SPARK_01],
         )
         assert result.verdict is not Verdict.WONT_FIT
+
+
+class TestThePlanDerivesAtTheContextItWasGiven:
+    def test_a_named_context_with_no_concurrency_is_judged_at_a_concurrency_that_fits_it(self):
+        """The reference context is for when both are being chosen. With the
+        context named, the plan derived the concurrency at the reference
+        anyway, then judged that concurrency at the named context: 16
+        sequences at 131072 tokens, 179 GiB over, on a model that serves
+        that context at a handful."""
+        from tests.unit.test_speculative import _client, _plan_body
+
+        with _client() as client:
+            for context in (32768, 131072):
+                body = client.post("/api/plan", json=_plan_body(
+                    model_id=QWEN3_30B_A3B.model_id, context=context)).json()
+                assert body["context"] == context
+                assert body["fit"]["verdict"] != "wont_fit", (context, body["concurrency"],
+                                                              body["fit"]["reason"])

@@ -359,6 +359,9 @@ def test_cache_env_is_keyed_by_engine_version_then_model():
     assert dict(cache_env_for(sglang, "a/b", "0.5.9")) == {
         "TORCHINDUCTOR_CACHE_DIR": RUNTIME_CACHE_DIR + "/sglang/0.5.9/inductor/a-b",
         "TRITON_CACHE_DIR": RUNTIME_CACHE_DIR + "/sglang/0.5.9/triton/a-b",
+        "SGLANG_CACHE_DIR": RUNTIME_CACHE_DIR + "/sglang/0.5.9/cache/a-b",
+        # nvcc-built sgl_kernel_jit_* modules: ~3.5 min a launch when cold.
+        "SGLANG_JIT_CACHE_DIR": RUNTIME_CACHE_DIR + "/sglang/0.5.9/jit/a-b",
     }
     # Data, not compiled artifacts: a GGUF llama.cpp downloaded and a voice
     # clip the operator recorded are wanted under the next build too, so a
@@ -445,7 +448,9 @@ def test_engine_option_flags_is_exactly_what_the_items_function_emits():
         f.name for f in dataclasses.fields(EngineOptions) if f.name != "env"
     ]
     assert set(ENGINE_OPTION_FLAGS) <= set(engine_module("vllm").RENDERED_FLAGS)
-    assert not set(ENGINE_OPTION_FLAGS) & set(engine_module("sglang").RENDERED_FLAGS)
+    # SGLang takes the two parsers and nothing else of vLLM's set.
+    assert set(ENGINE_OPTION_FLAGS) & set(engine_module("sglang").RENDERED_FLAGS) == {
+        "--reasoning-parser", "--tool-call-parser"}
 
 
 def test_every_flag_any_case_rendered_is_in_that_engines_rendered_flags():

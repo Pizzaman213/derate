@@ -39,8 +39,8 @@
       "reason": "Apps on the canvas: the `app` block kind (type, builder, its own layout column), the read-only client wire from API Output, and Output's apps socket -- the sentences and the topology walk live in clients.ts"
     },
     "derate/core/backend/serving/gateway/internal_api.py": {
-      "max": 6533,
-      "reason": "Apps: /api/topology carries the coordinator's apps -- one docker ps off the event loop (+2) and the apps key on the coordinator plate (+3); Qwen4 planner defaults: _plan_and_fit resolves kv_dtype after the shape (qwen4_defaults, +3), places only on machines holding the proved image (qwen4_placement, +2), and their import (+1) -- both functions live in fit/qwen4_cache.py"
+      "max": 6563,
+      "reason": "Apps: /api/topology carries the coordinator's apps -- one docker ps off the event loop (+2) and the apps key on the coordinator plate (+3); Qwen4 planner defaults: _plan_and_fit resolves kv_dtype after the shape (qwen4_defaults, +3), places only on machines holding the proved image (qwen4_placement, +2), and their import (+1) -- both functions live in fit/qwen4_cache.py; PR E (+30): _parse_runtime (a non-string runtime is a 400), parser names checked against the runtime the request is served on, and the gate's charges built once (GateCharges, SGLang's outside-pool room among them) and handed to the ranking, both derivations, the gate and the users chart; concurrency derived at the context the request named"
     },
     "derate/core/backend/serving/apps/manager.py": {
       "max": 815,
@@ -51,8 +51,8 @@
       "reason": "The node count is priced on GateCharges (measured weights, draft head, processor cache, prefill chunk): +1 keyword on each of plan/alternatives/plan_for/_facts, +1 forward in each of the first three, +4 in _facts"
     },
     "derate/core/backend/models/fit/calculator.py": {
-      "max": 1815,
-      "reason": "min_nodes_required charges what the gate charges (speculative, extra_replicated_bytes, chunk_tokens): +3 keywords, +5 docstring, +3 forward by keyword; _nodes_phrase passes the same three (+3) so \"needs N nodes\" agrees; PR D, PLE tables off a discrete card (+35): device_weight_bytes, the one rule for what the card is charged, applied by check() with a warning, by the node-count search, and by max_context/max_seqs so the searches charge what check() charges; the node hint says its weights are already the card's (weights_on_card) so the tables come off once"
+      "max": 1781,
+      "reason": "min_nodes_required charges what the gate charges (speculative, extra_replicated_bytes, chunk_tokens): +3 keywords, +5 docstring, +3 forward by keyword; _nodes_phrase passes the same three (+3) so \"needs N nodes\" agrees; PR D, PLE tables off a discrete card (+35): device_weight_bytes, the one rule for what the card is charged, applied by check() with a warning, by the node-count search, and by max_context/max_seqs so the searches charge what check() charges; the node hint says its weights are already the card's (weights_on_card) so the tables come off once; PR E, SGLang's outside-pool memory and one bill (-37 net, back under dev's size): outside_pool_bytes and outside_pool_bytes_per_token charged as framework overhead in memory_breakdown and min_nodes_required; check() and both searches now price through one _bill(request), so every charge the request carries reaches all three, and that removed more than the charge added"
     },
     "derate/core/backend/serving/gateway/capacity_api.py": {
       "max": 2147,
@@ -63,16 +63,16 @@
       "reason": "The ladder tests follow the planner: never pairs ws-3090 by default, pools what was named, and its placement is one the Verdict ranked (+19)"
     },
     "derate/core/backend/models/Drate_infrince/flags.py": {
-      "max": 1008,
-      "reason": "PR A, Qwen4 parsers (+6): the 14 tool-call parser names the f8d35134 nightly registers, qwen4 among them, and where they were read"
+      "max": 1074,
+      "reason": "PR A, Qwen4 parsers (+6): the 14 tool-call parser names the f8d35134 nightly registers, qwen4 among them, and where they were read; PR E, SGLang parsers (+66): SGLang's own reasoning and tool-call lists read off lmsysorg/sglang:qwen4, parser_lists and the per-runtime render check, and the Qwen4-only DFlash and fp8 exceptions in the two refusals"
     },
     "derate/core/backend/models/resolver/resolver.py": {
       "max": 1484,
       "reason": "PR B, resolver correctness (+19): a DFlash head's draft_block_size read off its class (_dflash_block_size) and carried on the Resolution, and a cache hit's support verdict refreshed from the probes held now on both hit paths (the refresh itself is support.refresh_verdict); PR D, PLE tables (+8 net): measured from the shard headers for a Qwen4 shape, with a warning when they cannot be; the local header reading moved to hf.read_local_header, shared with _count_local_shards"
     },
     "derate/core/backend/models/Drate_infrince/launcher.py": {
-      "max": 804,
-      "reason": "PR D, PLE tables off a discrete card (+6): engram_disk_offload decided from the head node's device class, and its import"
+      "max": 810,
+      "reason": "PR D, PLE tables off a discrete card (+6): engram_disk_offload decided from the head node's device class, and its import; PR E (+6): the exact-KV check is vLLM's alone (SGLang has no --kv-cache-memory-bytes), and SGLang's PLE offload beside vLLM's"
     }
   }
 }

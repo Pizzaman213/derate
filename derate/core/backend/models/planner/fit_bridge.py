@@ -73,6 +73,8 @@ class GateCharges:
     speculative: SpeculativeSpec | None = None
     extra_replicated_bytes: int = 0
     chunk_tokens: int | None = None
+    outside_pool_bytes: int = 0
+    outside_pool_bytes_per_token: int = 0
 
     def kwargs(self) -> dict[str, Any]:
         """The keywords `min_nodes_required` takes, only the ones that are set."""
@@ -85,6 +87,10 @@ class GateCharges:
             out["extra_replicated_bytes"] = int(self.extra_replicated_bytes)
         if self.chunk_tokens:
             out["chunk_tokens"] = int(self.chunk_tokens)
+        if self.outside_pool_bytes:
+            out["outside_pool_bytes"] = int(self.outside_pool_bytes)
+        if self.outside_pool_bytes_per_token:
+            out["outside_pool_bytes_per_token"] = int(self.outside_pool_bytes_per_token)
         return out
 
 
@@ -103,6 +109,8 @@ class FitHelpers(Protocol):
         speculative: SpeculativeSpec | None = None,
         extra_replicated_bytes: int = 0,
         chunk_tokens: int | None = None,
+        outside_pool_bytes: int = 0,
+        outside_pool_bytes_per_token: int = 0,
     ) -> int: ...
 
     def kv_bytes_per_token(self, shape: ModelShape, kv_dtype: str) -> float: ...
@@ -192,6 +200,8 @@ def min_nodes_required(
     speculative: SpeculativeSpec | None = None,
     extra_replicated_bytes: int = 0,
     chunk_tokens: int | None = None,
+    outside_pool_bytes: int = 0,
+    outside_pool_bytes_per_token: int = 0,
 ) -> int:
     """Fewest nodes of this profile that can hold the model at this workload.
 
@@ -235,6 +245,8 @@ def min_nodes_required(
     # floor may not move.
     kv = kv_total_bytes(shape, kv_dtype, context, max_seqs)
     replicated += max(0, int(extra_replicated_bytes))
+    # What the engine holds outside its pool, on every rank, as the gate charges it.
+    replicated += max(0, int(outside_pool_bytes)) + max(0, int(outside_pool_bytes_per_token)) * max(0, int(context))
     # The draft, as `fit.calculator.speculative_{weight,kv}_bytes_per_rank`
     # charge it but whole on one rank: this module may not import that one.
     draft = 0.0

@@ -247,7 +247,13 @@ class Launcher:
         allocation = qwen4_allocation(
             ctx.shape, ctx.plan, ctx.context_length, ctx.max_concurrent_seqs, ctx.kv_dtype,
         )
-        if ctx.kv_cache_memory_bytes != allocation.total_bytes or ctx.nccl_env:
+        if ctx.nccl_env:
+            raise ValueError("Qwen4 requires no environment overrides")
+        # vLLM is handed the reservation as --kv-cache-memory-bytes and it has
+        # to be the approved one. SGLang has no such flag (its cache is
+        # --mem-fraction-static of what is free), so there is nothing of its
+        # to compare.
+        if ctx.engine.name == "vllm" and ctx.kv_cache_memory_bytes != allocation.total_bytes:
             raise ValueError("Qwen4 requires the exact physical KV reservation and no environment overrides")
         return ident
 
@@ -340,7 +346,7 @@ class Launcher:
             deployment_id=deployment_id,
             workload_id=workload_id,
             engram_disk_offload=(
-                spec.name == "vllm"
+                spec.name in ("vllm", "sglang")
                 and shape.host_table_bytes is not None
                 and is_discrete(head)
             ),

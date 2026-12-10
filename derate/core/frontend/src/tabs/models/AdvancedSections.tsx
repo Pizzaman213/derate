@@ -433,10 +433,10 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
   /** Minting a key re-authenticates the signed-in admin. */
   const [currentPassword, setCurrentPassword] = useState('')
   // Unset is "the planner picks", not "none": for Qwen4 the server fills
-  // its own tool-call parser (fit/qwen4_cache.qwen4_defaults) whatever the
-  // image lists, so the empty choice names it -- and says so when this image
-  // does not advertise it. There is deliberately no "None" row: the server
-  // has no way to launch a Qwen4 model without its parser.
+  // its own tool-call parser on both engines (fit/qwen4_cache.qwen4_defaults)
+  // whatever the image lists, so the empty choice names it -- and says so
+  // when this image does not advertise it. There is deliberately no "None"
+  // row: the server has no way to launch a Qwen4 model without its parser.
   const autoTool =
     profileFor(s.detail?.model_id ?? s.subjectId).family === 'Qwen4' ? 'qwen4' : null
   const parserOptions = (names: string[], chosen: string | null | undefined): SelectOption<string>[] => [

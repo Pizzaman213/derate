@@ -47,6 +47,7 @@ from backend.core.sigprobe import accepts_kwarg
 from backend.models.fit.qwen4_cache import qwen4_defaults, qwen4_placement
 from backend.models.fit.capacity import (
     MAX_DERIVED_CONCURRENCY,
+    MIN_USEFUL_CONTEXT,
     concurrency_for,
     context_for,
 )
@@ -80,8 +81,10 @@ from backend.core.humanize import binary_bytes
 
 from backend.contracts.auth import AuditAction, AuthUnavailable
 
+from backend.models.Drate_infrince.engines.sglang import outside_pool as sglang_outside_pool
 from backend.models.Drate_infrince.platform import platform_refusal
 from . import engines_api, errors, gpu_procs, link_serde, livefit, serialize, states, ui_detail
+from .capacity_api import RUNTIME_DISPLAY
 from .authz import audit_request, client_ip, is_loopback, request_context, stores_of
 from .body import BodyTooLarge, optional_json_object, payload_too_large, read_json_object
 from .loopback import LoopbackCallback
@@ -249,6 +252,10 @@ class _PlanOutcome:
     original_window: int | None = None
     #: The window the plan sized against: the trained one, times rope_factor.
     native_window: int | None = None
+    #: What the gate charged beyond the shape (`GateCharges`), so a caller
+    #: that asks the gate a second question -- the users chart -- asks it of
+    #: the same request rather than re-reading the weights.
+    charges: GateCharges = GateCharges()
 
 _ENGINE_ENV_VALUE = re.compile(r"^[A-Za-z0-9_.,:/=+-]*$")
 _MM_KEYS = ("image", "video", "audio")
@@ -262,6 +269,17 @@ def _engine_number(name: str, value: object, *, integer: bool = False) -> float:
     return value
 
 
+def _parse_runtime(payload: dict) -> str:
+    """The runtime a request names, or vLLM, the one the planner uses when
+    none is named. Anything but a name is a 400, not a 502 further in."""
+    runtime = payload.get("runtime") if isinstance(payload, dict) else None
+    if runtime is None or runtime == "":
+        return "vllm"
+    if not isinstance(runtime, str):
+        raise ValueError("runtime must be a runtime's name, such as \"vllm\" or \"sglang\".")
+    return runtime
+
+
 def _parse_engine_options(payload: dict) -> EngineOptions:
     """The request's `engine_options`, typed and range-checked.
 
@@ -269,11 +287,15 @@ def _parse_engine_options(payload: dict) -> EngineOptions:
     otherwise launch and report as set. The three object-valued fields are
     turned into the contract's sorted tuples of pairs.
     """
-    from backend.models.Drate_infrince.flags import (
-        NCCL_TUNABLES,
-        VLLM_REASONING_PARSERS,
-        VLLM_TOOL_CALL_PARSERS,
-    )
+    from backend.models.Drate_infrince.flags import NCCL_TUNABLES, parser_lists
+
+    # Parser names are each engine's own (SGLang's `deepseekv3` is vLLM's
+    # `deepseek_v3`), checked against the runtime this request will be served
+    # on -- vLLM when none is named, as the planner does -- so the plan, the
+    # command and the launch judge one name the same way.
+    runtime = _parse_runtime(payload)
+    reasoning_names, tool_names = parser_lists(runtime)
+    build = f"this {RUNTIME_DISPLAY.get(runtime, runtime)} build"
 
     raw = payload.get("engine_options") if isinstance(payload, dict) else None
     if raw is None:
@@ -293,14 +315,12 @@ def _parse_engine_options(payload: dict) -> EngineOptions:
         if value is not None:
             if not isinstance(value, str) or not value:
                 raise ValueError(f"engine_options.{name} must be a parser name.")
-            allowed = (
-                VLLM_REASONING_PARSERS if name == "reasoning_parser" else VLLM_TOOL_CALL_PARSERS
-            )
+            allowed = reasoning_names if name == "reasoning_parser" else tool_names
             if value not in allowed:
                 kind = "reasoning" if name == "reasoning_parser" else "tool-call"
                 raise ValueError(
-                    f"{value} is not a {kind} parser in this vLLM build; it has: "
-                    f"{', '.join(sorted(allowed))}."
+                    f"{value} is not a {kind} parser in {build}; it has: "
+                    f"{', '.join(sorted(allowed)) or 'none'}."
                 )
             out[name] = value
     for name in ("prefix_caching",):
@@ -1192,7 +1212,7 @@ def _speculative_detect():
         return None
 
 
-def speculative_refusal(runtime: str, method: str) -> str | None:
+def speculative_refusal(runtime: str, method: str, *, qwen4: bool = False) -> str | None:
     """Why this runtime cannot be told to speculate, or None.
 
     Lazily imported for exactly the reason ``_sharding_refusal`` above is, and
@@ -1208,7 +1228,7 @@ def speculative_refusal(runtime: str, method: str) -> str | None:
     except Exception:
         return None
     try:
-        return refusal(runtime, method)
+        return refusal(runtime, method, qwen4=qwen4)
     except ValueError:
         return None
 
@@ -1625,7 +1645,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     target = payload.get("target") or "throughput"
     requested_kv_dtype = payload.get("kv_dtype") or None  # defaulted once the shape is known
     dtype = payload.get("dtype")
-    runtime = payload.get("runtime") or "vllm"
+    runtime = _parse_runtime(payload)
     requested_nodes = _parse_node_ids(payload)
     requested_gpus = _parse_gpu_ids(payload)
     requested_degrees = _parse_degrees(payload)
@@ -1679,7 +1699,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
 
     # Absences filled before anything is priced: a Qwen4 shape has one recipe.
     kv_dtype, engine_options = qwen4_defaults(
-        shape, requested_kv_dtype, engine_options, ctx.settings.default_kv_dtype)
+        shape, requested_kv_dtype, engine_options, ctx.settings.default_kv_dtype, runtime)
     # Shrink before both planning and fit.
     if engine_options.language_model_only:
         shape, weight_bytes = _without_vision(shape, weight_bytes)
@@ -1724,7 +1744,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             "checkpoint declares, and this one does not"
         )
     if speculative is not None:
-        refusal = speculative_refusal(runtime, speculative.method.value)
+        refusal = speculative_refusal(
+            runtime, speculative.method.value, qwen4=shape.qwen4_cache is not None)
         if refusal is not None:
             raise ValueError(refusal)
 
@@ -1776,11 +1797,17 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         if engine_options.mm_processor_cache_gb
         else 0
     )
+    # Everything the gate charges beyond the shape, built once: the ranking,
+    # both derivations, the gate itself and the users chart all take this.
+    # What the engine holds beyond the pool it is told to fill -- SGLang's on
+    # one discrete card -- is among it, so an approved plan leaves its pool
+    # room for the weights (engines/sglang::outside_pool).
     charges = GateCharges(
         weight_bytes=weight_bytes,
         speculative=speculative,
         extra_replicated_bytes=extra_replicated,
         chunk_tokens=engine_options.max_num_batched_tokens,
+        **sglang_outside_pool(runtime, nodes).kwargs(),
     )
     window = getattr(speculative, "num_speculative_tokens", 0) + 1 if speculative else 1
     ranked = await asyncio.to_thread(
@@ -1881,6 +1908,9 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             raise ValueError(runtime_unsupported_reason)
 
     plan_nodes = [n for n in nodes if n.node_id in set(plan.node_ids)] or nodes
+    # Asked again of the machines the plan landed on, which may be one-card
+    # machines out of a mixed set the ranking charged nothing for.
+    charges = dataclasses.replace(charges, **sglang_outside_pool(runtime, plan_nodes).kwargs())
 
     budgets, excluded, live_reason = livefit.allocatable_map(
         ctx.deps.registry, [n.node_id for n in plan_nodes], gpu_ids
@@ -1905,8 +1935,11 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
                     if target == "latency"
                     else MAX_DERIVED_CONCURRENCY
                 ),
-                weight_bytes=weight_bytes,
                 allocatable=budgets or None,
+                # At the context the request named, when it named one: the
+                # reference context is for when both are being chosen.
+                context=context_length or MIN_USEFUL_CONTEXT,
+                charges=charges.kwargs(),
             )
         )
 
@@ -1920,10 +1953,9 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
                 plan_nodes,
                 max_seqs=concurrency,
                 kv_dtype=kv_dtype,
-                weight_bytes=weight_bytes,
                 allocatable=budgets or None,
                 native_window=native_window,
-                speculative=speculative,
+                charges=charges.kwargs(),
             )
         )
 
@@ -1933,11 +1965,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         max_concurrent_seqs=concurrency,
         kv_dtype=kv_dtype,
         plan=plan,
-        weight_bytes=weight_bytes,
         native_window=native_window,
-        speculative=speculative,
-        chunk_tokens=engine_options.max_num_batched_tokens,
-        extra_replicated_bytes=extra_replicated,
+        **charges.kwargs(),
     )
 
     fit, fit_live, unavailable = await asyncio.to_thread(
@@ -2032,6 +2061,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         engine_options=engine_options,
         original_window=original_window,
         native_window=native_window,
+        charges=charges,
     )
 
 
@@ -4497,7 +4527,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                     out.shape,
                     out.plan,
                     fit,
-                    payload.get("runtime") or "vllm",
+                    _parse_runtime(payload),
                     out.context_length,
                     out.concurrency,
                     modality=out.modality,
@@ -4602,14 +4632,14 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             else:
                 wall = max_users
             if shape.qwen4_cache is not None:
-                resolved = await asyncio.to_thread(
-                    ctx.deps.resolver.resolve_full, shape.model_id, revision=out.revision,
-                )
-                wall = await asyncio.to_thread(
+                # The gate's own question at more users: the same charges it
+                # judged this plan with, SGLang's outside-pool room included.
+                wall = await asyncio.to_thread(partial(
                     ctx.deps.fit.max_seqs, shape, plan, profiles, context, out.kv_dtype,
-                    max_users, weight_bytes=resolved.effective_weight_bytes(),
+                    max_users,
                     allocatable={node_id: fit.usable_per_node for node_id in plan.node_ids},
-                )
+                    **out.charges.kwargs(),
+                ))
             users = set()
             n = 1
             while n <= max_users:
@@ -5035,7 +5065,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 "server_error", "fit_unavailable",
             )
 
-        runtime = payload.get("runtime") or "vllm"
+        runtime = _parse_runtime(payload)
         supported_by = getattr(ctx.deps.resolver, "supported_by", None)
         if callable(supported_by) and shape.qwen4_cache is None:
             ok, reason = await asyncio.to_thread(supported_by, shape, runtime)

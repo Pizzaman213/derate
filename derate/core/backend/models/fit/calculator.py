@@ -465,8 +465,9 @@ def device_weight_bytes(
 
     Qwen4's n-gram PLE tables (``shape.host_table_bytes``) never enter device
     memory on a discrete card: vLLM reads them from the checkpoint on disk
-    (``--engram-config {"disk_offload": true}``, rendered for exactly that
-    card). On a unified pool (GB10) host RAM *is* the budget, so they stay
+    (``--engram-config {"disk_offload": true}``) and SGLang keeps them in
+    pinned host RAM (``--ple-offload-embedding``), each rendered for exactly
+    that card. On a unified pool (GB10) host RAM *is* the budget, so they stay
     charged. Unmeasured tables, or no measured total to take them from,
     change nothing.
     """
@@ -489,6 +490,8 @@ def min_nodes_required(
     speculative: SpeculativeSpec | None = None,
     extra_replicated_bytes: int = 0,
     chunk_tokens: int | None = None,
+    outside_pool_bytes: int = 0,
+    outside_pool_bytes_per_token: int = 0,
     weights_on_card: bool = False,
 ) -> int:
     """Fewest nodes fitting the full gate charges; -1 if none fits the search.
@@ -515,6 +518,8 @@ def min_nodes_required(
                 chunk_tokens=chunk_tokens or ACTIVATION_CHUNK_TOKENS,
                 weight_bytes=weight_bytes, speculative=speculative,
                 extra_replicated_bytes=extra_replicated_bytes,
+                outside_pool_bytes=outside_pool_bytes,
+                outside_pool_bytes_per_token=outside_pool_bytes_per_token,
             )
             if breakdown.total <= usable:
                 return -(-ranks // per_node)
@@ -656,6 +661,8 @@ def memory_breakdown(
     speculative: SpeculativeSpec | None = None,
     *,
     extra_replicated_bytes: int = 0,
+    outside_pool_bytes: int = 0,
+    outside_pool_bytes_per_token: int = 0,
 ) -> tuple[MemoryBreakdown, list[str]]:
     """Per-rank memory, and everything worth warning about while computing it.
 
@@ -665,6 +672,11 @@ def memory_breakdown(
 
     ``speculative`` adds draft weights and positions to the existing terms,
     keeping context/concurrency searches and refusal strings on one budget.
+
+    ``outside_pool_bytes`` (+ ``outside_pool_bytes_per_token`` x context) is
+    what the engine allocates beyond the pool it is told to fill -- SGLang's
+    on one discrete card. It is charged as framework overhead, the term that
+    already models what a runtime holds outside its pool.
     """
     warnings: list[str] = []
 
@@ -743,7 +755,8 @@ def memory_breakdown(
         activations=int(activation_bytes(shape, max_seqs, context, chunk_tokens)),
         comm_buffers=int(comm_buffer_bytes(plan)),
         replicated=int(replicated_bytes_per_rank(shape)) + int(extra_replicated_bytes),
-        framework_overhead=int(FRAMEWORK_OVERHEAD),
+        framework_overhead=int(FRAMEWORK_OVERHEAD) + int(outside_pool_bytes)
+        + int(outside_pool_bytes_per_token) * max(0, int(context)),
     )
     return breakdown, warnings
 
@@ -809,8 +822,9 @@ class FitCalculator:
             req = replace(req, weight_bytes=on_card)
             warnings.append(
                 f"the {_gib(shape.host_table_bytes)} n-gram PLE tables stay off "
-                f"{node.node_id}'s GPU: the runtime reads them from the "
-                "checkpoint on disk, so they are not charged to the card"
+                f"{node.node_id}'s GPU: the runtime keeps them in host RAM or "
+                "reads them from the checkpoint on disk, so they are not charged "
+                "to the card"
             )
         bandwidth = min(n.memory_bandwidth_gbps for n in used)
 
@@ -826,17 +840,7 @@ class FitCalculator:
                 "budgeted against an equal share of the node's figure"
             )
 
-        breakdown, budget_warnings = memory_breakdown(
-            shape,
-            plan,
-            req.context_length,
-            req.max_concurrent_seqs,
-            req.kv_dtype,
-            req.chunk_tokens if req.chunk_tokens is not None else self.chunk_tokens,
-            req.weight_bytes,
-            req.speculative,
-            extra_replicated_bytes=req.extra_replicated_bytes,
-        )
+        breakdown, budget_warnings = self._bill(req)
         if req.extra_replicated_bytes:
             budget_warnings.append(
                 f"Includes {req.extra_replicated_bytes / 2**30:g} GiB for the "
@@ -896,17 +900,7 @@ class FitCalculator:
         spec_floor, spec_ceiling, spec_reason = self._speculative_range(
             req, shape, bandwidth, kv_read, tps
         )
-        max_ctx = self._largest_context(
-            shape,
-            plan,
-            usable,
-            req.max_concurrent_seqs,
-            req.kv_dtype,
-            weight_bytes=req.weight_bytes,
-            speculative=req.speculative,
-            chunk_tokens=req.chunk_tokens,
-            extra_replicated_bytes=req.extra_replicated_bytes,
-        )
+        max_ctx = self._largest_context(req, usable)
 
         ranks = sum(max(1, n.gpu_count) for n in used)
         if plan.world_size > ranks:
@@ -1233,6 +1227,10 @@ class FitCalculator:
         *,
         allocatable: Mapping[str, int] | None = None,
         speculative: SpeculativeSpec | None = None,
+        extra_replicated_bytes: int = 0,
+        chunk_tokens: int | None = None,
+        outside_pool_bytes: int = 0,
+        outside_pool_bytes_per_token: int = 0,
     ) -> int:
         """Largest context that fits this plan on these nodes, on a
         ``CONTEXT_ROUNDING`` grain. Verified, never extrapolated. 0 means not
@@ -1243,23 +1241,21 @@ class FitCalculator:
         :func:`weight_bytes_per_rank`. Optional and additive: every existing
         caller that omits it gets the formula basis unchanged.
 
-        ``speculative`` is additive on the same terms, and it has to be here
-        rather than only in ``evaluate``: this is what a request with no
-        context is judged at, so deriving one without the draft's weights would
-        pick a window the very next fit check then refuses.
+        The keywords after ``allocatable`` are the rest of what check()
+        charges, named as `FitRequest` names them, and priced by the same
+        bill: this is what a request with no context is judged at, so a
+        charge left out here picks a window the very next check refuses.
+        Each search used to list the charges by hand, and each list dropped a
+        different one (test_fit_agreement holds them to check()).
         """
         used, _ = self._participating(plan, nodes)
         node, usable, _, _ = self._budget(used, allocatable)
-        return self._largest_context(
-            shape,
-            plan,
-            usable,
-            max_seqs,
-            kv_dtype,
-            # The card check() charges, not the checkpoint: see check().
-            weight_bytes=device_weight_bytes(shape, weight_bytes, node),
-            speculative=speculative,
-        )
+        return self._largest_context(self._request(
+            shape, plan, node, CONTEXT_ROUNDING, max_seqs, kv_dtype, weight_bytes,
+            speculative=speculative, extra_replicated_bytes=extra_replicated_bytes,
+            chunk_tokens=chunk_tokens, outside_pool_bytes=outside_pool_bytes,
+            outside_pool_bytes_per_token=outside_pool_bytes_per_token,
+        ), usable)
 
     def max_seqs(
         self,
@@ -1272,9 +1268,15 @@ class FitCalculator:
         weight_bytes: int | None = None,
         *,
         allocatable: Mapping[str, int] | None = None,
+        speculative: SpeculativeSpec | None = None,
+        extra_replicated_bytes: int = 0,
+        chunk_tokens: int | None = None,
+        outside_pool_bytes: int = 0,
+        outside_pool_bytes_per_token: int = 0,
     ) -> int:
         """Most concurrent sequences that fit at this context. The public seam
-        onto the search ``_largest_max_seqs`` already performs.
+        onto the search ``_largest_max_seqs`` already performs, with the same
+        charges as ``max_context`` above.
 
         The mirror of ``max_context`` above, and it exists for the same reason:
         a request that names no concurrency has to be given one, and picking a
@@ -1288,9 +1290,20 @@ class FitCalculator:
         """
         used, _ = self._participating(plan, nodes)
         node, usable, _, _ = self._budget(used, allocatable)
-        return self._largest_max_seqs(
-            shape, plan, usable, context, kv_dtype, ceiling,
-            device_weight_bytes(shape, weight_bytes, node),
+        return self._largest_max_seqs(self._request(
+            shape, plan, node, context, 1, kv_dtype, weight_bytes,
+            speculative=speculative, extra_replicated_bytes=extra_replicated_bytes,
+            chunk_tokens=chunk_tokens, outside_pool_bytes=outside_pool_bytes,
+            outside_pool_bytes_per_token=outside_pool_bytes_per_token,
+        ), usable, ceiling)
+
+    @staticmethod
+    def _request(shape, plan, node, context, max_seqs, kv_dtype, weight_bytes, **charges) -> FitRequest:
+        """The request a search varies: the card's weights, as check() takes
+        them (see check()), and every other charge as given."""
+        return FitRequest(
+            shape=shape, context_length=context, max_concurrent_seqs=max_seqs, kv_dtype=kv_dtype,
+            plan=plan, weight_bytes=device_weight_bytes(shape, weight_bytes, node), **charges,
         )
 
     # -- internals --------------------------------------------------------
@@ -1319,51 +1332,30 @@ class FitCalculator:
             return list(nodes), warnings
         return chosen, warnings
 
-    def _fits_at(
-        self,
-        shape: ModelShape,
-        plan: ParallelismPlan,
-        context: int,
-        max_seqs: int,
-        kv_dtype: str,
-        usable: int,
-        weight_bytes: int | None = None,
-        speculative: SpeculativeSpec | None = None,
-        *,
-        chunk_tokens: int | None = None,
-        extra_replicated_bytes: int = 0,
-    ) -> bool:
-        breakdown, _ = memory_breakdown(
-            shape,
-            plan,
-            context,
-            max_seqs,
-            kv_dtype,
-            chunk_tokens if chunk_tokens is not None else self.chunk_tokens,
-            weight_bytes,
-            speculative,
-            extra_replicated_bytes=extra_replicated_bytes,
+    def _bill(self, req: FitRequest) -> tuple[MemoryBreakdown, list[str]]:
+        """One rank's memory for *req*, every charge it carries. check() and
+        both searches price through this, so a charge the request gains
+        reaches all three at once."""
+        return memory_breakdown(
+            req.shape,
+            req.plan,
+            req.context_length,
+            req.max_concurrent_seqs,
+            req.kv_dtype,
+            req.chunk_tokens if req.chunk_tokens is not None else self.chunk_tokens,
+            req.weight_bytes,
+            req.speculative,
+            extra_replicated_bytes=req.extra_replicated_bytes,
+            outside_pool_bytes=req.outside_pool_bytes,
+            outside_pool_bytes_per_token=req.outside_pool_bytes_per_token,
         )
-        return breakdown.total <= usable
 
-    def _largest_max_seqs(
-        self,
-        shape: ModelShape,
-        plan: ParallelismPlan,
-        usable: int,
-        context: int,
-        kv_dtype: str,
-        ceiling: int,
-        weight_bytes: int | None = None,
-    ) -> int:
-        """Most concurrent sequences that fit at this context. Verified, like
-        the context search: both KV and the logits buffer scale with it."""
+    def _largest_max_seqs(self, req: FitRequest, usable: int, ceiling: int) -> int:
+        """Most concurrent sequences that fit at *req*'s context. Verified,
+        like the context search: both KV and the logits buffer scale with it."""
 
         def fits(seqs: int) -> bool:
-            breakdown, _ = memory_breakdown(
-                shape, plan, context, seqs, kv_dtype, self.chunk_tokens, weight_bytes
-            )
-            return breakdown.total <= usable
+            return self._bill(replace(req, max_concurrent_seqs=seqs))[0].total <= usable
 
         if ceiling < 1 or not fits(1):
             return 0
@@ -1378,54 +1370,29 @@ class FitCalculator:
                 hi = mid - 1
         return lo
 
-    def _largest_context(
-        self,
-        shape: ModelShape,
-        plan: ParallelismPlan,
-        usable: int,
-        max_seqs: int,
-        kv_dtype: str,
-        weight_bytes: int | None = None,
-        speculative: SpeculativeSpec | None = None,
-        *,
-        chunk_tokens: int | None = None,
-        extra_replicated_bytes: int = 0,
-    ) -> int:
+    def _largest_context(self, req: FitRequest, usable: int) -> int:
+        """Largest context that fits *req* in *usable*, on the rounding grain."""
         step = CONTEXT_ROUNDING
 
-        def fits(units: int) -> bool:
-            return self._fits_at(
-                shape,
-                plan,
-                units * step,
-                max_seqs,
-                kv_dtype,
-                usable,
-                weight_bytes,
-                speculative,
-                chunk_tokens=chunk_tokens,
-                extra_replicated_bytes=extra_replicated_bytes,
-            )
+        def fits(context: int) -> bool:
+            return self._bill(replace(req, context_length=context))[0].total <= usable
 
-        if not fits(1):
+        if not fits(step):
             return 0
         hi = MAX_CONTEXT_SEARCH // step
-        if fits(hi):
+        if fits(hi * step):
             return hi * step
         lo = 1
         while lo < hi:
             mid = (lo + hi + 1) // 2
-            if fits(mid):
+            if fits(mid * step):
                 lo = mid
             else:
                 hi = mid - 1
         result = lo * step
         # Never report a context we have not verified. The search is monotonic
         # so this loop should not run, and it costs nothing if it does not.
-        while result > 0 and not self._fits_at(
-            shape, plan, result, max_seqs, kv_dtype, usable, weight_bytes, speculative,
-            chunk_tokens=chunk_tokens, extra_replicated_bytes=extra_replicated_bytes,
-        ):
+        while result > 0 and not fits(result):
             result -= step
         return max(0, result)
 
@@ -1506,6 +1473,8 @@ class FitCalculator:
             speculative=req.speculative,
             extra_replicated_bytes=req.extra_replicated_bytes,
             chunk_tokens=req.chunk_tokens or self.chunk_tokens,
+            outside_pool_bytes=req.outside_pool_bytes,
+            outside_pool_bytes_per_token=req.outside_pool_bytes_per_token,
             weights_on_card=True,
         )
         if n < 0:
@@ -1728,10 +1697,7 @@ class FitCalculator:
         fixes: list[str] = []
         if max_ctx >= CONTEXT_ROUNDING:
             fixes.append(f"drop context to {max_ctx} tokens")
-        seqs = self._largest_max_seqs(
-            shape, plan, usable, req.context_length, req.kv_dtype,
-            req.max_concurrent_seqs - 1, req.weight_bytes,
-        )
+        seqs = self._largest_max_seqs(req, usable, req.max_concurrent_seqs - 1)
         if seqs >= 1:
             fixes.append(f"reduce concurrency to {seqs} sequences")
         elem = kv_elem_bytes(req.kv_dtype, shape)
@@ -1797,10 +1763,7 @@ class FitCalculator:
             lead = "no single term dominates"
 
         fixes = [self._nodes_phrase(req, node, usable if basis == "live" else None)]
-        seqs = self._largest_max_seqs(
-            req.shape, req.plan, usable, req.context_length, req.kv_dtype,
-            req.max_concurrent_seqs - 1, req.weight_bytes,
-        )
+        seqs = self._largest_max_seqs(req, usable, req.max_concurrent_seqs - 1)
         if seqs >= 1:
             fixes.append(f"reduce concurrency to {seqs} sequences")
         suggestion = self._suggest_quant(req, breakdown, usable)

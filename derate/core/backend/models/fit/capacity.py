@@ -259,6 +259,7 @@ def concurrency_for(
     ceiling: int = MAX_DERIVED_CONCURRENCY,
     weight_bytes: int | None = None,
     allocatable: Mapping[str, int] | None = None,
+    charges: Mapping[str, Any] | None = None,
 ) -> int:
     """The concurrency to serve one model at, when the caller named none.
 
@@ -271,18 +272,24 @@ def concurrency_for(
     weight read produced a single token. Decode is bandwidth bound; the
     weights are read once per step whatever the batch holds.
 
-    **Derived at a fixed reference context, not at the real one.** The two
-    cannot both be solved from each other: ``context_for`` already takes
-    concurrency as an input. So this asks the narrower question --
-    *how many sequences fit at a window worth having* (``MIN_USEFUL_CONTEXT``)
-    -- and the real context is then derived at the answer. Picking the
-    reference rather than iterating keeps one derivation explicable; a
-    fixed-point search between two budgets would not be.
+    **Derived at the context the request named, else at a reference one.**
+    When both are being chosen they cannot be solved from each other:
+    ``context_for`` already takes concurrency as an input. So this asks the
+    narrower question -- *how many sequences fit at a window worth having*
+    (``MIN_USEFUL_CONTEXT``) -- and the real context is then derived at the
+    answer. Picking the reference rather than iterating keeps one derivation
+    explicable; a fixed-point search between two budgets would not be. A
+    named context is no such loop, and deriving at the reference anyway gave
+    16 sequences at 131072 tokens, 179 GiB over.
 
     Never returns 0. A model with no room for a second sequence still serves
     one, and the refusal for a model with room for none belongs to the gate,
     phrased in its own sentence, not to a caller that silently launched at
     zero.
+
+    ``charges`` is the rest of what the gate charges (``GateCharges.kwargs()``),
+    so the concurrency chosen is one the gate passes; a port that does not
+    take one of them is asked without it.
     """
     solve = getattr(fit, "max_seqs", None)
     if not callable(solve) or ceiling < 1:
@@ -293,9 +300,8 @@ def concurrency_for(
         # refusal is not this function's to pre-empt.
         return 1
 
-    kwargs: dict[str, Any] = {}
-    if allocatable is not None and accepts_kwarg(solve, "allocatable"):
-        kwargs["allocatable"] = allocatable
+    kwargs = _offered(solve, weight_bytes, allocatable, charges)
+    weight_bytes = kwargs.pop("weight_bytes", None)
 
     try:
         fits = solve(shape, plan, nodes, context, kv_dtype, ceiling, weight_bytes, **kwargs)
@@ -304,6 +310,20 @@ def concurrency_for(
         return 1
 
     return max(1, min(int(fits), ceiling))
+
+
+def _offered(
+    solve: Any,
+    weight_bytes: int | None,
+    allocatable: Mapping[str, int] | None,
+    charges: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """What a search is asked with: the gate's charges (``GateCharges.kwargs()``,
+    whose weights win over the bare argument), the live budget, and only the
+    keywords this port declares."""
+    asked = {"weight_bytes": weight_bytes, "allocatable": allocatable, **(charges or {})}
+    return {name: value for name, value in asked.items()
+            if value is not None and accepts_kwarg(solve, name)}
 
 
 def _clamp_context(largest: int, native_window: int | None) -> int:
@@ -330,7 +350,7 @@ def context_for(
     weight_bytes: int | None = None,
     allocatable: Mapping[str, int] | None = None,
     native_window: int | None = None,
-    speculative: Any | None = None,
+    charges: Mapping[str, Any] | None = None,
 ) -> int:
     """The context to judge one model at, when the caller named none.
 
@@ -361,15 +381,7 @@ def context_for(
         # fit gate at all; that refusal is not this function's to pre-empt.
         return _clamp_context(0, native_window)
 
-    kwargs: dict[str, Any] = {
-        name: value
-        for name, value in (
-            ("weight_bytes", weight_bytes),
-            ("allocatable", allocatable),
-            ("speculative", speculative),
-        )
-        if value is not None and accepts_kwarg(solve, name)
-    }
+    kwargs = _offered(solve, weight_bytes, allocatable, charges)
 
     try:
         largest = solve(shape, plan, nodes, max_seqs, kv_dtype, **kwargs)
