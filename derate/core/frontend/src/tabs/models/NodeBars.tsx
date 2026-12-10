@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import type { FitResult, ParallelismRequest, PlanAlternative } from '../../api/types'
+import type { FitResult, ParallelismPlan } from '../../api/types'
 import { SegmentBar, SegmentKey, type Segment } from '../../components/Bars'
 import { Lamp } from '../../components/Lamp'
 import { Select } from '../../components/Select'
