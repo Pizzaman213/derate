@@ -824,6 +824,37 @@ which is why `adopt.py` reads `-m`. A blob llama.cpp split
 every part, every part is downloaded, and `-m` is always part 1, the only one
 llama.cpp loads a split from.
 
+**vLLM serves a GGUF only through vllm-gguf-plugin, and only with its base
+repository.** vLLM removed its own GGUF loader (vllm-project/vllm#39583); the
+plugin registers `gguf` from `vllm.general_plugins`, compiled against the
+image's own torch by `docker/vllm-gguf.Dockerfile` (`docker/README.md` has the
+build line and the upstream fix it carries). Whether an image can is the probe's
+`gguf` (`imageprobe.py` runs vLLM's own plugin loader first), and
+`support.evaluate_runtime` answers from it. vLLM takes a GGUF's config and
+tokenizer from `--tokenizer <base repo>` and refuses the file without one, so
+`ModelShape.base_model` is read off the hub's `base_model:quantized:` tag (the
+header names only the quantizer) and `prepare_node` downloads that repo's
+`TOKENIZER_PATTERNS` -- never its weights -- beside the GGUF, because the
+container is offline. The flag, the patterns and `gguf_refusal` live in
+`Drate_infrince/engines/vllm/gguf.py`, which refuses a local file, a GGUF with
+no single base, and more than one rank (vllm-gguf-plugin#156: TP splits
+quant blocks), in `/api/plan` and at launch alike. Every GGUF on vLLM also gets
+`--language-model-only` (`gguf.TEXT_ONLY`): vLLM builds the vision tower the
+base config declares, 0.87 GiB the gate does not charge, on unsloth/Qwen3.8-27B
+(`qwen35`, mapped to `Qwen3_5ForConditionalGeneration` in
+`GGUF_ARCHITECTURE_NAMES`), which still loads 3% over its file size. The plugin
+also REFUSES that model unless a `*mmproj*.gguf` sits beside the backbone, and
+the container cannot fetch one, so the resolver records the one the plugin
+would pick (`ModelShape.gguf_projector`, `gguf_names.projector_beside`) and a
+vLLM launch downloads it with the GGUF; the flag keeps it unloaded. The first
+Spark run passed only because a projector was already cached there -- a clean
+AGX cache is what failed. Measured on a Spark:
+Qwen3-0.6B Q8_0 READY in ~90 s through derate, 0.61 GiB of weights against
+the gate's file-size charge, and a two-part split named by part 1 loaded
+whole. A hub GGUF used to read "no architecture on record" on every runtime
+-- cached under `hf://`, looked up without it -- which also hid that the plan
+route never held a planner-chosen node to `placement_refusal`.
+
 **A RESOLVED id has no scheme, and two functions tested for one.** This is the
 bug the paragraph above was describing while not doing, found 2026-09-11 the
 first time anything actually launched llamacpp here. `hf://owner/repo/file.gguf`

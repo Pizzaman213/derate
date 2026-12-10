@@ -466,6 +466,36 @@ build-time assertion must not change what ships. No `ENTRYPOINT` and, unlike
 `tests/unit/test_deploy.py::test_the_audio_dockerfile_builds_on_the_image_it_is_a_layer_over`
 asserts the `BASE` line, both package args, and `load_audio` with `44100`.
 
+## `vllm-gguf.Dockerfile`
+
+A vLLM image that can load GGUF. vLLM removed its own GGUF loader
+(vllm-project/vllm#39583) and the f8d35134 nightly has none;
+[vllm-gguf-plugin](https://github.com/vllm-project/vllm-gguf-plugin) is the
+replacement, and its CUDA kernels have to be compiled against the torch in the
+image they load into, so this is a layer over the vLLM image derate already
+runs rather than a wheel:
+
+```bash
+docker build -f docker/vllm-gguf.Dockerfile \
+    --build-arg BASE=derate-local/qwen4-dflash:f8d35134 \
+    --build-arg TORCH_CUDA_ARCH_LIST=12.1 \
+    -t derate-local/vllm-gguf:f8d35134 .
+```
+
+`TORCH_CUDA_ARCH_LIST` is the one GPU it is for: 12.1 on GB10, 8.6 on an RTX
+3090, 12.0 on an RTX 5090. On a Spark the plugin builds in under half a
+minute. Point `DERATE_VLLM_IMAGE` at the result (or pin it): the coordinator's
+image probe then reports `gguf`, and a hub GGUF plans and launches on vLLM.
+
+Two things in it are not obvious. The plugin is pinned to a `main` commit, not
+the 0.0.5 release, which predates this vLLM; and one upstream fix is applied
+on top, vllm-gguf-plugin#148, because the plugin imported Qwen3.5 configs from
+a vLLM module this nightly no longer has -- `Failed to load plugin gguf`, then
+every GGUF refused as "Invalid repository ID". The patch asserts it matched,
+so the build fails rather than shipping unpatched once upstream moves. The
+build-time check imports the plugin's adapters as well as reading its entry
+point: the broken build had the entry point too.
+
 ## `entrypoint.sh`
 
 The image's `ENTRYPOINT`: thirty lines that are not a comment or blank, and

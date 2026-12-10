@@ -855,11 +855,15 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             _variant_verdicts, ctx, model_id, variants, context, max_seqs, on
         )
         recommended = _recommend(rows)
+        from backend.models.resolver import support
+
         return JSONResponse(
             {
                 "model_id": model_id,
                 "variants": rows,
                 "recommended": recommended,
+                # The image's answer, so read per response, never cached with the rows.
+                "gguf_runtimes": support.gguf_runtimes(),
                 # What the rows above were sized against: which machines, at
                 # what degree, on which budget. On the wire so the screen can
                 # state it instead of apologising for not knowing it.

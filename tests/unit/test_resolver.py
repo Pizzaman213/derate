@@ -806,7 +806,12 @@ class _CountingRangeClient:
         return self._data[start : start + length]
 
     def model_info(self, model_id: str, revision: str = "main"):
-        raise AssertionError("GGUF resolution must not call model_info")
+        """The repository's tags, for the GGUF's base model -- counted with the
+        Range reads, so a cache hit proves it asked the hub for neither."""
+        from types import SimpleNamespace
+
+        self.calls += 1
+        return SimpleNamespace(tags=(), siblings=())
 
     def config(self, model_id: str, revision: str = "main"):
         raise AssertionError("GGUF resolution must not fetch config.json")

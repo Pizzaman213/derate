@@ -55,7 +55,7 @@ export function QuantSection({ s }: { s: ModelSession }) {
 
   const { servableKeys, picks, formats, byTier } = useMemo(() => {
     if (!ladder) return { servableKeys: new Set<string>(), picks: [], formats: [], byTier: new Map<Tier, QuantVariant[]>() }
-    const keys = new Set(partitionForRuntime(ladder.variants, runtime).servable.map(variantKey))
+    const keys = new Set(partitionForRuntime(ladder.variants, runtime, ladder.gguf_runtimes).servable.map(variantKey))
     const fmts = new Set(ladder.variants.map(formatOf))
     const tiers = new Map<Tier, QuantVariant[]>()
     for (const v of ladder.variants) {

@@ -80,6 +80,7 @@ from backend.core.humanize import binary_bytes
 
 from backend.contracts.auth import AuditAction, AuthUnavailable
 
+from backend.models.Drate_infrince.engines.vllm.gguf import gguf_refusal
 from backend.models.Drate_infrince.platform import platform_refusal
 from . import engines_api, errors, gpu_procs, link_serde, livefit, serialize, states, ui_detail
 from .authz import audit_request, client_ip, is_loopback, request_context, stores_of
@@ -1955,6 +1956,16 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     serve = livefit.serve_decision(
         fit, fit_live, unavailable or live_reason, extra_gates=gates
     )
+    if runtime_ok:  # what the launch refuses for a GGUF on vLLM, said here first
+        gguf = gguf_refusal(runtime, shape, plan.world_size)
+        # A node the planner chose is held to the rule a named one is
+        # (`_placement_refusal`, above): llama.cpp on a machine with a GPU
+        # cannot be budgeted. Only the support check's refusal of every hub
+        # GGUF -- the architecture lookup missed its hf:// key -- hid this.
+        placed = next((r for n in plan_nodes
+                       if (r := _placement_refusal(ctx.deps.registry, runtime, n.node_id, n))), None)
+        problem = gguf or placed
+        runtime_ok, runtime_unsupported_reason = problem is None, problem or runtime_unsupported_reason
     # Unsupported architecture overrides fit; no memory override can fix it.
     if not runtime_ok:
         serve = {

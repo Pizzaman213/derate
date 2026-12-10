@@ -330,7 +330,13 @@ def test_a_scheme_no_runtime_loads_is_refused_with_the_runtime_s_own_sentence(
     assert payload["launchable"]["reason"]
 
 
-def test_a_remote_gguf_file_is_launchable_and_a_local_one_is_not():
+@pytest.mark.parametrize("model_id", [
+    "hf://unsloth/Qwen3-30B-A3B-GGUF/Qwen3-30B-A3B-UD-Q4_K_XL.gguf",
+    # what `resolve_gguf_full` actually hands back: the scheme is gone. Only
+    # the spelling above was tested, and every real hub GGUF was refused.
+    "unsloth/Qwen3-30B-A3B-GGUF/Qwen3-30B-A3B-UD-Q4_K_XL.gguf",
+])
+def test_a_remote_gguf_file_is_launchable_and_a_local_one_is_not(model_id):
     """The two halves of what used to be one refusal.
 
     "A single GGUF file is not a launchable target" rested on two facts. One
@@ -353,7 +359,7 @@ def test_a_remote_gguf_file_is_launchable_and_a_local_one_is_not():
 
     shape = replace(
         MODEL_SHAPES["llama-3.3-70b"],
-        model_id="hf://unsloth/Qwen3-30B-A3B-GGUF/Qwen3-30B-A3B-UD-Q4_K_XL.gguf",
+        model_id=model_id,
         dtype="q4_k_m",
     )
     payload = resolution_payload(

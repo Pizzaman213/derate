@@ -11,9 +11,11 @@ replicas find the one DP coordinator on the launch's first host.
 
 from __future__ import annotations
 
+from ...flags import is_hub_gguf_blob
 from ..render import base_env, rendered_flags, serve_argv
 from ...command import LaunchContext
 from . import SPEC
+from .gguf import TEXT_ONLY, TOKENIZER, gguf_refusal
 
 NNODES = "--nnodes"
 NODE_RANK = "--node-rank"
@@ -61,7 +63,19 @@ def multinode_tokens(ctx: LaunchContext, rank: int) -> list[str]:
 
 
 def argv(ctx: LaunchContext, rank: int) -> list[str]:
-    return serve_argv(ctx, model=ctx.shape.model_id, multinode=multinode_tokens(ctx, rank))
+    if not is_hub_gguf_blob(ctx.shape.model_id):
+        return serve_argv(ctx, model=ctx.shape.model_id, multinode=multinode_tokens(ctx, rank))
+    # A GGUF goes in by its path inside the cache mount -- part 1 of a split,
+    # which the plugin finds the rest beside, as llama.cpp does -- once the
+    # launcher has it; a preview, which asks no node, shows the hub spelling.
+    refusal = gguf_refusal("vllm", ctx.shape, 1)
+    if refusal is not None:
+        raise ValueError(refusal)
+    model = ctx.model_path_in_container or ctx.shape.model_id
+    return [
+        *serve_argv(ctx, model=model, multinode=multinode_tokens(ctx, rank)),
+        TOKENIZER, str(ctx.shape.base_model), TEXT_ONLY,
+    ]
 
 
 def env(ctx: LaunchContext, rank: int) -> dict[str, str]:
@@ -73,5 +87,5 @@ def env(ctx: LaunchContext, rank: int) -> dict[str, str]:
 RENDERED_FLAGS: tuple[str, ...] = rendered_flags(
     SPEC,
     NNODES, NODE_RANK, MASTER_ADDR, MASTER_PORT, HEADLESS,
-    DP_SIZE, DP_RANK, DP_ADDRESS, DP_RPC_PORT,
+    DP_SIZE, DP_RANK, DP_ADDRESS, DP_RPC_PORT, TOKENIZER,
 )

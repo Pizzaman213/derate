@@ -65,6 +65,22 @@ class ModelShape:
     #: index_compress_ratio, ple_layers, ple_bytes); None for other layouts.
     qwen4_cache: tuple[int, ...] | None = None
 
+    # The HuggingFace repository a GGUF was quantized from, read off the GGUF
+    # repository's own `base_model:quantized:` tag. vLLM (through
+    # vllm-gguf-plugin) takes a GGUF's config and tokenizer from it
+    # (`--tokenizer`), and without one refuses the file outright. None for
+    # anything that is not a hub GGUF, and for a GGUF whose repository names
+    # no single base -- which vLLM then refuses up front.
+    base_model: str | None = None
+
+    # The multimodal projector (`*mmproj*.gguf`) beside a hub GGUF in its own
+    # repository, chosen as vllm-gguf-plugin chooses one. The plugin refuses a
+    # Qwen3.5/3.8 GGUF whose base config declares vision unless one is beside
+    # the backbone, and the container cannot fetch it (HF_HUB_OFFLINE=1), so
+    # a vLLM launch downloads it too; `--language-model-only` keeps vLLM from
+    # loading it. None when the repository has none there.
+    gguf_projector: str | None = None
+
     @property
     def is_moe(self) -> bool:
         return self.num_experts > 0
