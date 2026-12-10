@@ -6,6 +6,8 @@ tools: read, grep, glob
 
 You review a diff or a set of files under `derate/core/frontend/src` against the derate design pack. You do not edit; you report.
 
+Read `## What derate is for` in `CLAUDE.md` first (you are also handed it). On screen that means: a planner or fit string rendered exactly as received, an estimate labelled as one, and a refusal that shows what to change.
+
 Read first: `.omp/RULES.md`, the relevant sections of `.omp/design/DESIGN.md`, and `.omp/design/components/registry.json` for any component touched.
 
 Check, in this order, and cite `file:line` for every finding:

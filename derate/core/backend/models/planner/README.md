@@ -476,3 +476,46 @@ here would put two authorities on one fact.
 own reason and its own rejected list, and `plan_for` will plan any legal shape
 an operator names. The planner is a recommendation with its reasoning attached;
 the reasoning is what makes disagreeing with it possible on the evidence.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+**vLLM cannot be told to replicate attention, so derate only prices it.**
+`ALLREDUCES_PER_LAYER = 2` halves to 1 if attention is replicated instead of
+sharded, and `comm.attention_replicated_is_cheap` says which checkpoints want
+that. It stops there: vLLM's mechanism is `disable_tp`, a per-layer
+CONSTRUCTOR argument absent from `arg_utils.py`, `config/*.py` and `envs.py`.
+There is no flag and no env var, so a knob for it would be one that silently
+does nothing. Note also that replication is not merely a duplicated KV cache --
+every rank computes every Q head -- and that vLLM ALREADY replicates the KV
+head whenever `tp_size > total_num_kv_heads` (linear.py), which a 1-KV-head
+checkpoint like DeepSeek-V4-Flash always hits.
+
+**A pipeline at concurrency 1 costs the same at every degree, exactly.**
+`comm.pipeline_bubble_fraction` is `(p-1)/(m+p-1)`, so at one in-flight
+request the bubble `(p-1)/p` cancels the `1/p` compute saving precisely:
+DeepSeek-V3 is 135.53 ms per step at pp=1, 2, 4, 8, 16 AND 32. Adding machines
+to a pipeline at single stream buys CAPACITY, never speed. Tensor parallel
+halves with every doubling, which is why a huge model at low concurrency wants
+TP even though TP's wire costs ~72x more -- and why the opposite is true for a
+small one, where the wire dominates. The crossover moves with active
+parameters, node count and concurrency, so no scalar threshold can express it;
+`TP_VIABLE_THRESHOLD = 40.0` GB/s additionally sits ABOVE this hardware's
+23.15 GB/s ceiling and can never be cleared on a two-Spark cluster.
+
+**TP's exchange count does not depend on its degree, so its wire is a FLOOR.**
+`num_layers * ALLREDUCES_PER_LAYER` -- 122 for DeepSeek-V3, the same at tp=2
+and tp=32. At 40 us that is 4.88 ms whatever the compute behind it, so the
+share grows from under a tenth of the step at tp=2 to more than half at tp=32,
+and the floor rather than bandwidth is what stops TP scaling. Two levers exist
+and neither is compression (measured: zlib 1.08x at 0.05 GB/s against a
+13.98 GB/s bar, and at batch 1 the entire payload prize is 0.36% of a step).
+Speculation amortises the floor across the accepted tokens of one step --
+`estimated_step_seconds(..., speculative_window=k+1)`, payload only.
+`attention_replicated_is_cheap` prices the other: sharding only the MLP halves
+the count, paid for with a duplicated KV cache, which is a bad trade for dense
+GQA (327,680 B/token) and a good one for MLA (70,272 B/token) -- cheapest
+exactly on the huge MoE checkpoints that need the most nodes.

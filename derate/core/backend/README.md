@@ -445,3 +445,140 @@ that succeeds and a reader who believes the mode took.
 **A role election.** `node.py` serves whichever role `start_node` resolved and
 does not reconsider. There is no failover here and no promotion; a worker whose
 coordinator is gone waits for one.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+**Platform questions are answered with evidence, not `platform.system()`.**
+The probe runs `nvidia-smi` and reads what comes back; `detect_bridge_networking`
+looks at the interfaces; the host readers fall through when `/proc/meminfo` is
+not there, not when the OS has a particular name. A name test is wrong inside a
+Linux container on a Mac, under WSL, and on a hardened `/proc` — all cases where
+the Linux path still works and should still win. The two exceptions are
+deliberate and commented: `fsutil` tests `hasattr(os, "fchmod")`, and `procs.py`
+refuses the kill verb off POSIX because `os.kill` there terminates what it is
+asked to probe.
+
+**`/data` is not a default any more.** `derate/core/backend/core/paths.py::data_dir()` is
+the single resolver: `DERATE_DATA_DIR`, else `/data` when writable, else the
+platform's application-state directory. Eleven modules used to re-type the
+fallback, and off Linux every one of them failed into a `log.warning` — which
+added up to a coordinator that regenerated its cluster token on every restart.
+
+**The logs are one folder, and `proxy.log` is not a grep of `node.log`.**
+`derate/core/backend/core/logfiles.py` writes both into `paths.py::logs_dir()` --
+`DERATE_LOG_DIR`, else `<project root>/logs`, next to the code rather than
+under `data_dir()` like everything else in `paths.py`. In the image that root
+is `/opt/derate`, which is a layer and *not* the `derate:/data` volume, so a
+deployment that wants logs to survive `docker rm` sets
+`DERATE_LOG_DIR=/data/logs`. The narrow file is filtered at the *handler* because a
+traceback's continuation lines carry no logger name: `grep gateway.proxy
+node.log` keeps `forward failed` and drops the exception under it. Add a logger
+to `PROXY_LOGGERS`, never a second file. An unwritable folder is a warning and
+no handlers -- this never fails a startup -- and the redacting filter is on the
+handler, not on a logger, because the loggers it covers are `gateway.*` and a
+`logging.Filter` on a logger is never consulted for another one's records.
+
+## The whole repository, annotated
+
+Moved from the root `CLAUDE.md` on 2026-12-08; that file now keeps a
+one-line-per-folder version. Update both when a folder moves.
+
+```
+derate/                    everything derate runs, under one folder
+  core/                    the platform.
+  apps/                    the built-in app catalog: one folder per app that
+                           runs AGAINST /v1 (Hermes Agent first), data only --
+                           app.yaml, templates, README. Read by
+                           backend/serving/apps/, copied into the image beside
+                           core/. derate/apps/README.md is the format.
+    backend/               the Python package `backend` (was control_plane/)
+    frontend/              the UI, built by Vite into frontend/dist (was ui/)
+
+Below, paths are under derate/core/. backend/ is five domain folders, a frozen contracts/ and node.py. A
+package's folder says what it is for; a filename that is unique today stays unique.
+
+backend/node.py            the real entry point: one process, role at runtime
+backend/contracts/         frozen. Change these in one place, announced, never
+                           to unblock yourself -- the README calls this out as
+                           the project's one failure mode.
+backend/core/              stdlib-only leaf helpers every package imports:
+                           paths (data_dir, logs_dir), fsutil, envspec, version,
+                           update, humanize, netliteral, procmatch, and
+  redaction.py             the key scrubber, standard library only. It lives
+                           outside providers/ on purpose: every node needs it
+                           and the worker path may not import that package.
+                           providers/state/secrets.py re-exports all of it.
+  logfiles.py              node.log and proxy.log, in one folder
+backend/cluster/           the machines and the wire
+  registry/                node agent, discovery, join, health, per-node sampling;
+                           workloads_api.py is the launcher's /agent/workloads,
+                           /agent/images, /agent/weights and /agent/ports verbs,
+                           dockercli.py the docker CLI seam every node call uses
+  inventory/               what models this cluster knows about, merged once
+  links/                   measured interconnect bandwidth
+  telemetry/               the journal, the archive, retention
+  alerts.py                what is wrong right now, folded from events
+backend/models/            what to run and how
+  resolver/                HuggingFace id -> ModelShape, quantization table
+  fit/                     the blocking out-of-memory gate
+  planner/                 TP/PP/EP from measured facts
+  deploy/                  the deployment lifecycle: manager, store, fsm,
+                           progress, adopt/reap, prefetch. legacy.py is the
+                           one sentence a pre-cutover (schema 3) record gets.
+  Drate_infrince/          derate's own inference launcher -- spelled exactly
+                           so, the operator's name. engines/ is the one engine
+                           table (one subpackage per engine: spec, markers,
+                           probes); flags.py is the render_*/refusal
+                           functions; command.py is WorkloadStart (the wire
+                           shape of one container start), container.py its
+                           docker argv, host.py / imagejobs.py / weightjobs.py
+                           the node side behind registry/workloads_api.py.
+                           README.md there is the layout and the invariants;
+                           tests/Drate_infrince.py is the harness.
+  runtimes/                the inference servers derate ships itself. Runs
+                           INSIDE a model container (docker/tts.Dockerfile),
+                           never in the node image: torch and transformers are
+                           its dependencies and neither is in requirements.txt.
+                           Nothing else in derate/core/backend/ imports it.
+  bench/                   measured records and what produces them:
+                           measurements, metrics_scrape, head_scan,
+                           computeprobe, and the prompt sets in bench_data/
+backend/access/            who may call
+  auth/                    admins (argon2id), sessions, login lockout, audit log
+  keys/                    orgs and derate- API keys; keys/format.py is the key shape
+  limits/                  30-day cycle counters, rpm/tpm/concurrency windows,
+                           per-request caps, local model pricing (limits.db)
+  auditlog.py, forensics.py  the audit mirror/sink, and the one-timeline reader
+                           (`python3 -m backend.access.forensics`)
+backend/serving/           the HTTP surface
+  gateway/                 the one HTTP surface: /v1, /api, and the built UI.
+                           authz.py is the credential gate: a session on /api,
+                           a derate- key on /v1, everything else open by name.
+  providers/               remote upstreams as route targets
+  apps/                    the Apps screen's backend: reads derate/apps/ and
+                           data_dir()/apps, runs each app as a docker
+                           container on the coordinator with its own key.
+                           README.md there has the rules.
+frontend/                  the screen. See derate/core/frontend/README.md, which is thorough.
+tests/                     the suite is tests/unit/; everything beside it is not
+                           collected -- the sweeps, fixtures/, resolver_data/, and
+                           load/, which is a harness rather than a suite.
+                           tests/unit/conftest.py signs every TestClient in as a
+                           real admin and attaches a real key: the auth path runs
+                           on every request. @pytest.mark.raw_http opts out, for
+                           the tests that assert a 401.
+docs/screenshots/          every image the README shows, and one README over
+                           both halves of it. The eight PNGs are promoted by hand
+                           out of derate/core/frontend/screens/ after `npm run screens`.
+                           brand/ under it is the banner and bare lockup: the
+                           mark is a COPY of the one Header.tsx draws and the
+                           colours are copies of tokens.css, so change either and
+                           rerun `python3 docs/screenshots/brand/build.py`, which
+                           derives the lockup's proportions from the header's own
+                           CSS and outlines the wordmark so no font has to be
+                           installed.
+```

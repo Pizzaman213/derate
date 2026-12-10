@@ -462,3 +462,126 @@ not depend on any of them.
 **No inferred bandwidth for an unmeasured pair.** Not from a sibling link, not
 from the port rate, not from the negotiated speed. `worst_all_reduce` would rather
 return `None` for the whole set than answer from the pairs it happens to know.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+**The measurement that counts finally runs, and it is `nccl-torch`.**
+`NcclMeasurer` has called itself that since it was written and has never once
+executed here: `available()` needs `mpirun` + nccl-tests, installed nowhere, so
+every link fell through to `ib_write_bw` -- raw RDMA scaled by
+`IB_TO_NCCL_RATIO` with a latency for a different operation.
+`TorchNcclMeasurer` runs a two-rank all_reduce INSIDE the serving image, which
+beats nccl-tests as evidence because nccl-tests would measure a different NCCL
+than the one that serves. Measured on this fabric: **13.2 us and 19.2 GB/s
+against the estimate's 5.728**, in under five seconds, `estimated=False` so the
+0.42 ratio does not apply. It sits below nccl-tests (a box that has it keeps
+the reference) and above ib_write_bw (an estimate must never beat a
+measurement).
+
+**A rung that measures correctly and reports itself unavailable never runs.**
+This one shipped that way for an hour: `available()` called
+`runner.run(None, argv)` when the protocol is `run(argv)`, so it raised,
+returned False, and the ladder would have descended to the estimate for ever
+while the rung worked perfectly when called by hand. `test_available_is_true_
+when_the_image_is_here` exists for that and fails with `assert False is True`
+when the bug returns. Check `available()` against a real box, not only
+`measure()`.
+
+**`ib_write_bw` cannot cover two rails and must say so.** perftest takes one
+`-d` per process, so on a two-HCA box its figure is about half the fabric.
+Running it twice and adding would be inventing an aggregate; `_single_rail_note`
+names the rail it drove instead, and the nccl-torch rung is the real fix --
+NCCL binds every rail itself (`NET/IB : Using [0]rocep1s0f0 [1]roceP2p1s0f0`).
+
+**`POST /api/links/tune` returns 202 and a thread, and the button reads the
+SERVER's `measuring`.** A calibration is one collective per candidate, so it is
+minutes: holding the request open would tie up a worker and trip any proxy in
+front, and a LOCAL in-flight flag would clear in milliseconds and invite a
+second press. That press would not be refused -- `calibrate` and `measure`
+share one lock, so it would block silently for minutes. `measuring` finally
+wires `LinkService.measuring()`, which `links/README.md` says exists "so the
+screen can say a measurement is running" and which nothing had ever called.
+It rides `link_payload`, so `/api/cluster`, `/api/topology` and `/api/links`
+cannot disagree.
+
+**The interconnect calibrates itself, per pair, and the rule is `best in bulk,
+no regression at decode`.** `LinkService.calibrate` times a two-rank all_reduce
+under each candidate setting and stores an `NcclRecord` per pair, image and
+size band (`measurements/nccl`, third instance of the `SpecRecord` pattern);
+`measurements.tuning_env` picks the winner and `manager._nccl_env_for` applies
+it, with `DERATE_NCCL_ENV` overriding. It fires from `measure()` only when
+nothing is stored for that pair and image -- keeping the measurement path's own
+discipline, "bring-up and on demand, never on a timer" -- and every pair a plan
+spans must agree or nothing is applied.
+
+**Only measured traffic may lift the decode guard, and it is lifted per
+served model.** `EngineLoad.prefill_share` is this window's
+`vllm:prompt_tokens_total` over the total -- a deployment serving 8k prompts
+for 50-token answers is a bandwidth workload wearing a serving workload's
+clothes. `measurements.preference_for` turns a stored `WorkloadRecord` into
+`"bulk"` above `PREFILL_DOMINANT_SHARE` (0.8, not 0.5, because the trade is
+asymmetric: ~5% more bandwidth for 24% on decode), and `tuning_env(prefer=)`
+then allows the regression the balanced rule refuses.
+
+**It cannot be per REQUEST, and the reason is worth knowing before anyone
+tries.** NCCL reads its environment once at communicator init and vLLM builds
+that communicator once at engine startup, so one setting serves every request
+for the process's life. The next launch is the only moment the choice exists,
+which is why the input is the LAST incarnation's traffic. `context_length`
+would be the easy signal and is the wrong one: it is a capacity, not a
+workload, and a 131k deployment may serve nothing but short prompts.
+
+The two-size rule is not fussiness. Measured here: `NCCL_MAX_NCHANNELS=4` is
+the BULK winner (18.55 GB/s at 4 MiB against 8.09) and a **decode regression**
+(21.87 us at 8 KB against 17.69). A launch gets one environment covering both
+regimes, so the bulk winner is the wrong answer; `=2` is faster than the
+default at both and is what ships. `NCCL_NET_OVERHEAD` is absent from the
+candidates because sweeping 1/5/13/25/50 moved nothing outside the repeat
+noise, and `NCCL_PROTO` because forcing the small-message protocol costs 6x at
+4 MiB -- NCCL already selects by size and a global override throws that away.
+
+**Anything timing this fabric must run the container a real launch runs.**
+`--device /dev/infiniband` is not a tuning choice: without it NCCL reports
+`NET/IB : No device found` and drops to TCP over the management LAN with no
+warning -- 243 us for an 8 KB all-reduce against 17 us over RoCE.
+`Drate_infrince/container.py` maps it whenever the node has it (and runs as
+the cache owner's uid), so `links/collective.py` posts the same `WorkloadStart`
+shape and gets it too. And NCCL picks its own
+bootstrap address: on this estate it chose a stray `10.100.0.2/30` on the
+peer's RoCE NIC that the coordinator cannot route to, and hung until timeout --
+which reads exactly like a fabric fault and is not one. Name the interface.
+
+**NCCL is configured through the container's env file, and derate ships no
+defaults for it on purpose.** `DERATE_NCCL_ENV` ("NCCL_PROTO=LL,...") is parsed
+per launch and rendered beside the compile-cache env; `NCCL_TUNABLES` is every
+variable the image's `libnccl.so.2` honours and `nccl_env_refusal` checks each
+name against it, because **NCCL ignores an unknown variable with no warning and
+no error** -- a typo would launch, report as tuned, and run the defaults. Single
+-rank plans are refused rather than set: there is no communicator. The reason
+there is no default value is that nothing has measured a collective on this
+fabric, and NCCL already picks a protocol by size -- forcing the small-message
+one would help a ~5.6 KB decode all-reduce and hurt the multi-MB prefill.
+`tests/nccl_sweep.py` is what turns that into a number; put a value in
+`flags.py` only with a row from it behind you.
+
+**Read the library, not the binding.** `torch.cuda.nccl.version()` reports
+**2.29.7** inside the pinned image and every `libnccl.so.2` on its disk is
+**2.31.2** -- the first is what torch was compiled against, the second is what
+loads and what the runtime's own error text names. `NCCL_TUNABLES` was read off
+the loaded library. The same trap explains a stale finding: the IB abort
+(`local access violation work queue error`) was reproduced against the HOST's
+torch on NCCL 2.28.9, which is neither of those.
+
+**`latency_us` is a COLLECTIVE, and the `ib_write_bw` rung cannot measure one.**
+It reports `None` rather than offering `ib_write_lat`, which times a one-sided
+2-byte RDMA write -- a different operation from a two-rank all-reduce, which
+also carries a kernel launch, a reduction and a synchronisation. Reported as
+the collective it recorded 1.44 us against this project's own nccl-tests
+fixtures at 40.0, so the planner's most decision-sensitive input was ~28x
+optimistic and every plan that turned on the wire was wrong in TP's favour.
+`UNMEASURED_COLLECTIVE_LATENCY_US` is charged instead and `_Facts.latency_clause`
+says so on screen. Do not "fix" the absence by substituting the write again.

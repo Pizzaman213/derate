@@ -592,7 +592,7 @@ except LaunchRefused as exc:
 ## Things that look like details and are not
 
 **The engine is PID 1 of its container, and its own words are still read
-first.** `CLAUDE.md` ("A dead engine is a dead container") is the home of that
+first.** `../Drate_infrince/README.md` ("A dead engine is a dead container") is the home of that
 fact and why; what it means here is that `is_running` answers `False` on the
 poll after a death (`READY_LIVENESS_EVERY` is 1: the check is a dictionary
 read on the agent) while each engine's `Markers.fatal` is still read on every
@@ -691,3 +691,56 @@ process is `_kill_through_agents`, reached only from an explicit operator stop.
 container is not on the box `progress.py` was written against. The cost is one
 phase caption -- the manager still seeds `loading` when the container comes up --
 and the alternative was reporting something untrue.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+**Prefetch runs where the launch will download, and that is every node's own
+agent.** Each node downloads its own weights (`Drate_infrince/weightjobs.py::
+WeightJobs`, behind `/agent/weights`, one job per `(repo, revision,
+patterns)`), always through `snapshot_download`, which skips complete blobs
+-- so a prefetch into the coordinator node's agent makes the next launch's
+download on that node a no-op, and `deploy/prefetch.py` is a client of that
+agent, nothing more. The agent downloads into the one cache
+`modelcache.cache_dir()` measures, by construction, which is why the old
+`DERATE_HF_CACHE` mismatch refusal is gone. Pause signals the worker's process
+group; resume respawns and the hub library continues `.incomplete` blobs;
+cancel never deletes weights.
+
+**A restart budget has to survive the relaunch.** `MAX_RESTART_ATTEMPTS = 3`
+bounded nothing until 2026-09-11: `restart.py::_handle` minted a fresh
+`_RestartState` on every FAILED event, and `_retry_loop` returns on
+`"launched"` -- meaning SUBMITTED, not READY -- so a model dying at startup got
+a new budget per crash. Measured: 1,094 `launching -> failed` transitions in
+two days, every gap exactly `RESTART_BACKOFF_S[0]` because the counter never
+reached the second rung. The state is now reused and cleared only on READY,
+which is the only evidence a relaunch worked. Giving up is announced from
+`_handle`, not just `_retry_loop`, because a crash loop's last attempt exits
+through the success path. The underlying launch was never retryable anyway --
+`Errno 98` on a fixed port, chosen by a coordinator-side bind test that could
+not see a port held on the node it was placing on. The node answers
+`GET /agent/ports/free` now, and `_allocate_port` is only the start hint.
+
+**`gpu_memory_utilization` is a claim on the whole device, not a limit.** vLLM
+refuses to start unless that share of the GPU is *free*, then fills it with KV
+cache. A constant therefore asks for the same slice of the machine for a 0.5B
+model as for a 120B one, and fails outright on any node with neighbours --
+which is how every launch here died at startup while the fit gate's own record
+said `fits`, basis `live`, 1.8 GiB into 24.0 GiB. `deploy/utilization.py`
+derives it from `fit.breakdown.total`, capped by what is free and by
+`DEFAULT_GUARDRAIL`. The denominator is the live sample, because that is what
+the runtime divides by.
+
+**The deployment handle is `workload_id`, and a record with `cluster_id` is
+from before the cutover.** Store schema 4 writes `{workload_id, port,
+head_host, hosts, ranks, image, image_id, engine_version, rendezvous}`;
+`manager._evidence` detects a schema-3 handle (`handle.cluster_id`,
+`sparkrun_*`) and marks the record FAILED with
+`deploy/legacy.py::sparkrun_cutover_error`'s sentence naming the containers
+to `docker rm -f`. Delete that file and the branch once no such record exists
+under `data_dir()/deployments` on any installation you care about.
+`runtime.identity.cluster_id` -- the registry's cluster id -- is a different
+fact and stays.

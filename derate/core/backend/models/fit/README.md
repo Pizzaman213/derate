@@ -544,3 +544,57 @@ the case where the model genuinely loads.
 path and the capacity probe had begun to grow one each, and two implementations
 of "what context did we choose" is two answers to the question every verdict on
 screen is taken at.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+**Planner and fit strings are the product.** They render through `Verbatim`,
+exactly as received: never truncated, re-cased or summarised. A refusal names
+what to change, and rewriting it destroys the thing that made it useful.
+
+**Every tok/s the fit gate reports is PER SEQUENCE, and must say so.**
+`calculator.py` computes `kv_read` at one sequence deliberately, whatever
+`req.max_concurrent_seqs` says -- `predict_decode_tps` is a single-stream,
+bandwidth-bound model and the cache it is handed has to match. Unlabelled, the
+concurrency control moved the memory bars and left the rates alone, so a plan
+sized for 16 still advertised a 6x speculative ceiling. Do not "fix" that by
+passing the concurrency in: that yields a slower per-sequence number, not an
+aggregate, and an aggregate needs a compute model this project does not have.
+`_speculative_range` states the scope and, above one sequence, says
+speculation pays most where the batch is small enough for decode to be
+bandwidth-bound and that derate has not measured where that stops.
+
+**Speculative decoding is priced, and its throughput is not claimed.** The fit
+gate charges the draft's weights and its drafted positions into the existing
+`weights`/`kv_cache` terms, so every refusal string and the context search work
+unchanged. What is reported is a floor and a ceiling -- and the floor is BELOW
+the ordinary rate whenever the draft has weights, because nothing accepted means
+the draft head was read for nothing. There is no assumed acceptance rate
+anywhere; derate does not measure one, and the sentence on screen says so. Do
+not add a constant to turn that range into a number. DSpark is detected from
+`dspark_*` and deliberately refused rather than estimated: nothing here has
+derived what that module weighs, and the gate does not launch what it cannot
+budget.
+
+**The users chart is a bandwidth ceiling, and `users=1` equals the card's
+number.** `fit/calculator.py::bandwidth_ceiling_tps` is `predict_decode_tps`
+called with the per-sequence cache read times `users` -- not a parallel
+formula -- so at one user it is the Verdict card's tok/s exactly, and a test
+pins that. The wall is the KV budget over one sequence's cache. Past a few
+users decode is compute-bound and nothing here models that, which is why the
+response carries its own `caveat` and the chart is labelled an estimate. Do not
+multiply the ceiling into an aggregate throughput claim beyond the wall.
+
+**A CPU node's budget is a MEASUREMENT or it is nothing.** `addressable_memory`
+still means "bytes reachable by the GPU" and is still 0 on a Pi; the `llamacpp`
+runtime spends host RAM instead, and `telemetry.allocatable_bytes` grows a
+`DeviceClass.CPU` branch returning MemAvailable less `config.cpu_host_reserve`
+(a floor-and-fraction, because 8 GiB is ~6% of a Spark's pool and the whole of
+a small Pi's). The consequence is the one rule in this project that runs
+backwards: **"live memory degrades to static" does not apply here**, because
+the static ceiling for a machine with no GPU is 0 and always will be. There is
+nothing to degrade to, so an unsampled CPU node REFUSES and says the
+measurement is missing. Degrading would mean fabricating.

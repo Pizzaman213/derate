@@ -10,7 +10,7 @@ you can push it. Nothing at this level is imported by the running system except
 | File | Lines | What it owns |
 |---|---|---|
 | `README.md` | 246 | the pitch, the screenshots, and the two `curl` lines |
-| `CLAUDE.md` | 344 | working notes for whoever is editing: commands, layout, and the rules that are not style |
+| `CLAUDE.md` | ~170 | working notes for whoever is editing: commands, a layout summary, the rules that apply everywhere, this box |
 | `TODO.md` | 80 | the flat checklist of what is not built |
 | `LICENSE` | 34 | MIT, plus a note that changes nothing |
 | `install.sh` | 629 | the POSIX-sh installer, also served at `GET /install.sh` |
@@ -43,8 +43,9 @@ than the SVG.
 that is only useful while your hands are on the code: the commands that
 actually gate things (`pytest -q -m "not slow"`, `npm run typecheck`,
 `npm run check`, `npm run screens`), a one-line-per-package layout map, and a
-long section titled "Rules that are not style" -- each rule stated with the
-failure it prevents. That routers must register above the `StaticFiles` mount
+short list of the rules that apply everywhere. A package's own rules -- each
+stated with the failure it prevents -- are at the end of that package's
+README, under "Rules that used to live in `CLAUDE.md`". That routers must register above the `StaticFiles` mount
 or `/api/settings` quietly answers `index.html`. That `gpu_memory_utilization`
 is a claim on the whole device, which is how every launch died at startup while
 the fit gate said `fits`. That a bare `npx tsc --noEmit` typechecks nothing here

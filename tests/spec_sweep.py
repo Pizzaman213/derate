@@ -53,8 +53,8 @@ from backend.models.fit.calculator import speculative_best_k, speculative_overhe
 DATA = Path(__file__).resolve().parents[1] / "derate" / "core" / "backend" / "models" / "bench" / "bench_data"
 DEFAULT_BASE = "http://localhost:8088"
 
-#: A launch that is still coming up is normal for minutes -- image pull, weight
-#: load, then CUDA graph capture, which CLAUDE.md measures at 40s+ on its own.
+#: A launch still coming up is normal for minutes -- image pull, weight load,
+#: then CUDA graph capture (40s+ alone, per models/Drate_infrince/README.md).
 READY_TIMEOUT_S = 900.0
 
 #: What `--smoke` serves: a real, small, ordinary checkpoint, with ngram.

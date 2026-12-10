@@ -2,7 +2,7 @@
 started through the local node agent, with no coordinator record.
 
 For an engine the coordinator correctly refuses to place here (llama.cpp on
-a GPU estate: `flags.placement_refusal` is an accounting refusal, CLAUDE.md),
+a GPU estate: `flags.placement_refusal` is an accounting refusal, Drate_infrince/README.md),
 the live matrix would otherwise be REFUSED in every cell. This renders the
 same ``WorkloadStart`` the launcher would (``command.render`` over a
 synthetic one-node context), posts it to ``POST /agent/workloads`` itself

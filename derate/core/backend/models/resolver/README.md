@@ -708,3 +708,50 @@ change to a frozen contract and belongs there rather than here.
 is cached and 404s otherwise; it never fetches. On HTTP/1.1 a browser opens about
 six connections per origin, so an image route that waited on the network would
 sit on all six and starve `/api/*` behind it.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+**A speculative head can ship in its own repository, and most do.** Reading the
+target's `config.json` answers what the *checkpoint* carries (MTP via
+`num_nextn_predict_layers`, DSpark via `dspark_*`) and says nothing about the
+ecosystem: `Qwen/Qwen3-Next-80B-A3B-Instruct` declares no MTP while the pinned
+image loads `Qwen3NextMTP` from a separate repo, and there are EAGLE3 and DSpark
+heads for most popular models. `speculators.py::head_option` prices one the
+operator names -- it is a repo, so the same mapper sizes it and the same weight
+index measures it. Three rules there: the class is PREFIX-matched (the image
+registers 61 speculator classes and grows every release, so an exact table would
+refuse a head the runtime can load), `hidden_size`/`vocab_size` must equal the
+target's (a head reads the residual stream directly), and a head whose shards
+cannot be measured is refused rather than estimated -- the analytic split for a
+head is a floor and lands ~16% low, which is the wrong direction for a gate.
+`imageprobe.py` keeps the speculator registry so "can this image load it" is
+evidence rather than a claim.
+
+**A `trust_remote_code` checkpoint can pass every gate and die at load.**
+The container runs with `HF_HUB_OFFLINE=1`, so transformers cannot
+fetch a checkpoint's custom modeling module at startup. `katuni4ka/tiny-random-
+deepseek-v3` declares an `auto_map`, and the launch failed with *"We couldn't
+connect to huggingface.co ... and couldn't find them in the cached files"* --
+after the architecture check passed (`DeepseekV3ForCausalLM` is in the image's
+registry) and the fit gate said `fits`. Nothing here asks whether a config's
+remote code is already on the box, and that is the gap. Prefer a checkpoint
+with no `auto_map` when picking one to test with; `tests/spec_sweep.py`'s
+`SMOKE_MODEL` says so where it chooses one.
+
+**A vision head passes every dimension check, and only its own config gives it
+away.** `AngelSlim/Qwen3-VL-30B-A3B-Instruct_eagle3`,
+`nvidia/Qwen3-30B-A3B-Thinking-2507-Eagle3` and `Qwen/Qwen3-30B-A3B` all report
+hidden_size 2048, vocab_size 151936 and vision_params 0 -- there is no geometry
+to compare. The VL head declares `target_model_type: "qwen3_vl"` and the text
+head declares nothing, so `speculators.target_type_conflict` refuses on a
+DECLARED MISMATCH only; absence is never a refusal, because most good heads say
+nothing. Matching is on SEGMENT boundaries (`qwen3` is consistent with
+`qwen3_moe`, `qwen3_vl` is not) -- a bare `startswith` accepts the VL head,
+since it never sees the end of the shared `qwen3` stem. Adding the field also
+needed `cache.py`'s `SCHEMA_VERSION` bumped AND the field added to its
+serializer: an entry written before it existed reads back as `""`, which is
+exactly the value that lets the head through.

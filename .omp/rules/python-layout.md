@@ -18,7 +18,8 @@ talks to derate over `/v1`, and is never imported by `backend`.
 | `access/` | who may call, and the record of it |
 | `serving/` | the HTTP surface and the upstreams it routes to |
 
-What each folder holds today is listed once, in `CLAUDE.md`'s Layout section.
+What each folder holds today is listed once, in `derate/core/backend/README.md`'s
+"The whole repository, annotated" section (`CLAUDE.md` keeps a one-line-per-folder summary).
 
 **Why.** Until 2026-11-30 the root held 17 packages and 19 loose modules side by side
 (`alerts.py` next to `paths.py` next to `head_scan.py`), so a search could not be narrowed
@@ -42,7 +43,7 @@ Rules that keep it that way:
    `serving/gateway/` is the repo root, `parents[3]` is `derate/core/`, the source root). Moving a module deeper breaks those silently;
    grep `__file__` in anything you move.
 6. **After a move**, regenerate the contracts (`manifest`, `routes`, `document --write`),
-   update `CLAUDE.md`'s Layout section and `derate/core/backend/README.md`, and grep the old
+   update the annotated tree in `derate/core/backend/README.md` and `CLAUDE.md`'s Layout summary, and grep the old
    dotted path, the old slash path and the escaped `core\/backend\/...` form in `.omp/scripts`
    regexes -- all three exist in this repo. A path segment spelled as a Python string
    (`/ "core" / "backend" /`) is a fourth, and a `../`-relative import or link from either
