@@ -21,6 +21,7 @@ import { gib } from './verdictView'
 import { refFor } from './speculative'
 import type { ModelSession } from './useModelSession'
 import { withOption } from './launchRequest'
+import { profileFor } from '../chat/reasoning'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -431,9 +432,21 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
   const [err, setErr] = useState<string | null>(null)
   /** Minting a key re-authenticates the signed-in admin. */
   const [currentPassword, setCurrentPassword] = useState('')
-  const parserOptions = (names: string[]): SelectOption<string>[] => [
-    { value: '', label: 'None' },
+  // Unset is "the planner picks", not "none": for Qwen4 the server fills
+  // its own tool-call parser (fit/qwen4_cache.qwen4_defaults) whatever the
+  // image lists, so the empty choice names it -- and says so when this image
+  // does not advertise it. There is deliberately no "None" row: the server
+  // has no way to launch a Qwen4 model without its parser.
+  const autoTool =
+    profileFor(s.detail?.model_id ?? s.subjectId).family === 'Qwen4' ? 'qwen4' : null
+  const parserOptions = (names: string[], chosen: string | null | undefined): SelectOption<string>[] => [
+    {
+      value: '',
+      label: !autoTool ? 'None'
+        : names.includes(autoTool) ? `Auto (${autoTool})` : `Auto (${autoTool}, not advertised)`,
+    },
     ...names.map((n) => ({ value: n, label: n })),
+    ...(chosen && !names.includes(chosen) ? [{ value: chosen, label: `${chosen} (not advertised)` }] : []),
   ]
   // `/v1` and the key allowlist name a model by its SERVED name, never its repo
   // id: the running deployment's, else the one the launch will default to
@@ -490,7 +503,7 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
           <Select
             id={`${uid}-tools`}
             value={o.tool_call_parser ?? ''}
-            options={parserOptions(info.tool_call_parsers)}
+            options={parserOptions(info.tool_call_parsers, o.tool_call_parser)}
             onChange={(v) => s.setEngineOptions(withOption(o, { tool_call_parser: v || null }))}
           />
         </div>

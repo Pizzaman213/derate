@@ -235,6 +235,7 @@ def test_detail_recommends_only_validated_geometry_and_request_previews(tmp_path
         assert request["context"] == 4096 and request["concurrency"] == 1
         assert request["engine_options"] == {
             "prefix_caching": False, "max_num_batched_tokens": 2048, "reasoning_parser": "qwen4",
+            "tool_call_parser": "qwen4",
         }
         assert request["trust_remote_code"] is True
         assert "node_ids" not in request and "image" not in request
@@ -384,3 +385,41 @@ def test_the_catalogue_offers_the_qwen4_nightly_on_x86_but_never_by_default(tmp_
     assert not errors
     assert [r.arch for r in rows if r.image == QWEN4_NIGHTLY] == ["amd64"]
     assert rows[-1].image == QWEN4_NIGHTLY
+
+
+def test_vllm_qwen4_defaults_name_both_parsers_and_the_build_accepts_them():
+    """Unset, vLLM put the thinking in `content` and the <tool_call> blocks in
+    plain text; and `qwen4` was missing from the tool-parser list, so naming it
+    was refused."""
+    from backend.contracts import EngineOptions
+    from backend.models.Drate_infrince.flags import (
+        VLLM_REASONING_PARSERS, VLLM_TOOL_CALL_PARSERS, render_engine_options)
+    from backend.models.fit.qwen4_cache import qwen4_defaults
+    shape = qwen_resolution().shape
+    options = qwen4_defaults(shape, None, EngineOptions(), "fp16")[1]
+    assert (options.reasoning_parser, options.tool_call_parser) == ("qwen4", "qwen4")
+    assert "qwen4" in VLLM_TOOL_CALL_PARSERS and "qwen4" in VLLM_REASONING_PARSERS
+    named = qwen4_defaults(shape, None, EngineOptions(tool_call_parser="hermes"), "fp16")[1]
+    assert named.tool_call_parser == "hermes"  # a named choice is kept
+    # ...and the defaults reach the argv, tool choice enabled with them.
+    argv = render_engine_options(options, original_window=None)
+    assert argv[argv.index("--tool-call-parser") + 1] == "qwen4"
+    assert argv[argv.index("--reasoning-parser") + 1] == "qwen4"
+    assert "--enable-auto-tool-choice" in argv
+
+
+def test_the_qwen4_gate_takes_the_parsers_it_filled():
+    """The defaults name both parsers; the launch gate must not then refuse
+    the options the planner itself chose."""
+    from backend.contracts import EngineOptions
+    from backend.models.fit.qwen4_cache import QWEN4_ENGINE_OPTIONS, require_qwen4_launch
+    dep = qualified_deployment()
+    assert dep.engine_options.tool_call_parser in (None, "qwen4")
+    require_qwen4_launch(
+        dep.shape, dep.plan, "vllm", dep.image_id, "fp8",
+        QWEN4_ENGINE_OPTIONS, None, 0, (), (),
+    )
+    require_qwen4_launch(
+        dep.shape, dep.plan, "vllm", dep.image_id, "fp8",
+        EngineOptions(prefix_caching=False, max_num_batched_tokens=2048), None, 0, (), (),
+    )

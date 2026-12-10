@@ -72,6 +72,7 @@ QWEN4_KV_DTYPE = "fp8"
 QWEN4_DEGREES = ("tensor_parallel", "pipeline_parallel", "expert_parallel", "data_parallel")
 QWEN4_ENGINE_OPTIONS = EngineOptions(
     prefix_caching=False, max_num_batched_tokens=2048, reasoning_parser="qwen4",
+    tool_call_parser="qwen4",
 )
 
 
@@ -80,8 +81,8 @@ def qwen4_defaults(shape: ModelShape, kv_dtype: str | None, options: EngineOptio
     """Fill what a request LEFT to the planner with the one proved recipe.
 
     Absence is the plan API's "the planner picks", and for a Qwen4 shape there
-    is exactly one pick: FP8 KV, prefix caching off, 2048 batched tokens. A
-    value the caller named is kept as named, so ``require_qwen4_launch`` still
+    is exactly one pick: FP8 KV, prefix caching off, 2048 batched tokens, the
+    qwen4 reasoning and tool-call parsers. A value the caller named is kept as named, so ``require_qwen4_launch`` still
     refuses it by field rather than this quietly overriding a choice -- except
     a contrary KV width, refused here because the planner prices it first.
     """
@@ -101,6 +102,13 @@ def qwen4_defaults(shape: ModelShape, kv_dtype: str | None, options: EngineOptio
         max_num_batched_tokens=(QWEN4_ENGINE_OPTIONS.max_num_batched_tokens
                                 if options.max_num_batched_tokens is None
                                 else options.max_num_batched_tokens),
+        # The parsers too: left unset, vLLM returned the model's thinking in
+        # `content` and its <tool_call> blocks as plain text, with no
+        # `tool_calls` -- an agent saw a model that never calls a tool.
+        reasoning_parser=(QWEN4_ENGINE_OPTIONS.reasoning_parser
+                          if options.reasoning_parser is None else options.reasoning_parser),
+        tool_call_parser=(QWEN4_ENGINE_OPTIONS.tool_call_parser
+                          if options.tool_call_parser is None else options.tool_call_parser),
     )
 
 
@@ -174,7 +182,7 @@ def require_qwen4_launch(shape, plan, runtime, image_id, kv_dtype, options,
     """Only the proved allocator/runtime recipe may claim this physical pool."""
     if shape.qwen4_cache is None:
         return
-    baseline = replace(QWEN4_ENGINE_OPTIONS, reasoning_parser=None)
+    baseline = replace(QWEN4_ENGINE_OPTIONS, reasoning_parser=None, tool_call_parser=None)
     memory_options = replace(options, reasoning_parser=None, tool_call_parser=None,
                              generation_overrides=())
     incompatible = [] if image_id in QWEN4_IMAGES else ["image_id"]
