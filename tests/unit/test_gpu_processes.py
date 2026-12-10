@@ -283,15 +283,21 @@ def test_processes_route_serves_the_annotated_shape(monkeypatch):
     assert body["processes"][0]["name"] == "llama-server"
 
 
-@pytest.mark.parametrize("path", ["/agent/processes", "/agent/journal?since=0"])
-def test_the_read_routes_that_leak_or_ack_need_the_agent_token(monkeypatch, path):
-    """Command lines of everything on the GPU, and the node's whole log stream:
-    neither may be read by anyone on the LAN who can reach the agent port."""
+@pytest.mark.parametrize(
+    "path",
+    ["/agent/processes", "/agent/journal?since=0", "/agent/containers", "/agent/logs"],
+)
+def test_the_read_routes_that_leak_or_ack_need_the_agent_token(monkeypatch, tmp_path, path):
+    """Command lines of everything on the GPU (and of each container's
+    ancestors), the node's whole log stream and its log files: none may be
+    read by anyone on the LAN who can reach the agent port."""
 
     async def none(*a, **k):
         return []
 
+    monkeypatch.setenv("DERATE_LOG_DIR", str(tmp_path))
     monkeypatch.setattr("backend.cluster.registry.agent.read_gpu_processes", none)
+    monkeypatch.setattr("backend.cluster.registry.agent.read_container_membership", none)
     client = TestClient(create_agent_app(NodeAgent(profile(), token="right")))
     assert client.get(path).status_code == 403
     assert client.get(path, headers={"X-Derate-Token": "wrong"}).status_code == 403

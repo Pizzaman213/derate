@@ -1722,21 +1722,18 @@ class ProviderService:
             entry.runtime.key_expiry_warn_days = parse_key_expiry_warn_days(
                 patch["key_expiry_warn_days"]
             )
+        # K3: a key derate stored was pasted for the old host and never goes to a new one,
+        # even when the patch echoes the provider's own reference back (applied below).
+        moved_from_minted_key = (
+            "base_url" in patch and "api_key" not in patch
+            and str(patch["base_url"]).strip() != entry.provider.base_url
+            and entry.provider.api_key_ref == minted_ref(provider_id)
+        )
         if "base_url" in patch:
             base_url = str(patch["base_url"]).strip()
             if looks_like_secret(base_url):
                 raise ValueError("base_url looks like it contains key material")
             validate_base_url(entry.provider.kind, base_url)
-            if (
-                base_url != entry.provider.base_url
-                and entry.provider.api_key_ref == minted_ref(provider_id)
-                and "api_key" not in patch
-                and "api_key_ref" not in patch
-            ):
-                # A key derate stored was pasted for the old host. Moving the
-                # URL must not carry it to the new one (finding K3): the
-                # provider needs its key again.
-                entry.provider.api_key_ref = ""
             entry.provider.base_url = base_url
         if "api_key_ref" in patch:
             ref = str(patch["api_key_ref"]).strip()
@@ -1748,6 +1745,8 @@ class ProviderService:
             if ref and not ref_allowed(ref, provider_id):
                 raise ValueError(REF_NOT_OURS)
             entry.provider.api_key_ref = ref
+        if moved_from_minted_key and entry.provider.api_key_ref == minted_ref(provider_id):
+            entry.provider.api_key_ref = ""
         if "api_key" in patch:
             # Rotating a key in place. Reuse the reference the provider already
             # has when derate minted it, so everything pointing at that name

@@ -366,3 +366,11 @@ def test_a_runtime_api_key_never_reaches_the_process_list(tmp_path, monkeypatch)
     assert "--api-key *** --port 8000" in line
     assert reg_telemetry.redact_api_key(["x", "--api-key=abc"]) == "x --api-key=***"
     assert "abc" not in reg_telemetry.redact_api_key(["sh", "-c", "serve --api-key abc"])
+
+
+def test_the_container_list_reads_command_lines_through_the_redacting_reader():
+    """/agent/containers' ancestor command lines carry the same bearer; they
+    are read by the one reader the test above proves redacts it."""
+    from backend.cluster.registry import containers, telemetry
+
+    assert containers._proc_cmdline is telemetry._proc_cmdline

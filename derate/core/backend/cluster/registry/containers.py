@@ -44,7 +44,7 @@ import re
 from pathlib import Path
 
 from .procs import _ppid
-from .telemetry import read_gpu_processes
+from .telemetry import _proc_cmdline, read_gpu_processes
 
 log = logging.getLogger(__name__)
 
@@ -57,12 +57,6 @@ DOCKER_TIMEOUT_S = 3.0
 #: pattern with an either/or separator reads both without knowing which this
 #: host runs.
 _CGROUP_ID_RE = re.compile(r"docker[-/]([0-9a-f]{64})")
-
-#: /proc/<pid>/cmdline, NUL-joined and truncated. Same bound as
-#: telemetry.py's own CMDLINE_MAX, kept local rather than imported: this
-#: module reads a whole ancestor chain per process, telemetry.py reads one
-#: PID nvidia-smi already named, and the two have no reason to change together.
-_CMDLINE_MAX = 2000
 
 #: How far up the ancestor chain to look before giving up on a container
 #: whose process tree does not end in the cgroup boundary within a sane
@@ -81,15 +75,6 @@ def _cgroup_container_id(pid: int) -> str | None:
     return match.group(1) if match else None
 
 
-def _cmdline(pid: int) -> str | None:
-    try:
-        raw = Path("/proc/%d/cmdline" % pid).read_bytes()
-    except (OSError, ValueError):
-        return None
-    text = raw.replace(b"\x00", b" ").decode("utf-8", "replace").strip()
-    return text[:_CMDLINE_MAX] if text else None
-
-
 def _ancestor_commands(pid: int, container_id: str) -> list[str]:
     """*pid*'s own cmdline, then every ancestor's, while it is still inside
     *container_id*'s cgroup. First entry is *pid* itself."""
@@ -105,7 +90,8 @@ def _ancestor_commands(pid: int, container_id: str) -> list[str]:
         seen.add(current)
         if _cgroup_container_id(current) != container_id:
             break
-        command = _cmdline(current)
+        # telemetry's reader, so `--api-key K` is redacted here too.
+        command = _proc_cmdline(current)
         if command:
             out.append(command)
         current = _ppid(current)
