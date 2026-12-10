@@ -653,22 +653,27 @@ class ModelResolver:
         res = _resolution_from_gguf(header, name, dtype)
         if path.startswith("hf://"):
             try:
-                base = self._gguf_base_model(repo)
+                base, projector = self._gguf_repo_facts(repo, filename)
             except ResolverError as exc:  # the size is read; a missing base is vLLM's refusal, not a failed resolve
                 log.warning("could not read %s's tags for its base model: %s", repo, exc)
-                base = None
+                base, projector = None, None
                 res.warnings.append(BASE_MODEL_UNREAD)
-            res.shape = dataclasses.replace(res.shape, base_model=base)
+            res.shape = dataclasses.replace(res.shape, base_model=base, gguf_projector=projector)
         res.elapsed_ms = (time.perf_counter() - started) * 1000.0
         return res
 
-    def _gguf_base_model(self, repo: str) -> str | None:
-        """`hf.base_model` of the GGUF repository's tags; None when they name
-        no single base, which vLLM then refuses rather than guesses at. A repo
-        that names ITSELF has no config.json to give `--tokenizer` and is no
-        base. Raises `ResolverError` when the hub cannot be asked."""
-        base = hub_base_model(self.client.model_info(repo).tags)
-        return None if base is not None and base.lower() == repo.lower() else base
+    def _gguf_repo_facts(self, repo: str, filename: str) -> tuple[str | None, str | None]:
+        """What a GGUF on vLLM needs from its repository, from one hub read:
+        `hf.base_model` of its tags -- None when they name no single base,
+        which vLLM then refuses rather than guesses at, and a repo that names
+        ITSELF has no config.json to give `--tokenizer` and is no base -- and
+        `gguf_names.projector_beside` of its files. Raises `ResolverError`
+        when the hub cannot be asked."""
+        info = self.client.model_info(repo)
+        base = hub_base_model(info.tags)
+        if base is not None and base.lower() == repo.lower():
+            base = None
+        return base, gguf_names.projector_beside(filename, info.siblings)
 
     # ---- support ---------------------------------------------------------
 

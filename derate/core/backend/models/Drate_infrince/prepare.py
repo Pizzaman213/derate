@@ -19,7 +19,7 @@ from backend.core import humanize
 from backend.models.resolver.gguf_names import shard_names
 
 from .agentclient import OLD_BUILD, AgentClient, AgentError, NodeRef, error_message, fan_out, is_old_build
-from .engines.vllm.gguf import tokenizer_request
+from .engines.vllm.gguf import tokenizer_request, with_projector
 from .flags import is_hub_gguf_blob
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only
@@ -153,6 +153,7 @@ def prepare_node(
         raise AgentError(ref.node_id, not_the_pinned_build(image, held.get("image_id"), pinned_image_id))
     pulling = not held.get("present")
     weights_job: str | None = None
+    weights = with_projector(ctx.engine.name, ctx.shape, weights)
     if weights is not None:
         weights_job = _start_weights(agent, ref, *weights)
     # A second download some launches need beside the weights (today: a GGUF

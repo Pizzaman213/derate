@@ -85,7 +85,10 @@ from .types import (
 #: 11 adds the shape's `base_model`. An entry from 10 decodes it to None,
 #: which refuses every hub GGUF on vLLM for want of a tokenizer repository
 #: the hub does name -- so those are re-read rather than kept.
-SCHEMA_VERSION = 11
+#:
+#: 12 adds `gguf_projector`. An entry from 11 decodes it to None, and a
+#: Qwen3.5/3.8 GGUF then launches without its projector and dies at load.
+SCHEMA_VERSION = 12
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 

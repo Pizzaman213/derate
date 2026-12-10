@@ -20,6 +20,7 @@ strings.
 from __future__ import annotations
 
 import re
+from fnmatch import fnmatchcase
 
 #: Shard suffix llama.cpp writes when a quantization spans several files.
 #: ``-00001-of-00002`` immediately before the extension.
@@ -197,3 +198,31 @@ def is_hub_gguf_blob(model_id: str) -> bool:
     if name.startswith(("/", "~", ".")):
         return False
     return name.lower().endswith(".gguf") and len(name.split("/")) >= 3
+
+
+#: vllm-gguf-plugin's order (`weight_utils.download_mmproj`): the first of
+#: these in the name wins, then anything else, then the name itself.
+PROJECTOR_PRECISION = ("BF16", "F16", "F32")
+
+
+def projector_beside(gguf_file: str, siblings) -> str | None:
+    """The `*mmproj*.gguf` in *gguf_file*'s own directory that vllm-gguf-plugin
+    would pick, among a repository's *siblings*, or None.
+
+    The plugin looks only beside the backbone (`detect_gguf_multimodal`), so a
+    projector anywhere else in the repository would be downloaded for nothing.
+    """
+    folder = gguf_file.rpartition("/")[0]
+    found = [
+        s for s in siblings
+        if s != gguf_file and s.rpartition("/")[0] == folder
+        and fnmatchcase(s.rpartition("/")[2], "*mmproj*.gguf")
+    ]
+
+    def rank(name: str) -> tuple[int, str]:
+        upper = name.upper()
+        at = next((i for i, p in enumerate(PROJECTOR_PRECISION) if p in upper), len(PROJECTOR_PRECISION))
+        return at, name
+
+    return min(found, key=rank) if found else None
+

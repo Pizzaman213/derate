@@ -811,7 +811,7 @@ class _CountingRangeClient:
         from types import SimpleNamespace
 
         self.calls += 1
-        return SimpleNamespace(tags=())
+        return SimpleNamespace(tags=(), siblings=())
 
     def config(self, model_id: str, revision: str = "main"):
         raise AssertionError("GGUF resolution must not fetch config.json")

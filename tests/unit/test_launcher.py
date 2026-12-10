@@ -367,6 +367,22 @@ def test_a_gguf_on_vllm_downloads_its_base_models_tokenizer_and_serves_the_path(
     assert argv[argv.index("--tokenizer") + 1] == "Qwen/Qwen2.5-0.5B-Instruct"
 
 
+def test_a_gguf_on_vllm_downloads_the_projector_beside_it():
+    """vllm-gguf-plugin refuses a Qwen3.5/3.8 GGUF with no `*mmproj*.gguf`
+    beside it, and the container cannot fetch one: it comes down with the GGUF,
+    into the same snapshot directory, which is where the plugin looks."""
+    launcher, agent = _launcher(fx.SPARK_01)
+    shape = dataclasses.replace(
+        fx.LLAMA_3_3_70B, model_id=GGUF, dtype="q4_k_m",
+        base_model="Qwen/Qwen2.5-0.5B-Instruct", gguf_projector="mmproj-BF16.gguf",
+    )
+    launcher.launch(fx.single_node_plan(), shape, "vllm", 2048, 2, served_name="q")
+    posts = {c[3]["repo"]: c[3]["patterns"] for c in agent.of("POST", r"^/agent/weights$")}
+    assert posts["Qwen/Qwen2.5-0.5B-Instruct-GGUF"] == [
+        "qwen2.5-0.5b-instruct-q4_k_m.gguf", "*.json", "mmproj-BF16.gguf",
+    ]
+
+
 @pytest.mark.parametrize("named", ["00001", "00002"])
 def test_a_split_gguf_downloads_every_part_and_serves_the_first(named):
     """llama.cpp loads a split model from its FIRST file and refuses any other

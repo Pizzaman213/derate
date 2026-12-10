@@ -46,6 +46,20 @@ def tokenizer_request(engine: str, shape: "ModelShape") -> tuple[str, None, list
     return shape.base_model, None, list(TOKENIZER_PATTERNS)
 
 
+def with_projector(engine: str, shape: "ModelShape", weights):
+    """The GGUF's ``(repo, revision, patterns)`` download with its multimodal
+    projector added, for a GGUF on vLLM whose repository has one beside it
+    (`ModelShape.gguf_projector`); *weights* unchanged otherwise. Measured on
+    a clean cache: vllm-gguf-plugin refuses unsloth's Qwen3.8-27B GGUF
+    without one ("Could not find mm_proj for multimodal Qwen3.5/3.6 GGUF")."""
+    if engine != "vllm" or weights is None or not shape.gguf_projector or not is_hub_gguf_blob(shape.model_id):
+        return weights
+    repo, revision, patterns = weights
+    if patterns is None or shape.gguf_projector in patterns:
+        return weights
+    return repo, revision, [*patterns, shape.gguf_projector]
+
+
 def gguf_refusal(runtime: str, shape: "ModelShape", world_size: int) -> str | None:
     """Why vLLM cannot launch this GGUF, or None -- including None for anything
     that is not a GGUF on vLLM.

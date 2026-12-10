@@ -839,10 +839,16 @@ container is offline. The flag, the patterns and `gguf_refusal` live in
 `Drate_infrince/engines/vllm/gguf.py`, which refuses a local file, a GGUF with
 no single base, and more than one rank (vllm-gguf-plugin#156: TP splits
 quant blocks), in `/api/plan` and at launch alike. Every GGUF on vLLM also gets
-`--language-model-only` (`gguf.TEXT_ONLY`): the file holds no vision tower but
-vLLM builds the one the base config declares -- 0.87 GiB uncharged and empty
-on unsloth/Qwen3.8-27B (`qwen35`, mapped to `Qwen3_5ForConditionalGeneration`
-in `GGUF_ARCHITECTURE_NAMES`), which still loads 3% over its file size. Measured on a Spark:
+`--language-model-only` (`gguf.TEXT_ONLY`): vLLM builds the vision tower the
+base config declares, 0.87 GiB the gate does not charge, on unsloth/Qwen3.8-27B
+(`qwen35`, mapped to `Qwen3_5ForConditionalGeneration` in
+`GGUF_ARCHITECTURE_NAMES`), which still loads 3% over its file size. The plugin
+also REFUSES that model unless a `*mmproj*.gguf` sits beside the backbone, and
+the container cannot fetch one, so the resolver records the one the plugin
+would pick (`ModelShape.gguf_projector`, `gguf_names.projector_beside`) and a
+vLLM launch downloads it with the GGUF; the flag keeps it unloaded. The first
+Spark run passed only because a projector was already cached there -- a clean
+AGX cache is what failed. Measured on a Spark:
 Qwen3-0.6B Q8_0 READY in ~90 s through derate, 0.61 GiB of weights against
 the gate's file-size charge, and a two-part split named by part 1 loaded
 whole. A hub GGUF used to read "no architecture on record" on every runtime

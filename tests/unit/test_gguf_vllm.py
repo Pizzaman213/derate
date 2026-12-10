@@ -67,14 +67,14 @@ def test_the_base_model_is_the_hubs_single_quantized_from_tag(tags, expected):
     assert base_model(tags) == expected
 
 
-def _hub_gguf(tmp_path, tags=()):
+def _hub_gguf(tmp_path, tags=(), extra=()):
     path = tmp_path / "m.gguf"
     write_gguf(path, {
         "general.architecture": "llama", "general.file_type": 15, "llama.block_count": 1,
         "llama.embedding_length": 64, "llama.attention.head_count": 4,
         "llama.attention.head_count_kv": 4, "llama.vocab_size": 32,
     }, [("token_embd.weight", (64, 32), 1)])
-    client = FilesRangeClient({"m.gguf": path.read_bytes()}, tags=tags)
+    client = FilesRangeClient({"m.gguf": path.read_bytes()}, tags=tags, extra=extra)
     return ModelResolver(client=client, cache=ShapeCache(directory=tmp_path / "c")), client
 
 
@@ -96,6 +96,49 @@ def test_a_failed_tags_read_is_not_cached_so_the_next_resolve_asks_again(tmp_pat
     assert BASE_MODEL_UNREAD in first.warnings
     client.model_info = answer
     assert resolver.resolve_full("hf://someone/repo-GGUF/m.gguf").shape.base_model == "a/base"
+
+
+# ---------------------------------------------------------------- projector
+#
+# Measured on the AGX, 2026-12-10, on a clean cache: vllm-gguf-plugin refused
+# unsloth's Qwen3.8-27B UD-Q4_K_M with "Could not find mm_proj for multimodal
+# Qwen3.5/3.6 GGUF" -- the base config declares vision, and the container is
+# offline. The Spark had passed only because a projector was already cached.
+
+UNSLOTH = ("mmproj-F32.gguf", "mmproj-F16.gguf", "mmproj-BF16.gguf", "Qwen3.8-27B-UD-Q4_K_M.gguf", "README.md")
+
+
+@pytest.mark.parametrize("gguf_file, siblings, expected", [
+    ("Qwen3.8-27B-UD-Q4_K_M.gguf", UNSLOTH, "mmproj-BF16.gguf"),  # the plugin's own order
+    ("m.gguf", ("m.gguf", "mmproj-F32.gguf", "mmproj-F16.gguf"), "mmproj-F16.gguf"),
+    ("m.gguf", ("m.gguf", "x-mmproj-q8.gguf", "mmproj-f32.gguf"), "mmproj-f32.gguf"),  # F32 is case-blind
+    ("m.gguf", ("m.gguf", "config.json"), None),  # a text model has none
+    # the plugin looks only beside the backbone: one elsewhere is never fetched
+    ("Q4/m-00001-of-00002.gguf", ("Q4/m-00001-of-00002.gguf", "mmproj-BF16.gguf"), None),
+    ("Q4/m.gguf", ("Q4/m.gguf", "Q4/mmproj-F16.gguf", "mmproj-BF16.gguf"), "Q4/mmproj-F16.gguf"),
+    ("m.gguf", ("m.gguf", "MMPROJ-BF16.gguf"), None),  # the plugin's pattern is case-sensitive
+])
+def test_the_projector_is_the_one_the_plugin_would_pick(gguf_file, siblings, expected):
+    from backend.models.resolver.gguf_names import projector_beside
+
+    assert projector_beside(gguf_file, siblings) == expected
+
+
+def test_a_hub_gguf_carries_its_projector_from_the_same_hub_read(tmp_path):
+    resolver, client = _hub_gguf(tmp_path, tags=("base_model:quantized:a/base",), extra=("mmproj-BF16.gguf",))
+    shape = resolver.resolve_full("hf://someone/repo-GGUF/m.gguf").shape
+    assert shape.gguf_projector == "mmproj-BF16.gguf" and client.info_calls == 1
+
+
+def test_only_a_gguf_on_vllm_downloads_its_projector():
+    from backend.models.Drate_infrince.engines.vllm.gguf import with_projector
+
+    weights = ("someone/repo-GGUF", None, ["m.gguf", "*.json"])
+    shape = dataclasses.replace(SHAPE, gguf_projector="mmproj-BF16.gguf")
+    assert with_projector("vllm", shape, weights) == ("someone/repo-GGUF", None, ["m.gguf", "*.json", "mmproj-BF16.gguf"])
+    assert with_projector("llamacpp", shape, weights) == weights  # renders no --mmproj; would be dead weight
+    assert with_projector("vllm", SHAPE, weights) == weights  # none in the repository
+    assert with_projector("vllm", shape, None) is None
 
 
 def test_a_repository_that_names_itself_has_no_base(tmp_path):
