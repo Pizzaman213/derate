@@ -90,27 +90,68 @@
         "segments",
         "usable",
         "ceiling",
-        "height"
+        "height",
+        "format"
       ],
       "variants": {},
       "states": [
         "fits",
         "overrun",
         "limiting",
+        "no-usable",
+        "hover"
+      ],
+      "tokens": [
+        "panel-recessed",
+        "rule",
+        "ink",
+        "ink-muted",
+        "fault",
+        "panel",
+        "tooltip-bg",
+        "tooltip-fg",
+        "tooltip-radius",
+        "z-sticky",
+        "z-rail",
+        "z-base",
+        "space-2",
+        "space-4",
+        "space-6",
+        "size-unit"
+      ],
+      "icons": [],
+      "tests": "derate/core/frontend/src/components/segmentAt.check.mjs",
+      "spec": "DESIGN.md#segmentbar--segmentkey--proportionbar",
+      "added": "2026-11-17"
+    },
+    {
+      "name": "SegmentKey",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/Bars.tsx",
+      "props": [
+        "segments",
+        "usable",
+        "format",
+        "label"
+      ],
+      "variants": {},
+      "states": [
+        "limiting",
+        "overrun",
         "no-usable"
       ],
       "tokens": [
-        "panel-sunk",
-        "edge",
-        "fill",
+        "ink",
         "fault",
-        "warn-solid",
-        "ink-muted"
+        "space-2",
+        "space-4",
+        "space-8",
+        "space-12"
       ],
       "icons": [],
       "tests": null,
-      "spec": "DESIGN.md#segmentbar--proportionbar",
-      "added": "2026-11-17"
+      "spec": "DESIGN.md#segmentbar--segmentkey--proportionbar",
+      "added": "2026-12-10"
     },
     {
       "name": "ProportionBar",
@@ -149,7 +190,7 @@
       ],
       "icons": [],
       "tests": null,
-      "spec": "DESIGN.md#segmentbar--proportionbar",
+      "spec": "DESIGN.md#segmentbar--segmentkey--proportionbar",
       "added": "2026-11-17"
     },
     {

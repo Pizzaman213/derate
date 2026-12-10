@@ -2437,23 +2437,20 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   gap: var(--space-8);
   margin-top: var(--space-8);
 }
-.mdl-terms {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
+/* The plan's charge per rank, every term of it, and "why?" -- one wrapping
+   line. The key's items flow in it as if they were the row's own. */
+.mdl-charge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
 }
-.mdl-terms > div {
-  display: grid;
-  grid-template-columns: 160px 96px 1fr;
-  align-items: baseline;
-  gap: var(--space-8);
+.mdl-charge > .segkey {
+  display: contents;
 }
-.mdl-terms dd {
-  margin: 0;
-}
-.mdl-terms .limiting dt {
-  color: var(--ink);
-  font-weight: 500;
+.mdl-charge > .mdl-textbtn {
+  font-size: var(--size-unit);
+  min-height: var(--space-24);
 }
 .mdl-budget {
   display: grid;

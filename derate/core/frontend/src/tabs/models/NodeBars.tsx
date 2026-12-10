@@ -1,9 +1,10 @@
 import { useId, useState } from 'react'
 import type { FitResult, ParallelismRequest, PlanAlternative } from '../../api/types'
-import { SegmentBar, type Segment } from '../../components/Bars'
+import { SegmentBar, SegmentKey, type Segment } from '../../components/Bars'
 import { Lamp } from '../../components/Lamp'
 import { Select, type SelectOption } from '../../components/Select'
 import { Verbatim, VerbatimList } from '../../components/Verbatim'
+import { sizeLabel } from '../../format'
 import { toggle, toggleGpu, type BoardRow, type GpuTile } from './board'
 import type { ModelSession } from './useModelSession'
 import { gib } from './verdictView'
@@ -47,6 +48,8 @@ export function NodeBars({ s }: { s: ModelSession }) {
   const { board, result } = s
   const shown = result ? (result.fit_live ?? result.fit) : null
   const perNode = shown?.breakdown.total ?? null
+  // One array for every card's bar and the key under them, so they agree.
+  const terms = shown ? rankSegments(shown) : null
   const many = board.effective.length > 1 || (result?.plan.node_ids.length ?? 0) > 1
 
   const alternatives = result?.alternatives ?? []
@@ -127,7 +130,7 @@ export function NodeBars({ s }: { s: ModelSession }) {
           checked={r.ticked || (s.nodeIds == null && r.inPlan)}
           onlyTicked={r.ticked && board.effective.length === 1}
           perNode={perNode}
-          rankTerms={shown ? rankSegments(shown) : null}
+          rankTerms={terms}
           onToggleGpu={(index, on) => {
             // A card choice is sent only for machines the operator named, so
             // choosing a card takes the machine set over from the planner.
@@ -146,27 +149,39 @@ export function NodeBars({ s }: { s: ModelSession }) {
         />
       ))}
 
-      {shown && result ? (
+      {shown && result && terms ? (
         <div className="mdl-why">
-          <button
-            type="button"
-            className="mdl-textbtn"
-            aria-expanded={why}
-            onClick={() => setWhy((v) => !v)}
-          >
-            {`Why ${gib(perNode)}?`}
-          </button>
+          {/* Where the memory goes, on one line: what the fit gate charges each
+              rank ("N per rank:", the gate's figure, not a reading of a card),
+              every term with its size, and the way into the gate's reasons.
+              Once for the plan rather than under every card, since each rank
+              is charged the same terms. No budget line: over budget is per
+              card (each has its own free memory), so each bar and its "short"
+              note say it. */}
+          <div className="mdl-charge">
+            <span className="unit">
+              Plan charges <span className="mono">{sizeLabel(shown.breakdown.total)}</span> per rank:
+            </span>
+            <SegmentKey
+              segments={terms}
+              usable={null}
+              format={sizeLabel}
+              label={`what the plan charges each rank, ${sizeLabel(shown.breakdown.total)} in all`}
+            />
+            {/* One label whatever the state: aria-expanded carries open/closed,
+                and the accessible name starts with the visible word. */}
+            <button
+              type="button"
+              className="mdl-textbtn"
+              aria-expanded={why}
+              aria-label={`Why ${sizeLabel(shown.breakdown.total)} per rank?`}
+              onClick={() => setWhy((v) => !v)}
+            >
+              Why?
+            </button>
+          </div>
           {why ? (
             <div className="mdl-why-body">
-              <dl className="mdl-terms">
-                {TERMS.filter((t) => shown.breakdown[t.key] > 0).map((t) => (
-                  <div key={t.key} className={t.key === shown.limiting_term ? 'limiting' : undefined}>
-                    <dt className="unit">{t.label}</dt>
-                    <dd className="mono">{gib(shown.breakdown[t.key])}</dd>
-                    <dd className="unit">{t.key === shown.limiting_term ? 'limiting' : ''}</dd>
-                  </div>
-                ))}
-              </dl>
               {/* Both budgets, each under its own legend and neither merged
                   into the other: they describe different memory. */}
               {result.fit ? (
@@ -330,7 +345,7 @@ function GpuRow({
       <span className={short ? 'unit mdl-sig-fault' : 'unit'}>{note}</span>
       <div className="mdl-gpu-bar">
         {rank ? (
-          <SegmentBar segments={rank} usable={free} ceiling={tile.total} height={8} />
+          <SegmentBar segments={rank} usable={free} ceiling={tile.total} height={8} format={sizeLabel} />
         ) : (
           <SegmentBar
             segments={tile.used != null ? [{ key: 'used', label: 'in use', bytes: tile.used }] : []}
