@@ -38,6 +38,15 @@ def placement_refusal(plan: "ParallelismPlan") -> str | None:
             f"divide across {nodes} nodes; every node of a plan carries the same "
             "number of ranks"
         )
+    if nodes == 1 and plan.data_parallel > 1:
+        # No engine command here renders a data-parallel degree on one host
+        # (engines/*/command.py), so the replicas the gate priced would never
+        # start.
+        return (
+            f"this build starts one engine process per node and cannot run "
+            f"{plan.data_parallel} data-parallel replicas on one node; plan data "
+            "parallel across that many nodes, or use tensor parallel on this one"
+        )
     return None
 
 

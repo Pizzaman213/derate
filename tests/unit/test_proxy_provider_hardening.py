@@ -123,17 +123,18 @@ def test_provider_base_url_patches_over_http(tmp_path):
     assert providers.get("lan").base_url == "http://localhost:11434"
 
 
-def test_moving_base_url_lets_go_of_a_pasted_key(tmp_path):
-    """The key was pasted for the old host and is never carried to the new."""
+@pytest.mark.parametrize("echo_ref", [False, True])
+def test_moving_base_url_lets_go_of_a_pasted_key(tmp_path, echo_ref):
+    """The key was pasted for the old host and is never carried to the new,
+    not even when a form echoes the provider's own reference back."""
     providers = _real_providers(tmp_path)
-    providers.add(
-        {"provider_id": "box", "kind": ProviderKind.CUSTOM,
-         "base_url": "http://box.local/v1", "api_key": SECRET_KEY}
-    )
+    providers.add({"provider_id": "box", "kind": ProviderKind.CUSTOM,
+                   "base_url": "http://box.local/v1", "api_key": SECRET_KEY})
     held = providers.get("box").api_key_ref
     assert held and providers.resolve_key("box") == SECRET_KEY
 
-    providers.update("box", {"base_url": "http://other.local/v1"})
+    echo = {"api_key_ref": held} if echo_ref else {}
+    providers.update("box", {"base_url": "http://other.local/v1", **echo})
 
     assert providers.get("box").api_key_ref == ""
     assert providers.secrets.get(held) is None
@@ -141,10 +142,8 @@ def test_moving_base_url_lets_go_of_a_pasted_key(tmp_path):
 
 def test_moving_base_url_with_a_new_key_keeps_the_new_key(tmp_path):
     providers = _real_providers(tmp_path)
-    providers.add(
-        {"provider_id": "box", "kind": ProviderKind.CUSTOM,
-         "base_url": "http://box.local/v1", "api_key": SECRET_KEY}
-    )
+    providers.add({"provider_id": "box", "kind": ProviderKind.CUSTOM,
+                   "base_url": "http://box.local/v1", "api_key": SECRET_KEY})
     providers.update(
         "box", {"base_url": "http://other.local/v1", "api_key": "sk-another-key-0123456789"}
     )

@@ -20,6 +20,8 @@ from backend.contracts import DeviceClass, NodeProfile
 from backend.cluster.registry.agent import NodeAgent, create_agent_app
 
 GIB = 1024**3
+TOKEN = "agent-token"
+AUTH = {"X-Derate-Token": TOKEN}
 
 
 def profile(node_id="spark-01"):
@@ -47,8 +49,8 @@ def test_the_agent_route_serves_a_tail_of_the_named_file(tmp_path, monkeypatch):
     monkeypatch.setenv("DERATE_LOG_DIR", str(tmp_path))
     (tmp_path / logfiles.NODE_LOG).write_text("a\nb\nc\n", encoding="utf-8")
 
-    client = TestClient(create_agent_app(NodeAgent(profile())))
-    body = client.get("/agent/logs", params={"which": "node"}).json()
+    client = TestClient(create_agent_app(NodeAgent(profile(), token=TOKEN)))
+    body = client.get("/agent/logs", params={"which": "node"}, headers=AUTH).json()
 
     assert body["available"] is True
     assert body["lines"] == ["a", "b", "c"]
@@ -59,8 +61,8 @@ def test_the_agent_route_serves_a_tail_of_the_named_file(tmp_path, monkeypatch):
 def test_the_agent_route_reports_a_file_that_does_not_exist_yet(tmp_path, monkeypatch):
     monkeypatch.setenv("DERATE_LOG_DIR", str(tmp_path))
 
-    client = TestClient(create_agent_app(NodeAgent(profile())))
-    body = client.get("/agent/logs", params={"which": "proxy"}).json()
+    client = TestClient(create_agent_app(NodeAgent(profile(), token=TOKEN)))
+    body = client.get("/agent/logs", params={"which": "proxy"}, headers=AUTH).json()
 
     assert body["available"] is False
     assert body["lines"] == []
@@ -69,8 +71,8 @@ def test_the_agent_route_reports_a_file_that_does_not_exist_yet(tmp_path, monkey
 def test_the_agent_route_422s_a_which_it_does_not_recognise(tmp_path, monkeypatch):
     monkeypatch.setenv("DERATE_LOG_DIR", str(tmp_path))
 
-    client = TestClient(create_agent_app(NodeAgent(profile())))
-    res = client.get("/agent/logs", params={"which": "bogus"})
+    client = TestClient(create_agent_app(NodeAgent(profile(), token=TOKEN)))
+    res = client.get("/agent/logs", params={"which": "bogus"}, headers=AUTH)
     assert res.status_code == 422
 
 
@@ -86,6 +88,7 @@ class FakeAgent:
         self.lines = lines
         self.status = status
         self.requested = []
+        self.tokens = []
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -94,6 +97,7 @@ class FakeAgent:
 
             def do_GET(self):
                 outer.requested.append(self.path)
+                outer.tokens.append(self.headers.get("X-Derate-Token"))
                 if self.path.startswith("/agent/logs"):
                     raw = json.dumps(
                         {
@@ -128,7 +132,7 @@ class FakeAgent:
         self.thread.join(timeout=5)
 
 
-def _gateway(agent_url):
+def _gateway(agent_url, *, token=TOKEN):
     """A gateway whose registry points at a real HTTP agent."""
     from tests.unit.test_gateway import FakeDeployments, FakeRegistry, build_deps
     from backend.serving.gateway.app import create_app
@@ -136,6 +140,9 @@ def _gateway(agent_url):
     class Reg(FakeRegistry):
         def agent_url(self, node_id):
             return agent_url if node_id == "spark-01" else None
+
+        def agent_token(self, node_id):
+            return token
 
     return create_app(build_deps(registry=Reg(), deployments=FakeDeployments([])))
 
@@ -148,6 +155,17 @@ def test_route_passes_which_and_tail_through_to_the_agent():
     assert res.json()["lines"] == ["a", "b", "c"]
     assert "which=proxy" in agent.requested[0]
     assert "tail=10" in agent.requested[0]
+    # The agent gates its log files on its own token.
+    assert agent.tokens == [TOKEN]
+
+
+def test_no_agent_token_is_a_503_without_ever_reaching_the_agent():
+    with FakeAgent([]) as agent:
+        with TestClient(_gateway(agent.url, token=None)) as client:
+            res = client.get("/api/nodes/spark-01/logs")
+    assert res.status_code == 503
+    assert res.json()["error"]["code"] == "cluster_token_unavailable"
+    assert agent.requested == []
 
 
 def test_a_node_with_no_agent_url_is_a_404_not_an_empty_log():

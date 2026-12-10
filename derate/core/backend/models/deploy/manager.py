@@ -1625,24 +1625,17 @@ class DeploymentManager:
         """
         breakdown = getattr(record.deployment.fit, "breakdown", None)
         kv = getattr(breakdown, "kv_cache", 0) if breakdown is not None else 0
-        dep = record.deployment
-        # The exact reservation is vLLM's `--kv-cache-memory-bytes`. SGLang has
-        # no such flag -- its cache is `--mem-fraction-static` of what is free
-        # -- so there is no reservation of its to hold to the allocation.
-        if dep.shape.qwen4_cache is not None and dep.runtime == "vllm":
-            from backend.models.fit.qwen4_cache import qwen4_allocation
-
-            expected = qwen4_allocation(
-                dep.shape, dep.plan, dep.context_length, dep.max_concurrent_seqs, dep.kv_dtype,
-            ).total_bytes
-            if kv != expected:
-                raise ValueError("Qwen4 requires the exact approved physical KV reservation")
-            return expected
         try:
             kv = int(kv)
         except (TypeError, ValueError):
             return None
-        return kv + self.KV_CACHE_LAUNCH_MARGIN_BYTES if kv > 0 else None
+        if kv <= 0:
+            return None
+        # Qwen4's figure is already its physical allocation, rounded slot by
+        # slot (fit/qwen4_cache.py), plus any draft cache: reserved exactly.
+        if record.deployment.shape.qwen4_cache is not None:
+            return kv
+        return kv + self.KV_CACHE_LAUNCH_MARGIN_BYTES
 
     def _launch_utilization(self, record: _Record) -> float | None:
         """What share of the device this launch should ask the runtime for.

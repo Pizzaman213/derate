@@ -28,6 +28,14 @@ def multinode_tokens(ctx: LaunchContext, rank: int) -> list[str]:
     per_replica = len(hosts) // dp
     dp_rank, intra = divmod(rank, per_replica)
     if per_replica <= 1:
+        if ctx.plan.expert_parallel > 1:
+            # One host per replica gets no rendezvous, so each replica is a
+            # lone server holding every expert, not 1/EP of them as priced.
+            raise ValueError(
+                f"sglang cannot split experts across {dp} single-host replicas: "
+                f"each would load every expert. Use tensor parallel across the "
+                "nodes for expert parallel, or plan without expert parallel"
+            )
         return []
     master = hosts[dp_rank * per_replica]
     return [

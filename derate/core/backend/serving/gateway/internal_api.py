@@ -2396,12 +2396,15 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         token = _agent_token(node_id)
         return {"X-Derate-Token": token} if token else None
 
-    async def _agent_processes(node_id: str) -> tuple[dict | None, Response | None]:
-        """The node agent's resident-process payload, annotated. (payload, error).
+    async def _agent_get(
+        node_id: str, path: str, what: str, params: dict | None = None
+    ) -> tuple[dict | None, Response | None]:
+        """GET a token-gated agent route on *node_id*. ``(payload, error)``.
 
-        The agent is the only thing that can see the machine's PIDs; the
-        coordinator can only ask. A node we have no agent URL for is a 404 that
-        says so, rather than an empty list that reads as an idle GPU.
+        The agent is the only thing that can read the machine; the coordinator
+        can only ask. A node we have no agent URL for is a 404 that says so,
+        rather than an empty answer that reads as nothing there. *what* names
+        the thing asked for in each refusal.
         """
         agent_url = None
         lookup = getattr(ctx.deps.registry, "agent_url", None)
@@ -2413,20 +2416,18 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         if not agent_url:
             return None, errors.error_response(
                 404,
-                f"No agent URL for node '{node_id}'; its resident processes "
-                "cannot be read.",
+                f"No agent URL for node '{node_id}'; its {what} cannot be read.",
                 "invalid_request_error",
                 "node_agent_unreachable",
             )
-        token = _agent_token(node_id)
-        if not token:
-            # The agent gates its process list on its agent token (the
-            # command lines are the whole GPU's), derived from the cluster
+        headers = _agent_headers(node_id)
+        if headers is None:
+            # The route is gated on the agent token, derived from the cluster
             # token, so without one there is nothing to ask.
             return None, errors.error_response(
                 503,
                 "No cluster token is available, so the node agent cannot be "
-                "asked for its resident processes.",
+                f"asked for its {what}.",
                 "server_error",
                 "cluster_token_unavailable",
             )
@@ -2435,13 +2436,12 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         try:
             async with httpx.AsyncClient(timeout=_AGENT_TIMEOUT_S) as client:
                 res = await client.get(
-                    f"{agent_url.rstrip('/')}/agent/processes",
-                    headers={"X-Derate-Token": token},
+                    f"{agent_url.rstrip('/')}{path}", params=params, headers=headers
                 )
                 res.raise_for_status()
-                payload = res.json()
+                return res.json(), None
         except Exception as exc:
-            log.warning("process read failed for %s: %s", node_id, exc)
+            log.warning("%s read failed for %s: %s", what, node_id, exc)
             return None, errors.error_response(
                 502,
                 f"The node agent on '{node_id}' did not answer: "
@@ -2449,6 +2449,12 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 "server_error",
                 "node_agent_unreachable",
             )
+
+    async def _agent_processes(node_id: str) -> tuple[dict | None, Response | None]:
+        """The node agent's resident-process payload, annotated. (payload, error)."""
+        payload, error = await _agent_get(node_id, "/agent/processes", "resident processes")
+        if error is not None:
+            return None, error
 
         try:
             deployments = ctx.deps.deployments.list()
@@ -2489,41 +2495,11 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 "invalid_request_error",
                 "invalid_which",
             )
-        agent_url = None
-        lookup = getattr(ctx.deps.registry, "agent_url", None)
-        if callable(lookup):
-            try:
-                agent_url = lookup(node_id)
-            except Exception:
-                log.exception("agent url lookup failed")
-        if not agent_url:
-            return errors.error_response(
-                404,
-                f"No agent URL for node '{node_id}'; its log files cannot be read.",
-                "invalid_request_error",
-                "node_agent_unreachable",
-            )
-        import httpx
-
-        limit = max(1, min(int(tail), 5000))
-        try:
-            async with httpx.AsyncClient(timeout=_AGENT_TIMEOUT_S) as client:
-                res = await client.get(
-                    f"{agent_url.rstrip('/')}/agent/logs",
-                    params={"which": which, "tail": limit},
-                )
-                res.raise_for_status()
-                payload = res.json()
-        except Exception as exc:
-            log.warning("log read failed for %s: %s", node_id, exc)
-            return errors.error_response(
-                502,
-                f"The node agent on '{node_id}' did not answer: "
-                f"{errors.detail(exc, _redactor())}",
-                "server_error",
-                "node_agent_unreachable",
-            )
-        return JSONResponse(payload)
+        payload, error = await _agent_get(
+            node_id, "/agent/logs", "log files",
+            params={"which": which, "tail": max(1, min(int(tail), 5000))},
+        )
+        return error if error is not None else JSONResponse(payload)
 
     @router.delete("/api/nodes/{node_id}/processes/{pid}")
     async def kill_node_process(node_id: str, pid: int, request: Request) -> Response:

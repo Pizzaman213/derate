@@ -59,7 +59,18 @@ def test_custom_command_gets_the_flag_only_from_the_field():
     assert "--trust-remote-code" in on
 
 
-@pytest.mark.parametrize("token", ["--trust-remote-code", "--trust-remote-code=true"])
+@pytest.mark.parametrize(
+    "token",
+    [
+        "--trust-remote-code",
+        "--trust-remote-code=true",
+        # vLLM rewrites _ to -, and argparse takes an unambiguous abbreviation.
+        "--trust_remote_code",
+        "--TRUST-REMOTE-CODE",
+        "--trust-remote",
+        "--trust_remote=1",
+    ],
+)
 def test_the_flag_is_refused_as_free_text(token):
     with pytest.raises(ValueError, match="trust_remote_code field"):
         check_extra_args_safe((token,))
@@ -396,9 +407,23 @@ def test_shell_key_never_writes_through_a_planted_file(tmp_path, monkeypatch):
         "--tool-parser-plugin=/cache/huggingface/hub/models--Org--Repo/snapshots/abc/evil.py",
         "--reasoning-parser-plugin",
         "--middleware=evil.mod",
+        "--tool_parser_plugin=/models/x.py",
+        "--reasoning-parser-plug=/models/x.py",
+        "--middle=evil.mod",
     ],
 )
 def test_code_loading_flags_are_not_free_text(token):
     """R-1: a plugin-path flag execs Python; it may not ride in as extra_args."""
     with pytest.raises(ValueError, match="loads Python"):
         check_extra_args_safe([token])
+
+
+@pytest.mark.parametrize(
+    "token",
+    ["--reasoning-parser", "--reasoning-parser=qwen3", "--tool-call-parser=hermes",
+     "--max-model-len=4096", "trust-remote-code", "--trust-request-chat-template"],
+)
+def test_real_flags_near_a_ban_are_not_refused(token):
+    """An exact real flag wins over an abbreviation on argparse, and a value
+    (no leading --) is not a flag at all."""
+    check_extra_args_safe([token])
