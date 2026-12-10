@@ -420,9 +420,12 @@ if (gptoss) {
 }
 
 console.log('\n--- checking is a state, not a verdict ---')
-const someId = merged.find(r => r.verdict === null)?.model_id
+// The id comes from the merge it is looked up in: a running row (a GGUF
+// serving on the bed, say) is in `merged` but not in this one.
+const unmarked = R.mergeRows([R.catalogRows(catalog), R.onDeviceRows(cache), R.hubRows(hits)])
+const someId = R.decorate(unmarked, cap, cache).find(r => r.verdict === null)?.model_id
 if (someId) {
-  const marked = R.decorate(R.mergeRows([R.catalogRows(catalog), R.onDeviceRows(cache), R.hubRows(hits)]), cap, cache, new Set([someId]))
+  const marked = R.decorate(unmarked, cap, cache, new Set([someId]))
   const target = marked.find(r => r.model_id === someId)
   check(target?.checking === true, 'a row named in the in-flight set says it is checking')
   check(marked.filter(r => r.checking && r.verdict !== null).length === 0,

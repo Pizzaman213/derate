@@ -92,3 +92,25 @@ def test_the_kernels_names_map_to_image_platforms():
     assert local_arch("x86_64") == "amd64"
     assert local_arch("aarch64") == "arm64"
     assert local_arch("riscv64") == ""
+
+
+def test_a_plan_whose_engine_has_no_image_on_any_machine_says_which_row_to_add(monkeypatch):
+    """3090 bed, 2026-12-10: the model page pins Audio8-TTS to tts, which has
+    no amd64 image; every machine was left out and the refusal said only "No
+    machine here can run tts." The platform's own sentence names the fix."""
+    from fastapi.testclient import TestClient
+
+    from backend.serving.gateway.app import create_app
+    from tests.unit.test_gateway import FakeRegistry, build_deps, node_state
+
+    monkeypatch.delenv("DERATE_SGLANG_IMAGE", raising=False)
+    rtx = dataclasses.replace(fx.WS_3090, arch="amd64")
+    deps = build_deps(registry=FakeRegistry([node_state(rtx, memory_used_pct=20.0)]))
+    with TestClient(create_app(deps)) as client:
+        resp = client.post("/api/plan", json={"model_id": "Qwen/Qwen3-8B", "runtime": "sglang"})
+
+    assert resp.status_code == 400
+    err = resp.json()["error"]
+    assert err["code"] == "no_capacity" and err["param"] == "runtime"
+    assert err["message"] == platform_refusal("sglang", rtx), err["message"]
+    assert "releases.json" in err["message"]

@@ -133,6 +133,19 @@ def test_nothing_fits_returns_the_widest_shape_for_the_gate_to_refuse():
     assert plan.reason.startswith("Nothing on these machines holds this model right now; TP=2 on two-5090")
 
 
+def test_a_context_past_the_trained_window_is_sized_at_the_window():
+    # Audio8-TTS (2048-token window) asked at the 4096 default: the gate refuses
+    # past the window whatever the memory, so every shape "did not fit" and the
+    # plan said "Nothing on these machines holds this model" beside a verdict of
+    # fits (3090 bed, 2026-12-10). No split fixes a window: the gate says that.
+    tts = dataclasses.replace(QWEN3_8B, model_id="Audio8/Audio8-TTS-Preview-0.6b", num_layers=24,
+                              hidden_size=896, num_attention_heads=14, num_kv_heads=2,
+                              total_params=601_159_424, head_dim=64)
+    plan = run(tts, [WS_3090], context=4096, native_window=2048).plan
+    assert plan.reason == "one GPU on ws-3090: the fewest GPUs (1 GPU) that hold this model."
+    assert plan.rejected == []
+
+
 # -- rule 2 and the hard refusals ---------------------------------------------
 
 

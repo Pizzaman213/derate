@@ -318,6 +318,22 @@ check(M.recommendedPicks(plugin, 'vllm').every((p) => p.variant.gguf_file == nul
 check(M.defaultVariant(plugin, 'vllm', null)?.gguf_file == null, 'with the plugin, the vllm default is still not a GGUF')
 const linked = M.defaultVariant(plugin, 'vllm', 'Q4_K_M')
 check(linked?.gguf_file != null && offered.includes(linked), 'with the plugin, a pasted GGUF link selects a row vllm can serve')
+
+// A page about one file (a hub blob id) opens on that file, not on another
+// publisher's larger copy the ladder ranks first (3090 bed, 2026-12-10).
+{
+  const q4 = plugin.variants.find((x) => x.label === 'Q4_K_M')
+  const blob = {
+    ...plugin, model_id: `${q4.repo_id}/${q4.gguf_file}`,
+    variants: [
+      { ...q4, repo_id: 'someone-else/Qwen3-8B-Q4_K_M.gguf', file_bytes: (q4.file_bytes ?? 0) + 1, source: 'gguf_file' },
+      { ...q4, source: 'self' },
+    ],
+  }
+  blob.recommended = { ...plugin.recommended, repo_id: 'someone-else/Qwen3-8B-Q4_K_M.gguf', label: 'Q4_K_M' }
+  const opened = M.defaultVariant(blob, 'vllm', null)
+  check(opened?.repo_id === q4.repo_id && opened?.gguf_file === q4.gguf_file, 'a blob page opens on its own file')
+}
 check(!partitionForRuntime(LADDER.variants, 'vllm', LADDER.gguf_runtimes).servable.includes(M.defaultVariant(LADDER, 'vllm', 'Q4_K_M')), 'without it, the same link selects a row vllm cannot')
 const onlyGguf = { ...plugin, recommended: null, variants: plugin.variants.filter((x) => x.gguf_file != null) }
 check(M.recommendedPicks(onlyGguf, 'vllm').length > 0 && M.recommendedPicks(onlyGguf, 'vllm').every((p) => p.variant.gguf_file != null), 'a repository of GGUF files alone still has cards under vllm with the plugin')

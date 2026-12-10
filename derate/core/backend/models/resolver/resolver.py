@@ -215,6 +215,11 @@ class ModelResolver:
         """Resolve a model id, a local directory, or a local ``.gguf`` file."""
         started = time.perf_counter()
 
+        # A hub GGUF's shape and deployment carry its id with the scheme gone,
+        # and a model page asks by that id: put the scheme back. Lexical, as
+        # the launcher decides it -- a path has a leading sigil (3090 bed).
+        if gguf_names.is_hub_gguf_blob(model_id) and not model_id.startswith("hf://"):
+            model_id = "hf://" + model_id.strip()
         is_remote_gguf = model_id.startswith("hf://")
         if not is_remote_gguf:
             local = _local_model_path(model_id)
@@ -969,47 +974,63 @@ class ModelResolver:
         # times larger, which is the timeout this exists to prevent.
         budget = [self._MAX_HEADER_PROBES]
 
+        # A hub blob (`owner/repo/file.gguf`) names one file, not a repository
+        # to list: its own row is built from the file below.
+        blob = model_id.strip().removeprefix("hf://")
+        blob = blob if gguf_names.is_hub_gguf_blob(blob) else ""
         own_files: list[QuantVariant] = []
-        if not self.offline:
+        if not self.offline and not blob:
             own_files = self._gguf_file_variants(model_id, add_to=None, budget=budget)
 
         try:
             res = self.resolve_full(model_id)
             is_collection = bool(own_files)
-            add(
-                QuantVariant(
-                    dtype=res.shape.dtype,
-                    label=res.shape.dtype,
-                    repo_id=model_id,
-                    source="self",
-                    file_bytes=res.weight_bytes,
-                    # A repository that ships nothing but .gguf files is not
-                    # launchable by its own id, whatever its config.json says.
-                    # These repos keep the original config, so torch_dtype reads
-                    # "bfloat16" and the repo resolves to a confident bf16 that
-                    # is not a set of weights anything here could load. That is
-                    # the single most misleading answer this resolver can give
-                    # about a quantization catalogue, so it is refused here
-                    # rather than left for a launch to discover.
-                    #
-                    # Unchanged by the arrival of a llama.cpp runtime, and the
-                    # reason is worth keeping straight: the refusal was never
-                    # "nothing loads this format", it was "this id does not
-                    # name a set of weights". A repository holding nine
-                    # quantizations still does not. The file-level rows are
-                    # the launchable ones now.
-                    launchable=(
-                        not is_collection
-                        and quant_info(res.shape.dtype).family != "gguf"
-                    ),
-                    note=(
-                        f"this repository ships {len(own_files)} quantizations; "
-                        "choose one of them rather than the repository itself"
-                        if is_collection
-                        else "the repository as it stands"
-                    ),
+            if blob:
+                # A hub blob names one file, so its own row is that file's row:
+                # launchable, `launchId` giving hf://repo/file back. Built as a
+                # repository it read "can't be loaded by vllm" on the page of
+                # a GGUF vLLM was serving (3090 bed, 2026-12-10).
+                repo, _, file = blob.partition("/")[2].partition("/")
+                add(QuantVariant(
+                    dtype=res.shape.dtype, label=res.shape.dtype.upper(),
+                    repo_id=blob.split("/")[0] + "/" + repo, source="self", gguf_file=file,
+                    file_bytes=res.weight_bytes, launchable=True, note="this file",
+                ))
+            else:
+                add(
+                    QuantVariant(
+                        dtype=res.shape.dtype,
+                        label=res.shape.dtype,
+                        repo_id=model_id,
+                        source="self",
+                        file_bytes=res.weight_bytes,
+                        # A repository that ships nothing but .gguf files is not
+                        # launchable by its own id, whatever its config.json says.
+                        # These repos keep the original config, so torch_dtype reads
+                        # "bfloat16" and the repo resolves to a confident bf16 that
+                        # is not a set of weights anything here could load. That is
+                        # the single most misleading answer this resolver can give
+                        # about a quantization catalogue, so it is refused here
+                        # rather than left for a launch to discover.
+                        #
+                        # Unchanged by the arrival of a llama.cpp runtime, and the
+                        # reason is worth keeping straight: the refusal was never
+                        # "nothing loads this format", it was "this id does not
+                        # name a set of weights". A repository holding nine
+                        # quantizations still does not. The file-level rows are
+                        # the launchable ones now.
+                        launchable=(
+                            not is_collection
+                            and quant_info(res.shape.dtype).family != "gguf"
+                        ),
+                        note=(
+                            f"this repository ships {len(own_files)} quantizations; "
+                            "choose one of them rather than the repository itself"
+                            if is_collection
+                            else "the repository as it stands"
+                        ),
+                    )
                 )
-            )
         except ResolverError:
             pass
 

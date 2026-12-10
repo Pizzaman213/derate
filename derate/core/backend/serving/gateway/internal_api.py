@@ -1719,6 +1719,11 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     else:
         # Leave machines without an engine image out of automatic placement.
         runnable = [n for n in nodes if platform_refusal(runtime, n, pins=pins) is None]
+        if nodes and not runnable:
+            # Every machine left out for want of an image: say that, with the
+            # catalog row to add, not "no machine here can run" it (3090 bed).
+            reasons = dict.fromkeys(str(platform_refusal(runtime, n, pins=pins)) for n in nodes)
+            raise _PlacementRefused(400, " ".join(reasons), "no_capacity", param="runtime")
         if len(runnable) < len(nodes):
             skipped = sorted({n.node_id for n in nodes} - {n.node_id for n in runnable})
             placement_warnings.append(

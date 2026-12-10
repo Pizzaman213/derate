@@ -69,7 +69,6 @@ const [models, topology, deployments, keys] = await Promise.all([
   get('/api/deployments').catch(() => null),
   get('/api/keys').catch(() => null),
 ])
-const someModel = models?.models?.[0]?.model_id ?? models?.[0]?.model_id ?? null
 const someNode = topology?.nodes?.[0]?.node_id ?? null
 // The deployment sheet is a page in its own right -- two columns, the backend
 // log filling the right one -- and like the node sheet it is a sheet over a
@@ -80,6 +79,12 @@ const depRank = (s) =>
   s === 'ready' ? 0 : s === 'degraded' ? 1 : s === 'launching' || s === 'planned' ? 2 : 3
 const depRows = Array.isArray(deployments) ? deployments : (deployments?.deployments ?? [])
 const someDep = [...depRows].sort((a, b) => depRank(a.state) - depRank(b.state))[0]?.served_name ?? null
+// The model page plans what it opens, so a model serving here is preferred:
+// the first listed may be one no machine here has an engine image for, and its
+// plan answers a true 400 (Audio8-TTS on the 3090 bed, no amd64 tts image).
+const modelRows = models?.models ?? (Array.isArray(models) ? models : [])
+const serving = new Set(depRows.filter((d) => d.state === 'ready').map((d) => d.model_id))
+const someModel = (modelRows.find((m) => serving.has(m.model_id)) ?? modelRows[0])?.model_id ?? null
 // A key that exists on this coordinator, for its detail page. Setup always
 // leaves one (the default key).
 const someKey = Array.isArray(keys) ? (keys.find((k) => !k.is_admin_key) ?? keys[0])?.key_id : null

@@ -149,6 +149,11 @@ export function defaultVariant(
     const hit = named.find((v) => v.repo_id === ladder.model_id) ?? named[0]
     if (hit) return hit
   }
+  // A page whose id names one file (a hub blob) is about that file: it opens
+  // on it, even where another publisher's larger copy ranks first. The page of
+  // a GGUF vLLM was serving judged softmaxxer101's instead (3090 bed).
+  const ownFile = servable.find((v) => v.source === 'self' && v.gguf_file)
+  if (ownFile) return ownFile
   return (
     // The recommendation only when this runtime can serve it: it is
     // runtime-blind, and a default that opens on a refusal is a dead end.

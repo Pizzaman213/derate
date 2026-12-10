@@ -136,5 +136,9 @@ class FilesRangeClient:
         self.info_calls += 1
         return SimpleNamespace(tags=self._tags, siblings=(*self._files, *self._extra))
 
+    def search(self, query: str, limit: int = 20, **_kw):
+        """A hub where nobody else publishes a build of this model."""
+        return []
+
     def config(self, model_id: str, revision: str = "main"):
         raise AssertionError("GGUF resolution must not fetch config.json")

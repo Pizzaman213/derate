@@ -20,7 +20,7 @@ from backend.models.Drate_infrince.command import render
 from backend.models.Drate_infrince.engines.vllm.command import RENDERED_FLAGS
 from backend.models.Drate_infrince.engines.vllm.gguf import TEXT_ONLY, TOKENIZER
 from backend.models.Drate_infrince.engines.vllm.gguf import gguf_refusal
-from backend.models.resolver import MetadataUnavailable, ModelResolver, ShapeCache, support
+from backend.models.resolver import MetadataUnavailable, ModelNotFound, ModelResolver, ShapeCache, support
 from backend.models.resolver.resolver import BASE_MODEL_UNREAD
 from backend.models.resolver.hf import base_model
 from backend.models.resolver.imageprobe import ImageProbe, parse
@@ -82,6 +82,22 @@ def test_a_hub_gguf_carries_its_base_model(tmp_path):
     resolver, client = _hub_gguf(tmp_path, tags=("base_model:quantized:meta-llama/Llama-3.2-1B",))
     res = resolver.resolve_full("hf://someone/repo-GGUF/m.gguf")
     assert res.shape.base_model == "meta-llama/Llama-3.2-1B" and client.info_calls == 1
+
+
+def test_a_hub_gguf_resolves_by_the_id_its_shape_and_deployment_carry(tmp_path):
+    """3090 bed, 2026-12-10: a serving GGUF's model page asked for
+    `owner/repo/file.gguf` -- the id with the scheme gone, as the shape and the
+    deployment carry it -- and got 404 "local models are read only from...".
+    The rule is the launcher's, lexical: no leading sigil, three parts, .gguf."""
+    resolver, _ = _hub_gguf(tmp_path)
+    bare = resolver.resolve_full("someone/repo-GGUF/m.gguf")
+    assert bare.shape.model_id == resolver.resolve_full("hf://someone/repo-GGUF/m.gguf").shape.model_id
+    with pytest.raises(ModelNotFound):  # a path stays a path, read only under the roots
+        resolver.resolve_full("./someone/repo-GGUF/m.gguf")
+    # Its own row is the file's: launchable, so the page of a GGUF vLLM is
+    # serving does not read "This file can't be loaded by vllm".
+    own = [v for v in resolver.quant_variants("someone/repo-GGUF/m.gguf") if v.source == "self"]
+    assert [(v.repo_id, v.gguf_file, v.launchable) for v in own] == [("someone/repo-GGUF", "m.gguf", True)]
 
 
 def test_a_failed_tags_read_is_not_cached_so_the_next_resolve_asks_again(tmp_path):

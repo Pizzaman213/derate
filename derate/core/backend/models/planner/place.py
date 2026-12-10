@@ -124,8 +124,12 @@ def _fits(fit: Any, ask: Ask, plan: ParallelismPlan, machines: list[NodeProfile]
     check = getattr(fit, "check", None)
     if not callable(check):
         return True  # no gate wired: the launch path refuses on its own
+    # Sized at no more than the trained window: past it the gate refuses
+    # whatever the memory, so every shape would "not fit" and the plan would
+    # say nothing holds the model. That refusal is the gate's, with its fix.
+    window = ask.native_window if ask.native_window and ask.native_window > 0 else ask.context
     req = FitRequest(
-        shape=ask.shape, context_length=ask.context, max_concurrent_seqs=ask.concurrency,
+        shape=ask.shape, context_length=min(ask.context, window), max_concurrent_seqs=ask.concurrency,
         kv_dtype=ask.kv_dtype, plan=plan, native_window=ask.native_window, **ask.charges.kwargs(),
     )
     used = [n for n in machines if n.node_id in plan.node_ids]
