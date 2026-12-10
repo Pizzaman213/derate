@@ -85,6 +85,8 @@ class ContainerAutoAdopter:
         self._agent = agent
         self._running = False
         self._task: asyncio.Task | None = None
+        #: Qwen4 workloads already declined, so the reason is logged once.
+        self._declined: set[str] = set()
 
     def _client(self):
         """The node-agent client, built from the registry on first use so a
@@ -210,6 +212,22 @@ class ContainerAutoAdopter:
             shape = await asyncio.to_thread(self._resolver.resolve, spec.model_id)
         except Exception:
             log.warning("container autoadopt: could not resolve %s", spec.model_id, exc_info=True)
+            return None
+
+        if shape.qwen4_cache is not None:
+            # Admission serves Qwen4 only on the proved recipe -- the image,
+            # FP8 KV and options it was launched with -- and none of that is
+            # readable from outside a running container. An adopted record
+            # would be READY and answer every request 503, so leave it alone,
+            # and say so once rather than on every scan.
+            if workload_id not in self._declined:
+                self._declined.add(workload_id)
+                log.info(
+                    "container autoadopt: %s on %s is Qwen4 and was not adopted: its image, KV "
+                    "width and options cannot be verified from outside the container, so it "
+                    "could not be served. Relaunch it from derate to manage it.",
+                    spec.model_id, node_id,
+                )
             return None
 
         plan = _reconstruct_plan(node_id, spec)

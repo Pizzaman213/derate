@@ -237,6 +237,7 @@ class ModelResolver:
         if not refresh:
             hit = self.cache.get(model_id, revision, dtype)
             if hit is not None:
+                support.refresh_verdict(hit)
                 hit.elapsed_ms = (time.perf_counter() - started) * 1000.0
                 return hit
 
@@ -430,6 +431,7 @@ class ModelResolver:
             max_position_embeddings=mapped.max_position_embeddings,
             param_breakdown=breakdown.as_dict(),
             speculators=speculators,
+            draft_block_size=_dflash_block_size(mapped.architectures, config),
             resolved_at=time.time(),
             remote_code=bool(remote_code),
         )
@@ -571,6 +573,7 @@ class ModelResolver:
         if not refresh:
             hit = self.cache.get(model_id, revision, dtype)
             if hit is not None:
+                support.refresh_verdict(hit)
                 hit.elapsed_ms = (time.perf_counter() - started) * 1000.0
                 return hit
 
@@ -1455,3 +1458,19 @@ def _resolution_from_gguf(
         },
         resolved_at=time.time(),
     )
+
+
+def _dflash_block_size(architectures, config) -> int:
+    """A DFlash head's ``block_size``, read only off a DFlash class.
+
+    ``block_size`` is a common key with other meanings (paged attention, the
+    vision tower), so the class name gates the read. RadixArk/Qwen4-35B-A3B-
+    Dflash2 declares ``DFlash2DraftModel`` and ``block_size: 8``.
+    """
+    if not any("dflash" in str(a).lower() for a in architectures or ()):
+        return 0
+    try:
+        block = int((config or {}).get("block_size") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return block if block > 1 else 0

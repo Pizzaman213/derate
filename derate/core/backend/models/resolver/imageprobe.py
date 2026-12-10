@@ -35,6 +35,7 @@ better number is used when it is there and its absence is never a refusal.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -144,10 +145,22 @@ def is_servable(name, cls):
     markers = SPECULATIVE_MARKERS + POOLING_MARKERS + BARE_BACKBONE_MARKERS
     return not any(marker in n for n in names for marker in markers)
 
-servable = sorted(
+servable = {
     name for name, cls in ModelRegistry.models.items()
     if isinstance(cls, type) and is_servable(name, cls)
-)
+}
+
+# A checkpoint's declared name can be one SGLang rewrites at config load
+# rather than registers: lmsysorg/sglang:qwen4 maps Qwen4MoeForConditionalGeneration
+# (what RadixArk/Qwen4-35B-A3B-NVFP4 declares) to Qwen4ExpForConditionalGeneration.
+# The alias counts when its target is servable, and only then.
+try:
+    from sglang.srt.configs import qwen4_exp
+    aliases = dict(getattr(qwen4_exp, "_QWEN4_ARCHITECTURES", {}) or {})
+except Exception:
+    aliases = {}
+servable |= {alias for alias, target in aliases.items() if target in servable}
+servable = sorted(servable)
 print("derate-imageprobe:" + json.dumps({
     "version": sglang.__version__,
     "architectures": servable,
@@ -276,7 +289,12 @@ def image_id(image: str, *, docker: str = "docker", timeout: float = 30.0) -> st
 
 
 def _cache_path(cache_dir: Path, runtime: str, ident: str) -> Path:
-    return cache_dir / f"{runtime}-{ident.replace(':', '-')}.json"
+    # The script is part of the key: the same image asked a different
+    # question is a different answer, and a cache keyed by image id alone
+    # kept serving the pre-alias SGLang registry after the script learned
+    # Qwen4's config-time rename.
+    script = hashlib.sha256(SCRIPTS.get(runtime, "").encode()).hexdigest()[:12]
+    return cache_dir / f"{runtime}-{ident.replace(':', '-')}-{script}.json"
 
 
 def probe(

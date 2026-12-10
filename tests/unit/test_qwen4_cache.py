@@ -423,3 +423,103 @@ def test_the_qwen4_gate_takes_the_parsers_it_filled():
         dep.shape, dep.plan, "vllm", dep.image_id, "fp8",
         EngineOptions(prefix_caching=False, max_num_batched_tokens=2048), None, 0, (), (),
     )
+
+
+# -- resolver, probe and prepare correctness ---------------------------------------
+
+DRAFT = "RadixArk/Qwen4-35B-A3B-Dflash2"
+
+
+def _dflash(k=7):
+    from backend.contracts import SpeculativeMethod, SpeculativeSpec
+    return SpeculativeSpec(method=SpeculativeMethod.DFLASH, num_speculative_tokens=k,
+                           draft_bytes=790_000_000, draft_params=400_000_000, model=DRAFT)
+
+
+class _WeightsAgent:
+    def __init__(self):
+        self.posted = []
+
+    def images_present(self, ref, images):
+        return {images[0]: {"present": True, "image_id": "sha256:x"}}
+
+    def post(self, ref, path, body):
+        self.posted.append(body["repo"])
+        return 202, {"job_id": f"j{len(self.posted)}", "status": "running"}
+
+
+def _prepare(monkeypatch, speculative, polled=None):
+    from backend.models.Drate_infrince import prepare
+    from backend.models.Drate_infrince.agentclient import NodeRef
+
+    agent = _WeightsAgent()
+
+    class Ctx:
+        image, image_source = "img", "catalog"
+
+    Ctx.speculative = speculative
+
+    def poll(agent_, ref, job, report):
+        if polled is not None:
+            polled.append(job)
+        return True
+
+    monkeypatch.setattr(prepare, "_poll_weights", poll)
+    ref = NodeRef(node_id="n", host="n", agent_url="http://n", token="t")
+    prepare.prepare_node(agent, ref, Ctx(), ("RadixArk/Qwen4-35B-A3B-NVFP4", None, None),
+                         arch="amd64", deadline=1e18, report=None, clock=lambda: 0.0,
+                         sleep=lambda s: None)
+    return agent.posted
+
+
+def test_a_draft_head_in_its_own_repo_is_downloaded_with_the_target(monkeypatch):
+    """The container runs HF_HUB_OFFLINE=1: a draft not fetched here kills the
+    launch at load on a fresh node."""
+    polled = []
+    assert _prepare(monkeypatch, _dflash(), polled) == ["RadixArk/Qwen4-35B-A3B-NVFP4", DRAFT]
+    assert polled == ["j1", "j2"]  # each job waited on, the draft's included
+
+
+def test_no_draft_and_a_draft_in_the_target_repo_download_once(monkeypatch):
+    from dataclasses import replace as _replace
+    assert _prepare(monkeypatch, None) == ["RadixArk/Qwen4-35B-A3B-NVFP4"]
+    same = _replace(_dflash(), model="RadixArk/Qwen4-35B-A3B-NVFP4")
+    assert _prepare(monkeypatch, same) == ["RadixArk/Qwen4-35B-A3B-NVFP4"]
+
+
+def test_a_changed_probe_script_misses_the_probe_cache(tmp_path, monkeypatch):
+    from backend.models.resolver import imageprobe
+    before = imageprobe._cache_path(tmp_path, "sglang", "sha256:abc")
+    assert imageprobe._cache_path(tmp_path, "sglang", "sha256:abc") == before  # stable
+    monkeypatch.setitem(imageprobe.SCRIPTS, "sglang", imageprobe.SCRIPTS["sglang"] + "\n# v2")
+    assert imageprobe._cache_path(tmp_path, "sglang", "sha256:abc") != before
+
+
+def test_the_sglang_probe_counts_qwen4s_config_time_rename():
+    from backend.models.resolver import imageprobe
+    script = imageprobe.SCRIPTS["sglang"]
+    assert "_QWEN4_ARCHITECTURES" in script and "target in servable" in script
+    compile(script, "<sglang probe>", "exec")  # it is a program, and it parses
+
+
+def test_a_cached_resolution_takes_the_verdict_of_the_probe_held_now():
+    """Pinning an engine replaces its probe; a cached card must follow it."""
+    from backend.models.resolver.imageprobe import ImageProbe
+    from backend.models.resolver import support
+    res = qwen_resolution()
+    res.architectures = arch = ("Qwen4MoeForConditionalGeneration",)
+    stale = lambda arches: ImageProbe(runtime="sglang", image="img", image_id="sha256:x",
+                                      version="1", architectures=frozenset(arches))
+    try:
+        support.record_probe(stale(()))
+        support.refresh_verdict(res)
+        assert not res.support.for_runtime("sglang").ok
+        assert any(w.startswith("sglang: ") for w in res.warnings)
+        facts = [w for w in res.warnings if not w.startswith(("sglang: ", "vllm: ", "tts: ", "llamacpp: "))]
+        support.record_probe(stale(arch))
+        support.refresh_verdict(res)
+        assert res.support.for_runtime("sglang").ok
+        assert not any(w.startswith("sglang: ") for w in res.warnings)
+        assert [w for w in res.warnings if w in facts] == facts
+    finally:
+        support.clear_probes()

@@ -469,6 +469,12 @@ def head_option(
     # Medusa head is one layer re-run, so its count is an operator choice.
     if method in _RERUN_METHODS:
         tokens, ceiling = HEAD_DEFAULT_TOKENS, HEAD_MAX_TOKENS
+    elif method is SpeculativeMethod.DFLASH and getattr(head, "draft_block_size", 0) > 1:
+        # DFlash drafts a whole block in one pass, whatever its depth: one
+        # verified position plus block_size - 1 drafted ones. Counting layers
+        # capped Qwen4-35B-A3B-Dflash2 (5 layers, block 8) at 5 tokens against
+        # the 7 it was trained for and measured at.
+        tokens = ceiling = int(head.draft_block_size) - 1
     else:
         tokens = ceiling = max(1, head.shape.num_layers)
     kv_ratio = _kv_ratio(head.shape, base_shape)
