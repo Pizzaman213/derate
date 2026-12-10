@@ -215,7 +215,11 @@ what would fill it. **Tokens:** `--card-bg/border/radius/shadow/pad`.
 ### Chip / Pill
 
 `.pill` (`.mono` for figures) is the read-only chip; a toggling chip is a
-`<button aria-pressed>` inside `.chips`, filled when pressed. **States:** default, focus
+`<button aria-pressed>` inside `.chips`, filled when pressed. A chip in a
+one-of-many group is `role="radio"` with `aria-checked` inside a
+`role="radiogroup"` `.chips`, filled when checked; one that only explains
+itself is `aria-disabled`, muted with a not-allowed cursor (the speculative
+method picker). **States:** default, focus
 (when a button), disabled n/a, others n/a. **Tokens:** `--chip-bg/fg/border/radius/pad-x`.
 The Models tab's outlined facts (`.mdl-pill`: Dynamic, best fit, a task) use
 `--pill-fg/border`; its pressed toolbar toggles and segmented controls use
@@ -293,12 +297,30 @@ Adding a type is one `LOADERS` entry and a member of `PackChartType`.
 `items: string[]` (empty → `null`). `white-space: pre-wrap`. No other
 behaviour, by design.
 
-### SegmentBar / ProportionBar
+### SegmentBar / SegmentKey / ProportionBar
 
-`SegmentBar({segments, usable, ceiling, height})`: the memory breakdown
-against the line the verdict used; past `usable` is painted `--fault`;
-`usable: null` draws no fault region. `ProportionBar({value, width, height,
-tone, label})`: `value: null` is a dashed hollow track, distinct from 0.
+`SegmentBar({segments, usable, ceiling, height, format})`: the memory
+breakdown against the line the verdict used; a segment whose end passes
+`usable` is painted `--fault` whole; `usable: null` draws no fault region.
+`format`, given, makes the bar hoverable: one pointer surface, taller than
+the bar, names the term under the pointer at once in a `--tooltip-bg/fg`
+label (term, size, "limiting", "over budget" when painted fault); within a
+few px of the budget or ceiling line it names the line and its size instead,
+since the surface covers their titles. The bar's `aria-label` lists every
+term with its size, then both lines. `components/segmentAt.ts` picks the term: a sub-pixel sliver
+can still be named at whole-pixel pointer positions.
+
+`SegmentKey({segments, usable, format, label})`: the visible list of every
+term with its size, each swatch painted by the same function as the bar's
+segment, and the limiting term outlined and named. Drawn once beside however
+many bars share the same segments: the Models tab draws one per plan, on
+one line with the total ("Plan charges 80.0 GiB per rank:") and "Why?", as the plan's
+charge per rank rather than a reading of a card, with `usable: null`: over
+budget is per card, so each card's bar says it.
+Layout classes are `.segkey*` in `base.css`.
+
+`ProportionBar({value, width, height, tone, label})`: `value: null` is a
+dashed hollow track, distinct from 0.
 **Tokens:** `--bar-track/keyline/limiting/fill`. `--bar-fill` is a filled
 share outside a SegmentBar: download progress and the Models tab's live bars.
 

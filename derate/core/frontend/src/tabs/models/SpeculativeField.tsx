@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type {
   SpeculativeHead,
   SpeculativeHeads,
@@ -8,17 +8,22 @@ import type {
 import { useBackend } from '../../state/backend'
 import { Verbatim } from '../../components/Verbatim'
 import { relativeTime } from '../../format'
-import type { SpecRef } from '../../state/routes'
-import type { SelectOption } from '../../components/Select'
+import type { SpecRef } from './launchRequest'
 import { ownerOf } from './owner'
+import { gib } from './verdictView'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import {
   EXTERNAL,
   HEAD_TOKENS,
+  chipValue,
   clampTokens,
   describes,
+  enableTarget,
+  filterHeads,
+  headInUse,
   headLabel,
   markOwner,
+  methodChips,
   methodChoice,
   orderHeads,
   refFor,
@@ -26,14 +31,14 @@ import {
   speedup,
 } from './speculative'
 
-/** The `?spec=` control: whether to speculate, with what, and how many tokens.
+/** The speculative control: whether to speculate, with what, and how many tokens.
  *
  *  Nothing here computes anything. Which methods this checkpoint offers, what
  *  each one costs, how many tokens it may draft and whether it can be launched
  *  at all are decided by `resolver/speculators.py` and arrive on
  *  `PlanResponse.speculative_options`; which published head is worth using
  *  comes from `GET /api/models/speculative-heads`. Picking one writes
- *  `?spec=method:n` and the panel replans, so the verdict, the memory bars and
+ *  the session's `spec` and the panel replans, so the verdict, the memory bars and
  *  the refusal beside this field are all a real answer to the question this
  *  field asks -- not a client-side annotation of an answer to a different one.
  *
@@ -44,11 +49,20 @@ import {
  */
 export function SpeculativeField({
   options,
+  optionsFrom,
+  resets = 0,
   chosen,
   onChoose,
   modelId,
 }: {
   options: SpeculativeOption[]
+  /** Where `options` came from: this plan, the last plan that answered (this
+   *  one was refused), or nowhere yet. Only `plan` may be read as "this
+   *  checkpoint carries nothing". */
+  optionsFrom: 'plan' | 'last-plan' | 'none'
+  /** Bumped by Reset. The picker's "a head I will name" mode is its own
+   *  state, and a reset from nothing to nothing would not otherwise end it. */
+  resets?: number
   chosen: SpecRef | null
   onChoose: (spec: SpecRef | null) => void
   /** The model heads are searched FOR. Absent, nothing is scanned — there is
@@ -56,44 +70,41 @@ export function SpeculativeField({
   modelId?: string
 }) {
   const scan = useHeadScan(modelId)
+  const uid = useId()
   // Once for the whole field. `OwnerMark` never subscribes itself --
   // see the note on `useAvatars`.
   useAvatars()
 
-  // Nothing to choose, nothing chosen AND nothing found. The second clause
-  // matters: a refused method leaves `result` null, so the options go empty —
-  // and hiding the control then would make an override a one-way door, with no
-  // value you can pick that means "off" and only the address bar to edit. Same
-  // reasoning as the "Choose for me" button beside the context field.
-  if (options.length === 0 && chosen === null && !scan.found?.recommended_head) {
-    return null
-  }
-
+  // Always rendered, with nothing chosen and nothing on offer too. This is
+  // where a speculative choice is turned OFF, and a refused plan used to
+  // unmount it -- an override with only the address bar to undo it.
   const suggested = scan.found?.recommended_head ?? null
-  // What the checkbox is describing. A live selection wins over the
-  // suggestion: ticking the box applies the suggestion, but from then on the
-  // row has to name what is actually going to launch.
-  const active = describes(options, chosen)
+  // What ticking the box applies: the hub's pick, else the checkpoint's own
+  // module. A live selection wins over both in what the row describes.
+  const target = enableTarget(options, suggested)
+  // A named head's row comes only from a plan that answered for THIS choice:
+  // the last plan's head row is some other head's, or none.
+  const active = chosen?.model && optionsFrom !== 'plan' ? null : describes(options, chosen)
 
   return (
     <div style={{ marginTop: 'var(--space-12)' }}>
       <label
-        htmlFor="sp-on"
-        style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}
+        htmlFor={`${uid}-on`}
+        style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-6)' }}
       >
         <input
-          id="sp-on"
+          id={`${uid}-on`}
           type="checkbox"
           checked={chosen !== null}
-          disabled={chosen === null && !suggested}
+          disabled={chosen === null && !target}
           onChange={(e) => {
             if (!e.target.checked) return onChoose(null)
-            if (suggested) onChoose(refFor(suggested))
+            if (target) onChoose(target.spec)
           }}
         />
         <span className="label">Speculative decoding</span>
         <Estimate
-          head={chosen ? null : suggested}
+          head={chosen ? null : (target?.head ?? null)}
           busy={scan.busy}
         />
       </label>
@@ -104,29 +115,48 @@ export function SpeculativeField({
           option={active}
           onTokens={(n) => onChoose({ ...chosen, tokens: n })}
         />
-      ) : suggested ? (
-        <Describe head={suggested} />
+      ) : target?.head ? (
+        <Describe head={target.head} />
+      ) : target?.option ? (
+        <DescribeOption option={target.option} />
       ) : null}
 
       {scan.found?.ngram_note ? (
-        <div style={{ margin: '4px 0 0 22px' }}>
+        <div style={{ margin: 'var(--space-4) 0 0 var(--space-22)' }}>
           <Verbatim text={scan.found.ngram_note} size="unit" />
         </div>
       ) : null}
 
-      <Advanced
+      {optionsFrom === 'last-plan' ? (
+        <p className="unit" style={{ margin: 'var(--space-6) 0 0' }}>
+          These are what the last plan that answered offered; this one was refused.
+        </p>
+      ) : null}
+      <Methods
+        key={resets}
         options={options}
+        listed={optionsFrom !== 'none'}
         chosen={chosen}
         onChoose={onChoose}
         scan={scan}
       />
+      {scan.error ? <Verbatim text={scan.error} size="unit" /> : null}
+
+      {scan.scannable ? (
+        <details style={{ marginTop: 'var(--space-8)' }}>
+          <summary className="unit" style={{ cursor: 'pointer' }}>
+            Published draft heads
+          </summary>
+          <HeadBrowser scan={scan} chosen={chosen} onPick={(head) => onChoose(refFor(head))} />
+        </details>
+      ) : null}
 
       {active ? (
         <>
           <p
             className="label"
             style={{
-              margin: '6px 0 0',
+              margin: 'var(--space-6) 0 0',
               fontWeight: 400,
               whiteSpace: 'pre-wrap',
               color: active.launchable ? undefined : 'var(--warn)',
@@ -136,15 +166,31 @@ export function SpeculativeField({
           </p>
           <Measured rows={active.measured ?? []} />
         </>
-      ) : chosen === null && !suggested ? (
-        <p className="unit" style={{ margin: '6px 0 0' }}>
-          Drafts several tokens per step and verifies them in one pass. It costs
-          memory the fit gate charges above, and it only pays off when the drafts
-          are accepted — which is a property of the workload, not of the model.
+      ) : chosen === null && !target ? (
+        <p className="unit" style={{ margin: 'var(--space-6) 0 0' }}>
+          {nothingToEnable(optionsFrom, scan)}
+          Speculation drafts several tokens per step and verifies them in one
+          pass. It costs memory the fit gate charges above, and it only pays off
+          when the drafts are accepted — which is a property of the workload,
+          not of the model.
         </p>
       ) : null}
     </div>
   )
+}
+
+/** Why the box has nothing to switch on, in only what is known. A plan that
+ *  has not answered has not said what the checkpoint carries, and a scan that
+ *  failed or never ran has not said what the hub publishes; neither is "none".
+ */
+function nothingToEnable(optionsFrom: 'plan' | 'last-plan' | 'none', scan: HeadScan): string {
+  const parts: string[] = []
+  if (optionsFrom === 'none') parts.push('The plan has not listed this checkpoint’s draft modules yet.')
+  else if (optionsFrom === 'plan') parts.push('This checkpoint carries no draft module the fit gate can price.')
+  if (scan.found && !scan.found.recommended_head) parts.push('No published head was recommended for it.')
+  else if (!scan.scannable) parts.push('It has no hub repository to search for a head.')
+  if (parts.length === 0) return ''
+  return `${parts.join(' ')} Pick a method or name a head above. `
 }
 
 /** `up to 6.1x at n=8`, or what somebody measured, or nothing at all.
@@ -202,14 +248,26 @@ function declaredBy(source?: string, key?: string): string {
 /** Which head, which method, and where it came from. */
 function Describe({ head }: { head: SpeculativeHead }) {
   return (
-    <p className="unit" style={{ margin: '2px 0 0 22px' }}>
+    <p className="unit" style={{ margin: 'var(--space-2) 0 0 var(--space-22)' }}>
       <OwnerMark owner={markOwner(head)} variant="inline" />{' '}
       <span className="mono" style={{ wordBreak: 'break-all' }}>
         {head.model_id}
       </span>
       {` · ${head.method}`}
-      {head.draft_bytes ? ` · ${(head.draft_bytes / 1e9).toFixed(2)} GB` : ''}
+      {head.draft_bytes ? ` · ${gib(head.draft_bytes)}` : ''}
       {declaredBy(head.source, head.declared_by)}
+    </p>
+  )
+}
+
+/** The checkpoint's own module, before it is switched on. */
+function DescribeOption({ option }: { option: SpeculativeOption }) {
+  return (
+    <p className="unit" style={{ margin: 'var(--space-2) 0 0 var(--space-22)' }}>
+      <span className="mono">{option.method}</span>
+      {` · drafts ${option.default_tokens}`}
+      {option.draft_bytes ? ` · ${gib(option.draft_bytes)}` : ''}
+      {declaredBy(option.source, option.declared_by)}
     </p>
   )
 }
@@ -232,8 +290,9 @@ function Chosen({
   onTokens: (n: number) => void
 }) {
   const max = option?.max_tokens ?? 0
+  const uid = useId()
   return (
-    <div style={{ margin: '2px 0 0 22px' }}>
+    <div style={{ margin: 'var(--space-2) 0 0 var(--space-22)' }}>
       <p className="unit" style={{ margin: 0 }}>
         {chosen.model ? (
           <>
@@ -245,19 +304,21 @@ function Chosen({
         ) : (
           <span className="mono">{chosen.method}</span>
         )}
-        {chosen.model ? ` · ${chosen.method}` : ''}
+        {/* A typed head's method is a placeholder until the coordinator reads
+            the real one off the head; say so rather than show the guess. */}
+        {chosen.model ? ` · ${option ? option.method : 'method read from the head when a plan answers'}` : ''}
         {option?.draft_bytes
-          ? ` · ${(option.draft_bytes / 1e9).toFixed(2)} GB`
+          ? ` · ${gib(option.draft_bytes)}`
           : ''}
         {declaredBy(option?.source, option?.declared_by)}
       </p>
       <label
-        htmlFor="sp-n"
-        style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 4 }}
+        htmlFor={`${uid}-n`}
+        style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-6)', marginTop: 'var(--space-4)' }}
       >
         <span className="unit">draft</span>
         <input
-          id="sp-n"
+          id={`${uid}-n`}
           className="mono"
           type="number"
           min={1}
@@ -278,20 +339,22 @@ function Chosen({
   )
 }
 
-/** Everything the checkbox does not cover, folded away.
- *
- *  Open it and this is the control as it was before the checkbox existed: the
- *  method picker with ngram and any option derate found and cannot price, a
- *  field for a repository nobody has heard of, and the ranked list. Nothing was
- *  removed to make room for the recommendation.
+/** The method picker, shown rather than folded: off, what the checkpoint
+ *  carries (MTP, and DSpark explaining why it cannot be priced), ngram, one
+ *  chip per hub-recommended head family (DFlash for Qwen4), and a field for a
+ *  repository nobody has heard of. Each turns speculation on or off in one
+ *  click. Which method a named head loads is still read off the head by the
+ *  coordinator, never chosen here.
  */
-function Advanced({
+function Methods({
   options,
+  listed,
   chosen,
   onChoose,
   scan,
 }: {
   options: SpeculativeOption[]
+  listed: boolean
   chosen: SpecRef | null
   onChoose: (spec: SpecRef | null) => void
   scan: HeadScan
@@ -301,70 +364,45 @@ function Advanced({
   // picker has to stay on the external row while a head is named, rather than
   // jumping to whichever method the answer turned out to be.
   //
-  // Local state, NOT read from the URL, and that is a fix rather than a
-  // shortcut. Picking the external row before typing anything means
-  // `model: ''`, `href` drops falsy parameters, and the reparse loses the mode
-  // entirely -- so the row could be selected and would snap straight back,
-  // taking the browser below with it. Whether the picker is in this mode is a
-  // fact about the control; only a NAMED head is a selection worth sharing.
+  // Local state, and that is a fix rather than a shortcut: picking the
+  // external row before typing anything is not a request (see `methodChoice`),
+  // so nothing outside this control can remember it.
   const [externalMode, setExternalMode] = useState(chosen?.model != null)
-  const external = externalMode || chosen?.model != null
-
-  // An option derate found and cannot price is offered as a row that explains
-  // itself rather than being filtered out. "DSpark is here and this build
-  // cannot budget it" is a useful thing to read; a shorter list that silently
-  // omits it is not, and it is the kind of omission somebody then spends an
-  // afternoon rediscovering from a model card.
-  const choices: SelectOption<string>[] = [
-    { value: '', label: 'off — one token per step' },
-    ...options.map((o) => ({
-      value: o.launchable ? o.method : `${o.method}:blocked`,
-      label: o.launchable
-        ? `${o.method} — drafts ${o.default_tokens}`
-        : `${o.method} — cost not derived`,
-    })),
-    // Always offered, and not conditional on the options above: a head is
-    // published against the target and the target's config says nothing about
-    // it, so there is no list here that could ever know one exists. Qwen3-Next
-    // is the case that makes this necessary -- its own config declares no MTP
-    // while the image loads `Qwen3NextMTP` from a separate repository.
-    { value: EXTERNAL, label: 'a draft head I will name' },
-  ]
-  const value = external ? EXTERNAL : chosen ? chosen.method : ''
-  // A method in the URL that this checkpoint does not offer is shown as
-  // itself rather than snapped back to "off": the coordinator refuses it with
-  // a sentence naming what IS offered, and that sentence is more useful than a
-  // control that quietly disagrees with the address bar.
-  const known = options.some((o) => o.method === value)
-  if (value && !known && !choices.some((c) => c.value === value)) {
-    choices.push({ value, label: `${value} — not offered by this model` })
-  }
-  const chosenNote = options.find((o) => o.method === value)?.note ?? null
+  // Any change of selection from OUTSIDE the chips (the checkbox, Reset, a
+  // loaded profile) ends the mode, or the group would read "a head I will
+  // name" while MTP is what goes out. A chip click that empties the
+  // selection on its way into the mode marks itself so this does not undo it.
+  const entering = useRef(false)
+  useEffect(() => {
+    if (entering.current) entering.current = false
+    else setExternalMode(chosen?.model != null)
+  }, [chosen])
+  const heads = scan.found?.heads ?? []
+  const chips = methodChips(options, heads, chosen, listed)
+  const value = chipValue(chosen, externalMode, chips)
+  const chosenNote = chips.find((c) => c.value === value)?.option?.note ?? null
 
   return (
-    <details style={{ marginTop: 'var(--space-8)' }}>
-      <summary className="unit" style={{ cursor: 'pointer' }}>
-        Change head
-      </summary>
+    <>
       <div className="chips mdl-specchips" role="radiogroup" aria-label="Method" style={{ marginTop: 'var(--space-8)' }}>
-        {choices.map((c) => {
-          const option = options.find((o) => (o.launchable ? o.method : `${o.method}:blocked`) === c.value)
-          const blocked = option != null && !option.launchable
-          const n = option ? (scan.found?.heads ?? []).filter((h) => h.method === option.method).length : 0
+        {chips.map((c) => {
+          const method = c.option?.method
+          const n = method ? heads.filter((h) => h.method === method).length : 0
           return (
             <button
               key={c.value || 'off'}
               type="button"
               role="radio"
-              aria-checked={value === c.value || (blocked && value === option.method)}
-              aria-disabled={blocked || undefined}
-              title={blocked ? option.note : undefined}
+              aria-checked={value === c.value || (c.blocked && value === method)}
+              aria-disabled={c.blocked || undefined}
+              title={c.blocked ? c.option?.note : c.head?.model_id}
               onClick={() => {
                 // Both halves come from one place, and they are independent: a
                 // mode is not a request. See `methodChoice`, and the two times
                 // this control destroyed itself before it was.
-                const { spec, external: mode } = methodChoice(c.value, options)
+                const { spec, external: mode } = methodChoice(c.value, options, heads)
                 setExternalMode(mode)
+                entering.current = mode && chosen !== null
                 onChoose(spec)
               }}
             >
@@ -375,15 +413,18 @@ function Advanced({
         })}
       </div>
       {chosenNote ? <Verbatim text={chosenNote} size="unit" /> : null}
-      {external ? (
+      {value === EXTERNAL ? (
         <HeadField
+          key={chosen?.model ?? ''}
           value={chosen?.model ?? ''}
           onCommit={(repo) =>
             onChoose(
               repo
                 ? {
-                    method: chosen?.method ?? 'eagle3',
-                    tokens: chosen?.tokens ?? HEAD_TOKENS,
+                    // Only a head's own method and n carry over; MTP's do not
+                    // belong to a head. The coordinator reads the method off it.
+                    method: chosen?.model ? chosen.method : 'eagle3',
+                    tokens: chosen?.model ? chosen.tokens : HEAD_TOKENS,
                     model: repo,
                   }
                 : null,
@@ -391,8 +432,7 @@ function Advanced({
           }
         />
       ) : null}
-      <HeadBrowser scan={scan} onPick={(head) => onChoose(refFor(head))} />
-    </details>
+    </>
   )
 }
 
@@ -411,11 +451,12 @@ function HeadField({
   onCommit: (repo: string) => void
 }) {
   const [text, setText] = useState(value)
+  const uid = useId()
   return (
     <div className="fld" style={{ maxWidth: 320, marginTop: 'var(--space-8)' }}>
-      <label htmlFor="sp-head">Draft head repository</label>
+      <label htmlFor={`${uid}-head`}>Draft head repository</label>
       <input
-        id="sp-head"
+        id={`${uid}-head`}
         className="mono"
         type="text"
         placeholder="AngelSlim/Qwen3-4B_eagle3"
@@ -445,7 +486,7 @@ function HeadField({
 function Measured({ rows }: { rows: SpeculativeMeasurement[] }) {
   if (rows.length === 0) return null
   return (
-    <div style={{ display: 'grid', gap: 2, marginTop: 6 }}>
+    <div style={{ display: 'grid', gap: 'var(--space-2)', marginTop: 'var(--space-6)' }}>
       <div className="unit">measured here</div>
       {rows.map((row) => {
         const speedup = row.baseline_tps > 0 ? row.best_tps / row.baseline_tps : null
@@ -477,6 +518,8 @@ interface HeadScan {
   found: SpeculativeHeads | null
   busy: boolean
   error: string | null
+  /** Whether there is a hub repository to search at all. */
+  scannable: boolean
   rescan: () => void
 }
 
@@ -530,6 +573,7 @@ function useHeadScan(modelId?: string): HeadScan {
     found,
     busy,
     error,
+    scannable,
     rescan: () => {
       if (!modelId || !scannable) return
       setBusy(true)
@@ -556,29 +600,31 @@ function useHeadScan(modelId?: string): HeadScan {
  */
 function HeadBrowser({
   scan,
+  chosen,
   onPick,
 }: {
   scan: HeadScan
+  chosen: SpecRef | null
   onPick: (head: SpeculativeHead) => void
 }) {
+  // The one list of published heads, with its own filter: a second search box
+  // with its own fetch and its own "in use" used to sit below this one.
+  const [needle, setNeedle] = useState('')
+  const uid = useId()
+  // A failed scan is said beside the chips, outside this fold, where it is
+  // seen without opening anything.
   const { found, busy, error, rescan } = scan
-  if (error) {
-    return (
-      <p className="label" style={{ margin: '6px 0 0', fontWeight: 400, color: 'var(--warn)' }}>
-        {error}
-      </p>
-    )
-  }
+  if (error) return null
   if (!found) {
     return (
-      <p className="unit" style={{ margin: '6px 0 0' }}>
+      <p className="unit" style={{ margin: 'var(--space-6) 0 0' }}>
         {busy ? 'Searching the hub…' : 'Nothing has been scanned for this model.'}
       </p>
     )
   }
   if (found.note || found.heads.length === 0) {
     return (
-      <p className="unit" style={{ margin: '6px 0 0' }}>
+      <p className="unit" style={{ margin: 'var(--space-6) 0 0' }}>
         {found.note ?? `Nothing published for ${found.model_id} that this runtime can load.`}
         {found.rejected_total
           ? ` ${found.rejected_total} candidate(s) were found and refused.`
@@ -587,9 +633,22 @@ function HeadBrowser({
     )
   }
 
-  const ordered = orderHeads(found.heads)
+  const ordered = filterHeads(orderHeads(found.heads), needle)
+  const tail = found.model_id.split('/').pop() ?? found.model_id
   return (
-    <div style={{ marginTop: 'var(--space-8)', display: 'grid', gap: 4 }}>
+    <div style={{ marginTop: 'var(--space-8)', display: 'grid', gap: 'var(--space-4)' }}>
+      <div className="fld">
+        <label htmlFor={`${uid}-find`}>Find a draft head</label>
+        <input
+          id={`${uid}-find`}
+          className="mono"
+          type="search"
+          spellCheck={false}
+          placeholder="repository or method, e.g. eagle3"
+          value={needle}
+          onChange={(e) => setNeedle(e.target.value)}
+        />
+      </div>
       <div className="unit">
         {found.heads.length} usable
         {found.rejected_total ? `, ${found.rejected_total} refused` : ''}
@@ -614,11 +673,11 @@ function HeadBrowser({
             key={`${head.model_id}:${head.method}`}
             className="nboard-row"
             role="option"
-            aria-selected={false}
+            aria-selected={headInUse(head, chosen)}
             style={{
               display: 'flex',
               alignItems: 'baseline',
-              gap: 8,
+              gap: 'var(--space-8)',
               textAlign: 'left',
               border: 0,
               flexWrap: 'wrap',
@@ -637,7 +696,7 @@ function HeadBrowser({
               <span className="unit">{head.method}</span>
             )}
             <span className="num">
-              {head.draft_bytes ? `${(head.draft_bytes / 1e9).toFixed(2)} GB` : '—'}
+              {head.draft_bytes ? gib(head.draft_bytes) : '—'}
             </span>
             <span className="unit">
               {(() => {
@@ -648,6 +707,18 @@ function HeadBrowser({
           </button>
         ))}
       </div>
+      {needle.trim() ? (
+        <p className="unit" style={{ margin: 0 }}>
+          {ordered.length ? `${ordered.length} of ${found.heads.length} heads match · ` : 'No published head matches that. '}
+          <a
+            href={`https://huggingface.co/models?search=${encodeURIComponent(tail)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Search all of Hugging Face
+          </a>
+        </p>
+      ) : null}
       {found.caveat ? <Verbatim text={found.caveat} size="label" /> : null}
       <Refused rows={found.rejected ?? []} total={found.rejected_total ?? 0} />
       <button className="ghost" disabled={busy} onClick={rescan}>
@@ -685,7 +756,7 @@ function Refused({
       <summary className="unit" style={{ cursor: 'pointer' }}>
         why {total} {total === 1 ? 'was' : 'were'} refused
       </summary>
-      <div style={{ display: 'grid', gap: 4, marginTop: 4 }}>
+      <div style={{ display: 'grid', gap: 'var(--space-4)', marginTop: 'var(--space-4)' }}>
         {rows.map((row) => (
           <p key={row.model_id} className="unit" style={{ margin: 0 }}>
             <span className="mono" style={{ wordBreak: 'break-all' }}>

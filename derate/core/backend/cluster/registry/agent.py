@@ -750,7 +750,7 @@ class NodeAgent:
 
 def create_agent_app(node_agent: NodeAgent):
     """A FastAPI app serving the /agent/* surface."""
-    from fastapi import FastAPI, Header, HTTPException
+    from fastapi import Depends, FastAPI, Header, HTTPException
 
     # No /openapi.json either: the schema would answer whether /agent/shell is
     # installed, which is the one thing the conditional registration below hides.
@@ -759,6 +759,11 @@ def create_agent_app(node_agent: NodeAgent):
     )
 
     _require_token = node_agent.require_token
+
+    async def _gated(request: Request, x_derate_token: str | None = Header(default=None)):
+        _require_token(request, x_derate_token)
+
+    token_gated = [Depends(_gated)]
 
     # Open by design: profile and health, because probe-back
     # (registry.probe_remote) and reach call them on nodes that hold no token
@@ -771,11 +776,8 @@ def create_agent_app(node_agent: NodeAgent):
     async def get_profile(x_derate_token: str | None = Header(default=None)) -> dict:
         return node_agent.profile_payload(node_agent.token_matches(x_derate_token))
 
-    @app.get("/agent/telemetry")
-    async def get_telemetry(
-        request: Request, x_derate_token: str | None = Header(default=None)
-    ) -> dict:
-        _require_token(request, x_derate_token)
+    @app.get("/agent/telemetry", dependencies=token_gated)
+    async def get_telemetry() -> dict:
         return node_agent.telemetry_payload()
 
     @app.get("/agent/health")
@@ -816,38 +818,27 @@ def create_agent_app(node_agent: NodeAgent):
             )
         return payload
 
-    @app.get("/agent/processes")
-    async def get_processes(
-        request: Request,
-        x_derate_token: str | None = Header(default=None),
-    ) -> dict:
-        # Token-gated: command lines and PIDs of everything on the GPU.
-        _require_token(request, x_derate_token)
+    # Command lines and PIDs of everything on the GPU, and of each container's
+    # ancestors (which carry an engine's --api-key).
+    @app.get("/agent/processes", dependencies=token_gated)
+    async def get_processes() -> dict:
         return await node_agent.processes_payload()
 
-    @app.get("/agent/containers")
+    @app.get("/agent/containers", dependencies=token_gated)
     async def get_containers() -> dict:
         return await node_agent.containers_payload()
 
-    @app.get("/agent/storage")
-    async def get_storage(
-        request: Request, x_derate_token: str | None = Header(default=None)
-    ) -> dict:
-        _require_token(request, x_derate_token)
+    @app.get("/agent/storage", dependencies=token_gated)
+    async def get_storage() -> dict:
         return await node_agent.storage_payload()
 
-    @app.get("/agent/logs")
+    # node.log/proxy.log name peers, paths, models and every refusal.
+    @app.get("/agent/logs", dependencies=token_gated)
     async def get_logs(which: Literal["node", "proxy"] = "node", tail: int = 500) -> dict:
-        # Uncredentialed, like /agent/storage and /agent/processes: read-only,
-        # and the redacting filter on the handler already keeps a key out of
-        # the file this serves -- there is nothing secret left here to gate.
         return await node_agent.logs_payload(which, max(1, min(tail, 5000)))
 
-    @app.get("/agent/models/cache")
-    async def get_model_cache(
-        request: Request, x_derate_token: str | None = Header(default=None)
-    ) -> dict:
-        _require_token(request, x_derate_token)
+    @app.get("/agent/models/cache", dependencies=token_gated)
+    async def get_model_cache() -> dict:
         return await node_agent.model_cache_payload()
 
     @app.delete("/agent/models/cache/{folder}")

@@ -2635,6 +2635,22 @@ def test_a_model_with_no_kv_cache_asks_for_nothing(tmp_path):
     assert manager._launch_kv_cache_bytes(record) is None
 
 
+def test_qwen4_with_a_draft_reserves_what_the_gate_approved(tmp_path):
+    """Qwen4's reservation is the gate's figure exactly -- including the draft
+    head's own cache, which a speculative launch adds on top of the physical
+    allocation. Recomputing the allocation alone refused every such launch."""
+    from dataclasses import replace
+    from tests.unit.test_qwen4_cache import qualified_deployment
+
+    dep = qualified_deployment()
+    draft_kv = 3 * fx.GIB
+    approved = dep.fit.breakdown.kv_cache + draft_kv
+    dep = replace(dep, fit=replace(dep.fit, breakdown=replace(dep.fit.breakdown, kv_cache=approved)))
+    manager = make_manager(tmp_path, probe=FakeProbe())
+
+    assert manager._launch_kv_cache_bytes(type("R", (), {"deployment": dep})()) == approved
+
+
 def _terminal_dep(i: int) -> Deployment:
     """A persistable record, built from the contract rather than a dict, so a
     field added to Deployment fails here rather than silently going unwritten."""

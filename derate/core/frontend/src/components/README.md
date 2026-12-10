@@ -20,7 +20,8 @@ few components' own neighbours — `CacheTable.tsx` takes two, and `Select.tsx`/
 | `Verbatim.tsx` | 70 | planner and fit-gate strings, rendered exactly as received |
 | `Readout.tsx` | 56 | the fixed-width mono numeric readout, and what it does when the stream stops |
 | `Lamp.tsx` | 38 | the one indicator lamp: live / warn / fault / idle, filled or hollow |
-| `Bars.tsx` | 177 | `SegmentBar` (the memory breakdown against the line the verdict used) and `ProportionBar` |
+| `Bars.tsx` | 301 | `SegmentBar` (the memory breakdown against the line the verdict used), its `SegmentKey`, and `ProportionBar` |
+| `segmentAt.ts` | 45 | which SegmentBar term the pointer names, slivers under a pixel included (pure; `segmentAt.check.mjs`) |
 | `OverrideGate.tsx` | 73 | a refusal the operator may overrule, and the sentence they read first |
 | `CacheTable.tsx` | 138 | one node's downloaded weights, largest first, deletable only where deletion is allowed |
 | `Copyable.tsx` | 86 | a command block with a copy button that works on a plain-HTTP LAN address |
@@ -93,10 +94,20 @@ The dot is `role="img"` with both `aria-label` and `title` set from the required
 
 Two bars and one shared thesis: colour reports state, never category.
 
-`SegmentBar({ segments, usable, ceiling, height })` draws the fit gate's memory
+`SegmentBar({ segments, usable, ceiling, height, format })` draws the fit gate's memory
 breakdown. `usable` is the line the verdict was measured against and the **only**
 one the overrun test uses (`overruns = usable != null && total > usable`);
-segments past it paint `--fault`. A `null` budget is not a budget of zero — no
+a segment whose end passes it paints `--fault` whole. `format`, given, makes the
+bar hoverable: a pointer surface taller than the bar names the term under the
+pointer at once (term, size, "limiting"), with no native `title` racing it.
+Which term is `segmentAt.ts`, checked by `segmentAt.check.mjs`: a browser
+reports the pointer in whole pixels, so a sliver under a pixel wide (147 MiB on
+a 120 GiB card) would otherwise never be named; it may take the last pixel of
+a wide neighbour. `SegmentKey({ segments, usable, format, label })`
+is the visible key: every term, its size, the limiting one named. Bar and key
+both read `paint()`, one function, so a swatch cannot disagree with its
+segment; draw the key once beside however many bars share the segments, not
+under each. A `null` budget is not a budget of zero — no
 line is drawn and no fault region appears, rather than implying everything fits.
 `span` is `max(total, usable, ceiling) * 1.02`, so the total and both lines are
 always on screen and an overrun puts the line partway across where it can be
@@ -379,8 +390,11 @@ measurement nobody took looks like a measurement that came back empty.
 
 **Every graphic carries its own text.** `Lamp` and `ProportionBar` both take a
 required `label` and set it as `aria-label` and `title` on a `role="img"`
-element; each `SegmentBar` block carries a `title` naming its term and marking
-it `(limiting)`. A colour-only signal is not a signal.
+element. A `SegmentBar` without `format` gives each block a `title` naming its
+term and marking it `(limiting)`; with `format` it has no per-block `title` (a
+slow second copy over the hover label) and is instead a `role="img"` whose
+`aria-label` lists every term and size, with the hover label naming each one.
+`SegmentKey` writes the same in text. A colour-only signal is not a signal.
 
 **Width is reserved, not measured.** `Readout` takes `width` as a caller's
 declaration of the widest value it expects and reserves it in `ch` up front.

@@ -1,5 +1,5 @@
 import type { ModelDetail } from '../../api/modelDetail'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   Cluster,
   CommandPreview,
@@ -17,6 +17,7 @@ import type {
   PullAccepted,
   QuantVariant,
   ServeRequirement,
+  SpeculativeOption,
   VariantLadder,
 } from '../../api/types'
 import { ApiError } from '../../api/client'
@@ -37,8 +38,11 @@ import type { RouteTargetFacts } from './RouteCard'
 import {
   buildLaunchRequest,
   knobsFromRequest,
+  specFromRequest,
+  specRequest,
   type FlagRow,
   type LaunchInputs,
+  type SpecRef,
 } from './launchRequest'
 import { changedKeys, preloadChoice } from './profiles'
 import { useEngineOptions, type EngineOptionControls } from './useEngineOptions'
@@ -85,6 +89,14 @@ export interface ModelSession extends EngineOptionControls {
   providerId: string
   setProviderId: (id: string) => void
   provider: Provider | null
+  /** Speculative decoding for THIS model; null is one token per step. */
+  spec: SpecRef | null
+  setSpec: (spec: SpecRef | null) => void
+  /** What the plan offers, or what the last answered plan offered while this
+   *  one is refused -- so the field that undoes a refused choice stays. */
+  specOptions: SpeculativeOption[]
+  specOptionsFrom: 'plan' | 'last-plan' | 'none'
+  specResets: number // bumped by Reset; ends the field's local "name a head" mode
 
   // ── Or routed ─────────────────────────────────────────────────────────────
   servedBy: RowProvider[]
@@ -474,6 +486,15 @@ export function useModelSession(p: {
   // plan approved at nvfp4 started a bf16 checkpoint against a budget sized
   // for something 3.5x smaller.
   const [forcedQuant, setForcedQuant] = useState('')
+  // Speculation, stamped with the model it was chosen for and read as nothing
+  // under any other -- owned here, not by the parents' `key=`. Not the URL:
+  // see tabs/models/README.md. `options` is what the last answered plan for
+  // `optionsFor` (a variant) offered, shown while this one is refused.
+  const [specOf, setSpecOf] = useState<{ model: string; spec: SpecRef | null }>({ model: modelId, spec: null })
+  const [lastOptions, setLastOptions] = useState<{ optionsFor: string; options: SpeculativeOption[] } | null>(null)
+  const spec = specOf.model === modelId ? specOf.spec : null
+  const setSpec = useCallback((next: SpecRef | null) => setSpecOf({ model: modelId, spec: next }), [modelId])
+  const [specResets, setSpecResets] = useState(0)
   // A forced scheme is a resolver override of the BASE checkpoint's packing.
   // A quantization repository, or a GGUF file, already is a scheme: forcing
   // another onto it would price weights nobody published.
@@ -523,27 +544,7 @@ export function useModelSession(p: {
   const liveContext = route.context ?? result?.context ?? DEFAULT_CONTEXT
   const liveConcurrency = route.concurrency ?? result?.concurrency ?? DEFAULT_CONCURRENCY
 
-  // The speculative selection as the wire wants it. Memoized on the
-  // primitives rather than carried as `route.spec`, which `parse()` rebuilds
-  // on every navigation: an object identity in the plan effect's dependency
-  // list would refire a plan request on every unrelated URL change, forever.
-  const specMethod = route.spec?.method ?? null
-  const specTokens = route.spec?.tokens ?? null
-  // Empty string is the "external picked, nothing typed yet" state. It must
-  // not become a request: the coordinator would resolve `""` and refuse it.
-  const specHead = route.spec?.model || null
-  const specPending = route.spec?.model === ''
-  const speculative = useMemo(
-    () =>
-      specMethod && specTokens && !specPending
-        ? {
-            method: specMethod,
-            num_speculative_tokens: specTokens,
-            ...(specHead ? { model: specHead } : {}),
-          }
-        : null,
-    [specMethod, specTokens, specHead, specPending],
-  )
+  const speculative = useMemo(() => specRequest(spec), [spec])
 
   // ── The plan ──────────────────────────────────────────────────────────────
   const planBody = useMemo<PlanRequest>(() => {
@@ -564,7 +565,7 @@ export function useModelSession(p: {
       ...(degrees ? { parallelism: degrees } : {}),
       // Same rule: absent means one token per step. Sent, the fit gate
       // charges the draft's weights and its extra cache.
-      ...(speculative ? { speculative } : {}),
+      ...(speculative && !usingCustomCommand ? { speculative } : {}),
       // Sent here AND on launch, deliberately -- see the state above.
       // Suppressed under a custom command, which replaces every
       // plan-derived flag and so could not carry either.
@@ -604,6 +605,7 @@ export function useModelSession(p: {
           if (planSeq.current !== mine) return
           setResult(r)
           setError(null)
+          setLastOptions({ optionsFor: planBody.model_id, options: r.speculative_options ?? [] })
         })
         .catch((e: unknown) => {
           if (planSeq.current !== mine) return
@@ -750,15 +752,7 @@ export function useModelSession(p: {
     cudagraphCaptureSizes,
     kvDtype,
     forcedQuant: sentQuant,
-    speculative: result?.speculative
-      ? {
-          method: result.speculative.method,
-          num_speculative_tokens: result.speculative.num_speculative_tokens,
-          ...(result.speculative.model ? { model: result.speculative.model } : {}),
-        }
-      : result
-        ? null
-        : speculative,
+    spec: result ? specFromRequest(result.speculative) : spec,
     speculativeTokens: 0,
     // Sent only when the resolver said there is remote code AND the box is
     // ticked; absent means false on the server.
@@ -864,6 +858,7 @@ export function useModelSession(p: {
     setCudagraphSizesText((knobs.cudagraphCaptureSizes ?? []).join(' '))
     setKvDtype(knobs.kvDtype)
     setForcedQuant(knobs.forcedQuant)
+    setSpec(knobs.spec)
     engineState.restore(knobs, Boolean(knobs.runtime && knobs.runtime !== runtime))
     setLifecycle(knobs.lifecycle)
     navigate(fields, { replace: true })
@@ -882,10 +877,12 @@ export function useModelSession(p: {
     setCudagraphSizesText('')
     setKvDtype('')
     setForcedQuant('')
+    setSpec(null)
+    setSpecResets((n) => n + 1)
     engineState.reset()
     setLifecycle(null)
     navigate(
-      { context: null, concurrency: null, on: null, tp: null, pp: null, ep: null, spec: null },
+      { context: null, concurrency: null, on: null, tp: null, pp: null, ep: null },
       { replace: true },
     )
     setActiveProfile(null)
@@ -899,7 +896,7 @@ export function useModelSession(p: {
   const preloaded = useRef(false)
   const initialRequest = useRef(p.initialRequest)
   const urlNamesSetup =
-    route.context != null || route.concurrency != null || route.on != null || route.tp != null || route.spec != null
+    route.context != null || route.concurrency != null || route.on != null || route.tp != null || spec != null
   const ladderSettled = ladder != null || ladderError != null || (!loadingLadder && detail != null)
   useEffect(() => {
     if (preloaded.current || !ladderSettled) return
@@ -925,6 +922,7 @@ export function useModelSession(p: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ladderSettled, urlNamesSetup, profilesRes.data, profilesRes.error, cluster, deployments, profiles])
 
+  const lastFor = lastOptions != null && lastOptions.optionsFor === subjectId
   const changed = profileBase ? changedKeys(profileBase, currentRequest()) : []
 
   const serve = () => (onCluster ? launch() : pull())
@@ -939,6 +937,11 @@ export function useModelSession(p: {
   }
 
   return {
+    spec,
+    setSpec,
+    specOptions: result ? (result.speculative_options ?? []) : lastFor ? lastOptions.options : [],
+    specOptionsFrom: result ? 'plan' : lastFor ? 'last-plan' : 'none',
+    specResets,
     detail,
     detailError,
     ladder,
