@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import os
 import struct
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, BinaryIO
 
+from .gguf_names import shard_names
 from .types import MetadataUnavailable
 
 GGUF_MAGIC = b"GGUF"
@@ -361,3 +363,56 @@ def dominant_file_type(header: GGUFHeader) -> str | None:
     if isinstance(ftype, int):
         return GGUF_FILE_TYPES.get(ftype)
     return None
+
+
+def read_whole(
+    read: Callable[[str], GGUFHeader], filename: str, name: str
+) -> GGUFHeader:
+    """The header of the whole model *filename* is one file of.
+
+    A file split by llama.cpp says so itself (``split.count``), and its parts
+    are one model: the first carries the configuration and every part some of
+    the tensors -- a Qwen4 split can keep its whole PLE table alone in the last
+    file. Every part is read, whichever was named, and a set that does not add
+    up to one model is refused rather than priced as less than it is.
+    """
+    named = read(filename)
+    count = _split_key(named, "split.count", name) or 1
+    files = shard_names(filename)
+    if count == 1:
+        if len(files) > 1:
+            raise MetadataUnavailable(
+                f"{name} is named as one of {len(files)} split files, but its header "
+                "declares no split; llama.cpp would not load the set from its first file"
+            )
+        return named
+    if len(files) != count:
+        raise MetadataUnavailable(
+            f"{name} declares {count} split files, but its name "
+            + (f"numbers {len(files)}" if len(files) > 1 else "does not number them (-00001-of-0000N.gguf)")
+            + ", which is how llama.cpp finds the others"
+        )
+    parts = [named if file == filename else read(file) for file in files]
+    tensors = [tensor for part in parts for tensor in part.tensors]
+    declared = _split_key(named, "split.tensors.count", name)
+    if declared is not None and len(tensors) != declared:
+        raise MetadataUnavailable(
+            f"the {count} files of {name} hold {len(tensors)} of the {declared} tensors "
+            "their headers declare; the model cannot be measured from them"
+        )
+    if len({tensor.name for tensor in tensors}) != len(tensors):
+        raise MetadataUnavailable(f"the {count} files of {name} name a tensor twice")
+    first = parts[0]
+    return GGUFHeader(
+        version=first.version, tensor_count=len(tensors), metadata=first.metadata, tensors=tensors,
+    )
+
+
+def _split_key(header: GGUFHeader, key: str, name: str) -> int | None:
+    """An integer split key, None when absent; anything else is refused."""
+    value = header.metadata.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise MetadataUnavailable(f"{name} declares {key} as {value!r}, not a count")
+    return value

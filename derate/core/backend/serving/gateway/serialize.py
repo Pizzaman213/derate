@@ -355,17 +355,22 @@ def _launchable(res: Any, shape: Any) -> dict:
     not a file -- and the other was a fact about this build: "there is no
     llama.cpp runtime here". The second stopped being true, and with it the
     first: `llamacpp` takes exactly this format -- the node's weights job
-    fetches the one file an ``hf://owner/repo/file.gguf`` reference names
-    and llama-server is handed its path.
+    fetches the file an ``hf://owner/repo/file.gguf`` reference names (every
+    part of it, when llama.cpp split it) and llama-server is handed its path.
 
     What survives is the case neither runtime family can serve: a ``.gguf``
     path on THIS machine. The launch happens on the node the plan placed it
     on, and a local path names nothing there -- the same refusal
     `flags.llamacpp_model_refusal` makes at the door, said early enough to
-    keep the button from being drawn.
+    keep the button from being drawn. A resolved hub GGUF has lost its
+    ``hf://`` (`flags.is_hub_gguf_blob`), so testing for the scheme here
+    refused every one of them and drew no Serve button for any.
     """
+    from backend.models.Drate_infrince.flags import is_hub_gguf_blob
+
     model_id = str(shape.model_id or "")
-    if model_id.lower().endswith(".gguf") and not model_id.startswith("hf://"):
+    hub = model_id.startswith("hf://") or is_hub_gguf_blob(model_id)
+    if model_id.lower().endswith(".gguf") and not hub:
         return {
             "ok": False,
             "reason": (

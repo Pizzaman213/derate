@@ -299,6 +299,11 @@ GGUF_ARCHITECTURE_NAMES: dict[str, str] = {
     "qwen2moe": "Qwen2MoeForCausalLM",
     "qwen3": "Qwen3ForCausalLM",
     "qwen3moe": "Qwen3MoeForCausalLM",
+    # Qwen3.5 and Qwen3.8 (unsloth's GGUFs say `qwen35`): the checkpoints
+    # declare the multimodal class, and vllm-gguf-plugin's Qwen3.5 adapter
+    # maps `qwen3_5`/`qwen3_5_moe` onto exactly these two.
+    "qwen35": "Qwen3_5ForConditionalGeneration",
+    "qwen35moe": "Qwen3_5MoeForConditionalGeneration",
     "gemma": "GemmaForCausalLM",
     "gemma2": "Gemma2ForCausalLM",
     "gemma3": "Gemma3ForCausalLM",
@@ -526,6 +531,20 @@ def probed(runtime: str):
     return _PROBED.get(runtime.strip().lower())
 
 
+def gguf_runtimes() -> list[str]:
+    """The runtimes that load a GGUF FILE right now, for the Models screen.
+
+    llamacpp loads nothing else; vllm only from an image whose probe found
+    vllm-gguf-plugin (`ImageProbe.gguf`) -- an unprobed image is not offered,
+    the same strength of claim `evaluate_runtime` makes. sglang and tts never.
+    The plan still judges each file (one rank, a base model on the hub card);
+    this only decides which rows the screen offers instead of filing them as
+    reference.
+    """
+    found = probed("vllm")
+    return ["llamacpp", "vllm"] if found is not None and found.gguf else ["llamacpp"]
+
+
 def architectures_for(runtime: str) -> frozenset[str]:
     """What *runtime* loads: the image's answer when there is one, else ours."""
     key = runtime.strip().lower()
@@ -610,7 +629,7 @@ def _quant_hint(runtime: str, dtype: str) -> str:
             )
         return ""
     if family == "gguf":
-        return "; GGUF is llama.cpp's format and belongs on a llama.cpp backend"
+        return "; GGUF is llama.cpp's format and belongs on a llama.cpp backend, or on vLLM with vllm-gguf-plugin"
     return ""
 
 
@@ -637,6 +656,20 @@ def evaluate_runtime(
     #: was never refused a word about which build okayed it.
     version = found.version if found is not None else None
     quant_level = profile.quants.get(dtype, SupportLevel.UNSUPPORTED)
+    # vLLM loads GGUF only through vllm-gguf-plugin, so for an image that has
+    # been asked the static "unverified" gives way to its answer: SUPPORTED
+    # where the plugin registered `gguf`, refused where it did not.
+    if key == "vllm" and found is not None and quant_info(dtype).family == "gguf":
+        if not found.gguf:
+            return RuntimeSupport(
+                key,
+                SupportLevel.UNSUPPORTED,
+                f"{found.provenance} cannot load GGUF: vLLM removed its own GGUF "
+                f"loader, and this image does not carry vllm-gguf-plugin "
+                f"(docker/vllm-gguf.Dockerfile builds one that does)",
+                version,
+            )
+        quant_level = SupportLevel.SUPPORTED
     if quant_level is SupportLevel.UNSUPPORTED:
         return RuntimeSupport(
             key,

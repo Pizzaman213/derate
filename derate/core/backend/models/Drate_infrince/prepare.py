@@ -16,8 +16,10 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from backend.core import humanize
+from backend.models.resolver.gguf_names import shard_names
 
 from .agentclient import OLD_BUILD, AgentClient, AgentError, NodeRef, error_message, fan_out, is_old_build
+from .engines.vllm.gguf import tokenizer_request, with_projector
 from .flags import is_hub_gguf_blob
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only
@@ -72,10 +74,12 @@ class Reporter:
 
 def weights_request(model_id: str, revision: str | None) -> WeightsRequest:
     """The whole repository for a model id; the one file plus its JSON for a
-    hub GGUF blob (``flags.is_hub_gguf_blob`` decides)."""
+    hub GGUF blob (``flags.is_hub_gguf_blob`` decides) -- every file of it when
+    llama.cpp split it, the first first, because the first is the one
+    :func:`gguf_container_path` asks for and llama.cpp loads no other."""
     if is_hub_gguf_blob(model_id):
         repo, file = gguf_split(model_id)
-        return repo, revision, [file, "*.json"]
+        return repo, revision, [*shard_names(file), "*.json"]
     return model_id, revision, None
 
 
@@ -153,8 +157,13 @@ def prepare_node(
         raise AgentError(ref.node_id, not_the_pinned_build(image, held.get("image_id"), pinned_image_id))
     pulling = not held.get("present")
     weights_job: str | None = None
+    weights = with_projector(ctx.engine.name, ctx.shape, weights)
     if weights is not None:
         weights_job = _start_weights(agent, ref, weights)
+    # A second download some launches need beside the weights (today: a GGUF
+    # on vLLM, whose config and tokenizer come from its base repository).
+    extra = tokenizer_request(ctx.engine.name, ctx.shape)
+    tokenizer_job = _start_weights(agent, ref, extra) if extra is not None else None
 
     if pulling:
         # The pull is polled by the client; the weights job rides along with
@@ -173,12 +182,13 @@ def prepare_node(
                     ref.node_id, image_missing(ctx.engine, image, arch, exc.message.split(": ", 1)[-1])
                 ) from exc
             raise
-    while weights_job is not None:
-        if clock() >= deadline:
-            raise AgentError(ref.node_id, "was still downloading weights when the launch deadline passed")
-        if _poll_weights(agent, ref, weights_job, report):
-            break
-        sleep(min(WEIGHTS_POLL_S, max(0.05, deadline - clock())))
+    for job in (weights_job, tokenizer_job):
+        while job is not None:
+            if clock() >= deadline:
+                raise AgentError(ref.node_id, "was still downloading weights when the launch deadline passed")
+            if _poll_weights(agent, ref, job, report):
+                break
+            sleep(min(WEIGHTS_POLL_S, max(0.05, deadline - clock())))
     if draft and weights is not None and draft != weights[0]:
         draft_job: str | None = _start_weights(agent, ref, (draft, None, None))
         while draft_job is not None:
@@ -287,7 +297,7 @@ def gguf_container_path(
     """Where the GGUF sits inside the cache mount, asked of every node; the
     nodes must agree, or the snapshot differs and the launch is refused."""
     repo, revision, patterns = weights
-    file = (patterns or [""])[0]
+    file = shard_names((patterns or [""])[0])[0]  # llama.cpp loads a split from part 1 only
     params = {"repo": repo, "revision": revision, "file": file}
     answers = fan_out(
         refs,

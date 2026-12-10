@@ -1,10 +1,16 @@
 {
   "budget": {
-    "derate/core/backend/cluster/registry/telemetry.py": {"max": 1069, "reason": "per-node OOM floor: TelemetrySample.oom_floor_bytes (+1), filled by both sample builders from oomfloor.floor_bytes (+2), its import (+1), and allocatable_bytes keeping back config.host_reserve_for(reserve, floor) instead of the flat reserve (+2). The reading itself lives in the new oomfloor.py"},
-    "derate/core/backend/cluster/registry/registry.py": {"max": 1790, "reason": "per-node OOM floor: read oom_floor_bytes off the agent payload (+1), import host_reserve_for (+1), and memory_report's host_reserve made this node's effective reserve so capacity_api's host headroom equals the gate's, plus the oom_floor field and why (+5)"},
+    "derate/core/backend/cluster/registry/telemetry.py": {
+      "max": 1069,
+      "reason": "per-node OOM floor: TelemetrySample.oom_floor_bytes (+1), filled by both sample builders from oomfloor.floor_bytes (+2), its import (+1), and allocatable_bytes keeping back config.host_reserve_for(reserve, floor) instead of the flat reserve (+2). The reading itself lives in the new oomfloor.py"
+    },
+    "derate/core/backend/cluster/registry/registry.py": {
+      "max": 1790,
+      "reason": "per-node OOM floor: read oom_floor_bytes off the agent payload (+1), import host_reserve_for (+1), and memory_report's host_reserve made this node's effective reserve so capacity_api's host headroom equals the gate's, plus the oom_floor field and why (+5)"
+    },
     "tests/unit/test_gateway.py": {
-      "max": 7551,
-      "reason": "CI-flake fix for test_memory_pressure_never_kills_in_flight_work (+8); Drate_infrince cutover: `platform.derive` refuses a profile with no arch, so the mixed-hardware gate tests build their roster through one `_mixed_hardware_deps` helper (+7)"
+      "max": 7589,
+      "reason": "CI-flake fix for test_memory_pressure_never_kills_in_flight_work (+8); Drate_infrince cutover: `platform.derive` refuses a profile with no arch, so the mixed-hardware gate tests build their roster through one `_mixed_hardware_deps` helper (+7); GGUF on vLLM (+38): _GGUFResolver and one parametrized plan test -- llama.cpp on a planner-chosen GPU machine, and a GGUF with no base model on vLLM, both refused by the plan"
     },
     "derate/core/backend/serving/gateway/app.py": {
       "max": 844,
@@ -40,7 +46,7 @@
     },
     "derate/core/backend/serving/gateway/internal_api.py": {
       "max": 6563,
-      "reason": "Apps: /api/topology carries the coordinator's apps -- one docker ps off the event loop (+2) and the apps key on the coordinator plate (+3); Qwen4 planner defaults: _plan_and_fit resolves kv_dtype after the shape (qwen4_defaults, +3), places only on machines holding the proved image (qwen4_placement, +2), and their import (+1) -- both functions live in fit/qwen4_cache.py; PR E (+30): _parse_runtime (a non-string runtime is a 400), parser names checked against the runtime the request is served on, and the gate's charges built once (GateCharges, SGLang's outside-pool room among them) and handed to the ranking, both derivations, the gate and the users chart; concurrency derived at the context the request named"
+      "reason": "Apps: /api/topology carries the coordinator's apps -- one docker ps off the event loop (+2) and the apps key on the coordinator plate (+3); Qwen4 planner defaults: _plan_and_fit resolves kv_dtype after the shape (qwen4_defaults, +3), places only on machines holding the proved image (qwen4_placement, +2), and their import (+1) -- both functions live in fit/qwen4_cache.py; PR E (+30): _parse_runtime (a non-string runtime is a 400), parser names checked against the runtime the request is served on, and the gate's charges built once (GateCharges, SGLang's outside-pool room among them) and handed to the ranking, both derivations, the gate and the users chart; concurrency derived at the context the request named; split GGUF (+1): POST /api/downloads asks prepare.weights_request for a GGUF's files, so the Download button fetches every part of a split -- the same files the launch downloads; GGUF on vLLM (+11): the plan's serve decision says what the launch refuses for a GGUF on vLLM (engines/vllm/gguf.gguf_refusal), and holds a planner-chosen node to _placement_refusal as a named one already was"
     },
     "derate/core/backend/serving/apps/manager.py": {
       "max": 815,
@@ -55,20 +61,20 @@
       "reason": "min_nodes_required charges what the gate charges (speculative, extra_replicated_bytes, chunk_tokens): +3 keywords, +5 docstring, +3 forward by keyword; _nodes_phrase passes the same three (+3) so \"needs N nodes\" agrees; PR D, PLE tables off a discrete card (+35): device_weight_bytes, the one rule for what the card is charged, applied by check() with a warning, by the node-count search, and by max_context/max_seqs so the searches charge what check() charges; the node hint says its weights are already the card's (weights_on_card) so the tables come off once; PR E, SGLang's outside-pool memory and one bill (-37 net, back under dev's size): outside_pool_bytes and outside_pool_bytes_per_token charged as framework overhead in memory_breakdown and min_nodes_required; check() and both searches now price through one _bill(request), so every charge the request carries reaches all three, and that removed more than the charge added"
     },
     "derate/core/backend/serving/gateway/capacity_api.py": {
-      "max": 2147,
-      "reason": "/api/models/variants places the ladder with the planner (_ladder_placement, ~45 lines with its grouped fallback), sized_on.pipeline_parallel (+2), budget_is_live only when every placed node is sampled (+3), docstring fix (+1); Drate_infrince cutover: the engine table and the image rule are two imports where recipes.container_image was one (+1)"
+      "max": 2151,
+      "reason": "/api/models/variants places the ladder with the planner (_ladder_placement, ~45 lines with its grouped fallback), sized_on.pipeline_parallel (+2), budget_is_live only when every placed node is sampled (+3), docstring fix (+1); Drate_infrince cutover: the engine table and the image rule are two imports where recipes.container_image was one (+1); GGUF on vLLM (+4): GET /api/models/variants carries gguf_runtimes (support.gguf_runtimes, the image probe's answer) so the Models screen offers GGUF rows under vllm when its image has vllm-gguf-plugin; read per response, never cached with the rows"
     },
     "tests/unit/test_gateway_models_api.py": {
-      "max": 1508,
-      "reason": "The ladder tests follow the planner: never pairs ws-3090 by default, pools what was named, and its placement is one the Verdict ranked (+19)"
+      "max": 1514,
+      "reason": "The ladder tests follow the planner: never pairs ws-3090 by default, pools what was named, and its placement is one the Verdict ranked (+19); GGUF on vLLM (+6): the remote-GGUF launchable test runs on the RESOLVED spelling too, which has no hf:// and was refused for every hub GGUF"
     },
     "derate/core/backend/models/Drate_infrince/flags.py": {
       "max": 1074,
       "reason": "PR A, Qwen4 parsers (+6): the 14 tool-call parser names the f8d35134 nightly registers, qwen4 among them, and where they were read; PR E, SGLang parsers (+66): SGLang's own reasoning and tool-call lists read off lmsysorg/sglang:qwen4, parser_lists and the per-runtime render check, and the Qwen4-only DFlash and fp8 exceptions in the two refusals"
     },
     "derate/core/backend/models/resolver/resolver.py": {
-      "max": 1484,
-      "reason": "PR B, resolver correctness (+19): a DFlash head's draft_block_size read off its class (_dflash_block_size) and carried on the Resolution, and a cache hit's support verdict refreshed from the probes held now on both hit paths (the refresh itself is support.refresh_verdict); PR D, PLE tables (+8 net): measured from the shard headers for a Qwen4 shape, with a warning when they cannot be; the local header reading moved to hf.read_local_header, shared with _count_local_shards"
+      "max": 1536,
+      "reason": "PR B, resolver correctness (+19): a DFlash head's draft_block_size read off its class (_dflash_block_size) and carried on the Resolution, and a cache hit's support verdict refreshed from the probes held now on both hit paths (the refresh itself is support.refresh_verdict); PR D, PLE tables (+8 net): measured from the shard headers for a Qwen4 shape, with a warning when they cannot be; the local header reading moved to hf.read_local_header, shared with _count_local_shards; split GGUF measured whole (+9 net): resolve_gguf_full hands gguf.read_whole a reader per source -- a range read of a hub file, or a local part confined by _local_model_path like the named file -- so every part of a llama.cpp split is measured; the joining itself lives in gguf.py, and the unread ModelResolver._SHARD_RE is gone (-3); GGUF on vLLM (+20): a hub GGUF's base model read off its repository's tags (_gguf_base_model, a ResolverError degrades to None and vLLM's refusal), and _architectures_for looks a hub GGUF up under the hf:// key it was cached by -- every hub GGUF read 'no architecture on record' and was refused on every runtime; +18 from review: a hub GGUF whose tags could not be read is not cached (BASE_MODEL_UNREAD), or vLLM stayed refused for the TTL after the hub came back; GGUF projector (+5): the one hub read that gives a GGUF its base model also gives `gguf_names.projector_beside` its file list (`_gguf_repo_facts`), because vllm-gguf-plugin refuses a Qwen3.5/3.8 GGUF with no *mmproj*.gguf beside it; merge of the Qwen4 (dev) and GGUF lines (+27): each added to a file the other also grew"
     },
     "derate/core/backend/models/Drate_infrince/launcher.py": {
       "max": 810,

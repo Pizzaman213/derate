@@ -71,6 +71,7 @@ from backend.core.humanize import binary_bytes
 from backend.contracts.auth import AuditAction, AuthUnavailable
 
 from backend.models.Drate_infrince.engines.sglang import outside_pool as sglang_outside_pool
+from backend.models.Drate_infrince.engines.vllm.gguf import gguf_refusal
 from backend.models.Drate_infrince.platform import platform_refusal
 from . import engines_api, errors, gpu_procs, link_serde, livefit, serialize, states, ui_detail
 from .capacity_api import RUNTIME_DISPLAY
@@ -1884,6 +1885,16 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     mixed = len({(n.gpu_name, n.rank_memory()) for n in plan_nodes}) > 1
 
     serve = livefit.serve_decision(fit, fit_live, unavailable or live_reason)
+    if runtime_ok:  # what the launch refuses for a GGUF on vLLM, said here first
+        gguf = gguf_refusal(runtime, shape, plan.world_size)
+        # A node the planner chose is held to the rule a named one is
+        # (`_placement_refusal`, above): llama.cpp on a machine with a GPU
+        # cannot be budgeted. Only the support check's refusal of every hub
+        # GGUF -- the architecture lookup missed its hf:// key -- hid this.
+        placed = next((r for n in plan_nodes
+                       if (r := _placement_refusal(ctx.deps.registry, runtime, n.node_id, n))), None)
+        problem = gguf or placed
+        runtime_ok, runtime_unsupported_reason = problem is None, problem or runtime_unsupported_reason
     # Unsupported architecture overrides fit; no memory override can fix it.
     if not runtime_ok:
         serve = {
@@ -5530,7 +5541,8 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         if problem:
             return errors.error_response(400, problem, "invalid_request_error", "invalid_request")
         model_id = model_id.strip()
-        patterns = (gguf_file,) if gguf_file else _PREFETCH_DEFAULT_PATTERNS
+        from backend.models.Drate_infrince.prepare import weights_request  # the launch's own files
+        patterns = tuple(weights_request(f"{model_id}/{gguf_file}", None)[2]) if gguf_file else _PREFETCH_DEFAULT_PATTERNS
         try:
             sizes = await asyncio.to_thread(_prefetch_sizes, model_id, revision)
         except Exception as exc:  # noqa: BLE001 -- the hub's sentence is the answer

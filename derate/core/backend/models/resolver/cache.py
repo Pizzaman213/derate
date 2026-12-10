@@ -80,13 +80,23 @@ from .types import (
 #:
 #: 10 adds `draft_block_size`. An entry from 9 decodes it to 0, which
 #: prices a DFlash head by its depth -- 5 tokens for Qwen4-35B-A3B-Dflash2
-#: instead of the 7 its block holds -- so those are invalidated too.
+#: instead of the 7 its block holds -- so those are invalidated too. (On the
+#: GGUF line, 10 also re-measured every split GGUF: an entry written by 9
+#: measured only the file it was named by.)
 #:
 #: 11 adds the shape's `host_table_bytes`. An entry from 10 decodes it to
 #: None, which charges Qwen4's 19 GiB n-gram PLE tables to a discrete card --
 #: safe, but it shrinks the context the gate approves until the entry ages
 #: out -- so those are re-measured rather than kept.
-SCHEMA_VERSION = 11
+#:
+#: 12 adds `base_model` and `gguf_projector`. An entry from 11 decodes them to
+#: None, which refuses every hub GGUF on vLLM for want of a tokenizer
+#: repository the hub does name, and launches a Qwen3.5/3.8 GGUF without its
+#: projector -- so those are re-read rather than kept.
+#:
+#: 13 is the merge of the two lines above: a store written at 11 or 12 by
+#: either line lacks the other's fields.
+SCHEMA_VERSION = 13
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 

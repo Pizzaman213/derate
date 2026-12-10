@@ -1418,6 +1418,18 @@
           "type": "int | None",
           "optional": true,
           "default": null
+        },
+        {
+          "name": "base_model",
+          "type": "str | None",
+          "optional": true,
+          "default": null
+        },
+        {
+          "name": "gguf_projector",
+          "type": "str | None",
+          "optional": true,
+          "default": null
         }
       ]
     },

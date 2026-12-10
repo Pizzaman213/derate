@@ -352,6 +352,8 @@ Every value that crosses the wire as a string.
 | `is_encoder_decoder` | `bool` | yes |
 | `qwen4_cache` | `tuple[int, ...] | None` | yes |
 | `host_table_bytes` | `int | None` | yes |
+| `base_model` | `str | None` | yes |
+| `gguf_projector` | `str | None` | yes |
 
 ### `NodeProfile`
 

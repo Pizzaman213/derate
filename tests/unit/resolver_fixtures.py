@@ -1,4 +1,5 @@
-"""Helpers the resolver tests share: corpus configs, an offline resolve, a fake weight index.
+"""Helpers the resolver tests share: corpus configs, an offline resolve, a fake weight index,
+a header-only GGUF writer and a hub that serves GGUF files by range.
 
 They lived in test_resolver.py, and the tests split out of it (it is at its
 line budget) reached into its test classes for them. Here they are a module of
@@ -8,6 +9,7 @@ their own, so neither file depends on the other's internals.
 from __future__ import annotations
 
 import json
+import struct
 from pathlib import Path
 
 import pytest
@@ -75,3 +77,64 @@ class WeightIndexHarness:
             cache=ShapeCache(directory=tmp_path / "cache"),
         )
         return resolver.resolve_full(model_id, dtype)
+
+
+def _gguf_string(text: str) -> bytes:
+    raw = text.encode()
+    return struct.pack("<Q", len(raw)) + raw
+
+
+def write_gguf(path: Path, metadata: dict, tensors: list[tuple[str, tuple[int, ...], int]]) -> None:
+    """Write a header-only GGUF file. Enough to exercise the reader."""
+    out = bytearray(b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(metadata)))
+    for key, value in metadata.items():
+        out += _gguf_string(key)
+        if isinstance(value, str):
+            out += struct.pack("<I", 8) + _gguf_string(value)
+        elif isinstance(value, bool):
+            out += struct.pack("<I", 7) + struct.pack("<?", value)
+        elif isinstance(value, int):
+            out += struct.pack("<I", 4) + struct.pack("<I", value)
+        elif isinstance(value, list):  # array of strings, the token vocabulary
+            out += struct.pack("<I", 9) + struct.pack("<IQ", 8, len(value))
+            for item in value:
+                out += _gguf_string(item)
+        else:
+            raise TypeError(f"unsupported metadata value {value!r}")
+    for name, dims, ggml_type in tensors:
+        out += _gguf_string(name) + struct.pack("<I", len(dims))
+        out += struct.pack(f"<{len(dims)}Q", *dims)
+        out += struct.pack("<IQ", ggml_type, 0)
+    path.write_bytes(bytes(out))
+
+
+class FilesRangeClient:
+    """A hub serving GGUF blobs by filename through ``read_range``, counting
+    calls; a GGUF resolve that asks for anything else is a test failure."""
+
+    def __init__(self, files: dict[str, bytes], tags: tuple[str, ...] = (), extra: tuple[str, ...] = ()) -> None:
+        self._files = files
+        self._tags = tags
+        self._extra = extra
+        self.calls = 0
+        self.info_calls = 0
+
+    def read_range(self, model_id: str, filename: str, start: int, length: int) -> bytes:
+        from backend.models.resolver import ModelNotFound
+
+        self.calls += 1
+        if filename not in self._files:
+            raise ModelNotFound(f"{filename} not found for {model_id!r}")
+        return self._files[filename][start : start + length]
+
+    def model_info(self, model_id: str, revision: str = "main"):
+        """The repository's tags and file names: a GGUF resolve reads them for
+        its base model and its projector, and its sizes come from the file
+        itself. *extra* names files listed but never read (a projector)."""
+        from types import SimpleNamespace
+
+        self.info_calls += 1
+        return SimpleNamespace(tags=self._tags, siblings=(*self._files, *self._extra))
+
+    def config(self, model_id: str, revision: str = "main"):
+        raise AssertionError("GGUF resolution must not fetch config.json")

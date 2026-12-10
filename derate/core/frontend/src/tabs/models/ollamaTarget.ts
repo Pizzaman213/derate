@@ -99,12 +99,14 @@ export function launchId(variant: QuantVariant): string {
  *  On the cluster this is the gateway's own `launchable` AND the file format
  *  this runtime loads. `launchable` stopped meaning "vllm can load it" when
  *  the llamacpp runtime arrived: a GGUF row is launchable now, by llamacpp,
- *  and the gateway's ladder says so without saying by which runtime. vllm and
- *  sglang still refuse one at the plan (`serve.allowed: false`, "this shape
- *  is for planning, not for a launch through either runtime"), and llamacpp
- *  loads nothing else -- so offering a GGUF row under vllm is offering a
- *  refusal, and was the default pick on every popular model. Under ollama it
- *  is `runnableOnOllama`, and the two are very nearly inverses.
+ *  and the gateway's ladder says so without saying by which runtime.
+ *  llamacpp loads GGUF and nothing else. Every other runtime loads the rest,
+ *  plus GGUF when `ggufRuntimes` -- the ladder's `gguf_runtimes`, the image
+ *  probe's answer -- names it: vllm from an image carrying vllm-gguf-plugin.
+ *  sglang never. Offered is not recommended: `quantPicks` keeps a GGUF out of
+ *  vllm's default and its cards, because it was the default pick on every
+ *  popular model once and it serves on one rank only. Under ollama it is
+ *  `runnableOnOllama`, and the two are very nearly inverses.
  *
  *  This is not a second answer to the gateway's question: `launchable` is
  *  still required, and the format test only narrows it to the runtime that
@@ -115,10 +117,12 @@ export function launchId(variant: QuantVariant): string {
 export function partitionForRuntime(
   variants: QuantVariant[],
   runtime: Runtime,
+  ggufRuntimes: readonly string[] | undefined,
 ): { servable: QuantVariant[]; reference: QuantVariant[] } {
   const ggufOnly = memoryPool(runtime) === 'host'
+  const loadsGguf = ggufOnly || (ggufRuntimes ?? []).includes(runtime)
   const canServe = servesOnCluster(runtime)
-    ? (v: QuantVariant) => v.launchable && Boolean(v.gguf_file) === ggufOnly
+    ? (v: QuantVariant) => v.launchable && (v.gguf_file ? loadsGguf : !ggufOnly)
     : runnableOnOllama
   const servable: QuantVariant[] = []
   const reference: QuantVariant[] = []

@@ -1,6 +1,7 @@
 """Pinned Qwen4 geometry and physical cache, independently calculated oracles."""
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -452,6 +453,10 @@ def _prepare(monkeypatch, speculative, polled=None):
 
     class Ctx:
         image, image_source = "img", "catalog"
+        # What the GGUF-on-vLLM extras read (engines/vllm/gguf.py): not a GGUF,
+        # so neither adds a download.
+        engine = SimpleNamespace(name="vllm")
+        shape = SimpleNamespace(model_id="RadixArk/Qwen4-35B-A3B-NVFP4", base_model=None, gguf_projector=None)
 
     Ctx.speculative = speculative
 

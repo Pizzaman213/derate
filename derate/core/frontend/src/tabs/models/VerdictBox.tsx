@@ -43,7 +43,9 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
   const shown: FitResult | null = live ?? fit
   // Whether the picked runtime loads this file at all -- the same split the
   // quantization list draws, so the button and the list cannot disagree.
-  const loadable = variant ? partitionForRuntime([variant], s.runtime).servable.length > 0 : true
+  const loadable = variant
+    ? partitionForRuntime([variant], s.runtime, s.ladder?.gguf_runtimes ?? []).servable.length > 0
+    : true
   const word = planWord({
     running: running != null,
     routing: s.routing != null,

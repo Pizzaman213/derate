@@ -33,6 +33,32 @@ def is_hub_id(s: str) -> bool:
     return bool(_HUB_ID.fullmatch(s)) and ".." not in s.split("/")
 
 
+def base_model(tags: tuple[str, ...] | list[str]) -> str | None:
+    """The repository a GGUF repository was quantized from, off its hub tags.
+
+    The hub writes ``base_model:quantized:<repo>`` for a quantization of a
+    model and plain ``base_model:<repo>`` for every base a card names; unsloth,
+    bartowski and Qwen's own GGUF repositories all carry the first. The GGUF
+    header does not: ``general.repo_url`` names the quantizer's page, not the
+    base. Exactly one repository or None -- a card naming two bases (a merge)
+    has no single config and tokenizer to hand vLLM, and guessing one would
+    load the wrong vocabulary with nothing to say so.
+    """
+    # A plain `base_model:` is every base the card names, whatever the
+    # relation; it is read only when the hub named no relation at all, so an
+    # adapter's or a fine-tune's base is never taken for a quantization's.
+    related = any(t.startswith("base_model:") and ":" in t[len("base_model:"):] for t in tags)
+    for prefix in ("base_model:quantized:",) if related else ("base_model:quantized:", "base_model:"):
+        named = {t[len(prefix):] for t in tags if t.startswith(prefix)}
+        # The publisher writes these tags and the value reaches vLLM's argv as
+        # `--tokenizer` and the node agent's weights route as `repo`, which
+        # asks `is_hub_id` too: only a plain owner/name, never a path.
+        named = {n for n in named if is_hub_id(n)}
+        if named:
+            return named.pop() if len(named) == 1 else None
+    return None
+
+
 DEFAULT_TIMEOUT = float(os.environ.get("DERATE_HF_TIMEOUT", "8.0"))
 _USER_AGENT = "derate-resolver/1.0"
 

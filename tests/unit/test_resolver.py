@@ -55,6 +55,7 @@ from tests.unit.resolver_fixtures import (  # noqa: F401 -- `resolver` is a fixt
     load_config,
     offline,
     resolver,
+    write_gguf,
 )
 
 @pytest.fixture(autouse=True)
@@ -613,11 +614,6 @@ class TestQuantDetection:
 # --------------------------------------------------------------------------
 
 
-def _gguf_string(text: str) -> bytes:
-    raw = text.encode()
-    return struct.pack("<Q", len(raw)) + raw
-
-
 def _dummy_plan() -> ParallelismPlan:
     """A minimal legal plan, for tests that only care about FitRequest wiring."""
     return ParallelismPlan(
@@ -631,30 +627,6 @@ def _dummy_plan() -> ParallelismPlan:
         measured_link_gbps=0.0,
         rejected=[],
     )
-
-
-def write_gguf(path: Path, metadata: dict, tensors: list[tuple[str, tuple[int, ...], int]]) -> None:
-    """Write a header-only GGUF file. Enough to exercise the reader."""
-    out = bytearray(b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(metadata)))
-    for key, value in metadata.items():
-        out += _gguf_string(key)
-        if isinstance(value, str):
-            out += struct.pack("<I", 8) + _gguf_string(value)
-        elif isinstance(value, bool):
-            out += struct.pack("<I", 7) + struct.pack("<?", value)
-        elif isinstance(value, int):
-            out += struct.pack("<I", 4) + struct.pack("<I", value)
-        elif isinstance(value, list):  # array of strings, the token vocabulary
-            out += struct.pack("<I", 9) + struct.pack("<IQ", 8, len(value))
-            for item in value:
-                out += _gguf_string(item)
-        else:
-            raise TypeError(f"unsupported metadata value {value!r}")
-    for name, dims, ggml_type in tensors:
-        out += _gguf_string(name) + struct.pack("<I", len(dims))
-        out += struct.pack(f"<{len(dims)}Q", *dims)
-        out += struct.pack("<IQ", ggml_type, 0)
-    path.write_bytes(bytes(out))
 
 
 @functools.lru_cache(maxsize=1)
@@ -834,7 +806,12 @@ class _CountingRangeClient:
         return self._data[start : start + length]
 
     def model_info(self, model_id: str, revision: str = "main"):
-        raise AssertionError("GGUF resolution must not call model_info")
+        """The repository's tags, for the GGUF's base model -- counted with the
+        Range reads, so a cache hit proves it asked the hub for neither."""
+        from types import SimpleNamespace
+
+        self.calls += 1
+        return SimpleNamespace(tags=(), siblings=())
 
     def config(self, model_id: str, revision: str = "main"):
         raise AssertionError("GGUF resolution must not fetch config.json")

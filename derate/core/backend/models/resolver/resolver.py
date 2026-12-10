@@ -37,6 +37,7 @@ from .config_map import Mapped, map_config, vision_config
 from .hf import (
     HubClient,
     ModelInfo,
+    base_model as hub_base_model,
     count_safetensors_params,
     is_hub_id,
     loaded_shards,
@@ -122,6 +123,15 @@ def _remote_code_sources(
 #: count storage elements rather than logical weights on exotic 4-bit packings,
 #: and being 40 percent wrong about a 70B model is not a rounding error.
 _TALLY_DISAGREEMENT_LIMIT = 0.15
+
+
+#: On a hub GGUF's resolution when its repository's tags could not be read:
+#: the size is measured, the base model is unknown, and nothing is cached.
+BASE_MODEL_UNREAD = (
+    "could not read this repository's hub tags, so the model it was quantized "
+    "from is unknown and vLLM cannot be offered it until they can be read; "
+    "llamacpp needs neither"
+)
 
 
 class ModelResolver:
@@ -598,7 +608,11 @@ class ModelResolver:
 
         res = self.resolve_gguf_full(model_id, dtype=dtype)
         res.elapsed_ms = (time.perf_counter() - started) * 1000.0
-        self.cache.put(model_id, revision, dtype, res)
+        # The blob cannot change, but a base model missing because the hub
+        # failed is a failed request, not a fact about the file: cached, it
+        # would refuse vLLM for the whole TTL after the hub came back.
+        if BASE_MODEL_UNREAD not in res.warnings:
+            self.cache.put(model_id, revision, dtype, res)
         return res
 
     def resolve_gguf(self, path: str) -> ModelShape:
@@ -629,21 +643,54 @@ class ModelResolver:
             filename = "/".join(parts[2:])
             if not is_hub_id(repo) or ".." in parts[2:] or "" in parts[2:]:
                 raise ModelNotFound("expected hf://owner/repo/file.gguf")
-            reader = gguf_mod.RangeReader(
-                lambda start, length: self.client.read_range(repo, filename, start, length)
-            )
-            header = gguf_mod.read_header(reader)
             name = f"{repo}/{filename}"
+
+            def read(file: str) -> gguf_mod.GGUFHeader:
+                return gguf_mod.read_header(gguf_mod.RangeReader(
+                    lambda start, length: self.client.read_range(repo, file, start, length)
+                ))
+
+            header = gguf_mod.read_whole(read, filename, name)
         else:
             local = _local_model_path(path)
             if local is None or not local.is_file():
                 raise ModelNotFound(_LOCAL_REFUSED)
-            header = gguf_mod.read_gguf_file(str(local))
             name = str(local)
 
+            def read(file: str) -> gguf_mod.GGUFHeader:
+                part = _local_model_path(file)  # every part confined as the named one is
+                if part is None or not part.is_file():
+                    raise ModelNotFound(f"{file} is part of the split GGUF {name} and is not beside it")
+                return gguf_mod.read_gguf_file(str(part))
+
+            # The parts are named beside the path as given: in the HF cache each
+            # is a symlink into blobs/, where the names are hashes.
+            header = gguf_mod.read_whole(read, str(Path(path).expanduser()), name)
+
         res = _resolution_from_gguf(header, name, dtype)
+        if path.startswith("hf://"):
+            try:
+                base, projector = self._gguf_repo_facts(repo, filename)
+            except ResolverError as exc:  # the size is read; a missing base is vLLM's refusal, not a failed resolve
+                log.warning("could not read %s's tags for its base model: %s", repo, exc)
+                base, projector = None, None
+                res.warnings.append(BASE_MODEL_UNREAD)
+            res.shape = dataclasses.replace(res.shape, base_model=base, gguf_projector=projector)
         res.elapsed_ms = (time.perf_counter() - started) * 1000.0
         return res
+
+    def _gguf_repo_facts(self, repo: str, filename: str) -> tuple[str | None, str | None]:
+        """What a GGUF on vLLM needs from its repository, from one hub read:
+        `hf.base_model` of its tags -- None when they name no single base,
+        which vLLM then refuses rather than guesses at, and a repo that names
+        ITSELF has no config.json to give `--tokenizer` and is no base -- and
+        `gguf_names.projector_beside` of its files. Raises `ResolverError`
+        when the hub cannot be asked."""
+        info = self.client.model_info(repo)
+        base = hub_base_model(info.tags)
+        if base is not None and base.lower() == repo.lower():
+            base = None
+        return base, gguf_names.projector_beside(filename, info.siblings)
 
     # ---- support ---------------------------------------------------------
 
@@ -692,16 +739,21 @@ class ModelResolver:
         no architecture, and the support check says unverified rather than
         inventing a verdict.
         """
-        for dtype in (None, shape.dtype):
-            cached = self.cache.get(shape.model_id, "main", dtype)
-            if cached is not None and cached.architectures:
-                return cached.architectures
+        # A hub GGUF is cached under the ``hf://`` spelling it was resolved by,
+        # and its shape carries the id with the scheme gone -- so asking only
+        # by `model_id` missed every one, and each read "no architecture on
+        # record" and was refused on every runtime, llama.cpp included.
+        ids = [shape.model_id]
+        if gguf_names.is_hub_gguf_blob(shape.model_id):
+            ids.append("hf://" + shape.model_id)
+        for model_id in ids:
+            for dtype in (None, shape.dtype):
+                cached = self.cache.get(model_id, "main", dtype)
+                if cached is not None and cached.architectures:
+                    return cached.architectures
         return ()
 
     # ---- quantization variants -------------------------------------------
-
-    #: Shard suffix llama.cpp writes when a quantization spans several files.
-    _SHARD_RE = re.compile(r"-\d{5}-of-\d{5}(?=\.gguf$)", re.IGNORECASE)
 
     #: Suffixes a quantizer appends to a repository name. Stripped from both
     #: sides of a comparison so a repo differing only by its quantization is
@@ -1444,8 +1496,8 @@ def _resolution_from_gguf(
     architecture = header.architecture
     verdict = support.build_verdict((architecture,) if architecture else (), dtype)
     warnings.append(
-        "GGUF is llama.cpp's format; neither vLLM nor SGLang loads it reliably, "
-        "so this shape is for planning, not for a launch through either runtime"
+        "GGUF is llama.cpp's format. vLLM loads it only from an image carrying "
+        "vllm-gguf-plugin (docker/vllm-gguf.Dockerfile), and SGLang not at all"
     )
 
     return Resolution(

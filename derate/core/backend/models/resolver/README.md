@@ -639,10 +639,16 @@ of claim. `ImageProbe.provenance` renders
 on every verdict — not only the ones whose reason mentions it — so a screen can
 show which build okayed a model that was never refused.
 
-**A GGUF shape is for planning, not for a launch.** `_resolution_from_gguf`
-appends that warning to every resolution it builds, and every `QuantVariant`
-naming a single `.gguf` file is `launchable=False`: both serve command templates
-take a repository path, and no runtime here claims to load llama.cpp's format.
+**A GGUF is llama.cpp's format, and vLLM loads it only through a plugin.**
+`_resolution_from_gguf` appends that warning to every resolution it builds.
+llamacpp serves a GGUF; vLLM does when the image probe reports `gguf` (an
+image built by `docker/vllm-gguf.Dockerfile`), and then needs the repository
+the GGUF was quantized from, which `resolve_gguf_full` reads off the hub's
+`base_model:quantized:` tag into `ModelShape.base_model` (`hf.base_model`);
+SGLang does not. A `QuantVariant` read off a repository NAME or TAG is still
+`launchable=False`: it names a repository, and a launch has to name one
+`.gguf` file in it. A hub GGUF's architecture is cached under its `hf://`
+spelling, which `_architectures_for` also asks.
 
 ## Failure behaviour
 

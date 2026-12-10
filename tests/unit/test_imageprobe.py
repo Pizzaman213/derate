@@ -208,6 +208,7 @@ class TestImageProbeRoundTrip:
             speculators=frozenset({"Gemma4MTPModel"}),
             removed={"MllamaForConditionalGeneration": "v0.10.2"},
             out_of_tree={"BartForConditionalGeneration": "https://example.com/bart-plugin"},
+            gguf=True,
         )
         restored = ImageProbe.from_dict(original.as_dict())
         assert restored == original
