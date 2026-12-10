@@ -941,3 +941,122 @@ as woff2 files in both mockup trees, for the reason the mockup comment gives.
 `VITE_API_MODE` went with the derate port and are argued about under **Running
 before there is a cluster** above; the dev proxy pointed at a real coordinator
 is what replaced them.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+**Bare `npx tsc --noEmit` typechecks nothing here** and exits 0 on any tree:
+`derate/core/frontend/tsconfig.json` is `{"files": [], "references": [...]}`, so it resolves no
+sources. The real gates are `npm run typecheck` (`tsc -b`) and `npx tsc -b
+--force`; `npx vite build` bundles *without* typechecking, which is how you tell
+your own breakage from a peer's in a shared checkout.
+
+There is no UI test runner: typecheck plus the `*.check.mjs` verifiers are the
+whole gate, and each one exists because a specific class of bug is invisible to
+types. Add to them rather than trusting a green `tsc`.
+
+`derate/core/frontend/check.mjs` (`npm run check`) is how they are run. It **discovers** them --
+never a list, because a list stops covering a verifier the moment somebody adds
+or renames one -- and it reads what each needs off a `// requires:` line at the
+top of the file: `coordinator` (a gateway on `$DERATE_CHECK_ORIGIN`, default
+:8088), `python`, `browser`, `fixtures $NAME`, or no line at all for the ones
+that need nothing but the checkout. Absent means hermetic, which is the safe
+default: a verifier that forgets to declare something fails loudly on a machine
+without it rather than being skipped everywhere forever.
+
+**A skip is never a pass.** Unmet requirements put a verifier in its own column
+with the reason printed, never folded into the passes; `--strict` turns each one
+into a failure, which is the mode for this box, where the coordinator *is* up.
+Two verifiers used to `process.exit(0)` when they could not reach a coordinator,
+which made "checked nothing" and "checked everything" the same exit code.
+
+Writing a new one starts at the first assertion -- `src/check/harness.mjs` has
+`load()` (esbuild-bundles a TS module so node can import it) and `report()`
+(PASS/FAIL, the counter, the exit code). Each verifier is still a program you
+can run on its own, and that is still the inner loop.
+
+**`npm run screens` is how you look at the result.** `src/shell/screens.check.mjs`
+drives the Chromium already in the Playwright cache -- nothing is downloaded --
+over every destination in `state/routes.ts` and writes `derate/core/frontend/screens/<dest>.png`.
+Under `npm run check` it also asserts: no console error, no uncaught rejection,
+nothing non-2xx from the coordinator, a `#root` with height, that everything
+laid out in a row sits on one line (`src/check/alignment.mjs`: controls in a
+flex row share a centre, a table row's cells a baseline, measured at 1440, 1024
+and 390 because wrapping is what breaks it -- a `.chips` group's bottom margin
+in a centred row is the usual offender), and, against the
+server's own `Redactor` primed with the real stored values, that no key is on
+screen. Open the PNGs -- that is the only thing here that sees what shipped
+rather than inferring it from source. Off-site failures are recorded in
+`screens/console.txt` and deliberately not gated. That file currently records
+`errors=0 assets=0` on every destination: the publisher avatars used to come
+from huggingface.co and 429 in bulk, and `resolver/avatars.py` ended that --
+the coordinator fetches each mark once ever, keeps the bytes and serves them
+from `/api/publishers/<owner>/avatar`, same-origin.
+
+**A publisher's mark is drawn by `OwnerMark` and subscribed to ONCE PER LIST.**
+`owner.ts::avatarUrl` is synchronous and answers `null` until its batch lands,
+so a list that does not call `useAvatars` sits on monograms for ever and reads
+as a feature that does not work. The other half of the rule is why the
+component may not subscribe for itself: several hundred cards each holding
+their own state would re-render the whole grid several hundred times as one
+batch settles. `owner.ts` stays React-free for a second reason -- `rows.check.mjs`
+bundles it with `platform: 'neutral'`, so a `useState` in there breaks a
+verifier rather than a screen.
+
+**No API key is ever rendered -- with one exception.** `derate/core/frontend/src/api/redact.ts`
+scrubs responses on the way in, by field name for provider keys and by value
+(`derate-<id>_<secret>`) for derate's own. Do not add an inverse. The exception,
+added 2026-11-17: a `derate-` secret is shown exactly once, in
+`components/RevealModal.tsx`, from the `secret_once` field of exactly three
+responses -- `POST /api/setup/admin`, `POST /api/keys`,
+`POST /api/keys/{id}/rotate` -- which `client.ts` fetches through
+`reqUnscrubbed()`. Nothing else may use it. The server keeps only a sha256 of
+the secret, so there is no second reveal to build. The same modal also shows an app's generated dashboard password
+(`login.password_once` from `POST /api/apps/{id}/install` and
+`POST /api/apps/{id}/password`, added 2026-11-30). That is not a `derate-` key
+and comes through the ordinary scrubbed `req()` -- `KEY_LIKE` does not match
+`password_once`, and `apps.check.mjs` fails if it ever starts to. derate
+writes it nowhere; it lives in the app container's environment.
+
+### The URL scheme, as `CLAUDE.md` stated it
+
+Added 2026-09-07. The path names the screen (`/dashboard`, `/models`,
+`/cluster`, `/chat`, `/apps`, `/usage`, `/settings`, plus `/setup`, which is
+a real destination and off the nav) and that screen's own subject
+(`/models/<model id>`, `/usage/requests/<id>`, `/usage/keys/<id>`); the query names what is selected (`?node=`, `?link=`,
+`?dep=`, `?open=node:spark-01`, `?open=app:hermes`, `?ctx=`/`?seq=`, and `/usage`'s own `?win=`). `/usage`'s pane
+(Overview, Requests, Rate limits, Keys) is a path segment, `Route.sub`; the old `/spend`, `/keys` and
+`/requests` paths are parse-only aliases since 2026-11-18, rewritten to `/usage...`.
+`/settings`'s section (`/settings/connection` ... `/settings/about`, `SETTINGS_SUBS`)
+is a path segment too, `Route.section`, and always spelled out -- a bare
+`/settings` opens Instance when `?node=` is set, so omitting the default would
+not round-trip. `derate/core/frontend/src/state/
+routes.ts` is the scheme -- pure, verified by `router.check.mjs` --
+`router.tsx` is the provider, and `selection.tsx` reads and writes it so no
+call site knows a URL is involved. Selecting replaces, opening pushes. Details
+and the reasoning are in `derate/core/frontend/README.md` under **URLs**.
+`/usage?dep=<served model or deployment id>` opens Rate limits and canonicalizes
+to `/usage/rate-limits?dep=…`. That pane separates live cooldowns from the
+durable 429 request log. `?provider=` and `?target=` narrow attribution;
+Requests also accepts them and `?status=429`. New upstream failures retain
+sanitized reasons and retry delays in `attempt_chain`, including logical
+429s received after a translated stream's HTTP 200 headers were sent.
+
+This list said `/storage` and did not say `/setup`. Storage has never been a
+destination -- `tabs/storage/*` is four cards composed inside `SettingsTab`
+-- and a `Dest` that is not in `SEGMENT` parses as the dashboard and renders
+`/undefined`, silently, which is why `router.check.mjs` now walks the whole
+`Dest` union rather than a hand-kept list of paths.
+
+`/speech` existed briefly as the only way in the product to send
+`POST /v1/audio/speech`, on the argument that the chat picker filtered audio
+models out and so a TTS deployment was visible everywhere and reachable from
+nowhere. That filter was removed instead: the chat picker now lists every
+modality, `ChatTab` posts to the endpoint the picked row advertises (text and
+embedding to `/v1/chat/completions`, a speech row to `/v1/audio/speech`), and
+the composer grows a voice/format pair or a file chooser to match. `/speech`
+was retired on 2026-09-08 once it had nothing left that `/chat` did not
+already do.

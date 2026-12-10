@@ -221,3 +221,27 @@ a model's back wire runs at its own. `usage: null` means not recorded: no label
 and a still wire, rather than a made-up zero.
 The machine block only counts its apps. `doc.check.mjs` pins all of that and
 the layout.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+**A link's tuning is on the screen, and `calibrated` is a separate field from
+`env` because the server answers `{}` for two different things.** Nobody has
+measured this pair, and somebody measured it and the DEFAULT won -- collapsing
+them offers to redo finished work and reads a completed calibration as a gap.
+`tabs/cluster/tuning.ts` is the four-state fold (`uncalibrated` /
+`default-best` / `tuned` / `failed`) and it is a plain module because
+`check.mjs` bundles `platform: 'neutral'` and cannot import React;
+`tuning.check.mjs` is the first verifier coverage anything in the cluster rail
+has ever had. The evidence rows ride the payload too: the choice is a trade
+between two regimes four decades apart, so the winner alone is an assertion and
+"=4 was faster in bulk and 24% slower at decode" is the argument.
+
+**Auto-calibration made a piece of UI copy false, which is the shape of bug to
+expect from it.** `SelectionRail` said measuring "saturates the link for about
+a minute"; once `measure()` started calibrating a never-calibrated pair off its
+own back, it took several more. Saying a minute and taking five reads as a
+hang. Any change to what `measure()` does now has to check that sentence.

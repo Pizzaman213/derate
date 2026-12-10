@@ -971,3 +971,41 @@ the units of a model they had not picked. The coordinator solves for the largest
 context that fits at the best quantization that holds it, clamps to the model's own
 window, and reports what it chose — so there is nothing to type, and the fields
 live behind a disclosure with a "Choose for me" button that is the way back.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+**The scan states a MULTIPLE; only the card states tok/s.** The scan ranks
+every head against `predict_decode_tps` at the node's bandwidth with no context
+and no concurrency, while the Verdict card three lines below answers for the
+actual plan -- so the screen was showing "up to 150 tok/s" directly above
+"speculating 10 to 90 tok/s" for one head. The ratio is the part that does not
+depend on the assumption: the ceiling is `base * (k+1) / overhead`, so dividing
+by `base` cancels it exactly, and 150/24.7 and 90.2/15.0 are the same 6.1x.
+`speculative.ts::speedup` is that division and `speculative.check.mjs` pins both
+observed pairs.
+
+**The n a control applies must be the k the number it displayed was computed
+at.** The server ranks a head at its `max_tokens`; `refFor` defaulting to
+`default_tokens` ticked a box advertising a ceiling at n=8 and launched at n=3.
+Same class as everything else here: whatever is shown and whatever is sent are
+one value or they will drift.
+
+**The head scan is on its own route, never on `/api/plan`.** That route answers
+on every keystroke in the Serve panel and a scan costs a handful of hub searches
+plus a resolve per candidate. `GET /api/models/speculative-heads?model_id=` is
+on demand and cached for 30 minutes in memory over the durable record above.
+The field's pure decisions live in `derate/core/frontend/src/tabs/models/speculative.ts` --
+split out because `check.mjs` bundles with esbuild's `platform: 'neutral'`, so a
+verifier cannot import a module that pulls in React. That is enforcement, not
+convention, and `speculative.check.mjs` is what it buys. Two traps the browser hit,
+both worth keeping in mind for any control that lives inside the Verdict card:
+selecting "a draft head I will name" used to send a placeholder `eagle3` with no
+head, which the coordinator correctly refused, which nulled `result` -- and
+since the control renders inside the card that `result` builds, **it unmounted
+the instant you selected it**. A mode is not a request. And the mode itself is
+local state, not `?head=`: an empty head is dropped by `href`, so the URL round
+trip silently lost it.

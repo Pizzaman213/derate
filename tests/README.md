@@ -258,3 +258,56 @@ checkpoints that were never servable.
 **A second assertion for a derived fact.** `test_single_source.py` says it:
 extend it by adding a row to `derate/core/backend/contracts/derived.py`, not by adding
 an assertion here.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+`tests/model_sweep.py` is the model tester and `tests/unit/test_model_corpus.py`
+gates the suite on it.
+
+The corpus mode is hermetic and compares against
+`tests/resolver_data/EXPECTED.json`. Drift fails in **both** directions but is
+reported as two different events: a regression is a bug, an improvement is a
+diff to review and `--regenerate`. It then runs the same corpus a second time
+with the image's registry recorded, because a shape must not depend on which
+runtime image is installed -- the mapper never asks a runtime anything, and
+that pass is where it is proved rather than assumed. No image here prints
+`unchecked`, never agreement.
+
+`--arch` is the one that catches the failure this list keeps having: it diffs
+`VLLM_ARCHITECTURES` against what the pinned image's registry actually holds.
+A name the image loads and the table refuses is a 400 on a servable model
+(`Gemma4ForConditionalGeneration`, for weeks); a name the table claims and the
+image cannot load clears every gate and dies at load
+(`MllamaForConditionalGeneration`). Both fail.
+
+`--live` sweeps the coordinator's catalogue. Only a shape this build cannot
+read is flagged. Provider-offered models are their own column rather than a
+failure -- they are served over somebody's API and have no HuggingFace repo, so
+"no local shape" is correct for them, and they are 427 of this box's 516 rows.
+Gated and missing repos are counted apart too, because neither is a bug here.
+
+The image-dependent tests are marked `slow`, so `-m "not slow"` deselects them
+rather than starting a 24 GB container inside the suite. Deselected is not
+skipped: the run says it did not check them.
+
+**`--scan` finds a head; only a launch says which is best.** The hub has 84
+candidates for Qwen3-4B and 78 for Qwen3-8B, so naming one by hand is how only
+four ever got tried. `tests/spec_sweep.py --scan` searches, prices each through
+`speculators.head_option` and ranks them, launching nothing -- it runs on a full
+box. Two traps it was built around. A head is trained against the UNQUANTIZED
+base and named after it, so searching `Qwen3-4B-AWQ eagle` finds 3 candidates
+where `Qwen3-4B eagle` finds 84; `query_stems` strips the quant token using
+`quant_detect.from_name` rather than a second list. And the name pre-filter
+reads the REPOSITORY, never the org -- `taobao-mnn` publishes ordinary
+safetensors heads, and matching `-mnn` against the whole id dropped three good
+ones. The ranking is a CEILING, which rewards a small head with a high k and
+barely separates anything within a family (nine EAGLE3 checkpoints tie at 426
+tok/s), so `--measure-top` shortlists one head per METHOD FAMILY by downloads:
+four launches answering four questions instead of three answering one. The
+geometry gate cannot tell a VL head from a text head when the dims match --
+`Qwen3-VL-4B-Instruct_eagle3` passes -- so the shortlist is a shortlist, not a
+verdict.

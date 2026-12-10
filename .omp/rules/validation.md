@@ -12,7 +12,8 @@ Before reporting ANY task done (anything beyond a one-line or docs-only change):
    and must be said out loud in the report.
 2. At the END of the task, spawn ALL the reviewers below in ONE parallel `task` batch (never
    one after another), on the diff (`git diff $(git merge-base HEAD dev)` plus
-   untracked files), giving each the user's acceptance criteria and NOT your reasoning:
+   untracked files), giving each the user's acceptance criteria and the `## What derate is for` section of
+   `CLAUDE.md` verbatim, and NOT your reasoning:
    - `duplication-reviewer` -- ALWAYS, for every task: finds new code that overlaps code
      that already exists.
    - `repo-steward` -- ALWAYS, for every task: long-term maintainability (file, script and

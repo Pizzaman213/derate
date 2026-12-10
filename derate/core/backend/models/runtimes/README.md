@@ -399,3 +399,21 @@ until the health timeout with nothing on screen naming the cause.
 created, and the isolation rule in `__init__.py` is the reason the count
 matters: every module added here is another thing that must never be imported
 from a node.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+**`tts` is a runtime like the other two, and its architecture list is a claim
+about `derate/core/backend/models/runtimes/tts.py`.** A name belongs in
+`TTS_ARCHITECTURES` once somebody has run that checkpoint through that server,
+never because the model card says TTS -- the server calls exactly
+`processor(...)`, `generate() -> codes`, `decode_audio(codes)`, and a
+checkpoint whose remote code answers something else is a launch that clears
+every gate and dies at load. Its binary is `python3 -m
+control_plane.runtimes.tts`: that module name is an interface every tts image
+already built on a Spark answers to (`docker/tts.Dockerfile` copies the
+source back to that path), so it does not follow the package when the source
+moves.

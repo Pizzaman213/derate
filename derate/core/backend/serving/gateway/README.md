@@ -324,7 +324,7 @@ the static mount would resolve it to the admin UI. The main port is unchanged.
 `invalid_host`; a bracketed one must be an IPv6 address), and every path
 decision reads `scope["path"]`, the field the router dispatches on.
 `request.url` is rebuilt from `Host`, so a decision made on it can be steered
-by the caller (see CLAUDE.md). `DERATE_API_TOKEN` (`auth.py`) is checked inside
+by the caller (see "The gate decides on `scope["path"]`" below). `DERATE_API_TOKEN` (`auth.py`) is checked inside
 `AuthGuard._refusal`, not as `@app.middleware`: a middleware registered after
 the guard runs before it, and that one answered the edge's `/api` with a 401
 instead of its 404. A websocket to a path no route owns is closed 1008 by
@@ -1339,3 +1339,46 @@ it.
   question. A second answer to "what will run here" would drift from
   `/api/capacity`, and the first screen anybody sees would promise a speed the
   launch path never agreed to.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+**Routers register above the `StaticFiles` mount.** A Starlette mount at `"/"`
+catches every path not matched by an *earlier* route, so an `include_router`
+below it never runs and `/api/settings` quietly answers `index.html`. Same rule
+for `/install.sh`, which `curl | sh` would otherwise pipe an HTML document.
+
+**The UI's deep paths are answered by `_UIStatics.get_response`.** Screens live
+in the path (`/cluster`, `/models/meta-llama/Llama-3.1-8B`) and nothing exists
+on disk under them. The fallback deliberately does not apply to `/api`, `/v1`
+or a missing hashed asset -- an asset 404 must stay a 404 or a broken deploy
+renders as a blank page with nothing in the network log to explain it.
+
+**Every gated route is gated by `gateway/authz.py`, not per handler.** The open
+list (`/healthz`, `/install.sh`, `POST /api/nodes/join`, `GET /api/auth/state`,
+`POST /api/auth/login`, and `POST /api/setup/admin` until an admin exists) is
+hardcoded there and read from `.omp/work/auth-keys/sets/setup_routes.json` by
+`tests/unit/test_gateway_auth_coverage.py`, which walks every route in
+routes.json and fails on one that answers without credentials. A new route is
+gated by default; opening one is an edit to that list and that set.
+
+**The gate decides on `scope["path"]`, never on `request.url`.** Starlette
+builds `request.url` from the caller's `Host` header and re-parses it, while
+the router dispatches on `scope["path"]`. Until 2026-11-23 the gate read
+`request.url.path`, so `Host: x#` made the path it checked empty and an
+anonymous LAN caller got `GET /api/keys` and every other `/api` handler that
+does not read the session itself; `Host: x/v1` put `/api/*` under the `/v1`
+key gate on the edge. Found by a blue-team review, on `:8088` since the gate
+was written. Now `authz.host_is_valid` refuses any `Host` that is not a plain
+host[:port] -- a bracketed one must be an IPv6 address, or `urlsplit` raises
+and every request is a 500 -- with 400 `invalid_host` before anything builds a
+URL, and every path decision (`_refusal`, `_cross_site_refusal`, the socket
+gates, the `DERATE_API_TOKEN` check) reads `scope["path"]`. A new check that
+reads `request.url` for a decision reintroduces it; `test_gateway_auth_coverage.py`
+walks every `/api` route with forged `Host` values to catch that. And no check
+goes in as `@app.middleware`: one registered after `AuthGuard` runs BEFORE it,
+which is how the API-token 401 answered `/api` on the edge ahead of the 404,
+with no request id, no security headers and no access row.

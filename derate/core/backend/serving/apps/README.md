@@ -110,3 +110,36 @@ from its own header; a name that disagrees with the bytes is refused. The URL
 carries the content hash (`?v=`), which is what makes the year-long immutable
 cache safe. SVG is allowed for the icon only and goes out under `CSP_SVG`.
 Uploads are custom apps only: a built-in app's pictures change through a PR.
+
+## Rules that used to live in `CLAUDE.md`
+
+Each paragraph here was a rule in the root `CLAUDE.md` until 2026-12-08. It was moved,
+word for word, because it only matters while you are editing this package.
+Dates and measurements in it are from when it was written.
+
+**An app is a definition, and the definition is the sandbox.** Apps
+(`/apps`) are containers on the coordinator that call `/v1` with a key of
+their own, which reaches every model (`allowed_models=None`), lives 30 days
+and is renewed by derate 3 days before it expires (`AppManager.rotate_due`):
+same key id, new secret, new expiry (`KeyService.renew_key`), so its usage is
+one history; a rotation rewrites only the files that carry the key, and a key
+an operator disabled is never renewed around. Install picks the
+starting model (`fitness.best`); the operator changes it inside the app. Built-in ones
+are folders in `derate/apps/`; the operator's own are the same format under
+`data_dir()/apps`, written by the Add app form, and a custom id replaces a
+built-in one. Every container runs with `--network host`, `--cap-drop NET_RAW`,
+`no-new-privileges` and process/memory ceilings no definition can lower, and
+an app's variables reach it through `--env-file /dev/stdin`, never through the
+docker CLI's own environment, where `DOCKER_HOST` would redirect the process
+holding the key. On plain http an app's port receives the operator's session
+cookie (cookies are per host, not per port), which is why the screen opens apps
+on a different host string and why only trusted images belong here. `serving/apps/spec.py` refuses any key the format does not have
+-- there is no way to ask for a host mount, a device, `privileged` or a
+network -- and that refusal is what makes a pasted or URL-imported definition
+safe to load; `importer.py` fetches https only, from public addresses it has
+resolved and pinned, with no redirects. Adding a key to the format is adding a
+power to every definition anyone can paste. `tests/unit/test_apps_catalog.py`
+loads every folder in `derate/apps/` and fails on the first rule it breaks; a
+built-in app ships a README, an icon and at least one screenshot.
+`python3 -m backend.serving.apps new|check|render|shots` is the developer's
+loop over the same code, and `derate/apps/README.md` is the guide.

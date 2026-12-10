@@ -54,7 +54,8 @@ DATA = Path(__file__).resolve().parents[1] / "derate" / "core" / "backend" / "mo
 DEFAULT_BASE = "http://localhost:8088"
 
 #: A launch that is still coming up is normal for minutes -- image pull, weight
-#: load, then CUDA graph capture, which CLAUDE.md measures at 40s+ on its own.
+#: load, then CUDA graph capture, which
+#: models/Drate_infrince/README.md measures at 40s+ on its own.
 READY_TIMEOUT_S = 900.0
 
 #: What `--smoke` serves: a real, small, ordinary checkpoint, with ngram.
