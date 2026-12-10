@@ -59,7 +59,6 @@ export function UsersChart({ s }: { s: ModelSession }) {
     if (!reqJson) return null
     const r = JSON.parse(reqJson) as ReturnType<ModelSession['currentRequest']>
     const b: Omit<ConcurrencyRequest, 'model_id' | 'contexts'> = {
-      target: r.target,
       runtime: r.runtime,
       concurrency: r.concurrency,
       ...(r.node_ids ? { node_ids: r.node_ids } : {}),

@@ -29,7 +29,6 @@ const full = {
   model_id: 'Qwen/Qwen3-8B',
   context: 32768,
   concurrency: 8,
-  target: 'cluster',
   runtime: 'vllm',
   node_ids: ['spark-01', 'spark-02'],
   parallelism: { tensor_parallel: 2, pipeline_parallel: 1, expert_parallel: 1, data_parallel: 1 },
@@ -78,7 +77,7 @@ const roundTrip = (req) => {
 
 {
   const custom = {
-    model_id: 'Qwen/Qwen3-8B', context: 4096, concurrency: 1, target: 'cluster', runtime: 'vllm',
+    model_id: 'Qwen/Qwen3-8B', context: 4096, concurrency: 1, runtime: 'vllm',
     custom_command: 'vllm serve Qwen/Qwen3-8B --max-model-len 4096',
   }
   check(eq(roundTrip(custom).built, custom), 'a custom command round-trips alone')
@@ -95,7 +94,7 @@ const roundTrip = (req) => {
 }
 
 {
-  const minimal = { model_id: 'Qwen/Qwen3-8B', context: 8192, concurrency: 4, target: 'cluster', runtime: 'vllm' }
+  const minimal = { model_id: 'Qwen/Qwen3-8B', context: 8192, concurrency: 4, runtime: 'vllm' }
   const { built } = roundTrip(minimal)
   check(eq(built, minimal), 'defaults send no keys: absent, never null')
   check(Object.values(built).every((v) => v !== null), 'no null values on the wire')

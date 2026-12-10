@@ -1,6 +1,7 @@
 import type { NodeProps } from '@xyflow/react'
 import { BlockFrame } from '../../../components/BlockFrame'
 import { OverrideGate } from '../../../components/OverrideGate'
+import { Select } from '../../../components/Select'
 import { Verbatim } from '../../../components/Verbatim'
 import { RUNTIME_OPTIONS } from '../../../state/runtime'
 import { claimFor } from '../../models/gates'
@@ -59,13 +60,12 @@ export function ModelBlock({ data, selected }: NodeProps<BlockNode<'model'>>) {
           </label>
           <label className="unit">
             runtime
-            <select value={m.runtime} onChange={(e) => editor.setModel(m.id, { runtime: e.target.value, granted: {} })}>
-              {RUNTIME_OPTIONS.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
+            <Select<string>
+              aria-label="runtime"
+              value={m.runtime}
+              options={RUNTIME_OPTIONS}
+              onChange={(runtime) => editor.setModel(m.id, { runtime, granted: {} })}
+            />
           </label>
           <label className="unit">
             context
@@ -136,7 +136,7 @@ export function ModelBlock({ data, selected }: NodeProps<BlockNode<'model'>>) {
           <div key={g.param} className="nodrag">
             <OverrideGate
               reason={g.reason}
-              sentence={claimFor(g, result?.fit_live ?? null, result?.fit?.usable_per_node ?? null, result!.plan)}
+              sentence={claimFor(g, result?.fit_live ?? null, result?.fit?.usable_per_node ?? null)}
               checked={m.granted[g.param] === true}
               onChange={(v) => editor.setModel(m.id, { granted: { ...m.granted, [g.param]: v } })}
             />

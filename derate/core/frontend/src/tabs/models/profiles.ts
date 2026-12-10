@@ -9,7 +9,6 @@ import type { DeploymentDTO, LaunchRequest, PlanRequest, Profile } from '../../a
 export const LABELS: Record<string, string> = {
   model_id: 'variant',
   runtime: 'engine',
-  target: 'target',
   context: 'context',
   concurrency: 'sequences',
   node_ids: 'machines',
@@ -131,7 +130,7 @@ export function preloadChoice(
 /** The plan request a stored launch request asks the gate, carrying only the
  *  keys `/api/plan` reads. Absent keys stay absent: absence is "planner picks". */
 export function planBodyFrom(req: LaunchRequest): PlanRequest {
-  const out: PlanRequest = { model_id: req.model_id, target: req.target }
+  const out: PlanRequest = { model_id: req.model_id }
   if (req.context) out.context = req.context
   if (req.concurrency) out.concurrency = req.concurrency
   if (req.runtime) out.runtime = req.runtime

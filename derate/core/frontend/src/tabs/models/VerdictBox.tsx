@@ -281,7 +281,7 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
               // Said once: when the gate's refusal is the very sentence the
               // verdict above already printed, the gate only adds its box.
               reason={g.reason === shown?.reason ? null : g.reason}
-              sentence={claimFor(g, live, fit?.usable_per_node ?? null, result?.plan ?? { node_ids: [] })}
+              sentence={claimFor(g, live, fit?.usable_per_node ?? null)}
               checked={s.granted[g.param] === true}
               onChange={(v) => s.grant(g.param, v)}
             />

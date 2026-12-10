@@ -684,7 +684,6 @@ export function diff(base: Doc, next: Doc, s: ServerSnapshot): WiringOp[] {
 export function planRequest(m: ModelBlock, nodeIds: readonly string[] = m.node_ids): PlanRequest {
   return {
     model_id: m.model_id,
-    target: 'throughput',
     ...(m.context ? { context: m.context } : {}),
     ...(m.concurrency ? { concurrency: m.concurrency } : {}),
     ...(nodeIds.length > 0 ? { node_ids: [...nodeIds] } : {}),
@@ -739,7 +738,6 @@ export function relaunchesOf(doc: Doc, s: ServerSnapshot): RelaunchPlan[] {
         model_id: d.model_id,
         context: d.context_length,
         concurrency: d.max_concurrent_seqs,
-        target: 'throughput',
         runtime: d.runtime,
         node_ids: [...d.node_ids],
         ...(Object.keys(parallelism).length > 0 ? { parallelism } : {}),
@@ -765,7 +763,6 @@ export function launches(doc: Doc, plans: Record<string, PlanState>, s?: ServerS
       model_id: m.model_id,
       context: result?.context ?? m.context ?? DEFAULT_CONTEXT,
       concurrency: result?.concurrency ?? m.concurrency ?? DEFAULT_CONCURRENCY,
-      target: 'throughput',
       runtime: m.runtime,
       node_ids: [...m.node_ids],
       ...(m.node_ids.length > 1 ? { parallelism: { tensor_parallel: m.node_ids.length } } : {}),

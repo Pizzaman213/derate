@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Copyable } from '../components/Copyable'
 import { Icon } from '../components/Icon'
+import { Select } from '../components/Select'
 import { useAuth } from '../state/auth'
 import { useBackend } from '../state/backend'
 import { plainClick, useRouter } from '../state/router'
@@ -677,7 +678,6 @@ function ModelStep({
         model_id: row.model_id,
         context: row.context,
         concurrency: row.max_seqs,
-        target: 'throughput',
         // The gateway's own default when a caller names none. Named here
         // because LaunchRequest requires it, not because this screen has an
         // opinion about runtimes.
@@ -1565,13 +1565,7 @@ function TestRequest({ model, served }: { model: string; served: ServedModel[] }
           if (!busy) void send()
         }}
       >
-        <select aria-label="Model" value={pick} onChange={(e) => setPick(e.target.value)}>
-          {options.map((id) => (
-            <option key={id} value={id}>
-              {id}
-            </option>
-          ))}
-        </select>
+        <Select aria-label="Model" value={pick} options={options.map((id) => ({ value: id, label: id }))} onChange={setPick} />
         <input
           aria-label="Message"
           value={prompt}

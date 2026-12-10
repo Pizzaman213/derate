@@ -106,7 +106,6 @@ import type {
   CommandPreview,
   ConcurrencyRequest,
   ConcurrencyResponse,
-  CandidatesResponse,
   ComputeRecord,
   HubDownload,
   Lifecycle,
@@ -253,7 +252,6 @@ export interface Backend extends AppsBackend {
   /** The "how many users" curve: KV wall plus a bandwidth ceiling. */
   planConcurrency(body: ConcurrencyRequest): Promise<ConcurrencyResponse>
   /** The best plan of each kind for this body, each with its own verdict. */
-  planCandidates(body: PlanRequest): Promise<CandidatesResponse>
   /** Every stored matmul measurement. */
   computeRecords(): Promise<{ records: ComputeRecord[] }>
   /** Time bf16 matmuls on the coordinator's own GPU, in the serving image.
@@ -1447,7 +1445,6 @@ export const httpBackend: Backend = {
   runtimes: () => req<RuntimeInfo[]>('/api/runtimes'),
   planCommand: (body) => req<CommandPreview>('/api/plan/command', post(body)),
   planConcurrency: (body) => req<ConcurrencyResponse>('/api/plan/concurrency', post(body)),
-  planCandidates: (body) => req<CandidatesResponse>('/api/plan/candidates', post(body)),
   computeRecords: () => req<{ records: ComputeRecord[] }>('/api/compute'),
   measureCompute: () => req<ComputeRecord>('/api/compute/measure', post({})),
   profiles: (modelId) =>

@@ -14,11 +14,10 @@ import { canCarryRank, memoryPool, type Runtime } from '../../state/runtime'
 // part that can be wrong in a way types cannot catch, so it is the part
 // `rows.check.mjs` bundles and asserts against the live cluster.
 //
-// Nothing here scores a machine or ranks a set of them. Nothing server-side
-// does either -- `Planner._nodes_for` takes the alphabetical prefix of the
-// strongest homogeneous group, and `alternatives` returns that same prefix for
-// every entry -- so a ranking invented in the browser would be a second answer
-// with no arithmetic behind it. This joins facts the gateway already reports
+// Nothing here scores a machine or ranks a set of them. The planner
+// (`models/planner/place.py`) orders machines by memory and takes the fewest
+// GPUs that hold the model, so a ranking invented in the browser would be a
+// second answer with no arithmetic behind it. This joins facts the gateway already reports
 // and lets the fit gate say what they mean.
 
 /** One machine, as the board draws it. Every field is read off a payload or

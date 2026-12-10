@@ -1,4 +1,4 @@
-import type { FitResult, PlanResponse, ServeDecision, ServeRequirement } from '../../api/types'
+import type { FitResult, ServeDecision, ServeRequirement } from '../../api/types'
 import type { ApiError } from '../../api/client'
 import { gbytes } from '../../format'
 
@@ -61,7 +61,6 @@ export function claimFor(
   gate: ServeRequirement,
   live: FitResult | null,
   staticCeiling: number | null,
-  plan: Pick<PlanResponse['plan'], 'node_ids'>,
 ): string {
   if (gate.param === 'allow_over_live_memory') {
     return live
@@ -72,13 +71,6 @@ export function claimFor(
             : '.')
       : `Serve anyway. There is no live memory reading, so nothing has checked ` +
           `whether this fits on the machine as it is right now — only on idle hardware.`
-  }
-  if (gate.param === 'allow_mixed_hardware') {
-    return (
-      `Pool them anyway. I am putting ${plan.node_ids.join(' and ')} in one ` +
-      `deployment even though they are not alike, and every request will run ` +
-      `at the speed of the slowest one.`
-    )
   }
   if (gate.param === 'allow_over_memory') {
     return (

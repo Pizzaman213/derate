@@ -37,7 +37,6 @@ export interface FlagRow {
 export interface SessionKnobs {
   /** What is launched: the base id or a variant's `launchId`. */
   modelId: string
-  target: string
   runtime: string
   customCommand: boolean
   customCommandText: string
@@ -150,7 +149,6 @@ export function buildLaunchRequest(s: LaunchInputs): LaunchRequest {
     model_id: s.modelId,
     context: s.context,
     concurrency: s.concurrency,
-    target: s.target,
     runtime: s.runtime,
     ...(s.nodeIds ? { node_ids: s.nodeIds } : {}),
     ...(s.nodeIds && s.gpuIds && Object.keys(s.gpuIds).length ? { gpu_ids: s.gpuIds } : {}),
@@ -231,7 +229,6 @@ export function knobsFromRequest(
   return {
     knobs: {
       modelId: req.model_id,
-      target: req.target,
       runtime: req.runtime,
       customCommand: Boolean(req.custom_command),
       customCommandText: req.custom_command ?? '',
