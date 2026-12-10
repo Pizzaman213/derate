@@ -84,6 +84,32 @@ and never left on the command line.
   30, 50, 100, 365). `chat` does that once and keeps the key 0600.
 - The served name is the repo's last segment (`Qwen3-4B`). A TP launch's
   `system_fingerprint` ends `-tp2`, which proves which deployment answered.
+- Context and concurrency are `"context"` and `"concurrency"`. A
+  `context_length` key is ignored, and the plan sizes at the model's full
+  window. A GGUF is named by its blob: `hf://owner/repo/file.gguf`.
+
+## The 3090 bed
+
+The RTX 3090 rig (`ssh 3090-lan`, one 3090 Ti, x86, sm86) is the bed for an x86
+card. Its firewall blocks a Spark coordinator from probing a worker there, so
+the whole bed runs on the rig, and you drive it from here through a tunnel:
+
+```bash
+B=.omp/skills/derate-testbed/bed3090.sh
+$B up      # copy derate/, start derate-planner-bed on :18740, tunnel it, make the admin
+TESTBED_NAME=derate-planner-bed TESTBED_PORT=18740 $T plan '{"model_id":"Qwen/Qwen3-4B","context":8192,"concurrency":4}'
+$B sync    # after a code change
+$B down    # stops its deployments, removes the container and volume, closes the tunnel
+```
+
+- **Never touch the operator's containers.** `derate` (a node of the live
+  cluster) and `isaac-sim` belong to the operator.
+- **Disk is about 7 GB free.** Delete any model you download for a test from
+  `~/.cache/huggingface/hub`.
+- **Read memory on the rig.** `launch`'s trace reads the Sparks; on the 3090
+  use `nvidia-smi --query-compute-apps=pid,used_memory --format=csv`.
+- **Auto-adopt is off.** With it on, a bed adopts other people's model
+  containers, and `down` would stop them.
 
 ## Reading a launch
 
@@ -112,6 +138,22 @@ spark-4d38: start 116.6 GiB available, trough 106.3 (+234s), used at trough 10.4
   in `deploy/manager.py` and `Drate_infrince/launcher.py`.
 
 ## Results so far
+
+Recorded 2026-12-10, planner rewrite (PR #102), no engine named, through the
+default image `vllm-gguf:latest`:
+
+- **Sparks:**
+  - Qwen3-4B, one GPU: READY in ~5 min.
+  - Qwen3-30B-A3B-GPTQ-Int4: served.
+  - Llama-3.2-1B Q4_K_M GGUF on vLLM: READY in 5m11s; the engine held 2.37 GiB
+    against a 2.8 GiB charge.
+  - Qwen3-0.6B with both Sparks named: PP=2, READY in 4m10s; the ranks held
+    4.0 and 3.8 GiB against 5.0.
+- **3090:**
+  - Qwen3-4B: READY in 60 s, 12.5 GiB against 13.1.
+  - Qwen3-0.6B Q4_K_M GGUF: 81 s, 4.48 GiB against 4.9.
+  - Qwen3.8-27B Q2_K GGUF (with the projector): ~3 min, 15.3 GiB against 15.4.
+  - Qwen3-4B-AWQ: 2 min, 7.5 GiB against 8.1.
 
 Recorded 2026-12-04, through the Drate_infrince launcher:
 

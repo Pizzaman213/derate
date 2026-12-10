@@ -3,6 +3,22 @@
 Decides where a model runs: which engine, which machines, which GPUs, and how
 it is split. One function, `place(ask, fit)`, in five rules.
 
+## The goal
+
+The operator names a model and gets a placement that launches, with no
+decisions they did not choose to make, and every sentence about it is true
+(CLAUDE.md, "What derate is for"). The planner is small on purpose: it
+explains itself in this one page and changes in one place.
+
+It replaced about 2,200 lines (PR #102, 2026-12-10). The old code counted
+machines while fit counted GPUs, so a 2×5090 PC was planned as one rank with
+an idle card. It ranked pipeline above tensor parallel, against the Spark-pair
+measurement (TP 1.37–1.50× faster). Planner mode and operator mode were
+separate paths, and the quant ladder judged a different placement from the
+Serve verdict. A change that needs a cost model, a ranking or a prose
+generator is that design coming back. A better default split comes from a
+measurement (open work, below), not from a formula.
+
 ## The five rules
 
 1. **The unit is a GPU slot.** A slot is one card on a multi-GPU PC, or the
@@ -50,3 +66,36 @@ gate's refusal says what to change.
 
 The `reason` is shown verbatim (`Verbatim` in the UI): keep it one true
 sentence. `rejected` lists the smaller shapes that did not fit.
+
+Prove a change with the `derate-planner` skill (`.omp/skills/derate-planner/`):
+a launch on the Sparks and on the 3090, and a picture of each state it changes.
+
+## Open work
+
+- **llama.cpp on a GPU** (plan phase 4): a CUDA build with `--split-mode layer
+  --tensor-split` across one machine's cards, so a GGUF fills a multi-GPU PC.
+- **Measured shape** (phase 5): "Benchmark both shapes" stores a record keyed by
+  GPU, link and model family, and `shape.candidates` prefers it over the
+  default. The Spark pair should flip to TP and say `measured`.
+- Not proved on hardware: multi-GPU PCs, 5090s, and TP across one machine's
+  GPUs. `tests/unit/test_place.py` covers them; no rig here has them.
+
+## Rules that used to live in CLAUDE.md
+
+Each was found by launching through a test coordinator, after the unit tests
+passed.
+
+- **`place()` sizes on the gate's budgets.** Both callers (`_plan_and_fit`,
+  `capacity_api._placer`) pass `livefit.drop_unbudgetable` output, as the gate
+  does. With a zero-budget machine kept, the plan said "Nothing on these
+  machines holds this model" beside a verdict that said fits.
+- **One placement path.** `/api/plan`, restart and the capacity ladder all call
+  `place()`. A second path is how the ladder and Serve came to disagree.
+- **The reason says whose choice it is.** There are four cases in `_plan`: the
+  planner's, "the machines you chose", "the degrees you set", and no fit.
+  Anything resting on live memory says "right now". Pin each case with its
+  exact text in `test_place.py`.
+- **The screen's label follows where degrees came from.** `relaunch_request`
+  carries the split the planner chose, so a page preloaded from the last run
+  has degrees nobody typed. `MachinesSplit` says "from your last run", as the
+  Setup bar does.
