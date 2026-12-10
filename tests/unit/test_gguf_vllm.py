@@ -195,7 +195,11 @@ def test_an_image_with_the_plugin_serves_gguf(probed):
 
 
 def test_an_unprobed_image_stays_unverified_for_gguf(probed):
-    assert not support.evaluate_runtime("vllm", ("llama",), "q4_k_m").ok
+    verdict = support.evaluate_runtime("vllm", ("llama",), "q4_k_m")
+    assert not verdict.ok
+    # A launch in the seconds before the start-up probe lands is told what is
+    # happening and what to do (3090 bed, 2026-12-10), not "path is experimental".
+    assert "has not read its vLLM image yet" in verdict.reason and "Try again" in verdict.reason
 
 
 # ---------------------------------------------------------------- the launch

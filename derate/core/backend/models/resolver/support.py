@@ -670,6 +670,18 @@ def evaluate_runtime(
                 version,
             )
         quant_level = SupportLevel.SUPPORTED
+    elif key == "vllm" and quant_info(dtype).family == "gguf":
+        # Not asked yet: the probe runs once, in the background, as the
+        # coordinator starts. A launch in those seconds read "path is
+        # experimental" and named nothing to change (3090 bed, 2026-12-10).
+        return RuntimeSupport(
+            key,
+            SupportLevel.UNVERIFIED,
+            "derate has not read its vLLM image yet, and only that reading says whether "
+            "vllm-gguf-plugin is there; it reads it once as the coordinator starts. "
+            "Try again in a minute, or serve this GGUF on llamacpp",
+            version,
+        )
     if quant_level is SupportLevel.UNSUPPORTED:
         return RuntimeSupport(
             key,
