@@ -12,7 +12,7 @@
  */
 import { ownerOf } from './owner'
 import type { SpeculativeHead, SpeculativeOption } from '../../api/types'
-import type { SpecRef } from '../../state/routes'
+import type { SpecRef } from './launchRequest'
 
 /** The value the method picker carries for "a head I will name myself".
  *
@@ -40,7 +40,7 @@ export function clampTokens(n: number, max: number): number {
   return max > 0 ? Math.min(floored, max) : floored
 }
 
-/** A scanned head as a `?spec=` selection.
+/** A scanned head as a speculative selection.
  *
  *  One place, because three call sites make it — the checkbox, the browser row
  *  and the n control — and a fourth spelling of it is how one of them comes to
@@ -88,6 +88,13 @@ export function describes(
   )
 }
 
+/** The prefix a published head's chip value carries. A repository id is not
+ *  a method name, so it cannot collide with one. */
+export const HEAD_CHIP = 'head:'
+
+/** The suffix a chip for an option the fit gate cannot price carries. */
+export const BLOCKED = ':blocked'
+
 /** What choosing a row in the method picker means.
  *
  *  `spec` is what to send; `external` is whether the picker stays on the "a
@@ -101,17 +108,149 @@ export function describes(
 export function methodChoice(
   next: string,
   options: SpeculativeOption[],
+  heads: SpeculativeHead[],
 ): { spec: SpecRef | null; external: boolean } {
   if (next === EXTERNAL) return { spec: null, external: true }
+  // A published head's own chip: the head, exactly as the browser row would
+  // apply it, so the two cannot send different launches.
+  if (next.startsWith(HEAD_CHIP)) {
+    const head = heads.find((h) => HEAD_CHIP + h.model_id === next)
+    return { spec: head ? refFor(head) : null, external: false }
+  }
   // A blocked row is an option derate found and cannot price. It is selectable
   // so it can explain itself, and selecting it means "off" — sending it would
   // ask for a launch the fit gate has already said it cannot budget.
-  if (!next || next.endsWith(':blocked')) return { spec: null, external: false }
+  if (!next || next.endsWith(BLOCKED)) return { spec: null, external: false }
   const option = options.find((o) => o.method === next)
   return {
     spec: { method: next, tokens: option?.default_tokens ?? 1 },
     external: false,
   }
+}
+
+/** One chip in the method picker. */
+export interface MethodChip {
+  value: string
+  label: string
+  /** The plan's option behind it, when there is one; a blocked option is
+   *  selectable so it can explain itself, and selecting it means "off". */
+  option: SpeculativeOption | null
+  /** The published head behind it, when it is a hub recommendation. */
+  head: SpeculativeHead | null
+  blocked: boolean
+}
+
+/** Every chip, in order: off, what the checkpoint carries, one per
+ *  hub-recommended head family, then "a head I will name".
+ *
+ *  The heads are here so a draft that ships separately -- DFlash for Qwen4 is
+ *  the case -- is one click to turn on and off, like MTP, rather than found
+ *  only by opening the ranked list. Only `source === 'head'` rows: a
+ *  recommended `mtp`/`ngram` row is already a chip, as the plan's own option.
+ *  The plan's own `head` option is left out too: it is the head somebody
+ *  already chose, whose chip is either here or "a head I will name", and as a
+ *  bare method chip it would send the method without the head.
+ *
+ *  A chosen method this checkpoint does not offer (a profile older than the
+ *  checkpoint's config) is a chip of its own rather than snapped back to
+ *  "off": the coordinator refuses it with a sentence naming what IS offered.
+ */
+export function methodChips(
+  options: SpeculativeOption[],
+  heads: SpeculativeHead[],
+  chosen: SpecRef | null = null,
+  /** Whether a plan has listed this checkpoint's methods. Until one has, a
+   *  chosen method is not "not offered" -- nobody has said either way. */
+  listed = true,
+): MethodChip[] {
+  const chips: MethodChip[] = [
+    { value: '', label: 'off — one token per step', option: null, head: null, blocked: false },
+  ]
+  for (const o of options) {
+    if (o.source === 'head') continue
+    chips.push({
+      value: o.launchable ? o.method : o.method + BLOCKED,
+      label: o.launchable ? `${o.method} — drafts ${o.default_tokens}` : `${o.method} — cost not derived`,
+      option: o,
+      head: null,
+      blocked: !o.launchable,
+    })
+  }
+  const seen = new Set<string>()
+  for (const h of heads) {
+    if (!h.recommended || h.source !== 'head' || seen.has(h.model_id)) continue
+    seen.add(h.model_id)
+    chips.push({
+      value: HEAD_CHIP + h.model_id,
+      label: `${h.method} — ${h.model_id.split('/').pop() ?? h.model_id}`,
+      option: null,
+      head: h,
+      blocked: false,
+    })
+  }
+  const offered = chips.some((c) => c.value === chosen?.method || c.value === chosen?.method + BLOCKED)
+  if (chosen && !chosen.model && !offered) {
+    chips.push({
+      value: chosen.method,
+      label: listed ? `${chosen.method} — not offered by this model` : `${chosen.method} — not listed yet`,
+      option: null,
+      head: null,
+      blocked: false,
+    })
+  }
+  chips.push({ value: EXTERNAL, label: 'a draft head I will name', option: null, head: null, blocked: false })
+  return chips
+}
+
+/** Which chip the current selection is. A named head is its own chip when
+ *  it has one, else "a head I will name"; `external` is that mode held
+ *  before any head is typed. */
+export function chipValue(
+  chosen: SpecRef | null,
+  external: boolean,
+  chips: MethodChip[],
+): string {
+  if (chosen?.model) {
+    const own = HEAD_CHIP + chosen.model
+    return chips.some((c) => c.value === own) ? own : EXTERNAL
+  }
+  if (external) return EXTERNAL
+  if (!chosen) return ''
+  // A blocked option is its own chip; the selection still lights it.
+  return chips.some((c) => c.value === chosen.method) ? chosen.method
+    : chips.some((c) => c.value === chosen.method + BLOCKED) ? chosen.method + BLOCKED : chosen.method
+}
+
+/** What ticking the Speculative checkbox turns on, or null when nothing can.
+ *
+ *  The hub's recommended head first -- what the box has always applied --
+ *  then the checkpoint's own module (MTP), so a model that carries one can be
+ *  switched on without a hub answer. Never ngram: it helps only output that
+ *  repeats its input, which is the workload's property and not something to
+ *  turn on for somebody. Never an option the fit gate cannot price.
+ */
+export function enableTarget(
+  options: SpeculativeOption[],
+  recommended: SpeculativeHead | null,
+): { spec: SpecRef; head: SpeculativeHead | null; option: SpeculativeOption | null } | null {
+  if (recommended) return { spec: refFor(recommended), head: recommended, option: null }
+  const own = options.find((o) => o.launchable && o.source === 'checkpoint')
+  if (!own) return null
+  return { spec: { method: own.method, tokens: own.default_tokens }, head: null, option: own }
+}
+
+/** The heads whose repository or method contains *needle*, case ignored;
+ *  all of them for an empty one. */
+export function filterHeads(heads: SpeculativeHead[], needle: string): SpeculativeHead[] {
+  const n = needle.trim().toLowerCase()
+  return n ? heads.filter((h) => h.model_id.toLowerCase().includes(n) || h.method.toLowerCase().includes(n)) : heads
+}
+
+/** Whether *head* is what *chosen* will launch: the same repository for a
+ *  published head, the same method for one the checkpoint carries. */
+export function headInUse(head: SpeculativeHead, chosen: SpecRef | null): boolean {
+  if (!chosen) return false
+  return head.source === 'head' ? chosen.model === head.model_id : !chosen.model && chosen.method === head.method
 }
 
 /** Recommended rows first, then the rest of the ranking in its own order.

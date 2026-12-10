@@ -803,10 +803,17 @@ svg text.m {
   padding: var(--space-4) var(--space-10);
   border-radius: var(--radius);
 }
-.chips button[aria-pressed='true'] {
+.chips button[aria-pressed='true'],
+.chips button[aria-checked='true'] {
   background: var(--fill);
   color: var(--on-fill);
   border-color: var(--fill);
+}
+/* A radio chip that explains itself rather than applying anything (the
+   speculative picker's options the fit gate cannot price). */
+.chips button[aria-disabled='true'] {
+  color: var(--ink-muted);
+  cursor: not-allowed;
 }
 .subs {
   display: flex;
@@ -3065,16 +3072,6 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-}
-.mdl-drafter {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-}
-.mdl-drafter > .mono {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 .mdl-sampling {
   display: flex;

@@ -658,7 +658,9 @@
       "states": [
         "default",
         "toggle",
-        "toggle-pressed"
+        "toggle-pressed",
+        "radio-checked",
+        "radio-disabled"
       ],
       "tokens": [
         "chip-bg",

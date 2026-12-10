@@ -172,17 +172,8 @@ export interface Route {
   tp: number | null
   pp: number | null
   ep: number | null
-  /** Speculative decoding, as `method:k` — `spec=ngram:5`. `null` means one
-   *  token per step, which is what every URL written before this existed meant
-   *  and what the coordinator does when the field is absent.
-   *
-   *  A pair in one parameter rather than two, and not for brevity: the two
-   *  halves are never independently meaningful. A method with no token count
-   *  is not a request the fit gate can price, and a token count with no method
-   *  names nothing — so unlike `tp`/`pp`, which each stand alone at 1, there is
-   *  no sensible value to fill a missing half with. One parameter cannot be
-   *  half-written. */
-  spec: SpecRef | null
+  // No speculative selection here, on purpose: it is the model session's
+  // state. Why: tabs/models/README.md, "The speculative choice is ...".
   /** The window a screen is drawn over. On `/usage` (overview) any of
    *  SPEND_WINDOWS, null meaning `all`; on `/usage/requests` only 24h/7d/30d,
    *  null meaning 24h. */
@@ -197,23 +188,6 @@ export interface Route {
   ftarget: string | null
   fprovider: string | null
   fretried: boolean
-}
-
-/** A speculative-decoding selection: which method, and how many tokens to
- *  draft per step. The method is not narrowed to the union the API declares —
- *  a URL is somebody else's text, and a method this build does not know must
- *  round-trip to the server and come back as its refusal, not be silently
- *  dropped here into a launch that speculates differently than the link said. */
-export interface SpecRef {
-  method: string
-  tokens: number
-  /** A separately-published draft head's repository, for a method whose draft
-   *  is not in the target's own checkpoint. Written as its own `?head=`
-   *  parameter rather than a third colon-separated field: a repository id is
-   *  somebody else's string and may contain a colon (a quant tag does), so
-   *  packing it into `spec=` would make the separator ambiguous the first time
-   *  one did. */
-  model?: string
 }
 
 /** The degrees a route names, as the request wants them, or null for "the
@@ -354,24 +328,6 @@ export function gpuParam(map: Record<string, number[]> | null): string | null {
   return parts.length ? parts.join(';') : null
 }
 
-/** `method:k`. Null unless both halves are there and `k` is a positive integer.
- *
- *  Deliberately strict about the count and deliberately not strict about the
- *  method: an unreadable count has no honest reading (drafting "NaN" tokens is
- *  not a request), while an unknown method is a question only the coordinator
- *  can answer, and it answers it with a sentence naming what this checkpoint
- *  does offer. */
-function specRef(raw: string | null, head: string | null): SpecRef | null {
-  if (!raw) return null
-  const at = raw.indexOf(':')
-  if (at <= 0) return null
-  const method = raw.slice(0, at).trim()
-  const tokens = positive(raw.slice(at + 1))
-  if (!method || tokens === null) return null
-  const model = head?.trim()
-  return model ? { method, tokens, model } : { method, tokens }
-}
-
 type DegreeSet = { tp: number | null; pp: number | null; ep: number | null }
 
 const NO_DEGREES: DegreeSet = { tp: null, pp: null, ep: null }
@@ -473,7 +429,6 @@ export function parse(url: string): Route {
     tp: degrees.tp,
     pp: degrees.pp,
     ep: degrees.ep,
-    spec: wantsNumbers ? specRef(params.get('spec'), params.get('head')) : null,
     win,
     request,
     fkey: onRequests ? params.get('key') || null : null,
@@ -534,13 +489,6 @@ export function href(route: Route): string {
       put('tp', String(route.tp ?? 1))
       put('pp', String(route.pp ?? 1))
       put('ep', String(route.ep ?? 1))
-    }
-    if (route.spec) {
-      put('spec', `${route.spec.method}:${route.spec.tokens}`)
-      // Only ever beside a `spec`. A head with no method and no count is not a
-      // request the fit gate can price, so it is never written on its own --
-      // and `specRef` correspondingly ignores it without one.
-      if (route.spec.model) put('head', route.spec.model)
     }
   }
   if (sub === 'overview') put('win', route.win)

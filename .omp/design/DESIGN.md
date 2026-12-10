@@ -215,7 +215,11 @@ what would fill it. **Tokens:** `--card-bg/border/radius/shadow/pad`.
 ### Chip / Pill
 
 `.pill` (`.mono` for figures) is the read-only chip; a toggling chip is a
-`<button aria-pressed>` inside `.chips`, filled when pressed. **States:** default, focus
+`<button aria-pressed>` inside `.chips`, filled when pressed. A chip in a
+one-of-many group is `role="radio"` with `aria-checked` inside a
+`role="radiogroup"` `.chips`, filled when checked; one that only explains
+itself is `aria-disabled`, muted with a not-allowed cursor (the speculative
+method picker). **States:** default, focus
 (when a button), disabled n/a, others n/a. **Tokens:** `--chip-bg/fg/border/radius/pad-x`.
 The Models tab's outlined facts (`.mdl-pill`: Dynamic, best fit, a task) use
 `--pill-fg/border`; its pressed toolbar toggles and segmented controls use

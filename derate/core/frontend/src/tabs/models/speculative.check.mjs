@@ -14,6 +14,7 @@ import { load, report } from '../../check/harness.mjs'
 
 const M = await load(import.meta.url, './speculative.ts')
 const { check, done } = report()
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 const head = (over = {}) => ({
   model_id: 'org/Qwen3-4B_eagle3',
@@ -217,5 +218,77 @@ check(
 for (const bad of [null, undefined, 0, -1, NaN, Infinity]) {
   check(M.headMultiple(head({ ceiling_multiple: bad })) === null, `no multiple from ${bad}, never a fake one`)
 }
+
+// ── the checkbox: what ticking it turns on ─────────────────────────────────
+//
+// It used to be greyed out whenever the hub recommended nothing, so a model
+// whose own checkpoint carries MTP could only be sped up by opening a fold.
+
+const mtp = option({ method: 'mtp', default_tokens: 1, max_tokens: 1, draft_bytes: 2e9, source: 'checkpoint', declared_by: 'num_nextn_predict_layers' })
+const dflash = head({ model_id: 'z-lab/Qwen4-35B-A3B-DFlash2', method: 'dflash', max_tokens: 7, recommended: true })
+check(M.enableTarget([option(), mtp], dflash)?.spec.model === dflash.model_id, 'the hub recommendation still wins the box')
+check(eq(M.enableTarget([option(), mtp], null)?.spec, { method: 'mtp', tokens: 1 }), 'with none, the box turns on the checkpoint MTP')
+check(M.enableTarget([option()], null) === null, 'never ngram: it is the workload’s call, not the box’s')
+check(M.enableTarget([option({ method: 'dspark', source: 'checkpoint', launchable: false })], null) === null,
+  'never an option the fit gate cannot price')
+check(M.enableTarget([], null) === null, 'nothing on offer is nothing to tick')
+
+// ── the chips: every method one click from on and off ──────────────────────
+
+const chips = M.methodChips(
+  [option(), mtp, option({ method: 'dflash', source: 'head', declared_by: 'DFlash2DraftModel' })],
+  [dflash, head({ recommended: false }), head({ model_id: 'Q/Q', method: 'mtp', source: 'checkpoint', recommended: true })],
+)
+const values = chips.map((c) => c.value)
+check(values[0] === '' && values[values.length - 1] === M.EXTERNAL, 'off first, "a head I will name" last')
+check(values.includes('mtp') && values.includes('ngram'), 'the checkpoint’s methods are chips')
+check(values.includes(M.HEAD_CHIP + dflash.model_id), 'a recommended DFlash head is its own chip')
+check(!values.includes(M.HEAD_CHIP + 'org/Qwen3-4B_eagle3'), 'an unrecommended head is not')
+check(values.filter((v) => v === 'mtp').length === 1, 'a recommended checkpoint row is not a second chip')
+check(!values.includes('dflash'), 'the plan’s chosen-head option is never a bare method chip, which would drop the head')
+
+const viaChip = M.methodChoice(M.HEAD_CHIP + dflash.model_id, [], [dflash])
+check(eq(viaChip.spec, M.refFor(dflash)) && viaChip.external === false, 'a head chip applies the head exactly as its browser row does')
+check(M.methodChoice(M.HEAD_CHIP + 'gone/head', [], [dflash]).spec === null, 'a chip whose head vanished sends nothing')
+
+check(M.chipValue(M.refFor(dflash), false, chips) === M.HEAD_CHIP + dflash.model_id, 'a chosen recommended head lights its chip')
+check(M.chipValue({ method: 'eagle3', tokens: 3, model: 'someone/else' }, false, chips) === M.EXTERNAL, 'another named head lights "a head I will name"')
+check(M.chipValue(null, true, chips) === M.EXTERNAL, 'the external mode holds with nothing typed')
+check(M.chipValue({ method: 'mtp', tokens: 1 }, false, chips) === 'mtp', 'a method lights its chip')
+check(M.chipValue(null, false, chips) === '', 'nothing chosen is off')
+
+const odd = M.methodChips([option(), mtp], [], { method: 'eagle', tokens: 3 })
+const oddValues = odd.map((c) => c.value)
+check(oddValues.includes('eagle') && oddValues[oddValues.length - 1] === M.EXTERNAL,
+  'a saved method this checkpoint does not offer is its own chip, before "a head I will name"')
+check(M.chipValue({ method: 'eagle', tokens: 3 }, false, odd) === 'eagle', '...and is the one lit')
+check(M.methodChips([option()], [], { method: 'ngram', tokens: 5 }).filter((c) => c.value === 'ngram').length === 1,
+  'an offered method is never doubled')
+check(M.methodChips([option()], [], { method: 'x', tokens: 1, model: 'a/b' }).every((c) => c.value !== 'x'),
+  'a named head is never an unknown-method chip')
+
+// What the breaker found: the field is visible before any plan answers, and a
+// blocked option is chosen by its method while its chip carries a suffix.
+const unlisted = M.methodChips([], [], { method: 'mtp', tokens: 1 }, false)
+check(unlisted.some((c) => c.value === 'mtp' && c.label === 'mtp — not listed yet'),
+  'before a plan lists the methods, a chosen one is "not listed yet", never "not offered"')
+const ds = option({ method: 'dspark', source: 'checkpoint', launchable: false })
+const dsChips = M.methodChips([option(), ds], [], { method: 'dspark', tokens: 3 })
+check(dsChips.filter((c) => c.value.startsWith('dspark')).length === 1, 'a chosen blocked option is not doubled as "not offered"')
+check(M.chipValue({ method: 'dspark', tokens: 3 }, false, dsChips) === 'dspark' + M.BLOCKED, '...and its own chip is the one lit')
+const twice = M.methodChips([], [dflash, { ...dflash }])
+check(twice.filter((c) => c.value === M.HEAD_CHIP + dflash.model_id).length === 1, 'one chip per recommended repository')
+
+// ── the one head list: its filter and its "in use" ─────────────────────────
+
+const list = [dflash, head(), head({ model_id: 'Q/Q', method: 'mtp', source: 'checkpoint' })]
+check(M.filterHeads(list, '').length === 3 && M.filterHeads(list, '  ').length === 3, 'an empty filter keeps every head')
+check(M.filterHeads(list, 'DFLASH').length === 1, 'the filter matches the method, case ignored')
+check(M.filterHeads(list, 'qwen3-4b').map((h) => h.model_id).join() === 'org/Qwen3-4B_eagle3', '...and the repository')
+check(M.headInUse(dflash, M.refFor(dflash)), 'a chosen published head is in use')
+check(!M.headInUse(dflash, { method: 'dflash', tokens: 7 }), 'the same method with no head is not that head')
+check(M.headInUse(list[2], { method: 'mtp', tokens: 1 }), 'the checkpoint’s own MTP is in use when MTP is chosen')
+check(!M.headInUse(list[2], { method: 'mtp', tokens: 1, model: 'x/y' }), '...but not when a separate MTP head is')
+check(!M.headInUse(dflash, null), 'nothing chosen is nothing in use')
 
 done()

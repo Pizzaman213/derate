@@ -192,9 +192,6 @@ the QUERY names what is selected  ?node=spark-01        a machine
                                   ?tp=1&pp=1&ep=2       the degrees, as a set: all three
                                                         or none. No ?dp= -- placement.ts
                                                         pairs it to ?ep=
-                                  ?spec=ngram:5         speculative decoding, method
-                                                        and drafted tokens; absent
-                                                        means one token per step
                                   ?win=7d               a usage pane's window
                                                         (overview: 24h, 7d, 30d, absent
                                                         is all; requests: 24h, 7d, 30d,
@@ -216,12 +213,11 @@ modal that sits over whichever screen is showing. A model id is a path, because
 it is the subject of the screen and because `/models/meta-llama/Llama-3.1-8B`
 is the URL somebody would guess.
 
-**`?spec=` is one parameter carrying two values, unlike `?tp=`/`?pp=`/`?ep=`.**
-The two halves of `method:k` are never independently meaningful: a method with no
-count is not a request the fit gate can price, and a count with no method names
-nothing. Degrees each stand alone at 1, so a partial set can be completed; there
-is no value to complete half of this with, and one parameter cannot be
-half-written.
+**Speculative decoding is not in the URL.** It was `?spec=method:k&head=<repo>`,
+and because every navigation merges into the current URL, one model's draft head
+rode along onto the next model opened. A head is trained for one target, so the
+choice is the model session's state, saved with profiles and relaunches. An old
+link that still carries `?spec=` or `?head=` drops them on canonicalisation.
 
 **There is no `?dp=`, and that is the one place this scheme pairs two things.**
 vLLM builds no rank group for expert parallel -- `--enable-expert-parallel` is a
