@@ -6,7 +6,7 @@
  *  launch all see one copy. */
 
 import { useEffect, useId, useState } from 'react'
-import type { Lifecycle, LifecyclePriority, RuntimeInfo, SpeculativeHead } from '../../api/types'
+import type { Lifecycle, LifecyclePriority, RuntimeInfo } from '../../api/types'
 import { KEY_EXPIRY_DAYS } from '../../api/types'
 import { Copyable } from '../../components/Copyable'
 import { Lamp } from '../../components/Lamp'
@@ -15,10 +15,7 @@ import { RevealModal } from '../../components/RevealModal'
 import { Select, type SelectOption } from '../../components/Select'
 import { Verbatim } from '../../components/Verbatim'
 import { useBackend } from '../../state/backend'
-import { useRouter } from '../../state/router'
 import { profilePill } from './profiles'
-import { gib } from './verdictView'
-import { refFor } from './speculative'
 import type { ModelSession } from './useModelSession'
 import { withOption } from './launchRequest'
 import { profileFor } from '../chat/reasoning'
@@ -165,85 +162,6 @@ export function RuntimeFacts({ info }: { info: RuntimeInfo }) {
 }
 
 // ── Speed ───────────────────────────────────────────────────────────────────
-
-/** Search the published draft heads by repository or method and pick one,
- *  the same way `SpeculativeField` does. Scanned once, on first keystroke. */
-export function DrafterSearch({ s }: { s: ModelSession }) {
-  const { backend } = useBackend()
-  const { route, navigate } = useRouter()
-  const uid = useId()
-  const [q, setQ] = useState('')
-  const [heads, setHeads] = useState<SpeculativeHead[] | null>(null)
-  const [err, setErr] = useState<string | null>(null)
-  const wanted = q.trim().length > 0
-  useEffect(() => {
-    if (!wanted || heads || err) return
-    let live = true
-    backend
-      .speculativeHeads(s.subjectId)
-      .then((r) => live && setHeads(r.heads))
-      .catch((e: unknown) => live && setErr(errText(e)))
-    return () => {
-      live = false
-    }
-  }, [wanted, heads, err, backend, s.subjectId])
-
-  const needle = q.trim().toLowerCase()
-  const matches = (heads ?? []).filter(
-    (h) => h.model_id.toLowerCase().includes(needle) || h.method.toLowerCase().includes(needle),
-  )
-  const rows = matches.slice(0, 6)
-  const tail = s.subjectId.split('/').pop() ?? s.subjectId
-  return (
-    <div className="mdl-stack">
-      <div className="fld">
-        <label htmlFor={`${uid}-drafter`}>Find a draft head</label>
-        <input
-          id={`${uid}-drafter`}
-          className="mono"
-          type="search"
-          spellCheck={false}
-          placeholder="repository or method, e.g. eagle3"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-      </div>
-      {err ? <Verbatim text={err} size="unit" /> : null}
-      {wanted && heads == null && !err ? <p className="unit">Scanning the hub…</p> : null}
-      {wanted && heads && !rows.length ? <p className="unit">No published head matches that.</p> : null}
-      {rows.map((h) => {
-        const inUse = route.spec?.model === h.model_id
-        return (
-          <div key={`${h.method}:${h.model_id}`} className="mdl-drafter">
-            <span className="mono unit">{h.model_id}</span>
-            <span className="pill">{h.method}</span>
-            <span className="mono unit">{h.draft_bytes != null ? gib(h.draft_bytes) : '—'}</span>
-            <button
-              type="button"
-              className="ghost"
-              disabled={inUse}
-              onClick={() => navigate({ spec: refFor(h) }, { replace: true })}
-            >
-              {inUse ? 'In use' : 'Use'}
-            </button>
-          </div>
-        )
-      })}
-      {wanted && heads ? (
-        <p className="unit">
-          {`${matches.length} of ${heads.length} heads match · `}
-          <a
-            href={`https://huggingface.co/models?search=${encodeURIComponent(tail)}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Search all of Hugging Face
-          </a>
-        </p>
-      ) : null}
-    </div>
-  )
-}
 
 const BATCHED: SelectOption<string>[] = [
   { value: '', label: 'Engine default' },

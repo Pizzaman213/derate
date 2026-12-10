@@ -21,7 +21,7 @@ import type {
   QuantVariant,
   SpeculativeRequest,
 } from '../../api/types'
-import type { Route, SpecRef } from '../../state/routes'
+import type { Route } from '../../state/routes'
 import { degreesFromRoute } from '../../state/routes'
 import { launchId } from './ollamaTarget'
 import { profileFor } from '../chat/reasoning'
@@ -32,8 +32,48 @@ export interface FlagRow {
   v: string
 }
 
+/** A speculative-decoding selection: which method, and how many tokens to
+ *  draft per step. The method is not narrowed to the union the API declares:
+ *  a saved profile is older than this build, and a method it does not know
+ *  must reach the server and come back as its refusal, not be silently
+ *  dropped into a launch that speculates differently than the profile said. */
+export interface SpecRef {
+  method: string
+  tokens: number
+  /** A separately-published draft head's repository, for a method whose draft
+   *  is not in the target's own checkpoint. `''` is "external picked, nothing
+   *  typed yet", which is not a request. */
+  model?: string
+}
+
+/** A selection as the wire wants it, or null for one token per step. A head
+ *  picked but not yet named is null: the coordinator would resolve `""` and
+ *  refuse it. */
+export function specRequest(spec: SpecRef | null): SpeculativeRequest | null {
+  if (!spec || !spec.tokens || spec.model === '') return null
+  return {
+    method: spec.method,
+    num_speculative_tokens: spec.tokens,
+    ...(spec.model ? { model: spec.model } : {}),
+  }
+}
+
+/** The inverse of `specRequest`: a saved or planned request as a selection. */
+export function specFromRequest(
+  req: { method: string; num_speculative_tokens: number; model?: string | null } | null | undefined,
+): SpecRef | null {
+  // A hand-edited profile's 0 or missing count is no request; shown as
+  // chosen, it would claim speculation the launch never sends.
+  if (!req || !Number.isInteger(req.num_speculative_tokens) || req.num_speculative_tokens < 1) return null
+  return {
+    method: req.method,
+    tokens: req.num_speculative_tokens,
+    ...(req.model ? { model: req.model } : {}),
+  }
+}
+
 /** Every setting that is NOT in the URL. The URL owns context, concurrency,
- *  machines, degrees and speculation; these are the rest. */
+ *  machines and degrees; these are the rest. */
 export interface SessionKnobs {
   /** What is launched: the base id or a variant's `launchId`. */
   modelId: string
@@ -49,7 +89,12 @@ export interface SessionKnobs {
   kvDtype: string
   /** '' is the checkpoint's own packing. */
   forcedQuant: string
-  /** MTP draft tokens, 0 when off. */
+  /** Speculative decoding: the control. Not a URL field -- see
+   *  tabs/models/README.md, "The speculative choice is the model session's". */
+  spec: SpecRef | null
+  /** The legacy `speculative_tokens` wire field (MTP draft count, 0 when
+   *  off), read back from old profiles and relaunches; `spec` is the control
+   *  and the session always sends 0 here. */
   speculativeTokens: number
   /** Whether the launch opts in to remote code. The caller has already
    *  ANDed this with the resolver's `remote_code`. */
@@ -70,7 +115,6 @@ export interface RouteFields {
    *  chosen keeps meaning what it meant. */
   gpuIds?: Record<string, number[]> | null
   degrees: ParallelismRequest | null
-  speculative: SpeculativeRequest | null
 }
 
 /** The whole launch: knobs, URL fields, and the overrides somebody ticked. */
@@ -145,6 +189,7 @@ export function buildLaunchRequest(s: LaunchInputs): LaunchRequest {
   const custom = usingCustomCommand(s)
   const extraArgs = custom ? '' : flagsToArgs(s.flags)
   const engine = custom ? null : engineOptionsOf(s)
+  const speculative = specRequest(s.spec)
   return {
     model_id: s.modelId,
     context: s.context,
@@ -165,15 +210,7 @@ export function buildLaunchRequest(s: LaunchInputs): LaunchRequest {
     // The scheme the verdict priced the weights at. Same grounds.
     ...(!custom && s.forcedQuant ? { dtype: s.forcedQuant } : {}),
     // A custom command has no speculative flag to carry; the pair is refused.
-    ...(s.speculative && !custom
-      ? {
-          speculative: {
-            method: s.speculative.method,
-            num_speculative_tokens: s.speculative.num_speculative_tokens,
-            ...(s.speculative.model ? { model: s.speculative.model } : {}),
-          },
-        }
-      : {}),
+    ...(speculative && !custom ? { speculative } : {}),
     ...(!custom && s.speculativeTokens > 0 ? { speculative_tokens: s.speculativeTokens } : {}),
     ...(s.trustRemoteCode ? { trust_remote_code: true } : {}),
     ...(engine ? { engine_options: engine } : {}),
@@ -186,24 +223,15 @@ export function buildLaunchRequest(s: LaunchInputs): LaunchRequest {
 /** The URL-owned fields out of a route, by the same rules the session reads
  *  them. `fallback` supplies context/concurrency when the route has none. */
 export function routeFields(
-  route: Pick<Route, 'context' | 'concurrency' | 'on' | 'tp' | 'pp' | 'ep' | 'spec'> & Partial<Pick<Route, 'gpus'>>,
+  route: Pick<Route, 'context' | 'concurrency' | 'on' | 'tp' | 'pp' | 'ep'> & Partial<Pick<Route, 'gpus'>>,
   fallback: { context: number; concurrency: number },
 ): RouteFields {
-  const spec = route.spec
   return {
     context: route.context ?? fallback.context,
     concurrency: route.concurrency ?? fallback.concurrency,
     nodeIds: route.on,
     gpuIds: route.gpus ?? null,
     degrees: degreesFromRoute(route.tp, route.pp, route.ep),
-    speculative:
-      spec && spec.tokens && spec.model !== ''
-        ? {
-            method: spec.method,
-            num_speculative_tokens: spec.tokens,
-            ...(spec.model ? { model: spec.model } : {}),
-          }
-        : null,
   }
 }
 
@@ -214,18 +242,12 @@ export function knobsFromRequest(
   ladder: { variants: QuantVariant[] } | null,
 ): {
   knobs: SessionKnobs
-  route: Pick<Route, 'context' | 'concurrency' | 'on' | 'gpus' | 'tp' | 'pp' | 'ep' | 'spec'>
+  route: Pick<Route, 'context' | 'concurrency' | 'on' | 'gpus' | 'tp' | 'pp' | 'ep'>
   variant: QuantVariant | null
 } {
   const { env, ...typed } = req.engine_options ?? {}
   const p = req.parallelism
-  const spec: SpecRef | null = req.speculative
-    ? {
-        method: req.speculative.method,
-        tokens: req.speculative.num_speculative_tokens,
-        ...(req.speculative.model ? { model: req.speculative.model } : {}),
-      }
-    : null
+  const spec = specFromRequest(req.speculative)
   return {
     knobs: {
       modelId: req.model_id,
@@ -238,6 +260,7 @@ export function knobsFromRequest(
       cudagraphCaptureSizes: req.cudagraph_capture_sizes ?? null,
       kvDtype: req.kv_dtype ?? '',
       forcedQuant: req.dtype ?? '',
+      spec,
       speculativeTokens: req.speculative_tokens ?? 0,
       trustRemoteCode: req.trust_remote_code === true,
       engineOptions: typed,
@@ -252,7 +275,6 @@ export function knobsFromRequest(
       tp: p ? (p.tensor_parallel ?? 1) : null,
       pp: p ? (p.pipeline_parallel ?? 1) : null,
       ep: p ? (p.expert_parallel ?? 1) : null,
-      spec,
     },
     variant: ladder?.variants.find((v) => launchId(v) === req.model_id) ?? null,
   }

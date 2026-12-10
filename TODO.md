@@ -423,7 +423,7 @@ onboarding/model-surface/cluster item; this file is the flat checklist.
       checkpoint declares (`num_nextn_predict_layers` -> MTP, `dspark_*` ->
       DSpark) and offers ngram for everything else, since it loads no weights;
       the fit gate charges the draft's weights and its drafted positions;
-      `?spec=method:k` carries it and `--speculative-config` launches it on
+      the model session's `spec` carries it and `--speculative-config` launches it on
       vLLM. Two things deliberately NOT done: DSpark is detected and refused
       rather than priced, because nothing here has derived what that module
       weighs, and no throughput figure is claimed — the card states a floor and

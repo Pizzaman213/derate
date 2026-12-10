@@ -294,6 +294,16 @@ def test_ranks_that_do_not_divide_across_the_nodes_are_refused_before_anything_s
     assert not agent.calls
 
 
+def test_data_parallel_on_one_node_is_refused_before_anything_starts():
+    """No engine command renders a DP degree on one host, so the replicas the
+    gate priced would never start."""
+    launcher, agent = _launcher(fx.SPARK_01)
+    plan = dataclasses.replace(fx.single_node_plan(), data_parallel=2)
+    with pytest.raises(LaunchError, match="2 data-parallel replicas on one node"):
+        _launch(launcher, plan)
+    assert not agent.calls
+
+
 def test_tensor_parallel_inside_one_node_is_one_container():
     """A node with several cards runs one container with TP across them --
     the same shape sparkrun launched, and what an H100 box is."""

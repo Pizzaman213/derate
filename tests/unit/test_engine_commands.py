@@ -334,6 +334,16 @@ def test_sglang_renders_its_own_dist_init_addr_on_every_rank():
     assert engine_module("sglang").env(c, 1)["NCCL_SOCKET_IFNAME"] == IFACE_SENTINEL
 
 
+def test_sglang_refuses_expert_parallel_over_single_host_replicas():
+    """One host per replica gets no rendezvous: each is a lone server holding
+    every expert, where the gate priced 1/EP of them."""
+    pure_dp = two_node_plan(dp=2, nodes=2)
+    engine_module("sglang").argv(ctx("sglang", plan=pure_dp, hosts=HOSTS, rendezvous=RV), 0)
+    with_ep = dataclasses.replace(pure_dp, expert_parallel=2)
+    with pytest.raises(ValueError, match="every expert"):
+        engine_module("sglang").argv(ctx("sglang", plan=with_ep, hosts=HOSTS, rendezvous=RV), 0)
+
+
 def test_several_hosts_without_a_rendezvous_or_in_an_uneven_split_are_refused():
     with pytest.raises(ValueError, match="rendezvous"):
         engine_module("vllm").argv(ctx(plan=two_node_plan(), hosts=HOSTS), 0)

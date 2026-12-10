@@ -131,9 +131,24 @@ def _check_text_safe(value: str, field: str) -> None:
 _EXTRA_ARG_SAFE = re.compile(r"\A-{0,2}[A-Za-z0-9_./~][A-Za-z0-9_.:/~=,+-]*\Z")
 
 
-#: Flags that make the runtime import Python from a path at startup. Taken as
-#: free text they would bypass the trust_remote_code opt-in (R-1).
-_CODE_LOADING_FLAGS = ("--tool-parser-plugin", "--reasoning-parser-plugin", "--middleware")
+#: Flags never taken as free text, each with the rest of its refusal. Matched
+#: as the engine's parser reads them: vLLM rewrites ``--foo_bar`` to
+#: ``--foo-bar``, and argparse takes an unambiguous abbreviation
+#: (``--trust-remote``).
+_BANNED_FLAGS = {
+    "--trust-remote-code": "is not taken as free text; set the deployment's "
+    "trust_remote_code field instead, so the launch record says the operator "
+    "opted in to the repo's code",
+    # These import Python from a path at startup, bypassing that opt-in (R-1).
+    **dict.fromkeys(
+        ("--tool-parser-plugin", "--reasoning-parser-plugin", "--middleware"),
+        "loads Python from a path; it is not taken as free text — set "
+        "trust_remote_code if the repository's own code is wanted",
+    ),
+}
+#: A real flag that prefixes a banned one names itself: argparse prefers an
+#: exact match over an abbreviation.
+_REAL_PREFIXES = frozenset({"--reasoning-parser"})
 
 
 def _check_extra_arg_safe(token: str, index: int, field: str) -> None:
@@ -156,21 +171,12 @@ def check_extra_args_safe(extra_args: Sequence[str], field: str = "extra_args") 
     """
     for index, token in enumerate(extra_args):
         _check_extra_arg_safe(token, index, field)
-        if token == "--trust-remote-code" or token.startswith("--trust-remote-code="):
-            raise ValueError(
-                f"{field}[{index}]: --trust-remote-code is not taken as free text; "
-                "set the deployment's trust_remote_code field instead, so the "
-                "launch record says the operator opted in to the repo's code"
-            )
-        if token in _CODE_LOADING_FLAGS or token.startswith(
-            tuple(f + "=" for f in _CODE_LOADING_FLAGS)
-        ):
-            flag = token.split("=", 1)[0]
-            raise ValueError(
-                f"{field}[{index}]: {flag} loads Python from a path; it is not "
-                "taken as free text — set trust_remote_code if the repository's "
-                "own code is wanted"
-            )
+        name = token.split("=", 1)[0].replace("_", "-").lower()
+        if not name.startswith("--") or name == "--" or name in _REAL_PREFIXES:
+            continue
+        for flag, why in _BANNED_FLAGS.items():
+            if flag.startswith(name):
+                raise ValueError(f"{field}[{index}]: {flag} {why}")
 
 
 #: A registry reference, which needs ``/`` for the path, one ``:`` for a tag,

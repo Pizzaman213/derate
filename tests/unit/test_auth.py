@@ -208,6 +208,12 @@ def test_change_password(svc):
     with pytest.raises(InvalidCredentials):
         svc.login("root", PW, ip="1.1.1.1")
     svc.login("root", "new-password-123", ip="1.1.1.2")
+    guess = dict(actor="root", ip="6.6.6.6")  # a stolen cookie guessing the old password
+    for _ in range(LOGIN_LOCK_THRESHOLD):
+        with pytest.raises(InvalidCredentials):
+            svc.change_password("root", "guess", "another-password-9", **guess)
+    with pytest.raises(LoginLocked):  # held exactly as a login guess is
+        svc.change_password("root", "new-password-123", "another-password-9", **guess)
 
 
 # -- login / lockout -------------------------------------------------------

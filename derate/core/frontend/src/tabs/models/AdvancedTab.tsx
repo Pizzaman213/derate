@@ -16,7 +16,6 @@ import vllmLogo from '../../../../../../.omp/design/logos/vllm.svg'
 import {
   ApiFields,
   CommandPreviewBlock,
-  DrafterSearch,
   EnvRows,
   FlagHints,
   LifecycleFields,
@@ -161,19 +160,20 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
 
       {onCluster ? (
         <Disclosure
-          summary={`Speed — ${route.spec ? `speculating (${route.spec.method})` : 'one token per step'}${s.enforceEager ? ', eager' : ''}`}
+          summary={`Speed — ${s.spec && !(s.customCommand && s.customCommandText.trim()) ? `speculating (${s.result?.speculative?.method ?? (s.spec.model ? s.spec.model.split('/').pop() : s.spec.method)})` : 'one token per step'}${s.enforceEager ? ', eager' : ''}`}
           open={open.speed === true}
           onToggle={() => flip('speed')}
         >
-          {result ? (
-            <SpeculativeField
-              options={result.speculative_options ?? []}
-              chosen={route.spec}
-              onChoose={(spec) => navigate({ spec }, { replace: true })}
-              modelId={s.subjectId}
-            />
-          ) : null}
-          {!s.customCommand ? <DrafterSearch s={s} /> : null}
+          {/* Always, including while the plan is refused: this is where a
+              refused speculative choice is turned off. */}
+          <SpeculativeField
+            options={s.specOptions}
+            optionsFrom={s.specOptionsFrom}
+            resets={s.specResets}
+            chosen={s.spec}
+            onChoose={s.setSpec}
+            modelId={s.subjectId}
+          />
           {s.customCommand ? (
             <p className="unit">A custom command replaces every flag these would add, so they are off while it is in use.</p>
           ) : (

@@ -144,6 +144,15 @@ def _verifying(request: Request):
         _verify_slots.give(ip)
 
 
+def _locked(exc: LoginLocked) -> Response:
+    """The 429 a held login answers with, wherever a password is checked."""
+    retry = max(1, math.ceil(exc.retry_after_s or 0))
+    return error_response(
+        429, exc.message, "rate_limit_error", AuthErrorCode.LOGIN_LOCKED.value,
+        headers={"Retry-After": str(retry)}, retry_after_s=retry,
+    )
+
+
 async def reauthenticated(request: Request, stores: authz.AuthStores, body: dict) -> Response | None:
     """``None`` when ``body["current_password"]`` is the signed-in admin's
     password, else the 401/429 to answer with. Admin-level changes ask for it
@@ -162,11 +171,7 @@ async def reauthenticated(request: Request, stores: authz.AuthStores, body: dict
                 **authz.request_context(request),
             )
         except LoginLocked as exc:
-            retry = max(1, math.ceil(exc.retry_after_s or 0))
-            return error_response(
-                429, exc.message, "rate_limit_error", AuthErrorCode.LOGIN_LOCKED.value,
-                headers={"Retry-After": str(retry)}, retry_after_s=retry,
-            )
+            return _locked(exc)
         except InvalidCredentials:
             request.state.audited = True  # the service wrote login_failed
             return error_response(
@@ -299,15 +304,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             try:
                 session, cookie = await asyncio.to_thread(auth.login, username, password, **context)
             except LoginLocked as exc:
-                retry = max(1, math.ceil(exc.retry_after_s or 0))
-                return error_response(
-                    429,
-                    exc.message,
-                    "rate_limit_error",
-                    AuthErrorCode.LOGIN_LOCKED.value,
-                    headers={"Retry-After": str(retry)},
-                    retry_after_s=retry,
-                )
+                return _locked(exc)
             except InvalidCredentials as exc:
                 return error_response(
                     401, exc.message, "invalid_request_error", AuthErrorCode.INVALID_CREDENTIALS.value
@@ -413,22 +410,28 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         if isinstance(fields, Response):
             return fields
         old, new = fields
-        try:
-            await asyncio.to_thread(
-                stores().auth.change_password,
-                session.username,
-                old,
-                new,
-                actor=session.username,
-                **authz.request_context(request),
-            )
-            request.state.audited = True
-        except InvalidCredentials as exc:
-            return error_response(
-                400, exc.message, "invalid_request_error", AuthErrorCode.INVALID_CREDENTIALS.value
-            )
-        except ValueError as exc:
-            return bad_request(str(exc))
+        with _verifying(request) as refused:
+            if refused is not None:
+                return refused
+            try:
+                await asyncio.to_thread(
+                    stores().auth.change_password,
+                    session.username,
+                    old,
+                    new,
+                    actor=session.username,
+                    **authz.request_context(request),
+                )
+                request.state.audited = True
+            except LoginLocked as exc:
+                return _locked(exc)
+            except InvalidCredentials as exc:
+                request.state.audited = True  # the service wrote login_failed
+                return error_response(
+                    400, exc.message, "invalid_request_error", AuthErrorCode.INVALID_CREDENTIALS.value
+                )
+            except ValueError as exc:
+                return bad_request(str(exc))
         response = JSONResponse({"changed": True, "reauthenticate": True})
         clear_session_cookie(response, request)
         return response

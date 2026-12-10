@@ -192,9 +192,6 @@ the QUERY names what is selected  ?node=spark-01        a machine
                                   ?tp=1&pp=1&ep=2       the degrees, as a set: all three
                                                         or none. No ?dp= -- placement.ts
                                                         pairs it to ?ep=
-                                  ?spec=ngram:5         speculative decoding, method
-                                                        and drafted tokens; absent
-                                                        means one token per step
                                   ?win=7d               a usage pane's window
                                                         (overview: 24h, 7d, 30d, absent
                                                         is all; requests: 24h, 7d, 30d,
@@ -216,12 +213,11 @@ modal that sits over whichever screen is showing. A model id is a path, because
 it is the subject of the screen and because `/models/meta-llama/Llama-3.1-8B`
 is the URL somebody would guess.
 
-**`?spec=` is one parameter carrying two values, unlike `?tp=`/`?pp=`/`?ep=`.**
-The two halves of `method:k` are never independently meaningful: a method with no
-count is not a request the fit gate can price, and a count with no method names
-nothing. Degrees each stand alone at 1, so a partial set can be completed; there
-is no value to complete half of this with, and one parameter cannot be
-half-written.
+**Speculative decoding is not in the URL.** It was `?spec=method:k&head=<repo>`,
+and because every navigation merges into the current URL, one model's draft head
+rode along onto the next model opened. A head is trained for one target, so the
+choice is the model session's state, saved with profiles and relaunches. An old
+link that still carries `?spec=` or `?head=` drops them on canonicalisation.
 
 **There is no `?dp=`, and that is the one place this scheme pairs two things.**
 vLLM builds no rank group for expert parallel -- `--enable-expert-parallel` is a
@@ -902,6 +898,24 @@ else's rate limit would make the run's colour a fact about the network.
 resolve that from. The directory is `mkdtemp`ed and removed by the last line of
 the file, so every one still on disk is a run that was killed or that threw --
 there were eleven when this was written.
+
+**One metrics stream per browser, and hidden tabs do not poll.** The
+coordinator is plain HTTP/1.1, where a browser allows six connections to one
+host across all its tabs. Each tab used to hold its own
+`/api/metrics/stream` for as long as it existed, so five open tabs left one
+socket for every request of every tab. On 2026-12-10, measured on spark-26af,
+one browser held six connections, five of them streams. Requests crossed one at
+a time, a tab's `/api/cluster` read never landed, and the Models board and the
+Cluster tab drew no machines, with every response a 200 and no console error.
+`api/sharedStream.ts` now gives the stream to whichever tab holds a Web Lock.
+That tab republishes each frame on a BroadcastChannel, and closing it hands
+the lock, and so the stream, to the next tab. A tab you are looking at takes
+over from a holder that has been silent for `QUIET_MS`. `useKeyedResource`
+skips its interval while the tab is hidden and reads at once when the tab
+becomes visible again. `sharedStream.check.mjs` pins the handover with fakes, and
+`sharedStream.browser.check.mjs` counts the open streams across five real tabs.
+Against the build from before this change it counts five. Do not open an
+`EventSource` anywhere but through `shareStream`.
 
 ## Failure behaviour
 

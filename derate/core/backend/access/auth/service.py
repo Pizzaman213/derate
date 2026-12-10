@@ -516,9 +516,8 @@ class AuthService:
                 "SELECT password_hash, email FROM admins WHERE username=?", (username,)
             ).fetchone()
         _valid_password(new_password, username=username, email=row["email"] if row else None)
-        ok = self._verify(row["password_hash"] if row else None, old_password)
-        if row is None or not ok:
-            raise InvalidCredentials("the current password is wrong")
+        self.reauthenticate(username, old_password, ip=ip, request_id=request_id,  # login's lockout
+                            user_agent=user_agent, session_id=session_id)
         new_hash = self._ph.hash(new_password)
         with self._db(write=True) as conn:
             cur = conn.execute(
