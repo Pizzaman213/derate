@@ -14,16 +14,17 @@ is a bug in this file.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from collections.abc import Mapping, Sequence
 
 from backend.core.humanize import binary_bytes
 from backend.contracts import (
     BYTES_PER_PARAM,
     COMM_BUFFER_BYTES,
-    DEFAULT_GUARDRAIL,
     DEGRADED_TPS_THRESHOLD,
     DeviceClass,
+    guardrail_for,
+    is_discrete,
     EP_EXTRA_BUFFER_BYTES,
     FRAMEWORK_OVERHEAD,
     FitRequest,
@@ -457,26 +458,49 @@ def _candidate_shards(n: int, shape: ModelShape) -> list[ParallelismPlan]:
     return plans
 
 
+def device_weight_bytes(
+    shape: ModelShape, weight_bytes: int | None, profile: NodeProfile,
+) -> int | None:
+    """The measured weights a node's GPU budget is charged.
+
+    Qwen4's n-gram PLE tables (``shape.host_table_bytes``) never enter device
+    memory on a discrete card: vLLM reads them from the checkpoint on disk
+    (``--engram-config {"disk_offload": true}``, rendered for exactly that
+    card). On a unified pool (GB10) host RAM *is* the budget, so they stay
+    charged. Unmeasured tables, or no measured total to take them from,
+    change nothing.
+    """
+    tables = shape.host_table_bytes
+    if not tables or not weight_bytes or not is_discrete(profile):
+        return weight_bytes
+    return max(0, int(weight_bytes) - int(tables))
+
+
 def min_nodes_required(
     shape: ModelShape,
     node_profile: NodeProfile,
     context: int,
     max_seqs: int,
     kv_dtype: str = "auto",
-    guardrail: float = DEFAULT_GUARDRAIL,
+    guardrail: float | None = None,
     weight_bytes: int | None = None,
     *,
     usable: int | None = None,
     speculative: SpeculativeSpec | None = None,
     extra_replicated_bytes: int = 0,
     chunk_tokens: int | None = None,
+    weights_on_card: bool = False,
 ) -> int:
     """Fewest nodes fitting the full gate charges; -1 if none fits the search.
 
     Measured ``weight_bytes`` and live per-rank ``usable`` override estimates.
     Forward speculative, replicated and chunk charges to keep this search on
     the launch gate's budget. Link performance remains the planner's decision.
+    ``weights_on_card`` says ``weight_bytes`` is already what one card holds
+    (check() has taken the PLE tables off), so they are not taken off twice.
     """
+    if not weights_on_card:
+        weight_bytes = device_weight_bytes(shape, weight_bytes, node_profile)
     if usable is None:
         usable = node_profile.rank_memory(guardrail)
     # ``usable`` is ONE rank's budget -- one card -- so the search counts ranks
@@ -749,7 +773,7 @@ class FitCalculator:
 
     def __init__(
         self,
-        guardrail: float = DEFAULT_GUARDRAIL,
+        guardrail: float | None = None,
         chunk_tokens: int = ACTIVATION_CHUNK_TOKENS,
     ) -> None:
         self.guardrail = guardrail
@@ -780,6 +804,14 @@ class FitCalculator:
         used, warnings = self._participating(plan, nodes)
         node, usable, basis, budget_notes = self._budget(used, allocatable)
         warnings.extend(budget_notes)
+        on_card = device_weight_bytes(shape, req.weight_bytes, node)
+        if on_card != req.weight_bytes:
+            req = replace(req, weight_bytes=on_card)
+            warnings.append(
+                f"the {_gib(shape.host_table_bytes)} n-gram PLE tables stay off "
+                f"{node.node_id}'s GPU: the runtime reads them from the "
+                "checkpoint on disk, so they are not charged to the card"
+            )
         bandwidth = min(n.memory_bandwidth_gbps for n in used)
 
         if len({(n.addressable_memory, n.gpu_name) for n in used}) > 1:
@@ -1217,14 +1249,15 @@ class FitCalculator:
         pick a window the very next fit check then refuses.
         """
         used, _ = self._participating(plan, nodes)
-        _, usable, _, _ = self._budget(used, allocatable)
+        node, usable, _, _ = self._budget(used, allocatable)
         return self._largest_context(
             shape,
             plan,
             usable,
             max_seqs,
             kv_dtype,
-            weight_bytes=weight_bytes,
+            # The card check() charges, not the checkpoint: see check().
+            weight_bytes=device_weight_bytes(shape, weight_bytes, node),
             speculative=speculative,
         )
 
@@ -1254,9 +1287,10 @@ class FitCalculator:
         phrase, not a concurrency to launch at.
         """
         used, _ = self._participating(plan, nodes)
-        _, usable, _, _ = self._budget(used, allocatable)
+        node, usable, _, _ = self._budget(used, allocatable)
         return self._largest_max_seqs(
-            shape, plan, usable, context, kv_dtype, ceiling, weight_bytes
+            shape, plan, usable, context, kv_dtype, ceiling,
+            device_weight_bytes(shape, weight_bytes, node),
         )
 
     # -- internals --------------------------------------------------------
@@ -1472,6 +1506,7 @@ class FitCalculator:
             speculative=req.speculative,
             extra_replicated_bytes=req.extra_replicated_bytes,
             chunk_tokens=req.chunk_tokens or self.chunk_tokens,
+            weights_on_card=True,
         )
         if n < 0:
             # -1 does not mean "more of these". `min_nodes_required`'s own
@@ -1632,7 +1667,7 @@ class FitCalculator:
             where = f"on {node.node_id}, which serves from host memory"
         elif live:
             where = (
-                f"on {node.node_id}; its {self.guardrail:.0%} static ceiling is "
+                f"on {node.node_id}; its {guardrail_for(node, self.guardrail):.0%} static ceiling is "
                 f"{_gib(node.rank_memory(self.guardrail))}"
             )
         elif node.addressable_memory <= 0:
@@ -1656,13 +1691,13 @@ class FitCalculator:
         elif node.gpu_count > 1:
             # One rank is one card, so the ceiling quoted is one card's.
             where = (
-                f"{self.guardrail:.0%} of {_gib(node.rank_memory(1.0))} "
+                f"{guardrail_for(node, self.guardrail):.0%} of {_gib(node.rank_memory(1.0))} "
                 f"addressable on one {node.gpu_name or 'GPU'} of "
                 f"{node.gpu_count} on {node.node_id}"
             )
         else:
             where = (
-                f"{self.guardrail:.0%} of {_gib(node.addressable_memory)} "
+                f"{guardrail_for(node, self.guardrail):.0%} of {_gib(node.addressable_memory)} "
                 f"addressable on {node.gpu_name or node.node_id}"
             )
         return (

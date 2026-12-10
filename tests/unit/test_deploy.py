@@ -1313,6 +1313,30 @@ def test_ninety_percent_warns_and_degrades(tmp_path):
     manager.close()
 
 
+def test_a_discrete_card_is_watched_at_its_own_lines_and_says_which(tmp_path):
+    """A card planned to 98% is not degraded at 98.3% of its own total, warns
+    at 99.2%, and the event carries the line that tripped -- not the 90% a
+    Spark warns at."""
+    registry = FakeRegistry(fx.WS_3090)
+    manager = make_manager(tmp_path, registry=registry)
+    deployment = manager.launch(
+        fx.GPT_OSS_120B, fx.single_node_plan("ws-3090"), fx.fits(), "vllm", 8192, 4)
+    assert wait_for(lambda: manager.get(deployment.deployment_id).state is S.READY)
+    node = registry._nodes["ws-3090"]
+    node.memory_total = node.profile.total_memory
+
+    node.memory_used = int(node.memory_total * 0.983)
+    manager.tick()
+    assert manager.get(deployment.deployment_id).state is S.READY
+    assert not drain(manager.bus, ev.MEMORY_WARNING)
+
+    node.memory_used = int(node.memory_total * 0.992)
+    manager.tick()
+    warnings = drain(manager.bus, ev.MEMORY_WARNING)
+    assert warnings and warnings[0]["threshold_pct"] == pytest.approx(99.0)
+    manager.close()
+
+
 def test_ninety_five_percent_emits_critical_and_stops_admission(tmp_path):
     registry = FakeRegistry(fx.SPARK_01, fx.SPARK_02)
     manager = make_manager(tmp_path, registry=registry)

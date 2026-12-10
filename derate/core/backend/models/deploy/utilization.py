@@ -39,7 +39,8 @@ Three bounds, in the order they bind:
     Unknown free memory degrades to no cap at all, exactly like the fit
     gate's live-memory kwarg: never refuse for want of a live number.
 *   **The guardrail**, which stays the ceiling it always was. This function
-    can only ever ask for less than `DEFAULT_GUARDRAIL`, never more.
+    can only ever ask for less than the node's guardrail
+    (`contracts.guardrail_for`), never more.
 """
 
 from __future__ import annotations
@@ -55,6 +56,11 @@ REQUEST_MARGIN = 1.05
 #: between reading this number and the runtime checking it, during which
 #: anything else on a shared machine may allocate.
 FREE_HEADROOM = 0.92
+
+#: The same on a discrete card: nothing but derate's own launches allocates on
+#: it in that moment, so 1% covers the race and the 8% above was memory the
+#: card never got to use (`contracts.DISCRETE_GUARDRAIL` is the other half).
+DISCRETE_FREE_HEADROOM = 0.99
 
 #: Never ask for less than this. A runtime handed a fraction that rounds to
 #: nothing has no room for a KV cache and fails in a way that reads as a bug
@@ -76,6 +82,7 @@ def utilization_for(
     device_total_bytes: int,
     free_bytes: int | None = None,
     ceiling: float = DEFAULT_GUARDRAIL,
+    free_headroom: float = FREE_HEADROOM,
 ) -> float:
     """The `--gpu-memory-utilization` this launch should ask for.
 
@@ -95,6 +102,6 @@ def utilization_for(
 
     cap = ceiling
     if free_bytes is not None and free_bytes > 0:
-        cap = min(cap, (free_bytes * FREE_HEADROOM) / device_total_bytes)
+        cap = min(cap, (free_bytes * free_headroom) / device_total_bytes)
 
     return max(MIN_UTILIZATION, min(wanted, cap))

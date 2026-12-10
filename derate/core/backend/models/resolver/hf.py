@@ -366,6 +366,11 @@ class HubClient:
         return data if isinstance(data, list) else []
 
 
+#: The longest safetensors header either reader accepts. A real one is a few
+#: hundred KiB; anything near this is a corrupt length prefix.
+MAX_SAFETENSORS_HEADER = 200 * 1024 * 1024
+
+
 def safetensors_header(blob: bytes) -> dict[str, Any]:
     """Parse a safetensors header from the first bytes of a shard.
 
@@ -375,14 +380,28 @@ def safetensors_header(blob: bytes) -> dict[str, Any]:
     if len(blob) < 8:
         raise MetadataUnavailable("safetensors header truncated")
     header_len = int.from_bytes(blob[:8], "little")
-    if header_len <= 0 or header_len > 200 * 1024 * 1024:
+    if header_len <= 0 or header_len > MAX_SAFETENSORS_HEADER:
         raise MetadataUnavailable(f"implausible safetensors header length {header_len}")
     if len(blob) < 8 + header_len:
         raise MetadataUnavailable("safetensors header longer than the fetched range")
     try:
-        return json.loads(blob[8 : 8 + header_len])
+        header = json.loads(blob[8 : 8 + header_len])
     except ValueError as exc:
         raise MetadataUnavailable("safetensors header was not JSON") from exc
+    if not isinstance(header, dict):
+        raise MetadataUnavailable("safetensors header was not a JSON object")
+    return header
+
+
+def read_local_header(shard: os.PathLike | str) -> dict[str, Any]:
+    """The header of a safetensors shard on local disk. Raises OSError or
+    MetadataUnavailable when it cannot be read, as :func:`safetensors_header`."""
+    with open(shard, "rb") as handle:
+        prefix = handle.read(8)
+        header_len = int.from_bytes(prefix, "little")
+        if header_len <= 0 or header_len > MAX_SAFETENSORS_HEADER:
+            raise MetadataUnavailable(f"implausible safetensors header length {header_len}")
+        return safetensors_header(prefix + handle.read(header_len))
 
 
 #: Tensor name suffixes that carry scales or packing side-data rather than

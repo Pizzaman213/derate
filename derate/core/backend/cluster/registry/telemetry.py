@@ -34,10 +34,10 @@ from pathlib import Path
 from typing import Callable
 
 from backend.contracts import (
-    DEFAULT_GUARDRAIL,
     DeviceClass,
     GpuProcess,
     NodeProfile,
+    guardrail_for,
 )
 
 from . import hostfacts
@@ -826,7 +826,7 @@ async def read_telemetry(
 def allocatable_bytes(
     profile: NodeProfile,
     sample: TelemetrySample | None,
-    guardrail: float = DEFAULT_GUARDRAIL,
+    guardrail: float | None = None,
     host_reserve: int | None = None,
 ) -> int:
     """How much memory a new model could actually get on this node, right now.
@@ -898,7 +898,7 @@ def allocatable_bytes(
 def gpu_allocatable_bytes(
     profile: NodeProfile,
     sample: TelemetrySample | None,
-    guardrail: float = DEFAULT_GUARDRAIL,
+    guardrail: float | None = None,
 ) -> dict[int, int] | None:
     """Each GPU's own headroom on a discrete node, by index, or None.
 
@@ -911,6 +911,7 @@ def gpu_allocatable_bytes(
     """
     if profile.device_class is not DeviceClass.DISCRETE or not profile.gpus:
         return None
+    guardrail = guardrail_for(profile, guardrail)
     if sample is None:
         return {g.index: int(g.addressable_memory * guardrail) for g in profile.gpus}
     used = sample.memory_used_per_gpu
@@ -925,7 +926,7 @@ def gpu_allocatable_bytes(
 def rank_allocatable_bytes_or_none(
     profile: NodeProfile,
     sample: TelemetrySample | None,
-    guardrail: float = DEFAULT_GUARDRAIL,
+    guardrail: float | None = None,
     host_reserve: int | None = None,
     gpu_ids: "tuple[int, ...] | None" = None,
 ) -> int | None:
@@ -957,7 +958,7 @@ def rank_allocatable_bytes_or_none(
 def allocatable_bytes_or_none(
     profile: NodeProfile,
     sample: TelemetrySample | None,
-    guardrail: float = DEFAULT_GUARDRAIL,
+    guardrail: float | None = None,
     host_reserve: int | None = None,
 ) -> int | None:
     """:func:`allocatable_bytes`, with "nobody has measured this" left sayable.

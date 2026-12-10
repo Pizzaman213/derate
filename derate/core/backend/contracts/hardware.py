@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-from .constants import DEFAULT_GUARDRAIL
+from .constants import DEFAULT_GUARDRAIL, DISCRETE_GUARDRAIL
 
 
 class DeviceClass(str, Enum):
@@ -83,11 +83,12 @@ class NodeProfile:
     #: fields, because copies of GPU 0 are exactly what this field replaces.
     gpus: tuple[GpuDevice, ...] = ()
 
-    def usable_memory(self, guardrail: float = DEFAULT_GUARDRAIL) -> int:
-        """The whole node's ceiling: every GPU together."""
-        return int(self.addressable_memory * guardrail)
+    def usable_memory(self, guardrail: float | None = None) -> int:
+        """The whole node's ceiling: every GPU together. No guardrail means
+        this node's own (:func:`guardrail_for`)."""
+        return int(self.addressable_memory * guardrail_for(self, guardrail))
 
-    def rank_memory(self, guardrail: float = DEFAULT_GUARDRAIL) -> int:
+    def rank_memory(self, guardrail: float | None = None) -> int:
         """What ONE rank on this node can spend: one GPU's ceiling.
 
         A rank is one GPU, and its weights, cache and activations live on that
@@ -99,6 +100,7 @@ class NodeProfile:
         then divided by ``gpu_count``, which is the node's own report split
         across the cards it said it has, not a number from anywhere else.
         """
+        guardrail = guardrail_for(self, guardrail)
         if self.gpus:
             return int(min(g.addressable_memory for g in self.gpus) * guardrail)
         if self.gpu_count > 1:
@@ -216,3 +218,28 @@ class LinkMeasurement:
     gpudirect_rdma: bool
     measured_at: float
     method: str  # "nccl-tests" | "ib_write_bw" | "manual"
+
+
+def is_discrete(profile) -> bool:
+    """Whether *profile* is a card with its own VRAM, which nothing but derate's
+    own launches allocates from.
+
+    Duck-typed on purpose: the watches and the gateway are handed
+    ``NodeProfile``s, test doubles and ``SimpleNamespace``s, and a
+    ``device_class`` may arrive as the enum or as its wire string. Anything
+    that does not say ``discrete`` -- GB10's pool shared with the OS, a CPU
+    node, an unknown class, no profile at all -- is not.
+    """
+    device_class = getattr(profile, "device_class", None)
+    return getattr(device_class, "value", device_class) == DeviceClass.DISCRETE.value
+
+
+def guardrail_for(profile, guardrail: float | None = None) -> float:
+    """The share of *profile*'s memory derate plans to spend.
+
+    An explicit *guardrail* wins. Otherwise a discrete card gets
+    ``DISCRETE_GUARDRAIL`` and every other class keeps ``DEFAULT_GUARDRAIL``.
+    """
+    if guardrail is not None:
+        return guardrail
+    return DISCRETE_GUARDRAIL if is_discrete(profile) else DEFAULT_GUARDRAIL

@@ -523,3 +523,190 @@ def test_a_cached_resolution_takes_the_verdict_of_the_probe_held_now():
         assert [w for w in res.warnings if w in facts] == facts
     finally:
         support.clear_probes()
+
+
+# -- n-gram PLE tables on a discrete card -------------------------------------
+
+TABLES = 19 * 2**30
+CHECKPOINT = 44 * 2**30
+
+
+def test_tables_come_off_a_discrete_card_and_stay_on_a_unified_pool():
+    from backend.models.fit.calculator import device_weight_bytes
+    shape = replace(qwen_resolution().shape, host_table_bytes=TABLES)
+    assert device_weight_bytes(shape, CHECKPOINT, fx.WS_3090) == CHECKPOINT - TABLES
+    assert device_weight_bytes(shape, CHECKPOINT, fx.SPARK_01) == CHECKPOINT
+    # Unmeasured tables, or nothing measured to take them from: unchanged.
+    assert device_weight_bytes(qwen_resolution().shape, CHECKPOINT, fx.WS_3090) == CHECKPOINT
+    assert device_weight_bytes(shape, None, fx.WS_3090) is None
+
+
+def test_the_gate_charges_a_discrete_card_without_the_tables_and_says_so():
+    from backend.contracts import FitRequest
+    shape = replace(qwen_resolution().shape, host_table_bytes=TABLES)
+    plan = fx.single_node_plan("ws-3090")
+    req = FitRequest(shape=shape, context_length=8192, max_concurrent_seqs=1,
+                     kv_dtype="fp8", plan=plan, weight_bytes=CHECKPOINT)
+    with_tables = FitCalculator().check(replace(req, shape=qwen_resolution().shape), [fx.WS_3090])
+    without = FitCalculator().check(req, [fx.WS_3090])
+    assert with_tables.breakdown.weights - without.breakdown.weights == TABLES
+    assert any("n-gram PLE tables stay off" in w for w in without.warnings)
+    spark = FitCalculator().check(replace(req, plan=fx.single_node_plan()), [fx.SPARK_01])
+    assert spark.breakdown.weights == with_tables.breakdown.weights
+    assert not any("n-gram PLE" in w for w in spark.warnings)
+
+
+def test_table_bytes_survive_both_stores():
+    res = qwen_resolution()
+    res = replace(res, shape=replace(res.shape, host_table_bytes=TABLES))
+    assert from_dict(json.loads(json.dumps(to_dict(res)))).shape.host_table_bytes == TABLES
+    dep = replace(qualified_deployment(), shape=res.shape)
+    assert decode(json.loads(json.dumps(encode(dep)))).shape.host_table_bytes == TABLES
+
+
+def test_table_bytes_are_read_from_the_shard_headers():
+    from backend.models.resolver import weight_index
+    from backend.models.resolver.hf import ModelInfo
+
+    headers = {
+        "a.safetensors": {"x.ple.ple_embedding.ngram_embedding.shard_0.weight":
+                          {"dtype": "F8_E4M3", "shape": [4, 2], "data_offsets": [0, 8]},
+                          "x.mlp.weight": {"dtype": "BF16", "shape": [2], "data_offsets": [8, 12]}},
+        "b.safetensors": {"x.ple.ple_embedding.ngram_embedding.shard_1.weight":
+                          {"dtype": "F8_E4M3", "shape": [8, 2], "data_offsets": [0, 16]}},
+    }
+    blobs = {}
+    for name, header in headers.items():
+        raw = json.dumps(header).encode()
+        blobs[name] = len(raw).to_bytes(8, "little") + raw
+
+    class Client:
+        def read_range(self, model_id, name, start, length, revision="main"):
+            return blobs[name][start:start + length]
+
+    info = ModelInfo(model_id="o/r", sha="s", siblings=tuple(blobs), safetensors=None,
+                     gguf=None, tags=())
+    weight_map = {k: f for f, h in headers.items() for k in h}
+    assert weight_index.host_table_bytes(Client(), info, weight_map, "s") == 24
+    assert weight_index.host_table_bytes(Client(), info, {"x.mlp.weight": "a.safetensors"}, "s") is None
+
+
+def test_table_bytes_are_read_from_a_local_directorys_headers(tmp_path):
+    from backend.models.resolver.weight_index import local_table_bytes
+    header = {"x.ple.ple_embedding.ngram_embedding.shard_0.weight":
+              {"dtype": "F8_E4M3", "shape": [4, 2], "data_offsets": [0, 8]},
+              "x.mlp.weight": {"dtype": "BF16", "shape": [2], "data_offsets": [8, 12]}}
+    raw = json.dumps(header).encode()
+    (tmp_path / "a.safetensors").write_bytes(len(raw).to_bytes(8, "little") + raw + bytes(12))
+    assert local_table_bytes(tmp_path) == 8
+    (tmp_path / "b.safetensors").write_bytes(b"\xff" * 8)  # an absurd header length
+    assert local_table_bytes(tmp_path) is None
+    assert local_table_bytes(tmp_path / "empty") is None
+
+def test_a_discrete_card_reads_the_tables_from_disk_and_a_spark_does_not():
+    from tests.unit.test_launcher import _launcher, IMAGE
+    dep = qualified_deployment()
+    shape = replace(dep.shape, host_table_bytes=TABLES)
+    kw = dict(kv_dtype="fp8", engine_options=dep.engine_options,
+              kv_cache_memory_bytes=dep.fit.breakdown.kv_cache)
+    for profile, plan, expected in ((fx.WS_3090, fx.single_node_plan("ws-3090"), True),
+                                    (fx.SPARK_01, dep.plan, False)):
+        launcher, agent = _launcher(profile)
+        image = launcher.image_for("vllm", list(plan.node_ids)) or IMAGE
+        agent.script[f"GET {profile.node_id} /agent/images"] = (
+            200, {image: {"present": True, "image_id": dep.image_id}})
+        argv = launcher.preview(plan, shape, "vllm", dep.context_length, 1, **kw)[0].argv
+        assert ("--engram-config" in argv) is expected
+        if expected:
+            assert argv[argv.index("--engram-config") + 1] == '{"disk_offload": true}'
+
+
+def test_an_unreadable_table_header_is_charged_to_the_card_not_guessed_away():
+    from backend.models.resolver import weight_index
+    from backend.models.resolver.types import ResolverError
+    from backend.models.resolver.hf import ModelInfo
+
+    class Client:
+        def read_range(self, model_id, name, start, length, revision="main"):
+            raise ResolverError("range read refused")
+
+    info = ModelInfo(model_id="o/r", sha="s", siblings=("a.safetensors",), safetensors=None,
+                     gguf=None, tags=())
+    weight_map = {"x.ple.ple_embedding.ngram_embedding.shard_0.weight": "a.safetensors"}
+    assert weight_index.host_table_bytes(Client(), info, weight_map, "s") is None
+    # ...and None changes nothing on any card.
+    from backend.models.fit.calculator import device_weight_bytes
+    assert device_weight_bytes(qwen_resolution().shape, CHECKPOINT, fx.WS_3090) == CHECKPOINT
+
+
+def test_the_node_count_search_uses_the_same_on_card_bill():
+    """min_nodes_required answers "how many of these" for a refusal; it must
+    price the card the way the gate just did, or it names a cluster size for
+    weights that never reach it."""
+    shape = replace(qwen_resolution().shape, host_table_bytes=TABLES)
+    usable = CHECKPOINT - TABLES + 4 * 2**30  # holds the card's bill, not the checkpoint
+    on_card = min_nodes_required(shape, fx.WS_3090, 4096, 1, "fp8",
+                                 weight_bytes=CHECKPOINT, usable=usable)
+    charged = min_nodes_required(qwen_resolution().shape, fx.WS_3090, 4096, 1, "fp8",
+                                 weight_bytes=CHECKPOINT, usable=usable)
+    assert on_card == 1 and charged != 1
+
+
+# -- the node hint charges the card what check() charges ----------------------
+# (The context and concurrency searches are held to check() for every machine
+# and shape, these tables included, in test_fit_agreement.py.)
+
+
+def test_the_node_hint_takes_the_tables_off_once():
+    """check() hands its diagnosis the weights already off the card; the node
+    search took the tables off a second time and named a count of machines
+    that the gate itself refuses."""
+    from backend.contracts import FitRequest, Verdict
+    shape = replace(qwen_resolution().shape, host_table_bytes=TABLES)
+    plan = fx.single_node_plan("ws-3090")
+    req = FitRequest(shape=shape, context_length=8192, max_concurrent_seqs=1, kv_dtype="fp8",
+                     plan=plan, weight_bytes=46 * fx.GIB)
+    result = FitCalculator().check(req, [fx.WS_3090])
+    assert result.verdict is Verdict.WONT_FIT
+    honest = min_nodes_required(shape, fx.WS_3090, 8192, 1, "fp8", None, 46 * fx.GIB)
+    named = "a different machine" if honest < 0 else f"{honest} node"
+    text = result.reason + " " + " ".join(getattr(result, "fixes", None) or [])
+    assert named in text, text
+
+
+@pytest.mark.parametrize("header", [
+    [1, 2],
+    {"x.ngram_embedding.0.weight": {"data_offsets": [None, 5]}},
+    {"x.ngram_embedding.0.weight": {"data_offsets": [0, 5, 9]}},
+    {"x.ngram_embedding.0.weight": {"data_offsets": ["a", "b"]}},
+    {"x.ngram_embedding.0.weight": {"data_offsets": [9, 5]}},
+])
+def test_a_malformed_table_header_reads_as_unmeasured(header, tmp_path):
+    from backend.models.resolver import weight_index
+    from backend.models.resolver.hf import ModelInfo
+    raw = json.dumps(header).encode()
+    blob = len(raw).to_bytes(8, "little") + raw
+
+    class Client:
+        def read_range(self, model_id, name, start, length, revision="main"):
+            return blob[start:length]
+
+    info = ModelInfo(model_id="o/r", sha="s", siblings=("a.safetensors",), safetensors=None,
+                     gguf=None, tags=())
+    weight_map = {"x.ngram_embedding.0.weight": "a.safetensors"}
+    assert weight_index.host_table_bytes(Client(), info, weight_map, "s") is None
+    (tmp_path / "model.safetensors").write_bytes(blob)
+    assert weight_index.local_table_bytes(tmp_path) is None
+
+
+def test_local_tables_count_only_the_shards_a_runtime_loads(tmp_path):
+    """A Mistral-style consolidated.safetensors beside the model shards is a
+    duplicate the runtime never opens; counting it doubled the tables and
+    took weights off the card that are on it."""
+    from backend.models.resolver.weight_index import local_table_bytes
+    header = {"x.ngram_embedding.0.weight": {"dtype": "BF16", "shape": [50], "data_offsets": [0, 100]}}
+    raw = json.dumps(header).encode()
+    blob = len(raw).to_bytes(8, "little") + raw + bytes(100)
+    (tmp_path / "model-00001-of-00001.safetensors").write_bytes(blob)
+    (tmp_path / "consolidated.safetensors").write_bytes(blob)
+    assert local_table_bytes(tmp_path) == 100

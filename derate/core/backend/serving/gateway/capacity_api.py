@@ -164,7 +164,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             binding = "gpu"
 
         body["binding_limit"] = binding
-        body["guardrail"] = DEFAULT_GUARDRAIL
+        body.setdefault("guardrail", DEFAULT_GUARDRAIL)
         # Three named percentages rather than one ambiguous one. The pressure
         # figure is the only one that accounts for both the foreign load and
         # the host reserve, and it is the one to colour on.
@@ -1087,9 +1087,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 out["static"] = None
             else:
                 side = await _side(None)
-                side["usable_per_node"] = profiles[0].usable_memory(
-                    DEFAULT_GUARDRAIL
-                )
+                side["usable_per_node"] = profiles[0].usable_memory()
                 out["static"] = side
 
         return JSONResponse(out)
@@ -1444,7 +1442,7 @@ def _variant_verdicts(
             basis["budget_is_live"] = bool(budgets) and len(budgets) == len(placed)
         if placed and not host_basis:
             basis["usable_per_node"] = min(
-                p.usable_memory(DEFAULT_GUARDRAIL) for p in placed
+                p.usable_memory() for p in placed
             )
         shapes = []
         for index, variant in enumerate(variants):

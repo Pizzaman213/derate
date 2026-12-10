@@ -349,6 +349,7 @@ Every value that crosses the wire as a string.
 | `routed_expert_params` | `int` | yes |
 | `is_encoder_decoder` | `bool` | yes |
 | `qwen4_cache` | `tuple[int, ...] | None` | yes |
+| `host_table_bytes` | `int | None` | yes |
 
 ### `NodeProfile`
 
@@ -597,6 +598,7 @@ The interfaces components hold each other to.
 | `DEFAULT_KEY_MAX_CONCURRENT` | `16` | `backend.contracts.auth` |
 | `DEFAULT_KEY_RPM` | `120` | `backend.contracts.auth` |
 | `DEGRADED_TPS_THRESHOLD` | `10.0` | `backend.contracts.constants` |
+| `DISCRETE_GUARDRAIL` | `0.98` | `backend.contracts.hardware` |
 | `EMAIL_MAX_LEN` | `254` | `backend.contracts.auth` |
 | `ENDPOINT_FOR_MODALITY` | (4 entries) | `backend.contracts.modality` |
 | `EP_EXTRA_BUFFER_BYTES` | `2147483648` | `backend.contracts.constants` |

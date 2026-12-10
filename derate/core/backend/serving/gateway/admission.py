@@ -14,7 +14,12 @@ import asyncio
 import logging
 from dataclasses import dataclass
 
-from backend.contracts import Deployment, DeploymentState, ModelShape
+from backend.contracts import Deployment, DeploymentState, ModelShape, is_discrete
+from backend.models.deploy.events import (
+    MEMORY_CRITICAL_FRACTION,
+    memory_fraction,
+    memory_fractions,
+)
 from backend.access.limits.service import (
     completions_requested,
     largest_batch_prompt,
@@ -80,6 +85,21 @@ def kv_bytes_per_token_fallback(shape: ModelShape, kv_dtype: str) -> float:
 
 
 class AdmissionController:
+    def _critical_fraction(self, profile) -> float:
+        """The memory fraction at which *profile*'s node stops admitting.
+
+        ``critical_memory_pct`` everywhere, as the operator set it. A discrete
+        card is planned to 98% (``contracts.DISCRETE_GUARDRAIL``), so at the
+        shipped 0.95 every model sized to it would be refused traffic: there,
+        and only while the setting is still the shipped default, the line is
+        the discrete watch's own (``events.memory_fractions``). An operator who
+        chose a value keeps it in both directions.
+        """
+        configured = self._settings.critical_memory_pct
+        if is_discrete(profile) and configured == MEMORY_CRITICAL_FRACTION:
+            return memory_fractions(profile)[1]
+        return configured
+
     def __init__(
         self,
         *,
@@ -191,7 +211,7 @@ class AdmissionController:
         critical_nodes = set()
         for node_id, state in nodes.items():
             limit = state.profile.addressable_memory
-            if limit > 0 and state.memory_used / limit >= self._settings.critical_memory_pct:
+            if limit > 0 and memory_fraction(state) >= self._critical_fraction(state.profile):
                 critical_nodes.add(node_id)
 
         for dep in deployments:

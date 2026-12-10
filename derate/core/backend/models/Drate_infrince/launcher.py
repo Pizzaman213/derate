@@ -21,7 +21,8 @@ from typing import Any
 
 from backend.cluster.registry.net import valid_host
 from backend.contracts import (
-    DEFAULT_GUARDRAIL,
+    guardrail_for,
+    is_discrete,
     EngineOptions,
     ModelShape,
     NodeProfile,
@@ -315,7 +316,7 @@ class Launcher:
             served_name=served_name or default_served_name(shape),
             port=port if port is not None else self.base_port,
             gpu_memory_utilization=(
-                gpu_memory_utilization if gpu_memory_utilization is not None else DEFAULT_GUARDRAIL
+                gpu_memory_utilization if gpu_memory_utilization is not None else guardrail_for(head)
             ),
             kv_cache_memory_bytes=kv_cache_memory_bytes,
             speculative=speculative,
@@ -338,6 +339,11 @@ class Launcher:
             hosts=tuple(hosts),
             deployment_id=deployment_id,
             workload_id=workload_id,
+            engram_disk_offload=(
+                spec.name == "vllm"
+                and shape.host_table_bytes is not None
+                and is_discrete(head)
+            ),
         )
 
     def preview(

@@ -59,6 +59,7 @@ from .auth import (
 from .constants import (
     COMM_BUFFER_BYTES,
     DEFAULT_GUARDRAIL,
+    DISCRETE_GUARDRAIL,
     DEGRADED_TPS_THRESHOLD,
     EP_EXTRA_BUFFER_BYTES,
     EP_VIABLE_THRESHOLD,
@@ -78,6 +79,8 @@ from .deployment import (
 )
 from .hardware import (
     DeviceClass,
+    guardrail_for,
+    is_discrete,
     GpuProcess,
     LinkMeasurement,
     GpuDevice,
@@ -119,6 +122,8 @@ from .telemetry import (
 )
 
 __all__ = [
+    "guardrail_for",
+    "is_discrete",
     "CYCLE_DAYS",
     "KEY_EXPIRY_DAYS",
     "KEY_ID_LEN",
@@ -177,6 +182,7 @@ __all__ = [
     "BYTES_PER_PARAM",
     "COMM_BUFFER_BYTES",
     "DEFAULT_GUARDRAIL",
+    "DISCRETE_GUARDRAIL",
     "DEGRADED_TPS_THRESHOLD",
     "EP_EXTRA_BUFFER_BYTES",
     "EP_VIABLE_THRESHOLD",
