@@ -1,4 +1,4 @@
-"""Measured compute, the first-token floor, and POST /api/plan/candidates."""
+"""Measured compute and the first-token floor."""
 
 from __future__ import annotations
 
@@ -132,43 +132,3 @@ def test_a_second_measurement_while_one_runs_is_409(tmp_path, monkeypatch):
         internal_api._COMPUTE_LOCK.release()
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "measurement_running"
-
-
-def _two_node_client():
-    from fastapi.testclient import TestClient
-    from backend.models.fit import FitCalculator
-    from backend.serving.gateway.app import create_app
-    from backend.models.planner import Planner
-    from backend.models.resolver.stub import StubResolver as FullResolver
-    from tests.unit.test_gateway import FakeRegistry, build_deps, make_node_profile
-
-    registry = FakeRegistry()
-    registry.states = [
-        fx.node_state(make_node_profile("spark-01")),
-        fx.node_state(make_node_profile("spark-02")),
-    ]
-    deps = dataclasses.replace(
-        build_deps(registry=registry),
-        fit=FitCalculator(),
-        resolver=FullResolver(),
-        planner=Planner(),
-    )
-    return TestClient(create_app(deps))
-
-
-def test_candidates_list_one_plan_per_kind_each_judged():
-    with _two_node_client() as client:
-        plan = client.post("/api/plan", json=_plan_body(model_id="Qwen/Qwen3-30B-A3B"))
-        r = client.post("/api/plan/candidates", json=_plan_body(model_id="Qwen/Qwen3-30B-A3B"))
-    assert plan.status_code == 200, plan.text
-    assert r.status_code == 200, r.text
-    body = r.json()
-    kinds = [c["kind"] for c in body["candidates"]]
-    assert len(kinds) == len(set(kinds)) and len(kinds) <= 5
-    assert "single_node" in kinds and "tensor" in kinds
-    for c in body["candidates"]:
-        assert (c["verdict"] is None) == (c["error"] is not None)
-        assert set(c["degrees"]) == {
-            "tensor_parallel", "pipeline_parallel", "expert_parallel", "data_parallel",
-        }
-    assert body["recommended_kind"] == plan.json()["recommended_plan"]["kind"]

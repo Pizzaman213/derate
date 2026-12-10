@@ -9,8 +9,7 @@ guess wrong and it drops the ones that were not.
 
 A ``**kwargs`` counts as declaring every name, so a wrapper that forwards
 ``**kw`` to something narrower is taken at its word: the narrower callee must
-accept the keyword too (`StubPlanner` mirrors the real planner's for that
-reason).
+accept the keyword too.
 """
 
 from __future__ import annotations

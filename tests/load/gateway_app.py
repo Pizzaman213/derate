@@ -38,7 +38,6 @@ from backend.serving.gateway import GatewayDeps, GatewaySettings, create_app
 from backend.serving.gateway.stubs import (
     StubFit,
     StubLinks,
-    StubPlanner,
     StubRegistry,
     StubResolver,
 )
@@ -214,7 +213,6 @@ def build_app(
         links=StubLinks(),
         resolver=StubResolver(),
         fit=StubFit(),
-        planner=StubPlanner(),
         deployments=LoadDeployments(
             backends, context_length=context_length, max_seqs=max_seqs
         ),

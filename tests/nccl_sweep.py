@@ -304,78 +304,6 @@ def _print(run: Run) -> None:
     print(f"  {run.label:34s} {cells}")
 
 
-def benefit_report(baseline: Run, best_small: Run | None, decode_bytes: int = 5760) -> None:
-    """What a measured collective is worth, through derate's OWN comm model.
-
-    Two different benefits, reported apart because they are not the same kind
-    of thing and conflating them would overstate both:
-
-    **Correcting the charge.** `UNMEASURED_COLLECTIVE_LATENCY_US` is what the
-    planner bills an exchange at when nothing has measured one. It does not
-    make the hardware faster -- it changes which plan derate PICKS, and by how
-    much it thinks TP costs. A charge that is too high refuses tensor parallel
-    that would have worked.
-
-    **Tuning.** A knob that lowers the measured time is a real speedup, and it
-    is worth exactly the exchange count times the saving.
-
-    Both are run through `comm.estimated_step_seconds`, so the tok/s figures
-    are the planner's own arithmetic rather than a second model that could
-    disagree with it.
-    """
-    if not baseline.rows:
-        return
-    try:
-        from backend.contracts import UNMEASURED_COLLECTIVE_LATENCY_US
-        from backend.models.planner import comm
-        from tests.fixtures import MODEL_SHAPES, SPARK_01
-    except Exception:
-        return
-
-    floor = baseline.rows[0]["us"]
-    charged = float(UNMEASURED_COLLECTIVE_LATENCY_US)
-    print("\n" + "=" * 70)
-    print("WHAT THIS IS WORTH")
-    print("=" * 70)
-    print(f"\n1. The charge was wrong. derate bills {charged:.0f} us an exchange;")
-    print(f"   this fabric costs {floor:.2f} us. Ratio {charged/floor:.2f}x.")
-    print("   That does not speed anything up -- it changes what the planner picks.\n")
-
-    shapes = [(n, MODEL_SHAPES[n]) for n in ("deepseek-v3", "llama-3.3-70b") if n in MODEL_SHAPES]
-    for name, shape in shapes:
-        ex = comm.tensor_exchanges_per_step(shape, 2)
-        print(f"   {name} ({ex} exchanges/token):")
-        for n in (2, 4, 8):
-            cpt = comm.compute_seconds_per_step(shape, SPARK_01, n) * 1e3
-            was, now = cpt + ex * charged * 1e-3, cpt + ex * floor * 1e-3
-            print(f"      tp={n}: planner thought {1000/was:6.1f} tok/s, "
-                  f"truth is {1000/now:6.1f} ({now/was - 1:+.1%} step)")
-        print()
-
-    if best_small is None or not best_small.rows or best_small is baseline:
-        print("2. Tuning: no knob beat the default at the decode size.")
-        print("   That is a result, not a gap -- NCCL's own selection is already")
-        print("   right here, and a value shipped anyway would be noise.")
-        return
-
-    gain = baseline.rows[0]["us"] - best_small.rows[0]["us"]
-    if gain <= 0:
-        print("2. Tuning: nothing beat the default.")
-        return
-    print(f"2. Tuning: {best_small.label} saves {gain:.2f} us an exchange "
-          f"({gain/baseline.rows[0]['us']:.1%}).")
-    for name, shape in shapes:
-        ex = comm.tensor_exchanges_per_step(shape, 2)
-        for n in (2, 4, 8):
-            cpt = comm.compute_seconds_per_step(shape, SPARK_01, n) * 1e3
-            before = cpt + ex * baseline.rows[0]["us"] * 1e-3
-            after = cpt + ex * best_small.rows[0]["us"] * 1e-3
-            if n == 2:
-                print(f"   {name}:")
-            print(f"      tp={n}: {1000/before:6.1f} -> {1000/after:6.1f} tok/s "
-                  f"({1000/after/(1000/before) - 1:+.1%})")
-
-
 def _looks_like_address(peer: str) -> bool:
     import ipaddress
 
@@ -560,10 +488,6 @@ def main(argv=None) -> int:
                     kept += 1
         print(f"\nstored {kept} record(s) under {M.nccl_records_dir()}")
 
-    if a.sweep and a.peer:
-        ok = [r for r in runs if not r.error and r.rows]
-        best_small = min(ok, key=lambda r: r.rows[0]["us"]) if ok else None
-        benefit_report(runs[0], best_small)
 
     if a.json:
         with open(a.json, "w") as fh:

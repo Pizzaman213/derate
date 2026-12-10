@@ -43,7 +43,6 @@ from backend.contracts import (
     SpeculativeSpec,
     Verdict,
 )
-from backend.core.sigprobe import accepts_kwarg
 from backend.models.fit.qwen4_cache import qwen4_defaults, qwen4_placement
 from backend.models.fit.capacity import (
     MAX_DERIVED_CONCURRENCY,
@@ -51,24 +50,14 @@ from backend.models.fit.capacity import (
     concurrency_for,
     context_for,
 )
-from backend.models.planner.constants import LATENCY_CONCURRENCY_CEILING
 from backend.serving.providers import (
     AdapterUnsupportedError,
     SignInError,
     UnknownProviderError,
     UpstreamError,
 )
-from backend.models.planner import (
-    Candidate,
-    DEFAULT_KV_DTYPE,
-    IllegalDegrees,
-    GateCharges,
-    homogeneous_groups,
-    pooling_note,
-    valid_ep_degrees,
-    valid_pp_degrees,
-    valid_tp_degrees,
-)
+from backend.models.fit import GateCharges
+from backend.models.planner import Ask, IllegalDegrees, Refused, legal_tp, per_machine, pick_engine, place
 from backend.cluster.registry import JoinRejected, NodeNotFound
 from backend.core.version import build_id
 from backend.cluster.registry import joinproof, modelcache, reach, storage as registry_storage
@@ -88,7 +77,7 @@ from .capacity_api import RUNTIME_DISPLAY
 from .authz import audit_request, client_ip, is_loopback, request_context, stores_of
 from .body import BodyTooLarge, optional_json_object, payload_too_large, read_json_object
 from .loopback import LoopbackCallback
-from .plans import rank_plans, worst_link
+from .plans import worst_link
 from backend.serving.providers.config import CHATGPT_REDIRECT_URI, SIGN_IN_ATTEMPT_TTL_S
 from .deps import GatewayContext
 
@@ -109,12 +98,6 @@ def _sign_in_page(title: str, message: str) -> str:
 
 #: Named for exactly what it overrides, so the request body says it.
 _OVERRIDE_PARAM = "allow_over_live_memory"
-
-#: The second override, same rule: named for exactly what it overrides. The two
-#: are independent and neither implies the other -- pooling unlike hardware says
-#: nothing about whether the memory is there, and free memory says nothing about
-#: whether the machines belong in one pool.
-_MIXED_HW_PARAM = "allow_mixed_hardware"
 
 #: Request keys that make placement the operator's rather than the planner's.
 _PLACEMENT_PARAM = "node_ids"
@@ -206,13 +189,8 @@ class _PlanOutcome:
     placement: dict = dataclasses.field(default_factory=dict)
     #: The effective degrees and whether the operator or the planner set them.
     degrees: dict = dataclasses.field(default_factory=dict)
-    #: The planner's own pick over the same node set, with its reason and
-    #: rejected list intact, so an overruled recommendation is still on screen.
-    recommended: object | None = None
-    #: Every legal shape on this node set, compact (degrees and kind only, no
-    #: prose): enough to say what is legal without shipping a rejection list
-    #: per entry.
-    alternatives: list = dataclasses.field(default_factory=list)
+    #: The engine this was planned for: the operator's, else the planner's pick.
+    runtime: str = "vllm"
     #: Every speculative method this checkpoint declares, whether or not one
     #: was asked for, so the screen can offer them without a second round trip.
     #: An entry with `launchable: false` is named and refused, not hidden --
@@ -231,7 +209,7 @@ class _PlanOutcome:
     #: basis, so a launch that does not pass the same width gets the halved
     #: byte budget filled with full-width entries -- half the context the
     #: gate promised, no error anywhere.
-    kv_dtype: str = DEFAULT_KV_DTYPE
+    kv_dtype: str = "auto"
     #: The weight quantization the CALLER forced, or None to let the runtime
     #: read it off the checkpoint. Distinct from `shape.dtype`, which is the
     #: forced value once an override was applied and the checkpoint's own
@@ -278,6 +256,30 @@ def _parse_runtime(payload: dict) -> str:
     if not isinstance(runtime, str):
         raise ValueError("runtime must be a runtime's name, such as \"vllm\" or \"sglang\".")
     return runtime
+
+
+def _pick_engine(ctx, shape, nodes, requested_nodes, pins) -> str:
+    """The engine for a request that named none: planner rule 2. Machines the
+    operator named narrow the choice to engines that run on them."""
+    from backend.models.Drate_infrince.flags import placement_refusal
+
+    pool = [n for n in nodes if requested_nodes is None or n.node_id in requested_nodes]
+    if requested_nodes is not None and len(pool) < len(set(requested_nodes)):
+        return "vllm"  # a named machine is missing: `_select_nodes` says which, and why
+    live, _, _ = livefit.allocatable_map(ctx.deps.registry, [n.node_id for n in pool])
+    supported_by = getattr(ctx.deps.resolver, "supported_by", None)
+
+    def supports(shape, engine):
+        return supported_by(shape, engine) if callable(supported_by) else (True, "")
+
+    def runnable(engine, machines):
+        return [
+            n for n in machines
+            if platform_refusal(engine, n, pins=pins) is None
+            and placement_refusal(engine, n.node_id, n.addressable_memory, live.get(n.node_id)) is None
+        ]
+
+    return pick_engine(shape, pool, supports=supports, runnable=runnable)
 
 
 def _parse_engine_options(payload: dict) -> EngineOptions:
@@ -817,33 +819,6 @@ def _speculative_spec(resolution, asked, *, resolve_head=None, image_speculators
     )
 
 
-def _legal_degrees(shape, node_count: int) -> dict[str, list[int]]:
-    """What each axis could legally have been, so a refusal is actionable."""
-    return {
-        "tensor_parallel": sorted(valid_tp_degrees(shape, node_count)),
-        "pipeline_parallel": sorted(valid_pp_degrees(shape, node_count)),
-        "expert_parallel": sorted(valid_ep_degrees(shape, node_count)),
-    }
-
-
-def _rejection_for(recommended, plan) -> str | None:
-    """The recommendation's rejection line for the shape actually planned.
-
-    None when the planner never rejected it -- the shape may simply have ranked
-    second, which is not a warning -- or when the plan IS the recommendation.
-    """
-    if recommended is plan:
-        return None
-    label = Candidate(
-        tp=plan.tensor_parallel,
-        pp=plan.pipeline_parallel,
-        ep=plan.expert_parallel,
-        dp=plan.data_parallel,
-    ).label()
-    prefix = f"{label}:"
-    return next((r for r in recommended.rejected if r.startswith(prefix)), None)
-
-
 def _default_vllm_image() -> str:
     """The image a tuning record is keyed by, from the one place that owns it.
 
@@ -986,46 +961,6 @@ def _select_nodes(registry, nodes, requested, warnings: list[str], runtime: str 
             extra={"architectures": sorted(arches)},
         )
     return chosen
-
-
-def _check_every_node_used(plan, nodes, requested_nodes, requested_degrees) -> None:
-    """Refuse a selection the chosen degrees cannot fill.
-
-    Only when the operator specified BOTH halves. Naming the machines alone
-    leaves the planner's opinion about how many ranks to run on them as advice,
-    and it explains itself in its own reason; the shortfall is then reported in
-    `placement.unused_node_ids` rather than refused. Naming both and leaving a
-    machine rankless is a contradiction inside one request, and the engine
-    will not catch it -- it starts the degrees it is given against the hosts
-    it is given, without complaint.
-    """
-    if requested_nodes is None or requested_degrees is None:
-        return
-    used = set(plan.node_ids)
-    idle = [n.node_id for n in nodes if n.node_id not in used]
-    if not idle:
-        return
-    degrees = " x ".join(
-        f"{label} {value}"
-        for label, value in (
-            ("TP", plan.tensor_parallel),
-            ("PP", plan.pipeline_parallel),
-            ("DP", plan.data_parallel),
-        )
-    )
-    raise _PlacementRefused(
-        400,
-        f"{_PLACEMENT_PARAM} names {len(nodes)} "
-        f"{'machine' if len(nodes) == 1 else 'machines'} but the chosen degrees "
-        f"are {degrees} = {plan.world_size} "
-        f"{'rank' if plan.world_size == 1 else 'ranks'}, so "
-        f"{', '.join(idle)} would carry no rank while still being named as a "
-        f"serving node. Deselect it, or raise a degree so every named machine "
-        f"is used.",
-        "placement_underfilled",
-        param=_PLACEMENT_PARAM,
-        extra={"unused_node_ids": idle},
-    )
 
 
 def _sharding_refusal(
@@ -1642,10 +1577,10 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     context_length = int(raw_context) if raw_context else None
     raw_concurrency = payload.get("concurrency")
     concurrency = int(raw_concurrency) if raw_concurrency else None
-    target = payload.get("target") or "throughput"
     requested_kv_dtype = payload.get("kv_dtype") or None  # defaulted once the shape is known
     dtype = payload.get("dtype")
-    runtime = _parse_runtime(payload)
+    # None: the planner picks the engine once the model is resolved.
+    runtime: str | None = _parse_runtime(payload) if payload.get("runtime") else None
     requested_nodes = _parse_node_ids(payload)
     requested_gpus = _parse_gpu_ids(payload)
     requested_degrees = _parse_degrees(payload)
@@ -1661,7 +1596,6 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             "send either speculative_tokens or speculative, not both: "
             "speculative={method: 'mtp', ...} is the general form"
         )
-    engine_options = _parse_engine_options(payload)
 
     # Prefer resolve_full when the port exposes it: it carries warnings
     # worth showing and, on mixed-precision repos, real measured weight
@@ -1696,6 +1630,22 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             )
     else:
         shape = await asyncio.to_thread(ctx.deps.resolver.resolve, model_id, dtype)
+
+    try:
+        nodes = [n.profile for n in ctx.deps.registry.healthy_nodes()]
+    except Exception:
+        log.exception("registry unavailable while planning")
+        nodes = []
+    pins = getattr(ctx.engines, "pins", None)
+    no_engine = None
+    if runtime is None:
+        try:
+            runtime = await asyncio.to_thread(_pick_engine, ctx, shape, nodes, requested_nodes, pins)
+        except ValueError as exc:
+            # Planned on vLLM, the default, so the screen still shows the
+            # placement and the memory; Serve is refused with every engine's reason.
+            runtime, no_engine = "vllm", str(exc)
+    engine_options = _parse_engine_options({**payload, "runtime": runtime})
 
     # Absences filled before anything is priced: a Qwen4 shape has one recipe.
     kv_dtype, engine_options = qwen4_defaults(
@@ -1756,23 +1706,17 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         runtime_ok, runtime_unsupported_reason = await asyncio.to_thread(
             runtime_supported_by, shape, runtime
         )
-
-    try:
-        nodes = [n.profile for n in ctx.deps.registry.healthy_nodes()]
-    except Exception:
-        log.exception("registry unavailable while planning")
-        nodes = []
+    if no_engine is not None:
+        runtime_ok, runtime_unsupported_reason = False, no_engine
 
     # Measure only links between the requested nodes.
     placement_warnings: list[str] = []
     if requested_nodes is not None:
         nodes = _select_nodes(
-            ctx.deps.registry, nodes, requested_nodes, placement_warnings, runtime,
-            pins=getattr(ctx.engines, "pins", None),
+            ctx.deps.registry, nodes, requested_nodes, placement_warnings, runtime, pins=pins,
         )
     else:
         # Leave machines without an engine image out of automatic placement.
-        pins = getattr(ctx.engines, "pins", None)
         runnable = [n for n in nodes if platform_refusal(runtime, n, pins=pins) is None]
         if len(runnable) < len(nodes):
             skipped = sorted({n.node_id for n in nodes} - {n.node_id for n in runnable})
@@ -1788,16 +1732,13 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     if requested_gpus is not None:
         nodes, gpu_ids = _restrict_to_gpus(nodes, requested_gpus, requested_nodes, runtime)
 
-    link = worst_link(ctx.deps.links, [n.node_id for n in nodes])
 
-    # An explicitly named node set is the planning request, not a suggestion.
-    pool = requested_nodes is not None
     extra_replicated = (
         int(engine_options.mm_processor_cache_gb * 2**30)
         if engine_options.mm_processor_cache_gb
         else 0
     )
-    # Everything the gate charges beyond the shape, built once: the ranking,
+    # Everything the gate charges beyond the shape, built once: the placement,
     # both derivations, the gate itself and the users chart all take this.
     # What the engine holds beyond the pool it is told to fill -- SGLang's on
     # one discrete card -- is among it, so an approved plan leaves its pool
@@ -1809,80 +1750,51 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         chunk_tokens=engine_options.max_num_batched_tokens,
         **sglang_outside_pool(runtime, nodes).kwargs(),
     )
-    window = getattr(speculative, "num_speculative_tokens", 0) + 1 if speculative else 1
-    ranked = await asyncio.to_thread(
-        partial(
-            rank_plans,
-            ctx.deps.planner,
-            shape,
-            nodes,
-            link,
-            target,
-            # Provisional until a plan exists to derive concurrency against.
-            concurrency or 1,
-            context_length=context_length,
-            kv_dtype=kv_dtype,
-            allow_mixed_hardware=pool,
-            # Each speculative position crosses the wire and is priced.
-            speculative_window=window,
-            memory=charges,
-        )
+    # Sized against what each machine can hand one rank now, its static
+    # ceiling where nothing has been read (models/planner/README.md, rule 1).
+    sizing_budgets, _, _ = livefit.allocatable_map(
+        ctx.deps.registry, [n.node_id for n in nodes], gpu_ids
     )
-    recommended = ranked[0]
-
-    if requested_degrees is None:
-        plan = recommended
-    else:
-        plan_for = getattr(ctx.deps.planner, "plan_for", None)
-        if not callable(plan_for):
-            raise _PlacementRefused(
-                501,
-                "this planner cannot plan operator-chosen degrees: it "
-                "exposes only the recommendation. Remove `parallelism` to "
-                "plan with the degrees it chooses.",
-                "manual_degrees_unsupported",
-                param=_DEGREES_PARAM,
-            )
-        try:
-            plan = await asyncio.to_thread(
-                partial(
-                    plan_for,
-                    shape,
-                    nodes,
-                    link,
-                    target,
-                    concurrency or 1,
-                    context_length=context_length,
-                    kv_dtype=kv_dtype,
-                    # Probed like `rank_plans`: a `plan_for` older than
-                    # either keyword degrades rather than 500s.
-                    **{
-                        k: v
-                        for k, v in (("speculative_window", window), ("memory", charges))
-                        if accepts_kwarg(plan_for, k)
-                    },
-                    **requested_degrees,
-                )
-            )
-        except IllegalDegrees as exc:
-            first = exc.refusals[0]
-            raise _PlacementRefused(
-                400,
-                str(exc),
-                "illegal_parallelism",
-                param=f"{_DEGREES_PARAM}.{first.axis}",
-                extra={
-                    # The planner's own sentences, one per line, so the UI
-                    # renders them through the same list it renders every
-                    # other rejection through.
-                    "rejected": [r.message for r in exc.refusals],
-                    "legal_degrees": _legal_degrees(shape, len(nodes)),
-                },
-            ) from exc
-
-    _check_every_node_used(plan, nodes, requested_nodes, requested_degrees)
-    if gpu_ids is not None:
-        plan = dataclasses.replace(plan, gpu_ids=gpu_ids)
+    ask = Ask(
+        shape=shape,
+        nodes=nodes,
+        runtime=runtime,
+        kv_dtype=kv_dtype,
+        # The size is judged at what was asked, else at a window worth having;
+        # the context and concurrency actually served are derived below.
+        context=context_length or MIN_USEFUL_CONTEXT,
+        concurrency=concurrency or 1,
+        charges=charges,
+        native_window=native_window,
+        pinned=requested_nodes is not None,
+        degrees=requested_degrees,
+        gpu_ids=gpu_ids,
+        allocatable=(sizing_budgets or None) if livefit._accepts_allocatable(getattr(ctx.deps.fit, "check", None)) else None,
+    )
+    try:
+        placed = await asyncio.to_thread(place, ask, ctx.deps.fit)
+    except IllegalDegrees as exc:
+        first = exc.refusals[0]
+        raise _PlacementRefused(
+            400,
+            str(exc),
+            "illegal_parallelism",
+            param=f"{_DEGREES_PARAM}.{first.axis}",
+            extra={
+                "rejected": [r.message for r in exc.refusals],
+                "legal_degrees": {"tensor_parallel": legal_tp(
+                    shape, sum(per_machine(n, gpu_ids) for n in nodes)
+                )},
+            },
+        ) from exc
+    except Refused as exc:
+        raise _PlacementRefused(400, exc.message, exc.code, param=exc.param, extra=exc.extra) from exc
+    plan = placed.plan
+    placement_warnings.extend(placed.notes)
+    # The wire the plan actually crosses, not the worst among every machine offered.
+    link = await asyncio.to_thread(worst_link, ctx.deps.links, list(plan.node_ids))
+    if link is not None:
+        plan = dataclasses.replace(plan, measured_link_gbps=link.all_reduce_gbps)
 
     if shape.qwen4_cache is not None:
         from backend.models.fit.qwen4_cache import require_qwen4_launch
@@ -1929,12 +1841,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
                 plan,
                 plan_nodes,
                 kv_dtype=kv_dtype,
-                # Keep the latency-targeted plan in its single-stream regime.
-                ceiling=(
-                    LATENCY_CONCURRENCY_CEILING
-                    if target == "latency"
-                    else MAX_DERIVED_CONCURRENCY
-                ),
+                ceiling=MAX_DERIVED_CONCURRENCY,
                 allocatable=budgets or None,
                 # At the context the request named, when it named one: the
                 # reference context is for when both are being chosen.
@@ -1972,18 +1879,11 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     fit, fit_live, unavailable = await asyncio.to_thread(
         livefit.dual_check, ctx.deps.fit, req, plan_nodes, budgets
     )
-    # Mixed hardware is a permission gate separate from memory fit.
-    groups = homogeneous_groups(plan_nodes)
-    mixed = requested_nodes is not None and len(groups) > 1
-    gates = []
-    if mixed:
-        gates.append(
-            {"param": _MIXED_HW_PARAM, "reason": pooling_note(groups)}
-        )
+    # Unlike GPUs are allowed; fit budgets every rank at the smallest card and
+    # says so in its warnings. Reported here so the screen can show it.
+    mixed = len({(n.gpu_name, n.rank_memory()) for n in plan_nodes}) > 1
 
-    serve = livefit.serve_decision(
-        fit, fit_live, unavailable or live_reason, extra_gates=gates
-    )
+    serve = livefit.serve_decision(fit, fit_live, unavailable or live_reason)
     # Unsupported architecture overrides fit; no memory override can fix it.
     if not runtime_ok:
         serve = {
@@ -2001,7 +1901,6 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         "mode": "operator" if requested_nodes is not None else "planner",
         "requested_node_ids": requested_nodes,
         "node_ids": list(plan.node_ids),
-        # Unused named nodes are allowed only with planner-selected degrees.
         "unused_node_ids": [
             n.node_id for n in nodes if n.node_id not in used
         ],
@@ -2019,13 +1918,6 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         "pipeline_parallel": plan.pipeline_parallel,
         "expert_parallel": plan.expert_parallel,
         "data_parallel": plan.data_parallel,
-        # The recommendation's own line about the shape that was chosen
-        # instead, matched here because the label vocabulary is the
-        # planner's ("TP=2", "TP=2/PP=2", "single node"). A client
-        # prefix-matching `rejected` would be a second implementation of
-        # that vocabulary, and it would break silently the first time a
-        # label changed.
-        "rejection": _rejection_for(recommended, plan),
     }
 
     # Decorated here and not where the options were built: a measurement is a
@@ -2051,8 +1943,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         remote_code=remote_code,
         placement=placement,
         degrees=degrees,
-        recommended=recommended,
-        alternatives=[serialize.plan_degrees_payload(p) for p in ranked],
+        runtime=runtime,
         speculative_options=speculative_options,
         speculative=speculative,
         kv_dtype=kv_dtype,
@@ -4440,15 +4331,9 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 # Whose choice the machines and the degrees were.
                 "placement": out.placement,
                 "degrees": out.degrees,
-                # The planner's own pick over the same node set, reason and
-                # rejected list intact. Always present, so a client never has
-                # to infer what was recommended from what was returned.
-                "recommended_plan": (
-                    serialize.plan_payload(out.recommended)
-                    if out.recommended is not None
-                    else None
-                ),
-                "alternatives": out.alternatives,
+                # The engine this verdict is for: the one asked for, else
+                # the planner's pick. A launch sends it back.
+                "runtime": out.runtime,
                 # What this checkpoint could speculate with, and what this
                 # verdict was taken with. Both, for the same reason `context`
                 # and `concurrency` are both echoed: the options say what the
@@ -4527,7 +4412,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                     out.shape,
                     out.plan,
                     fit,
-                    _parse_runtime(payload),
+                    out.runtime,
                     out.context_length,
                     out.concurrency,
                     modality=out.modality,
@@ -4724,74 +4609,6 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                     "the real figure."
                 ),
             }
-        )
-
-    @router.post("/api/plan/candidates")
-    async def plan_candidates(request: Request) -> Response:
-        """The best-ranked plan of each kind on this node set, each re-judged
-        by the fit gate at the planner pick's context and concurrency."""
-        payload = await _read_plan_body(request)
-        if isinstance(payload, Response):
-            return payload
-        base = {k: v for k, v in payload.items() if k != _DEGREES_PARAM}
-        out = await _plan_or_error(base)
-        if isinstance(out, Response):
-            return out
-        kept: list[dict] = []
-        seen: set[str] = set()
-        for alt in out.alternatives:
-            if alt["kind"] in seen:
-                continue
-            seen.add(alt["kind"])
-            kept.append(alt)
-            if len(kept) == 5:
-                break
-        candidates = []
-        for alt in kept:
-            degrees = {axis: alt[axis] for axis in _DEGREE_AXES}
-            row = {
-                "kind": alt["kind"],
-                "degrees": degrees,
-                "node_ids": list(alt["node_ids"]),
-                "verdict": None,
-                "per_node_bytes": None,
-                "reason": None,
-                "error": None,
-            }
-            alt_body = {**base, _PLACEMENT_PARAM: list(alt["node_ids"])}
-            if isinstance(base.get(_GPU_PARAM), dict):
-                # The chosen cards on the machines this alternative keeps: a
-                # machine it drops is not in the launch, so naming it would be
-                # refused as a stray rather than judged.
-                alt_body[_GPU_PARAM] = {
-                    n: v for n, v in base[_GPU_PARAM].items() if n in alt["node_ids"]
-                } or None
-            try:
-                one = await _plan_and_fit(
-                    ctx,
-                    {
-                        **alt_body,
-                        _DEGREES_PARAM: degrees,
-                        "context": out.context_length,
-                        "concurrency": out.concurrency,
-                    },
-                )
-            except _PlacementRefused as exc:
-                row["error"] = exc.message
-                candidates.append(row)
-                continue
-            except Exception:
-                log.exception("re-judging the %s candidate failed", alt["kind"])
-                continue
-            fit = one.fit_live if one.fit_live is not None else one.fit
-            if fit is not None:
-                row["verdict"] = fit.verdict.value
-                row["per_node_bytes"] = fit.breakdown.total
-            row["reason"] = one.plan.reason
-            candidates.append(row)
-        recommended = out.recommended if out.recommended is not None else out.plan
-        return JSONResponse(
-            {"candidates": candidates, "recommended_kind": recommended.kind.value}
         )
 
     @router.get("/api/compute")
@@ -5065,7 +4882,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 "server_error", "fit_unavailable",
             )
 
-        runtime = _parse_runtime(payload)
+        runtime = out.runtime
         supported_by = getattr(ctx.deps.resolver, "supported_by", None)
         if callable(supported_by) and shape.qwen4_cache is None:
             ok, reason = await asyncio.to_thread(supported_by, shape, runtime)
@@ -5104,53 +4921,6 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                     },
                     "plan": serialize.plan_payload(plan),
                     "fit": serialize.fit_payload(fit),
-                },
-            )
-
-        # Pooling unlike hardware. Refused here rather than at /api/plan: the
-        # dry run has to be able to show what the pooled plan looks like, or
-        # this permission would be one nobody could see the consequence of
-        # before granting. 400 rather than 409 because nothing about the
-        # machines will change to make an unchanged retry succeed -- this is a
-        # policy question about the request, and only the operator can answer
-        # it. Independent of the live-memory override: neither implies the
-        # other, and both must be satisfied when both apply.
-        if out.placement.get("mixed_hardware") and not bool(
-            payload.get(_MIXED_HW_PARAM)
-        ):
-            gate = next(
-                (
-                    g
-                    for g in out.serve.get("overrides", [])
-                    if g.get("param") == _MIXED_HW_PARAM
-                ),
-                None,
-            )
-            reason = gate["reason"] if gate else "the named machines are not alike"
-            return JSONResponse(
-                status_code=400,
-                content={
-                    "error": {
-                        "message": (
-                            f"{reason} Resend with {_MIXED_HW_PARAM}: true to "
-                            f"pool them anyway; the fit gate still budgets "
-                            f"against the smallest machine."
-                        ),
-                        "type": "invalid_request_error",
-                        "param": _MIXED_HW_PARAM,
-                        "code": "mixed_hardware_not_allowed",
-                    },
-                    "plan": serialize.plan_payload(plan),
-                    "fit": serialize.fit_payload(fit),
-                    "placement": out.placement,
-                    "serve": out.serve,
-                    "override": {
-                        "param": _MIXED_HW_PARAM,
-                        "value_required": True,
-                        "overrides": (
-                            "the refusal to pool machines unlike each other"
-                        ),
-                    },
                 },
             )
 
@@ -5226,32 +4996,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 f"({', '.join(chose)}): {_plan_label(plan)} on "
                 f"{', '.join(plan.node_ids)}"
             )
-            if out.recommended is not None and (
-                out.recommended.tensor_parallel,
-                out.recommended.pipeline_parallel,
-                out.recommended.expert_parallel,
-                out.recommended.data_parallel,
-                tuple(out.recommended.node_ids),
-            ) != (
-                plan.tensor_parallel,
-                plan.pipeline_parallel,
-                plan.expert_parallel,
-                plan.data_parallel,
-                tuple(plan.node_ids),
-            ):
-                note += (
-                    f"; the planner ranked {_plan_label(out.recommended)} on "
-                    f"{', '.join(out.recommended.node_ids)} first for this "
-                    f"node set"
-                )
             gating_fit.warnings.append(note)
-
-        if out.placement.get("mixed_hardware"):
-            gating_fit.warnings.append(
-                f"pooled machines unlike each other at the operator's "
-                f"instruction ({_MIXED_HW_PARAM}); the fit budget is the "
-                f"smallest machine's"
-            )
 
         try:
             deployment = await asyncio.to_thread(

@@ -196,7 +196,6 @@ def test_launch_binds_prepared_identity_and_reservation():
 @pytest.mark.parametrize("validated", [True, False])
 def test_detail_recommends_only_validated_geometry_and_request_previews(tmp_path, monkeypatch, validated):
     """The actual detail response must survive the real planner and renderer."""
-    from backend.models.planner import Planner
     from backend.models.resolver import support
     from backend.models.resolver.imageprobe import ImageProbe
     from backend.models.resolver.stub import StubResolver
@@ -213,7 +212,6 @@ def test_detail_recommends_only_validated_geometry_and_request_previews(tmp_path
     monkeypatch.setattr(StubResolver, "resolve_full", lambda *args, **kwargs: resolution)
     with _preview_client(tmp_path) as client:
         ctx = client.app.state.ctx
-        ctx.deps = replace(ctx.deps, planner=Planner())
         adapter = ctx.deps.deployments.adapter
         image = adapter.image_for("vllm", ["spark-01"])
         monkeypatch.setattr(adapter, "image_id_for", lambda *args: QWEN4_IMAGE_ID, raising=False)
@@ -307,7 +305,6 @@ def test_catalogue_judges_qwen4_at_its_one_servable_kv_width():
 
 def test_planner_places_qwen4_only_where_the_proved_image_is(tmp_path, monkeypatch):
     """Two machines, one holding the digest: the plan must land on that one."""
-    from backend.models.planner import Planner
     from backend.models.resolver import support
     from backend.models.resolver.imageprobe import ImageProbe
     from backend.models.resolver.stub import StubResolver
@@ -322,7 +319,6 @@ def test_planner_places_qwen4_only_where_the_proved_image_is(tmp_path, monkeypat
     monkeypatch.setattr(StubResolver, "resolve_full", lambda *args, **kwargs: resolution)
     with _preview_client(tmp_path) as client:
         ctx = client.app.state.ctx
-        ctx.deps = replace(ctx.deps, planner=Planner())
         ctx.deps.registry.states.insert(0, fx.node_state(make_node_profile("spark-00")))
         adapter = ctx.deps.deployments.adapter
         image = adapter.image_for("vllm", ["spark-01"])

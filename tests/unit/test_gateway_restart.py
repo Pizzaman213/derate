@@ -4,7 +4,7 @@ RestartCoordinator is exercised directly against a hand-built GatewayContext
 and a real EventBus -- not through create_app()/TestClient -- so every
 attempt runs on the one asyncio loop asyncio.run() gives the test, with no
 cross-thread timing to race. _attempt_relaunch runs for real against the same
-StubResolver/StubPlanner/StubFit/StubLinks/FakeRegistry fixtures test_gateway.py
+StubResolver/StubFit/StubLinks/FakeRegistry fixtures test_gateway.py
 uses for its own create_deployment coverage, so this also exercises the actual
 planning-and-launch path rather than a mock standing in for it.
 

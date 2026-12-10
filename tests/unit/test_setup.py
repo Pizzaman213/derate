@@ -150,7 +150,6 @@ def build(*, nodes=(), local=None, deployments=0, providers=0, registry=None):
     from backend.serving.gateway.stubs import (
         StubFit,
         StubLinks,
-        StubPlanner,
         StubResolver,
     )
 
@@ -159,7 +158,6 @@ def build(*, nodes=(), local=None, deployments=0, providers=0, registry=None):
         links=StubLinks(),
         resolver=StubResolver(),
         fit=StubFit(),
-        planner=StubPlanner(),
         deployments=FakeDeployments(deployments),
         providers=FakeProviders(providers),
         settings=GatewaySettings(),

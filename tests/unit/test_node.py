@@ -129,7 +129,7 @@ class TestCompositionSmoke:
         assert isinstance(deps, GatewayDeps)
         assert deps.strict is True
         assert deps.registry is registry
-        for f in ("registry", "links", "resolver", "fit", "planner", "deployments", "providers"):
+        for f in ("registry", "links", "resolver", "fit", "deployments", "providers"):
             value = getattr(deps, f)
             assert value is not None, f"{f} is None"
             assert not isinstance(value, _STUB_CLASSES), (

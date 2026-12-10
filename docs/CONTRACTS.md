@@ -582,7 +582,6 @@ The interfaces components hold each other to.
 | `KeyPort` | `authenticate`, `create_key`, `create_org`, `default_org_id`, `delete_key`, `delete_org`, `disable_key`, `effective_allowlist`, `enable_key`, `get_key`, `get_org`, `list_keys`, `list_orgs`, `rotate_key`, `sweep_expired`, `update_key`, `update_org`, `validate_against_org` |
 | `LimitPort` | `check_and_reserve`, `check_target_kind`, `cycle_bounds`, `mark_started`, `raise_for_cycle`, `reset_cycle`, `settle`, `states` |
 | `LinkPort` | `get`, `measure`, `worst_all_reduce` |
-| `PlannerPort` | `plan` |
 | `PricingPort` | `clear`, `cost`, `get`, `list`, `set` |
 | `ProviderPort` | `add`, `health`, `list`, `models`, `refresh`, `resolve_key` |
 | `RegistryPort` | `get_node`, `healthy_nodes`, `list_nodes` |
@@ -650,7 +649,7 @@ the canonical value.
 ### `binary_byte_formatter`
 
 - **Canonical**: `backend.core.humanize:binary_bytes` = `<function backend.core.humanize.binary_bytes>`
-- **Why not in `contracts/`**: a rendering concern, not a contract, and the fit calculator that wrote it needs it in the same sentence as a refusal. Kept out of planner/comm.py on purpose: that one formats transfer volumes beside decimal GB/s bandwidths and is right to stay decimal
+- **Why not in `contracts/`**: a rendering concern, not a contract, and the fit calculator that wrote it needs it in the same sentence as a refusal
 - **Checked copies**: `backend.models.fit.calculator:_gib`
 
 ### `default_agent_port`
@@ -715,7 +714,7 @@ the canonical value.
 
 ## HTTP surface
 
-### Coordinator gateway (189 routes)
+### Coordinator gateway (188 routes)
 
 | Method | Path |
 |---|---|
@@ -846,7 +845,6 @@ the canonical value.
 | GET | `/api/pins` |
 | PUT | `/api/pins` |
 | POST | `/api/plan` |
-| POST | `/api/plan/candidates` |
 | POST | `/api/plan/command` |
 | POST | `/api/plan/concurrency` |
 | GET | `/api/pricing` |

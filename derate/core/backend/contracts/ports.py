@@ -13,7 +13,7 @@ from typing import Protocol, runtime_checkable
 from .deployment import Deployment
 from .hardware import LinkMeasurement, NodeProfile, NodeState
 from .model import ModelShape
-from .plan import FitRequest, FitResult, ParallelismPlan
+from .plan import FitRequest, FitResult
 from .providers import Provider, ProviderModel
 
 
@@ -48,18 +48,6 @@ class FitPort(Protocol):
         allocatable: Mapping[str, int] | None = None,
     ) -> FitResult: ...
     def max_context(self, shape, plan, nodes, max_seqs, kv_dtype) -> int: ...
-
-
-@runtime_checkable
-class PlannerPort(Protocol):
-    def plan(
-        self,
-        shape: ModelShape,
-        nodes: list[NodeProfile],
-        link: LinkMeasurement | None,
-        target: str,
-        concurrency: int,
-    ) -> ParallelismPlan: ...
 
 
 @runtime_checkable

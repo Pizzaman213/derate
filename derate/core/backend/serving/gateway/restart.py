@@ -77,25 +77,31 @@ async def _attempt_relaunch(
     (resolve -> plan -> fit -> shard check -> launch) against a payload
     reconstructed from the crashed record by `deploy/relaunch.py` -- every
     launch option the operator chose (kv width, dtype, speculative, engine
-    options) survives the crash -- minus what only a human may re-grant: no
-    forced node/degree placement (so the
-    planner re-picks from currently-healthy nodes rather than the possibly-dead
-    one that caused the crash), no live-memory or mixed-hardware override --
-    if the fresh fit needs one of those, this attempt fails and the budget
-    counts down, rather than a background process silently re-granting a risk
-    a human accepted once.
+    options, machines and degrees) survives the crash. Machines and degrees
+    are re-placed only when one of those machines is no longer healthy. No
+    live-memory override is re-granted: if the fresh fit needs one, this
+    attempt fails and the budget counts down, rather than a background
+    process silently re-granting a risk a human accepted once.
 
     Returns (outcome, new_deployment_or_none, detail). outcome is one of
     "launched", "conflict" (someone already relaunched it -- not a failure),
     "wont_fit", "runtime_unsupported", "sharding_unsupported", or "error".
     """
     # Everything the operator chose rides along -- kv width, forced dtype,
-    # speculative, engine options... -- through the one builder the UI's
-    # "roll back" uses too. Placement is the exception, for the reason above:
-    # the planner re-picks from the nodes that are healthy now.
+    # speculative, engine options, placement -- through the one builder the
+    # UI's "roll back" uses too.
     payload = launch_request_from(deployment)
-    payload.pop("node_ids", None)
-    payload.pop("parallelism", None)
+    # The same machines and degrees, while every one of those machines is
+    # still healthy: a restart is not a new decision. Only when one has gone
+    # does the planner place it again, on what is healthy now.
+    try:
+        healthy = {n.profile.node_id for n in ctx.deps.registry.healthy_nodes()}
+    except Exception:
+        healthy = set()
+    if not set(payload.get("node_ids") or ()) <= healthy:
+        payload.pop("node_ids", None)
+        payload.pop("parallelism", None)
+        payload.pop("gpu_ids", None)
     try:
         out = await _plan_and_fit(ctx, payload)
     except Exception as exc:

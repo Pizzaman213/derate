@@ -1222,7 +1222,7 @@ def test_strict_deps_raises_listing_every_missing_port():
     with pytest.raises(RuntimeError) as exc_info:
         GatewayDeps(strict=True)
     message = str(exc_info.value)
-    for name in ("registry", "links", "resolver", "fit", "planner", "deployments", "providers"):
+    for name in ("registry", "links", "resolver", "fit", "deployments", "providers"):
         assert name in message
 
 
@@ -1233,7 +1233,6 @@ def test_strict_deps_succeeds_when_every_port_is_supplied():
         links=stubs.StubLinks(),
         resolver=stubs.StubResolver(),
         fit=stubs.StubFit(),
-        planner=stubs.StubPlanner(),
         deployments=stubs.StubDeployments(),
         providers=stubs.StubProviders(),
     )

@@ -42,10 +42,8 @@ from backend.serving.gateway import GatewayDeps, GatewaySettings, create_app, li
 from backend.serving.gateway.stubs import (
     StubFit,
     StubLinks,
-    StubPlanner,
     StubResolver,
 )
-from backend.models.planner import Planner
 from backend.serving.providers import UnknownProviderError
 from backend.cluster.registry import JoinRejected, NodeNotFound
 from tests.unit.conftest import credentials, with_credentials
@@ -551,7 +549,6 @@ def build_deps(*, registry=None, deployments=None, providers=None, settings=None
         links=StubLinks(),
         resolver=StubResolver(),
         fit=StubFit(),
-        planner=StubPlanner(),
         deployments=deployments or FakeDeployments(),
         providers=providers or FakeProviders(),
         settings=settings,
@@ -3684,8 +3681,12 @@ def test_an_unreachable_upstream_returns_502_without_inventing_a_status():
 
 
 def test_plan_returns_a_plan_and_a_fit_and_launches_nothing():
+    """A 70B model at bf16 holds on no one Spark, so the real fit check moves
+    the plan onto two of them, split by the default rule: PP across machines."""
+    from backend.models.fit import FitCalculator
+
     deployments = FakeDeployments()
-    deps = build_deps(deployments=deployments)
+    deps = dataclasses.replace(build_deps(deployments=deployments), fit=FitCalculator())
     with TestClient(create_app(deps)) as client:
         reply = client.post(
             "/api/plan",
@@ -3693,7 +3694,6 @@ def test_plan_returns_a_plan_and_a_fit_and_launches_nothing():
                 "model_id": "meta-llama/Llama-3.3-70B-Instruct",
                 "context": 32768,
                 "concurrency": 8,
-                "target": "throughput",
             },
         )
     assert reply.status_code == 200
@@ -5323,12 +5323,13 @@ def test_create_deployment_refuses_a_sharded_plan_on_a_runtime_that_cannot_shard
     with TestClient(create_app(deps)) as client:
         reply = client.post(
             "/api/deployments",
-            # No degrees named: the plan the planner itself chose is PP=2,
-            # which is the case that matters. Nothing the caller typed is
-            # wrong -- the runtime simply cannot run what was planned.
+            # The planner never shards for tts on its own; degrees the
+            # operator set are the way a sharded tts plan reaches the launch.
             json={
                 "model_id": "meta-llama/Llama-3.3-70B-Instruct",
                 "runtime": "tts",
+                "node_ids": ["spark-01", "spark-02"],
+                "parallelism": {"pipeline_parallel": 2},
             },
         )
     assert reply.status_code == 400, reply.text
@@ -5475,21 +5476,18 @@ def test_plan_reports_no_resolver_warnings_when_the_port_lacks_resolve_full():
 # ---------------------------------------------------------------------------
 
 
-def test_plan_forwards_context_length_and_kv_dtype_to_the_planner():
+def test_plan_forwards_context_length_and_kv_dtype_to_the_planner(monkeypatch):
+    from backend.serving.gateway import internal_api
+
     seen_calls = []
+    real = internal_api.place
 
-    class RecordingPlanner(StubPlanner):
-        def plan(self, shape, nodes, link, target, concurrency, *,
-                  context_length=None, kv_dtype=None):
-            seen_calls.append((context_length, kv_dtype))
-            return super().plan(
-                shape, nodes, link, target, concurrency,
-                context_length=context_length, kv_dtype=kv_dtype,
-            )
+    def recording(ask, fit):
+        seen_calls.append((ask.context, ask.kv_dtype))
+        return real(ask, fit)
 
-    deps = build_deps()
-    deps.planner = RecordingPlanner()
-    with TestClient(create_app(deps)) as client:
+    monkeypatch.setattr(internal_api, "place", recording)
+    with TestClient(create_app(build_deps())) as client:
         reply = client.post(
             "/api/plan",
             json={
@@ -5531,27 +5529,30 @@ def _off_the_loop():
     return threading.current_thread().name, on_loop
 
 
-def test_plan_and_fit_port_calls_run_off_the_event_loop():
+def test_plan_and_fit_port_calls_run_off_the_event_loop(monkeypatch):
+    from backend.serving.gateway import internal_api
+
     seen_threads = {}
+    real_place = internal_api.place
+
+    def recording_place(ask, fit):
+        seen_threads["planner"] = _off_the_loop()
+        return real_place(ask, fit)
+
+    monkeypatch.setattr(internal_api, "place", recording_place)
 
     class RecordingResolver(StubResolver):
         def resolve(self, model_id, dtype=None):
             seen_threads["resolver"] = _off_the_loop()
             return super().resolve(model_id, dtype)
 
-    class RecordingPlanner(StubPlanner):
-        def plan(self, shape, nodes, link, target, concurrency, **kw):
-            seen_threads["planner"] = _off_the_loop()
-            return super().plan(shape, nodes, link, target, concurrency, **kw)
-
     class RecordingFit(StubFit):
-        def check(self, req, nodes):
+        def check(self, req, nodes, *, allocatable=None):
             seen_threads["fit"] = _off_the_loop()
-            return super().check(req, nodes)
+            return super().check(req, nodes, allocatable=allocatable)
 
     deps = build_deps()
     deps.resolver = RecordingResolver()
-    deps.planner = RecordingPlanner()
     deps.fit = RecordingFit()
     with TestClient(create_app(deps)) as client:
         reply = client.post(
@@ -6465,20 +6466,7 @@ PLACEMENT_BODY = {
     "model_id": "meta-llama/Llama-3.3-70B-Instruct",
     "context": 8192,
     "concurrency": 4,
-    "target": "throughput",
 }
-
-
-def _real_planner_deps(**kw):
-    """The fixture cluster, planned by the real planner.
-
-    `build_deps` wires `StubPlanner`, which has no `plan_for` and no
-    `alternatives`. That is a case worth testing on its own (below), but the
-    operator-degree path needs a planner that can actually author a reason.
-    """
-    deps = build_deps(**kw)
-    deps.planner = Planner()
-    return deps
 
 
 class TestManualPlacement:
@@ -6524,9 +6512,9 @@ class TestManualPlacement:
             )
         assert response.status_code == 400
 
-    def test_operator_degrees_win_and_the_recommendation_comes_back_with_them(self):
-        """One round trip carries both: what will launch, and what was advised."""
-        with TestClient(create_app(_real_planner_deps())) as client:
+    def test_operator_degrees_are_used_exactly(self):
+        """The degrees set are the degrees planned, and the reason says whose."""
+        with TestClient(create_app(build_deps())) as client:
             body = client.post(
                 "/api/plan",
                 json={
@@ -6539,12 +6527,11 @@ class TestManualPlacement:
         assert body["degrees"]["source"] == "operator"
         assert body["plan"]["tensor_parallel"] == 2
         assert body["plan"]["pipeline_parallel"] == 1
-        # The planner still says what it would have done, in its own words.
-        assert body["recommended_plan"]["pipeline_parallel"] == 2
-        assert body["recommended_plan"]["reason"]
+        assert body["plan"]["reason"].endswith("the degrees you set.")
+        assert "recommended_plan" not in body
 
     def test_illegal_degrees_carry_the_planners_sentence_and_the_legal_ones(self):
-        with TestClient(create_app(_real_planner_deps())) as client:
+        with TestClient(create_app(build_deps())) as client:
             response = client.post(
                 "/api/plan",
                 json={
@@ -6564,7 +6551,7 @@ class TestManualPlacement:
     def test_a_named_machine_that_would_carry_no_rank_is_refused(self):
         """The engine will not catch this -- it starts the degrees it is given
         against the hosts it is given, without complaint."""
-        with TestClient(create_app(_real_planner_deps())) as client:
+        with TestClient(create_app(build_deps())) as client:
             response = client.post(
                 "/api/plan",
                 json={
@@ -6579,23 +6566,6 @@ class TestManualPlacement:
         assert body["error"]["code"] == "placement_underfilled"
         assert body["unused_node_ids"] == ["spark-02"]
 
-    def test_a_planner_without_plan_for_degrades_rather_than_fabricating(self):
-        """A gateway-authored `reason` would be rendered verbatim and persisted
-        on the deployment forever. 501 is the honest answer."""
-        with TestClient(create_app(build_deps())) as client:
-            response = client.post(
-                "/api/plan",
-                json={**PLACEMENT_BODY, "parallelism": {"tensor_parallel": 2}},
-            )
-            still_fine = client.post(
-                "/api/plan", json={**PLACEMENT_BODY, "node_ids": ["spark-01"]}
-            )
-
-        assert response.status_code == 501
-        assert response.json()["error"]["code"] == "manual_degrees_unsupported"
-        # Naming machines needs nothing beyond the frozen port.
-        assert still_fine.status_code == 200
-
 
 def _mixed_hardware_deps():
     # ONE platform (an RTX card in an arm64 box at the Spark image's cc), so the only
@@ -6605,10 +6575,10 @@ def _mixed_hardware_deps():
     return build_deps(registry=FakeRegistry(states + [node_state(rtx, memory_used_pct=20.0)]))
 
 
-class TestMixedHardwareGate:
-    def test_a_dry_run_plans_the_mix_and_reports_the_gate(self):
-        """/api/plan must not refuse: the operator has to be able to see what
-        they are agreeing to before agreeing to it."""
+class TestMixedHardware:
+    def test_unlike_machines_are_planned_together_and_reported(self):
+        """Allowed by default: fit budgets every rank at the smallest card and
+        says so. The flag is there for the screen, not as a gate."""
         with TestClient(create_app(_mixed_hardware_deps())) as client:
             body = client.post(
                 "/api/plan",
@@ -6617,31 +6587,7 @@ class TestMixedHardwareGate:
 
         assert body["placement"]["mixed_hardware"] is True
         assert body["plan"]["node_ids"] == ["spark-01", "ws-3090"]
-        gates = [g["param"] for g in body["serve"]["overrides"]]
-        assert "allow_mixed_hardware" in gates
-        reason = next(
-            g["reason"]
-            for g in body["serve"]["overrides"]
-            if g["param"] == "allow_mixed_hardware"
-        )
-        assert "the slowest node the tail latency" in reason
-
-    def test_a_launch_is_refused_until_the_named_param_is_sent(self):
-        with TestClient(create_app(_mixed_hardware_deps())) as client:
-            response = client.post(
-                "/api/deployments",
-                json={
-                    **PLACEMENT_BODY,
-                    "node_ids": ["spark-01", "ws-3090"],
-                    "runtime": "vllm",
-                },
-            )
-
-        assert response.status_code == 400
-        body = response.json()
-        assert body["error"]["code"] == "mixed_hardware_not_allowed"
-        assert body["error"]["param"] == "allow_mixed_hardware"
-        assert body["override"]["value_required"] is True
+        assert body["serve"]["overrides"] == []
 
     def test_alike_machines_never_raise_the_gate(self):
         with TestClient(create_app(build_deps())) as client:
@@ -6684,7 +6630,6 @@ def test_a_machine_with_no_memory_cannot_be_named_as_a_serving_node():
     )
     registry = FakeRegistry([node_state(spark), node_state(unprobed)])
     deps = build_deps(registry=registry)
-    deps.planner = Planner()
 
     with TestClient(create_app(deps)) as client:
         response = client.post(
@@ -6702,7 +6647,6 @@ def _arch_cluster():
     """A Spark (arm64) and an RTX box (amd64), planned by the real planner."""
     spark, rtx = NODE_PROFILES["spark-01"], NODE_PROFILES["ws-3090"]  # arm64 and amd64
     deps = build_deps(registry=FakeRegistry([node_state(spark), node_state(rtx)]))
-    deps.planner = Planner()
     return deps, spark, rtx
 
 

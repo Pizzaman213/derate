@@ -151,46 +151,11 @@ class StubResolver:
 
 
 class StubFit:
-    def check(self, req, nodes):
+    def check(self, req, nodes, *, allocatable=None):
         return fits() if _HAVE_FIXTURES else None
 
     def max_context(self, shape, plan, nodes, max_seqs, kv_dtype) -> int:
         return 131072
-
-
-class StubPlanner:
-    def plan(
-        self,
-        shape,
-        nodes,
-        link,
-        target,
-        concurrency,
-        *,
-        context_length: int | None = None,
-        kv_dtype: str | None = None,
-        speculative_window: int = 1,
-        memory: object | None = None,
-    ) -> ParallelismPlan:
-        # context_length/kv_dtype are the real PlannerPort's keyword-only
-        # extras (00-architecture.md 4.7); this fixed-shape stub has no use
-        # for them but must not choke when a caller passes them.
-        node_ids = [n.node_id for n in nodes] if nodes else ["spark-01"]
-        if _HAVE_FIXTURES:
-            if len(node_ids) >= 2:
-                return pp2_plan(node_ids[:2])
-            return single_node_plan(node_ids[0])
-        return ParallelismPlan(
-            kind=ParallelismKind.SINGLE_NODE,
-            tensor_parallel=1,
-            pipeline_parallel=1,
-            expert_parallel=1,
-            data_parallel=1,
-            node_ids=node_ids[:1],
-            reason="Stub plan.",
-            measured_link_gbps=0.0,
-            rejected=[],
-        )
 
 
 def _deployment(

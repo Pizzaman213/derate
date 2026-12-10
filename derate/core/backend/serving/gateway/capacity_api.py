@@ -14,6 +14,8 @@ Everything here reads. Nothing on these routes changes cluster state.
 
 from __future__ import annotations
 
+import dataclasses
+
 import asyncio
 import logging
 import time
@@ -26,11 +28,12 @@ from fastapi import APIRouter
 from starlette.responses import JSONResponse, Response
 
 from backend.contracts import DEFAULT_GUARDRAIL
+from backend.models.fit.capacity import MIN_USEFUL_CONTEXT
 from backend.models.fit.constants import KV_ELEM_BYTES
-from backend.models.planner import homogeneous_groups
+from backend.models.planner import Ask, Refused, place
 
 from . import errors, serialize
-from .plans import rank_plans, worst_link
+from .plans import worst_link
 from .deps import GatewayContext
 
 log = logging.getLogger("gateway.capacity")
@@ -1003,7 +1006,10 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         shapes, unresolved, natives = await _resolve_many(ctx, wanted)
         unresolved.extend(over_cap)
 
-        plan_for = _plan_for(ctx, profiles)
+        plan_for = _placer(
+            ctx, profiles, pinned=wanted_ids is not None, context=context,
+            concurrency=max_seqs, kv_dtype=kv, allocatable=budgets, host=host_basis,
+        )
         # The degree is a property of the model, so it is only knowable per
         # row. Reported as the set actually used rather than as the set asked
         # for: a client that ticked three machines and got TP=1 has to be able
@@ -1367,9 +1373,8 @@ def _variant_verdicts(
     # This ladder answers "which published variant of THIS model should I pull",
     # which is a question about the cluster the operator actually has -- a
     # two-Spark roster answered as one Spark reports refusals for variants the
-    # pair holds split. Which machines and which split come from the planner
-    # (`_ladder_placement`): one of the plans the Verdict card ranks, the
-    # widest, which the card itself recommends only when fewer will not do.
+    # pair holds split. Which machines and which split come from `place()`,
+    # the same call the Serve verdict makes, for the model as it ships.
     allocatable = None
     if profiles and host_basis:
         allocatable = _host_budget(ctx, profiles)
@@ -1414,12 +1419,13 @@ def _variant_verdicts(
     static_verdicts: dict[str, Any] = {}
     if base_shape is not None and base_shape.qwen4_cache is None and profiles:
         # One placement for the whole ladder, so the rows can be read against
-        # each other -- and one the planner ranked, so the rows use its group
-        # and its split. The caption names it, because the card may pick fewer.
-        placement = _ladder_placement(
-            ctx, profiles, base_shape, allow_mixed_hardware=named, context=context,
-            concurrency=concurrency, kv_dtype=ctx.settings.default_kv_dtype,
-        ) or _single_ladder_plan([profiles[0].node_id])
+        # each other: the one `place()` makes for the model as it ships. A
+        # smaller variant may need fewer machines; the caption names these.
+        placer = _placer(
+            ctx, profiles, pinned=named, context=context, concurrency=concurrency,
+            kv_dtype=ctx.settings.default_kv_dtype, allocatable=allocatable, host=host_basis,
+        )
+        placement = placer(base_shape)
         plan_for = lambda _shape: placement  # noqa: E731 -- every row, one placement
         # The placement, not the candidate set. Somebody who ticks three
         # machines for a model that only splits two ways has two machines under
@@ -1720,84 +1726,53 @@ def _order_profiles(ctx: GatewayContext, profiles: list) -> list:
     return ordered
 
 
-def _plan_for(ctx: GatewayContext, profiles: list):
-    """A per-shape placement across ``profiles``, or None for one machine.
-
-    None means "let the fit gate use its single-node probe", which is the
-    answer whenever there is one machine to talk about -- the overwhelming
-    majority of requests, and the path that must not grow a planner call.
-
-    The degree comes from the planner port's ``valid_tp_degrees``, not from
-    ``len(profiles)``: tensor parallelism has to divide both the query and
-    the KV heads, so three machines take a model at TP=1 however many boxes
-    somebody ticked. Reporting a fit at a degree the runtime would refuse
-    to start at is exactly the class of answer this project does not give.
-    """
-    node_ids = [p.node_id for p in profiles]
-    if len(node_ids) < 2:
-        return None
-    from backend.models.fit.capacity import probe_plan
-
-    legal = getattr(ctx.deps.planner, "valid_tp_degrees", None)
-
-    def build(shape):
-        degrees = {1}
-        if callable(legal):
-            try:
-                degrees = set(legal(shape, len(node_ids))) or {1}
-            except Exception:
-                log.exception("valid_tp_degrees failed for %s", shape.model_id)
-                degrees = {1}
-        tp = max(d for d in degrees if 1 <= d <= len(node_ids))
-        return probe_plan(node_ids, tp)
-
-    return build
-
-
-def _ladder_placement(
+def _placer(
     ctx: GatewayContext,
     profiles: list,
-    shape,
     *,
-    allow_mixed_hardware: bool,
-    context: int,
-    concurrency: int,
+    pinned: bool,
+    context: int | None,
+    concurrency: int | None,
     kv_dtype: str,
+    allocatable=None,
+    host: bool = False,
 ):
-    """The planner's placement, at its widest, for every row of the ladder.
+    """shape -> the plan `/api/plan` would make for it on these machines.
 
-    Asks `plans.rank_plans` what `/api/plan` asks -- same link lookup, unlike
-    hardware pooled only when the operator named the set -- so the rows get
-    the planner's group (no 3090 paired with a Spark by default) and its split
-    (PP over a slow link, not a TP probe). The widest ranked plan is kept: a
-    variant the group holds only when split is judged split. None for one
-    machine; the old TP probe when the planner cannot answer.
+    The same `place()` the Serve verdict uses, so a row here and the verdict
+    there are judged on the same machines and the same split. ``pinned`` is
+    True when the operator named the machines: all of them are used, as
+    `/api/plan` uses named machines. Named machines `place` refuses together
+    (two CPU architectures) are placed as the planner would among them; a
+    shape it cannot place at all falls back to one rank on the first machine,
+    which the gate then judges. `sized_on` reports whichever was used.
     """
-    if len(profiles) < 2:
+    from backend.models.fit.capacity import _single_node_plan
+
+    if not profiles:
         return None
-    ordered = sorted(profiles, key=lambda p: p.node_id)
-    link = worst_link(ctx.deps.links, [p.node_id for p in ordered])
-    try:
-        ranked = rank_plans(
-            ctx.deps.planner, shape, ordered, link, "throughput", max(1, concurrency),
-            context_length=context, kv_dtype=kv_dtype,
-            allow_mixed_hardware=allow_mixed_hardware,
+
+    def build(shape):
+        ask = Ask(
+            shape=shape, nodes=list(profiles), runtime="llamacpp" if host else "vllm",
+            kv_dtype=kv_dtype, context=context or MIN_USEFUL_CONTEXT,
+            concurrency=max(1, concurrency or 1), pinned=pinned,
+            allocatable=allocatable or None,
         )
-    except Exception:
-        log.exception("planner could not place %s for the ladder", shape.model_id)
-        ranked = []
-    ranked = [p for p in ranked if getattr(p, "node_ids", None)]
-    if not ranked:
-        # The old TP probe, but over the planner's own grouping unless the
-        # operator pooled the set: probing the raw roster in coordinator-first
-        # order would pair a 3090 coordinator with a Spark.
-        if not allow_mixed_hardware:
-            group = set(homogeneous_groups(ordered)[0].node_ids)
-            profiles = [p for p in profiles if p.node_id in group]
-        probe = _plan_for(ctx, profiles)
-        return probe(shape) if probe is not None else None
-    widest = max(len(p.node_ids) for p in ranked)
-    return next(p for p in ranked if len(p.node_ids) == widest)
+        try:
+            try:
+                plan = place(ask, ctx.deps.fit).plan
+            except Refused:
+                if not pinned:
+                    raise
+                plan = place(dataclasses.replace(ask, pinned=False), ctx.deps.fit).plan
+            link = worst_link(ctx.deps.links, list(plan.node_ids))
+            return dataclasses.replace(plan, measured_link_gbps=link.all_reduce_gbps) if link else plan
+        except Exception:
+            log.exception("could not place %s for the capacity probe", shape.model_id)
+            return _single_node_plan([profiles[0].node_id])
+
+    return build
 
 
 def _serves_from_host_memory() -> bool:
