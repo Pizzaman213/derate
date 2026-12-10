@@ -87,6 +87,10 @@
     "tests/unit/test_live_memory.py": {
       "max": 821,
       "reason": "planner (+12): a named machine whose live budget reads zero is dropped by place() as by the gate -- the plan's sentence said nothing fits beside a verdict that said fits, seen on the Spark bed 2026-12-10"
+    },
+    "tests/unit/test_launcher.py": {
+      "max": 808,
+      "reason": "the GGUF-on-vLLM launch tests (base-model tokenizer and projector downloads, from #94/#97) on top of dev's file; they pin the launcher's one GGUF path, so they stay beside the other launch tests"
     }
   }
 }
