@@ -72,6 +72,28 @@ class ModelShape:
     #: None means not measured, and the gate then charges the whole checkpoint.
     host_table_bytes: int | None = None
 
+    # The HuggingFace repository a GGUF was quantized from, read off the GGUF
+    # repository's own `base_model:quantized:` tag. vLLM (through
+    # vllm-gguf-plugin) takes a GGUF's config and tokenizer from it
+    # (`--tokenizer`), and without one refuses the file outright. None for
+    # anything that is not a hub GGUF, and for a GGUF whose repository names
+    # no single base -- which vLLM then refuses up front.
+    base_model: str | None = None
+
+    # That base model's `model_type`, from its config.json: vllm-gguf-plugin
+    # decides by it, not by the file's ggml name (a Mistral GGUF is `llama`
+    # in its header and is refused by the plugin as `mistral`). None when
+    # there is no base; "" when its config could not be read.
+    base_model_type: str | None = None
+
+    # The multimodal projector (`*mmproj*.gguf`) beside a hub GGUF in its own
+    # repository, chosen as vllm-gguf-plugin chooses one. The plugin refuses a
+    # Qwen3.5/3.8 GGUF whose base config declares vision unless one is beside
+    # the backbone, and the container cannot fetch it (HF_HUB_OFFLINE=1), so
+    # a vLLM launch downloads it too; `--language-model-only` keeps vLLM from
+    # loading it. None when the repository has none there.
+    gguf_projector: str | None = None
+
     @property
     def is_moe(self) -> bool:
         return self.num_experts > 0

@@ -295,6 +295,7 @@ def test_download_routes_and_activity_rows(monkeypatch):
         def model_info(self, model_id, revision="main"):
             return ModelInfo(model_id=model_id, sha="s", siblings=(), safetensors=None, gguf=None, tags=(), file_sizes={
                 "model.safetensors": 1000, "config.json": 10, "q4.gguf": 500, "README.md": 7,
+                "q2-00001-of-00002.gguf": 300, "q2-00002-of-00002.gguf": 400,
             })
 
     monkeypatch.setattr(deps.resolver, "client", _Client(), raising=False)
@@ -305,8 +306,12 @@ def test_download_routes_and_activity_rows(monkeypatch):
         r = client.post("/api/downloads", json={"model_id": "acme/tiny"})
         assert r.status_code == 202, r.text
         assert fake.started[-1][2] == 1010
+        # The files a launch of that GGUF downloads, so the download is the launch's.
         r = client.post("/api/downloads", json={"model_id": "acme/tiny", "gguf_file": "q4.gguf"})
-        assert fake.started[-1] == ("acme/tiny", ("q4.gguf",), 500)
+        assert fake.started[-1] == ("acme/tiny", ("q4.gguf", "*.json"), 510)
+        split = ("q2-00001-of-00002.gguf", "q2-00002-of-00002.gguf", "*.json")
+        r = client.post("/api/downloads", json={"model_id": "acme/tiny", "gguf_file": split[0]})
+        assert fake.started[-1] == ("acme/tiny", split, 710)
 
         assert client.post("/api/downloads/dl-abc/pause").json()["status"] == "paused"
         rows = client.get("/api/activity").json()["downloads"]

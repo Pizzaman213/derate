@@ -32,7 +32,7 @@ from backend.models.Drate_infrince.prepare import container_path, weights_reques
 from tests import fixtures as fx
 from tests.unit.fakes import GGUF_HOST_PATH, FakeAgentClient, FakeRegistry
 
-IMAGE = "ghcr.io/pizzaman213/derate/vllm-audio:latest"
+IMAGE = "ghcr.io/pizzaman213/derate/vllm-gguf:latest"  # the GB10 catalog row a Spark gets
 GGUF = "Qwen/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf"
 NOT_FOUND = {"detail": "Not Found"}  # FastAPI's own 404: a build without the verb
 
@@ -358,6 +358,55 @@ def test_weights_request_and_container_path():
     assert container_path("/var/lib/x/weights/file.gguf") is None
 
 
+def test_a_gguf_on_vllm_downloads_its_base_models_tokenizer_and_serves_the_path():
+    """vLLM takes a GGUF's config and tokenizer from the repository it was
+    quantized from (`--tokenizer`) and the container runs offline, so those
+    files come down beside the GGUF -- never that repository's weights."""
+    from backend.models.Drate_infrince.engines.vllm.gguf import TOKENIZER_PATTERNS
+
+    launcher, agent = _launcher(fx.SPARK_01)
+    shape = dataclasses.replace(fx.LLAMA_3_3_70B, model_id=GGUF, dtype="q4_k_m", base_model="Qwen/Qwen2.5-0.5B-Instruct")
+    result = launcher.launch(fx.single_node_plan(), shape, "vllm", 2048, 2, served_name="q")
+    posts = {c[3]["repo"]: c[3]["patterns"] for c in agent.of("POST", r"^/agent/weights$")}
+    assert posts == {
+        "Qwen/Qwen2.5-0.5B-Instruct-GGUF": ["qwen2.5-0.5b-instruct-q4_k_m.gguf", "*.json"],
+        "Qwen/Qwen2.5-0.5B-Instruct": list(TOKENIZER_PATTERNS),
+    }
+    argv = result.starts[0].argv
+    assert argv[argv.index("serve") + 1] == container_path(GGUF_HOST_PATH)
+    assert argv[argv.index("--tokenizer") + 1] == "Qwen/Qwen2.5-0.5B-Instruct"
+
+
+def test_a_gguf_on_vllm_downloads_the_projector_beside_it():
+    """vllm-gguf-plugin refuses a Qwen3.5/3.8 GGUF with no `*mmproj*.gguf`
+    beside it, and the container cannot fetch one: it comes down with the GGUF,
+    into the same snapshot directory, which is where the plugin looks."""
+    launcher, agent = _launcher(fx.SPARK_01)
+    shape = dataclasses.replace(
+        fx.LLAMA_3_3_70B, model_id=GGUF, dtype="q4_k_m",
+        base_model="Qwen/Qwen2.5-0.5B-Instruct", gguf_projector="mmproj-BF16.gguf",
+    )
+    launcher.launch(fx.single_node_plan(), shape, "vllm", 2048, 2, served_name="q")
+    posts = {c[3]["repo"]: c[3]["patterns"] for c in agent.of("POST", r"^/agent/weights$")}
+    assert posts["Qwen/Qwen2.5-0.5B-Instruct-GGUF"] == [
+        "qwen2.5-0.5b-instruct-q4_k_m.gguf", "*.json", "mmproj-BF16.gguf",
+    ]
+
+
+@pytest.mark.parametrize("named", ["00001", "00002"])
+def test_a_split_gguf_downloads_every_part_and_serves_the_first(named):
+    """llama.cpp loads a split model from its FIRST file and refuses any other
+    ("model must be loaded with the first split"), and finds the rest beside it
+    -- so every part is downloaded, and the first is listed first, which is the
+    file `gguf_container_path` asks the node for and `-m` names."""
+    model = f"unsloth/Qwen4-35B-A3B-GGUF/UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-{named}-of-00002.gguf"
+    assert weights_request(model, None) == ("unsloth/Qwen4-35B-A3B-GGUF", None, [
+        "UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf",
+        "UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf",
+        "*.json",
+    ])
+
+
 # --------------------------------------------------------------------------
 # Preview
 # --------------------------------------------------------------------------
@@ -475,7 +524,7 @@ def test_a_pinned_launch_refuses_a_node_whose_copy_of_the_tag_is_another_build(t
 
     store = EnginePinStore(tmp_path / "engines.json")
     store.set_current("vllm", Pin(
-        id="vllm-audio-latest", image=IMAGE, digest=None, engine_version="0.28.1",
+        id="vllm-gguf-gb10", image=IMAGE, digest=None, engine_version="0.28.1",
         platforms=(derive(fx.SPARK_01).key,), verified_at="2026-12-04T00:00:00+00:00",
         image_id="sha256:verified",
     ))

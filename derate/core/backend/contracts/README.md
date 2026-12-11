@@ -259,13 +259,13 @@ a client that names a model on the wrong route is told which one they wanted:
 
 ## `ports.py`
 
-Seven `Protocol`s — `RegistryPort`, `LinkPort`, `ResolverPort`, `FitPort`,
-`PlannerPort`, `ProviderPort`, `DeploymentPort` — every one `@runtime_checkable`,
-so `assert isinstance(Planner(), PlannerPort)` is a real test.
-`tests/unit/test_planner.py` makes it against both `Planner` and `StubPlanner`, and
-`tests/unit/test_deploy.py` makes the same assertion against `DeploymentPort`.
+Six `Protocol`s — `RegistryPort`, `LinkPort`, `ResolverPort`, `FitPort`,
+`ProviderPort`, `DeploymentPort` — every one `@runtime_checkable`, so
+`assert isinstance(x, DeploymentPort)` is a real test (`tests/unit/test_deploy.py`
+makes it). The planner is not a port: it is one function,
+`backend.models.planner.place`, called with the fit port.
 Everyone codes against the protocol, not the implementation: `gateway/deps.py`
-types its seven port fields by protocol and carries nothing else but `strict`
+types its six port fields by protocol and carries nothing else but `strict`
 and `settings`.
 
 Two signatures carry their own history. `LinkPort.measure` returns
@@ -315,9 +315,7 @@ The eight rows as they stand: `deployment_terminal_states` and
 its `__init__` pulls the manager, the launcher and the event bus into a
 request module); `runtime_names` (`Drate_infrince/engines/`, because a runtime without an
 `EngineSpec` cannot be launched whatever else claims to know it);
-`binary_byte_formatter` (`humanize.py`, copied as `fit/calculator.py::_gib`, and
-kept out of `planner/comm.py` on purpose — that one formats transfer volumes
-beside decimal GB/s and is right to stay decimal); `redacted_placeholder`
+`binary_byte_formatter` (`humanize.py`, copied as `fit/calculator.py::_gib`); `redacted_placeholder`
 (`redaction.py`, copied into `providers/config.py` and `gateway/serialize.py`);
 `default_agent_port` and `default_coordinator_port` (`registry/config.py`,
 restated in five and four places including `install.sh` and `compose.yaml`); and

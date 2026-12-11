@@ -13,7 +13,6 @@ import type { Runtime } from './runtime'
 export interface CustomServe {
   modelId: string
   runtime: Runtime
-  target: 'throughput' | 'latency'
   command: string
   lastUsed: number
 }
@@ -33,7 +32,6 @@ function isCustomServe(v: unknown): v is CustomServe {
   return (
     typeof r.modelId === 'string' &&
     typeof r.runtime === 'string' &&
-    typeof r.target === 'string' &&
     typeof r.command === 'string' &&
     typeof r.lastUsed === 'number'
   )
@@ -74,7 +72,6 @@ function sameServe(
 export function recordCustomServe(entry: {
   modelId: string
   runtime: Runtime
-  target: 'throughput' | 'latency'
   command: string
 }): void {
   const rest = load().filter((s) => !sameServe(s, entry))

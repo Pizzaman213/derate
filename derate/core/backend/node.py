@@ -14,7 +14,7 @@ Every node:
 
 A coordinator additionally:
 
-3. Builds the real ports -- registry, links, resolver, fit, planner,
+3. Builds the real ports -- registry, links, resolver, fit,
    deployments, providers -- with ``strict=True`` so a missing wire is a
    startup crash, never a silent stub (the day-0 failure mode this package
    exists to close, audit C-1).
@@ -80,7 +80,6 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
     from backend.serving.gateway.deps import GatewayDeps
     from backend.serving.gateway.settings import GatewaySettings
     from backend.cluster.links.service import LinkService
-    from backend.models.planner.planner import Planner
     from backend.serving.providers.service import ProviderService
     from backend.models.Drate_infrince.agentclient import AgentClient
     from backend.models.Drate_infrince.engines import ENGINES as RUNTIME_SPECS
@@ -124,11 +123,6 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
         }
     )
     fit = FitCalculator()
-    # Never Planner(fit=FitCalculator()): the planner's fit argument is its
-    # own FitHelpers protocol (min_nodes_required/kv_bytes_per_token), which
-    # FitCalculator does not implement. The no-arg default resolves to
-    # backend.models.fit's module-level helpers when they exist.
-    planner = Planner()
     deployments = DeploymentManager(adapter=launcher, registry=registry, state_dir=config.data_dir)
     providers = ProviderService(data_path=config.data_dir)
     # The log files opened in main() started with a fresh Redactor, which knows
@@ -165,7 +159,6 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
         links=links,
         resolver=resolver,
         fit=fit,
-        planner=planner,
         deployments=deployments,
         providers=providers,
         strict=True,

@@ -330,7 +330,13 @@ def test_a_scheme_no_runtime_loads_is_refused_with_the_runtime_s_own_sentence(
     assert payload["launchable"]["reason"]
 
 
-def test_a_remote_gguf_file_is_launchable_and_a_local_one_is_not():
+@pytest.mark.parametrize("model_id", [
+    "hf://unsloth/Qwen3-30B-A3B-GGUF/Qwen3-30B-A3B-UD-Q4_K_XL.gguf",
+    # what `resolve_gguf_full` actually hands back: the scheme is gone. Only
+    # the spelling above was tested, and every real hub GGUF was refused.
+    "unsloth/Qwen3-30B-A3B-GGUF/Qwen3-30B-A3B-UD-Q4_K_XL.gguf",
+])
+def test_a_remote_gguf_file_is_launchable_and_a_local_one_is_not(model_id):
     """The two halves of what used to be one refusal.
 
     "A single GGUF file is not a launchable target" rested on two facts. One
@@ -353,7 +359,7 @@ def test_a_remote_gguf_file_is_launchable_and_a_local_one_is_not():
 
     shape = replace(
         MODEL_SHAPES["llama-3.3-70b"],
-        model_id="hf://unsloth/Qwen3-30B-A3B-GGUF/Qwen3-30B-A3B-UD-Q4_K_XL.gguf",
+        model_id=model_id,
         dtype="q4_k_m",
     )
     payload = resolution_payload(
@@ -1349,14 +1355,8 @@ class TestLadderIsSizedOnTheMachinesThatWereNamed:
 
     @pytest.fixture()
     def client(self):
-        from backend.models.planner import Planner
-
         deps = build_deps()
         deps.resolver = _LadderResolver()
-        # The real planner, because the degree comes from `valid_tp_degrees`:
-        # tensor parallelism has to divide the KV heads, and a stub that does
-        # not know that would let this test pass on an illegal split.
-        deps.planner = Planner()
         with TestClient(create_app(deps)) as c:
             yield c
 
@@ -1377,24 +1377,21 @@ class TestLadderIsSizedOnTheMachinesThatWereNamed:
 
         `/api/capacity` keeps its one-machine clamp -- it answers "what can
         THIS machine run". This ladder answers "which published variant should
-        I pull", which is a question about the roster somebody actually has.
-        Which machines and which split are the planner's: its strongest
-        homogeneous group (never a Spark paired with the 3090), split the way
-        it splits over a link this slow -- pipeline, since every fixture link
-        is under `TP_VIABLE_THRESHOLD`. The Verdict card asks the same planner.
+        I pull", which is a question about the roster somebody actually has,
+        and it is answered by the same `place()` the Verdict card asks: the
+        fewest GPUs that hold the model, on the roomiest machines first.
         """
         sized_on, _ = self._sized_on(client)
-        assert sized_on["nodes"] == self._sparks(client)
-        assert "ws-3090" not in sized_on["nodes"]
-        assert (sized_on["tensor_parallel"], sized_on["pipeline_parallel"]) == (1, 2)
+        assert set(sized_on["nodes"]) <= set(self._sparks(client))
         assert sized_on["probed_node"] == sized_on["nodes"][0]
 
-    def test_the_default_and_naming_the_planners_group_agree(self, client):
-        """The default is not a different question from `on=<that group>`."""
+    def test_the_ladder_and_the_plan_place_the_model_alike(self, client):
+        """The ladder row and the Verdict card are one placement, not two."""
         default, _ = self._sized_on(client)
-        named, _ = self._sized_on(client, f"&on={','.join(self._sparks(client))}")
-        for key in ("nodes", "tensor_parallel", "pipeline_parallel"):
-            assert default[key] == named[key], key
+        plan = client.post("/api/plan", json={"model_id": self.MODEL}).json()["plan"]
+        assert default["nodes"] == plan["node_ids"]
+        assert (default["tensor_parallel"], default["pipeline_parallel"]) == (
+            plan["tensor_parallel"], plan["pipeline_parallel"])
 
     def test_both_budgets_travel_so_the_two_refusals_read_apart(self, client):
         """"This machine cannot hold it" and "this machine is full right now"
@@ -1435,16 +1432,18 @@ class TestLadderIsSizedOnTheMachinesThatWereNamed:
         assert sized_on["nodes"] == sparks
         assert sized_on["tensor_parallel"] * sized_on["pipeline_parallel"] == 2
 
-    def test_naming_unlike_machines_pools_them_as_named(self, client):
-        """Ticked is the request, exactly as `/api/plan` pools it: every named
-        machine is in the placement, and the split is a legal one -- never
-        TP=3, which Qwen3-30B's 4 KV heads would not divide."""
-        every = sorted(n["node_id"] for n in client.get("/api/nodes").json())
+    def test_naming_machines_of_two_architectures_sizes_on_one(self, client):
+        """One deployment runs one image, so a Spark and the 3090 cannot be one
+        placement; the ladder sizes on the machines among them that can be,
+        and `sized_on` says which. Never TP=3, which 4 KV heads would not divide."""
+        nodes = client.get("/api/nodes").json()
+        every = sorted(n["node_id"] for n in nodes)
         assert len(every) >= 3
         sized_on, _ = self._sized_on(client, f"&on={','.join(every[:3])}")
-        assert sized_on["nodes"] == every[:3]
+        assert set(sized_on["nodes"]) <= set(every[:3])
+        arches = {n["node_id"]: n.get("arch") for n in nodes}
+        assert len({arches[n] for n in sized_on["nodes"]}) == 1
         assert sized_on["tensor_parallel"] != 3
-        assert sized_on["tensor_parallel"] * sized_on["pipeline_parallel"] == 3
 
     def test_sharding_changes_the_numbers_it_claims_to_change(self, client):
         """The whole point. If the two-machine answer equalled the one-machine

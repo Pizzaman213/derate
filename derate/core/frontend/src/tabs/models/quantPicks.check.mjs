@@ -1,6 +1,6 @@
 import { load, report } from '../../check/harness.mjs'
 const M = await load(import.meta.url, './quantPicks.ts')
-const { variantKey } = await load(import.meta.url, './ollamaTarget.ts')
+const { variantKey, partitionForRuntime } = await load(import.meta.url, './ollamaTarget.ts')
 const { sizedOnCaption, namedPlacement } = await load(import.meta.url, './ladder.ts')
 const { check, done } = report()
 
@@ -268,6 +268,7 @@ const LADDER = {
     "usable_per_node": 115674206698,
     "budget_is_live": true
   },
+  "gguf_runtimes": ["llamacpp"],
   "heuristic": true,
   "note": "Names are the only signal most quantizers leave, so this is a shortlist to offer a user, not a promise that each one loads.",
   "from_cache": false
@@ -299,6 +300,51 @@ check(M.defaultVariant(LADDER, 'vllm', 'Q4_K_M')?.label === 'Q4_K_M', 'a preferr
 check(M.defaultVariant(LADDER, 'vllm', 'Q4_K_XL')?.label === 'UD-Q4_K_XL', 'a link label without UD- finds the Dynamic row')
 check(M.defaultVariant(LADDER, 'llamacpp', null)?.label === LADDER.recommended.label, 'no preference selects the recommendation where it is servable')
 check(M.defaultVariant(null, 'vllm', null) === null, 'no ladder, no selection')
+// A pasted unsloth link names unsloth's file, not the first publisher's with that label.
+const twoPublishers = structuredClone(LADDER)
+const theirs = twoPublishers.variants.find((x) => x.label === 'Q4_K_M')
+twoPublishers.variants.unshift({ ...theirs, repo_id: 'someone/Qwen3-8B-GGUF' })
+twoPublishers.model_id = theirs.repo_id
+check(M.defaultVariant(twoPublishers, 'llamacpp', 'Q4_K_M')?.repo_id === theirs.repo_id, 'a pasted link selects its own repository\'s file when two publish the label')
+
+// vllm-gguf-plugin in vllm's image: GGUF rows are OFFERED under vllm -- a
+// pasted link selects one and the list marks it servable -- but never picked
+// for the operator. It serves on one rank, through a plugin, and as the
+// smallest file that fits it would otherwise win every card.
+const plugin = { ...structuredClone(LADDER), gguf_runtimes: ['llamacpp', 'vllm'] }
+const offered = partitionForRuntime(plugin.variants, 'vllm', plugin.gguf_runtimes).servable
+check(offered.some((x) => x.gguf_file != null) && offered.some((x) => x.gguf_file == null), 'with the plugin, vllm offers GGUF and safetensors rows')
+check(M.recommendedPicks(plugin, 'vllm').every((p) => p.variant.gguf_file == null), 'with the plugin, no vllm card is a GGUF')
+check(M.defaultVariant(plugin, 'vllm', null)?.gguf_file == null, 'with the plugin, the vllm default is still not a GGUF')
+const linked = M.defaultVariant(plugin, 'vllm', 'Q4_K_M')
+check(linked?.gguf_file != null && offered.includes(linked), 'with the plugin, a pasted GGUF link selects a row vllm can serve')
+
+// A page about one file (a hub blob id) opens on that file, not on another
+// publisher's larger copy the ladder ranks first (3090 bed, 2026-12-10).
+{
+  const q4 = plugin.variants.find((x) => x.label === 'Q4_K_M')
+  const blob = {
+    ...plugin, model_id: `${q4.repo_id}/${q4.gguf_file}`,
+    variants: [
+      { ...q4, repo_id: 'someone-else/Qwen3-8B-Q4_K_M.gguf', file_bytes: (q4.file_bytes ?? 0) + 1, source: 'gguf_file' },
+      { ...q4, source: 'self' },
+    ],
+  }
+  blob.recommended = { ...plugin.recommended, repo_id: 'someone-else/Qwen3-8B-Q4_K_M.gguf', label: 'Q4_K_M' }
+  const opened = M.defaultVariant(blob, 'vllm', null)
+  check(opened?.repo_id === q4.repo_id && opened?.gguf_file === q4.gguf_file, 'a blob page opens on its own file')
+}
+check(!partitionForRuntime(LADDER.variants, 'vllm', LADDER.gguf_runtimes).servable.includes(M.defaultVariant(LADDER, 'vllm', 'Q4_K_M')), 'without it, the same link selects a row vllm cannot')
+const onlyGguf = { ...plugin, recommended: null, variants: plugin.variants.filter((x) => x.gguf_file != null) }
+check(M.recommendedPicks(onlyGguf, 'vllm').length > 0 && M.recommendedPicks(onlyGguf, 'vllm').every((p) => p.variant.gguf_file != null), 'a repository of GGUF files alone still has cards under vllm with the plugin')
+// ollama loads GGUF and nothing else: holding GGUF back from vllm's cards
+// must not empty its cards, nor move its default off the recommendation.
+check(M.recommendedPicks(plugin, 'ollama').length > 0 && M.recommendedPicks(LADDER, 'ollama').length > 0, 'ollama still has cards')
+check(M.defaultVariant(LADDER, 'ollama', null)?.label === LADDER.recommended.label, 'ollama still opens on the recommendation')
+// A coordinator older than the UI sends no gguf_runtimes: no plugin, no throw.
+const older = structuredClone(LADDER); delete older.gguf_runtimes
+check(M.defaultVariant(older, 'vllm', null)?.gguf_file == null && M.repoGroups(older, 'vllm').length > 0 && M.recommendedPicks(older, 'vllm').length > 0, 'a ladder without gguf_runtimes reads as no plugin')
+check(M.defaultVariant(onlyGguf, 'vllm', null)?.gguf_file != null && partitionForRuntime(onlyGguf.variants, 'vllm', onlyGguf.gguf_runtimes).servable.includes(M.defaultVariant(onlyGguf, 'vllm', null)), 'a repository of GGUF files alone opens on a servable one')
 
 // An unsized ladder recommends nothing, and the page's own checkpoint is
 // then the default -- not whichever repository ranks first. Seen with

@@ -1,80 +1,25 @@
-"""Parallelism planner. Agent E.
+"""The planner: which engine, which machines, which GPUs, which split.
 
-Decides TP/PP/EP/DP from measured hardware facts and explains the decision in a
-sentence the UI shows verbatim.
+    from backend.models.planner import Ask, place
+    placement = place(Ask(shape, nodes, runtime, kv_dtype, context, concurrency), fit)
 
-    from backend.models.planner import Planner
-
-    plan = Planner().plan(shape, nodes, link, target="throughput", concurrency=16)
-    print(plan.reason)
+README.md is the whole design in five rules.
 """
 
-from .comm import (
-    estimated_step_seconds,
-    expert_bytes_per_step,
-    pipeline_bubble_fraction,
-    pipeline_bytes_per_step,
-    pipeline_exchanges_per_step,
-    tensor_bytes_per_step,
-    tensor_exchanges_per_step,
-)
-from .constants import (
-    DEFAULT_KV_DTYPE,
-    DEFAULT_PLAN_CONTEXT,
-    LATENCY_CONCURRENCY_CEILING,
-    MIN_NODES_FOR_CROSS_NODE_EP,
-    PIPELINE_INFLIGHT_PER_STAGE,
-)
-from .legality import (
-    Candidate,
-    DegreeRefusal,
-    IllegalDegrees,
-    check_degrees,
-    enumerate_candidates,
-    valid_ep_degrees,
-    valid_pp_degrees,
-    valid_tp_degrees,
-)
-from .fit_bridge import GateCharges
-from .planner import Planner
-from .stub import StubPlanner
-from .topology import (
-    POOLING_HAZARD,
-    NodeGroup,
-    exclusion_note,
-    homogeneous_groups,
-    pooled_group,
-    pooling_note,
-)
+from .engines import pick as pick_engine
+from .place import Ask, Placement, Refused, place
+from .shape import DegreeRefusal, IllegalDegrees, check_degrees, legal_tp
+from .slots import per_machine
 
 __all__ = [
-    "valid_ep_degrees",
-    "pooling_note",
-    "pooled_group",
-    "exclusion_note",
-    "check_degrees",
-    "POOLING_HAZARD",
-    "IllegalDegrees",
+    "Ask",
     "DegreeRefusal",
-    "Candidate",
-    "DEFAULT_KV_DTYPE",
-    "DEFAULT_PLAN_CONTEXT",
-    "LATENCY_CONCURRENCY_CEILING",
-    "MIN_NODES_FOR_CROSS_NODE_EP",
-    "NodeGroup",
-    "PIPELINE_INFLIGHT_PER_STAGE",
-    "GateCharges",
-    "Planner",
-    "StubPlanner",
-    "enumerate_candidates",
-    "estimated_step_seconds",
-    "expert_bytes_per_step",
-    "homogeneous_groups",
-    "pipeline_bubble_fraction",
-    "pipeline_bytes_per_step",
-    "pipeline_exchanges_per_step",
-    "tensor_bytes_per_step",
-    "tensor_exchanges_per_step",
-    "valid_pp_degrees",
-    "valid_tp_degrees",
+    "IllegalDegrees",
+    "Placement",
+    "Refused",
+    "check_degrees",
+    "legal_tp",
+    "per_machine",
+    "pick_engine",
+    "place",
 ]

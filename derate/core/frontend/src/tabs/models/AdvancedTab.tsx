@@ -2,12 +2,10 @@ import { useId, useState } from 'react'
 import { Disclosure } from '../../components/Panel'
 import { Select, type SelectOption } from '../../components/Select'
 import { Verbatim } from '../../components/Verbatim'
-import { useBackend } from '../../state/backend'
 import { useRuntimes } from '../../state/resources'
 import { useRouter } from '../../state/router'
 import { RUNTIME_OPTIONS, servesOnCluster, shardsAcrossNodes, type Runtime } from '../../state/runtime'
-import { DegreeFields } from './DegreeFields'
-import { LinkState, ParallelismPicker } from './ParallelismPicker'
+import { MachinesSplit } from './MachinesSplit'
 import { ProviderPicker } from './ProviderPicker'
 import { SpeculativeField } from './SpeculativeField'
 import type { ModelSession } from './useModelSession'
@@ -28,11 +26,6 @@ import {
   SchedulerFields,
   YarnField,
 } from './AdvancedSections'
-
-const TARGET_OPTIONS: SelectOption<'throughput' | 'latency'>[] = [
-  { value: 'throughput', label: 'throughput' },
-  { value: 'latency', label: 'latency' },
-]
 
 /** What each engine is for, said once. Fixed copy, not a verdict: whether one
  *  can serve THIS model is the verdict box's answer after you pick it.
@@ -97,12 +90,9 @@ function cudagraphSizeHint(concurrency: number): string {
  *  here re-plans the verdict box the same way it always did. */
 export function AdvancedTab({ s }: { s: ModelSession }) {
   const { route, navigate } = useRouter()
-  const { backend, invalidate } = useBackend()
   const uid = useId()
   const [open, setOpen] = useState<Partial<Record<Group, boolean>>>({ engine: true })
   const flip = (g: Group) => setOpen((o) => ({ ...o, [g]: !o[g] }))
-  const [measuring, setMeasuring] = useState<Record<string, boolean>>({})
-  const [measureError, setMeasureError] = useState<Record<string, string>>({})
 
   const onCluster = servesOnCluster(s.runtime)
   const overridden = route.context !== null || route.concurrency !== null
@@ -114,34 +104,6 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
   const kvOptions = info
     ? [{ value: '', label: 'The model’s own (default)' }, ...info.kv_dtypes.map((d) => ({ value: d, label: d }))]
     : KV_OPTIONS
-
-  const measure = async (a: string, b: string) => {
-    const key = `${a} ${b}`
-    setMeasuring((m) => ({ ...m, [key]: true }))
-    setMeasureError((m) => ({ ...m, [key]: '' }))
-    try {
-      await backend.measureLink(a, b)
-      invalidate()
-    } catch (e) {
-      setMeasureError((m) => ({ ...m, [key]: e instanceof Error ? e.message : String(e) }))
-    } finally {
-      setMeasuring((m) => ({ ...m, [key]: false }))
-    }
-  }
-
-  const ticked = s.board.rows.filter((r) => r.ticked)
-  const worstLink = ticked.reduce<number | null>(
-    (w, r) => (r.linkGbps == null ? w : w == null ? r.linkGbps : Math.min(w, r.linkGbps)),
-    null,
-  )
-  const tickedIds = new Set(ticked.map((r) => r.nodeId))
-  const seenPairs = new Set<string>()
-  const plannedLinks = (s.cluster?.links ?? []).filter((l) => {
-    const pair = [l.src, l.dst].sort().join(' ')
-    if (!tickedIds.has(l.src) || !tickedIds.has(l.dst) || seenPairs.has(pair)) return false
-    seenPairs.add(pair)
-    return true
-  })
 
   return (
     <div className="mdl-adv">
@@ -194,10 +156,6 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
             )
           })}
         </div>
-        <div className="fld mdl-fld-inline">
-          <label htmlFor={`${uid}-target`}>Optimise for</label>
-          <Select id={`${uid}-target`} value={s.target} options={TARGET_OPTIONS} onChange={s.setTarget} />
-        </div>
       </Disclosure>
 
       {onCluster ? (
@@ -225,10 +183,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                 <input type="checkbox" checked={s.enforceEager} onChange={(e) => s.setEnforceEager(e.target.checked)} />
                 Eager mode <span className="mono unit">--enforce-eager</span>
               </label>
-              <p className="unit">
-                Skips CUDA graph capture and torch.compile — the single slowest launch phase — at the cost of
-                slower decode.
-              </p>
+              <p className="unit">Faster launch, slower decode.</p>
               {!s.enforceEager ? (
                 <div className="fld">
                   <label htmlFor={`${uid}-graphs`}>CUDA graph sizes</label>
@@ -245,20 +200,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                     onChange={(e) => s.setCudagraphSizesText(e.target.value)}
                   />
                   <p className="unit">
-                    Capture graphs for only these batch sizes instead of the runtime's own default list. This does
-                    not shorten the launch: capturing dozens of sizes costs about the same wall clock as capturing
-                    one, since the dominant cost is a fixed-ish per-launch warmup rather than a per-size one — for
-                    enforce_eager's kind of savings, tick the box above instead. What a shorter list buys is
-                    memory: each captured size holds its own replay buffers, so fewer sizes means less held during
-                    capture — real on a tight-memory launch, and the reason vLLM caps its own default list rather
-                    than leaving it unbounded.
-                    {result?.concurrency
-                      ? ` Nothing above ${result.concurrency} sequence` +
-                        `${result.concurrency === 1 ? '' : 's'} is ever dispatched for ` +
-                        `decode here, so trimming to it loses nothing there — `
-                      : ' Nothing above this deployment’s own concurrency is ever dispatched for decode, so trimming to it loses nothing there — '}
-                    the one exception is a single prompt wide enough to fill one step past whatever cap is set,
-                    which falls back to eager for that step only.
+                    Fewer sizes hold less memory during capture; the launch is not faster.
                   </p>
                 </div>
               ) : null}
@@ -298,12 +240,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                   )
                 })}
               </div>
-              <p className="unit">
-                Stores each cached key and value in one byte instead of two. The verdict above is recomputed for
-                it, so the context and the memory figures shown are already the ones for this width — and the
-                engine is told the same width the gate sized with, which is the only way those two numbers can be
-                the same number.
-              </p>
+              <p className="unit">The verdict above is already recomputed for this width.</p>
               <PrefixAndShare s={s} />
               {s.forcedQuantApplies ? (
                 <>
@@ -316,12 +253,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                       onChange={s.setForcedQuant}
                     />
                   </div>
-                  <p className="unit">
-                    Forces the loader rather than letting it read the packing off the checkpoint. The weights the
-                    verdict above charges are already priced at this scheme, and the launch is told the same one —
-                    a runtime that cannot be told refuses the launch rather than quietly loading something else
-                    into a budget sized for this.
-                  </p>
+                  <p className="unit">The verdict is priced at this scheme; an engine that cannot load it refuses.</p>
                 </>
               ) : null}
             </div>
@@ -408,72 +340,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
       ) : null}
 
       {onCluster && shardsAcrossNodes(s.runtime) ? (
-        <Disclosure
-          summary={`Parallelism — ${s.degrees ? 'your degrees' : 'planner picks'}${
-            s.board.unmeasuredPairs.length ? `, ${s.board.unmeasuredPairs.length} link unmeasured` : ''
-          }`}
-          open={open.parallel === true}
-          onToggle={() => flip('parallel')}
-        >
-          <ParallelismPicker s={s} active={open.parallel === true} />
-          <details className="mdl-subdetails">
-            <summary className="unit">Set degrees by hand</summary>
-            <div className="bararea">
-              <DegreeFields
-                idPrefix={`${uid}-dg`}
-                degrees={s.degrees}
-                onChange={s.setDegrees}
-                effective={result?.plan ?? null}
-                recommended={result?.recommended_plan ?? null}
-                overruled={result?.degrees?.source === 'operator'}
-              />
-            </div>
-          </details>
-          {s.board.unmeasuredPairs.length ? (
-            <div className="mdl-stack">
-              {s.board.unmeasuredPairs.map(([a, b]) => {
-                const key = `${a} ${b}`
-                return (
-                  <div key={key} className="mdl-link">
-                    <span className="mono unit">{`${a} ↔ ${b}: never measured`}</span>
-                    <button
-                      type="button"
-                      className="ghost"
-                      disabled={measuring[key] === true}
-                      onClick={() => void measure(a, b)}
-                    >
-                      {measuring[key] ? 'Measuring…' : 'Measure'}
-                    </button>
-                    {measureError[key] ? <Verbatim text={measureError[key]!} size="unit" /> : null}
-                  </div>
-                )
-              })}
-              <p className="unit">
-                The planner reads bandwidth for the whole set or not at all, so one unmeasured pair plans this as
-                an unmeasured cluster. Measuring saturates the link and can take several minutes on a pair that
-                has never been calibrated.
-              </p>
-            </div>
-          ) : ticked.length > 1 ? (
-            <div className="mdl-stack">
-              {plannedLinks.map((l) => {
-                const key = `${l.src} ${l.dst}`
-                return (
-                  <LinkState
-                    key={key}
-                    link={l}
-                    busy={measuring[key] === true}
-                    error={measureError[key] ?? ''}
-                    onMeasure={() => void measure(l.src, l.dst)}
-                  />
-                )
-              })}
-              {worstLink != null ? (
-                <p className="unit">{`Link measured: ${worstLink.toFixed(1)} GB/s worst all-reduce`}</p>
-              ) : null}
-            </div>
-          ) : null}
-        </Disclosure>
+        <MachinesSplit s={s} open={open.parallel === true} onToggle={() => flip('parallel')} />
       ) : null}
 
       {onCluster ? (
@@ -564,11 +431,8 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                   onChange={(e) => s.setCustomCommandText(e.target.value)}
                 />
                 <p className="unit">
-                  Replaces the generated command entirely — the TP, PP, context, concurrency and memory figures
-                  above become informational only; only what you type here is sent. --host, --port and
-                  --served-model-name still get pinned to what the gateway needs after it, no matter what you
-                  write. Each token is checked against a safety allowlist server-side; a rejected one is refused
-                  with the reason named.
+                  Only what you type is sent (plus --host, --port, --served-model-name); the figures above become
+                  informational.
                 </p>
               </>
             ) : (

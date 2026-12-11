@@ -299,6 +299,11 @@ GGUF_ARCHITECTURE_NAMES: dict[str, str] = {
     "qwen2moe": "Qwen2MoeForCausalLM",
     "qwen3": "Qwen3ForCausalLM",
     "qwen3moe": "Qwen3MoeForCausalLM",
+    # Qwen3.5 and Qwen3.8 (unsloth's GGUFs say `qwen35`): the checkpoints
+    # declare the multimodal class, and vllm-gguf-plugin's Qwen3.5 adapter
+    # maps `qwen3_5`/`qwen3_5_moe` onto exactly these two.
+    "qwen35": "Qwen3_5ForConditionalGeneration",
+    "qwen35moe": "Qwen3_5MoeForConditionalGeneration",
     "gemma": "GemmaForCausalLM",
     "gemma2": "Gemma2ForCausalLM",
     "gemma3": "Gemma3ForCausalLM",
@@ -526,6 +531,135 @@ def probed(runtime: str):
     return _PROBED.get(runtime.strip().lower())
 
 
+def gguf_runtimes() -> list[str]:
+    """The runtimes that load the GGUF FORMAT right now, for /api/runtimes.
+
+    llamacpp loads nothing else; vllm only from an image whose probe found
+    vllm-gguf-plugin (`ImageProbe.gguf`) -- an unprobed image is not offered,
+    the same strength of claim `evaluate_runtime` makes. sglang and tts never.
+    Which FILES each reads is `gguf_readers`: the plugin maps some model
+    types and not others.
+    """
+    found = probed("vllm")
+    return ["llamacpp", "vllm"] if found is not None and found.gguf else ["llamacpp"]
+
+
+def gguf_readers(
+    architecture: str | None, base_model_type: str | None, projector: str | None = None
+) -> list[str]:
+    """The runtimes that read ONE GGUF: its ggml *architecture* and the
+    *base_model_type* it was quantized from. Each by the table its own
+    verdict reads, so a Models-screen row never names a runtime whose plan
+    then refuses the file."""
+    llamacpp = ["llamacpp"] if not architecture or _llamacpp_reads(architecture) else []
+    vllm = vllm_gguf_refusal(architecture, base_model_type, projector) is None
+    return llamacpp + (["vllm"] if vllm else [])
+
+
+def gguf_base_type(res) -> str | None:
+    """The `model_type` vllm-gguf-plugin keys GGUFs of *res*'s model on: its
+    base's for a GGUF, its own root config's otherwise. None when unknown
+    (a GGUF naming no base, an entry cached before the field)."""
+    if res.shape.base_model:
+        return res.shape.base_model_type
+    return getattr(res, "config_model_type", "") or None
+
+
+def vllm_gguf_refusal(
+    architecture: str | None, base_model_type: str | None, projector: str | None = None
+) -> str | None:
+    """The gate's own sentence for why vLLM will not load this GGUF, for a
+    Models-screen row to show verbatim; None when it will. *projector* is
+    the `*mmproj*.gguf` beside the file, when there is one."""
+    found = probed("vllm")
+    if found is None:
+        return _UNPROBED_GGUF
+    if base_model_type is None:
+        # The launch refuses a GGUF whose repository names no base
+        # (`engines/vllm/gguf.py::gguf_refusal`), so the row cannot offer it.
+        return NO_BASE_MODEL
+    return (_vllm_gguf_why_not(found, architecture, base_model_type)
+            or gguf_projector_refusal(base_model_type, projector))
+
+
+#: Base model types whose config declares vision: vllm-gguf-plugin's
+#: Qwen35GGUFAdapter refuses a GGUF of one with no projector beside it
+#: ("Could not find mm_proj for multimodal Qwen3.5/3.6 GGUF"), measured on the
+#: AGX 2026-12-10. The text-only stack is `qwen3_5_text`, a type the plugin
+#: does not map at all.
+_NEEDS_PROJECTOR = ("qwen3_5", "qwen3_5_moe")
+
+
+def gguf_projector_refusal(base_model_type: str | None, projector: str | None) -> str | None:
+    """Why vLLM will not load a GGUF of *base_model_type* with no *projector*
+    beside it, or None. The launch (`engines/vllm/gguf.py`) and a Models row
+    both ask it."""
+    if base_model_type in _NEEDS_PROJECTOR and not projector:
+        return ("vllm-gguf-plugin loads a Qwen3.5/3.8 GGUF only with its multimodal "
+                "projector (*mmproj*.gguf) in the same folder, because the base model "
+                "declares vision, and there is none beside this file. Serve it on "
+                "llamacpp, or pick a GGUF repository that ships one beside it")
+    return None
+
+
+def _llamacpp_reads(architecture: str) -> bool:
+    return "llamacpp" in runtimes_serving((normalize_architecture(architecture),))
+
+
+def _vllm_gguf_why_not(found, ggml: str | None, base_model_type: str | None) -> str | None:
+    """Why vLLM from probed image *found* will not load a GGUF of ggml name
+    *ggml* quantized from a *base_model_type* model; None when it will.
+
+    The plugin decides by the base's model_type (`ImageProbe.gguf_model_types`,
+    proved by running its own name map), and the file must be the ggml name
+    it maps that type to. With no base on record only the file's name can be
+    checked; `gguf_refusal` refuses a launch with no base anyway.
+    """
+    prov = found.provenance
+    if not found.gguf:
+        return (f"{prov} cannot load GGUF: vLLM removed its own GGUF loader, and this "
+                f"image does not carry vllm-gguf-plugin (docker/vllm-gguf.Dockerfile "
+                f"builds one that does)")
+    types = found.gguf_model_types
+    if types is None:
+        return (f"derate could not read which models vllm-gguf-plugin in {prov} maps (the "
+                f"probe could not import it), so it does not guess: serve the safetensors "
+                f"build on vLLM, or rebuild the image from docker/vllm-gguf.Dockerfile, "
+                f"whose build checks those imports")
+    instead = ". Serve the safetensors build on vLLM" + (
+        ", or this GGUF on llamacpp" if ggml and _llamacpp_reads(ggml) else "")
+    if base_model_type == "":
+        return ("vllm-gguf-plugin takes the model's type from its base model's config.json, "
+                "and derate could not read one from it (the coordinator log names the "
+                "repository and why: gated, deleted, or no model_type)" + instead)
+    if base_model_type is not None and base_model_type not in types:
+        return (f"vllm-gguf-plugin in {prov} cannot map a {base_model_type!r} model's GGUF "
+                f"weights (its own name map fails for that type), so vLLM cannot load this "
+                f"file" + instead)
+    if base_model_type is not None and ggml and types[base_model_type] != ggml:
+        return (f"vllm-gguf-plugin in {prov} maps a {base_model_type!r} model's GGUF as "
+                f"{types[base_model_type]!r}, and this file is {ggml!r}" + instead)
+    if base_model_type is None and ggml and ggml not in set(types.values()):
+        return f"vllm-gguf-plugin in {prov} maps no {ggml!r} GGUF" + instead
+    return None
+
+
+#: The launch's refusal for a GGUF whose repository names no base model,
+#: without the repository name the launch adds; `engines/vllm/gguf.py` words
+#: it with the name, the Models screen without.
+NO_BASE_MODEL = (
+    "vLLM reads a GGUF's config and tokenizer from the repository it was "
+    "quantized from, and this one's hub card names no single base model (no "
+    "base_model:quantized: tag). Serve it on llamacpp, which reads both from the file"
+)
+
+_UNPROBED_GGUF = (
+    "derate has not read its vLLM image yet, and only that reading says whether "
+    "vllm-gguf-plugin is there; it reads it once as the coordinator starts. "
+    "Try again in a minute, or serve this GGUF on llamacpp"
+)
+
+
 def architectures_for(runtime: str) -> frozenset[str]:
     """What *runtime* loads: the image's answer when there is one, else ours."""
     key = runtime.strip().lower()
@@ -610,19 +744,26 @@ def _quant_hint(runtime: str, dtype: str) -> str:
             )
         return ""
     if family == "gguf":
-        return "; GGUF is llama.cpp's format and belongs on a llama.cpp backend"
+        return "; GGUF is llama.cpp's format and belongs on a llama.cpp backend, or on vLLM with vllm-gguf-plugin"
     return ""
 
 
 def evaluate_runtime(
-    runtime: str, architectures: tuple[str, ...], dtype: str
+    runtime: str, architectures: tuple[str, ...], dtype: str,
+    base_model_type: str | None = None,
 ) -> RuntimeSupport:
-    """Architecture and quantization support for one runtime."""
+    """Architecture and quantization support for one runtime.
+    *base_model_type* is a GGUF's base's (`ModelShape.base_model_type`)."""
     key = runtime.strip().lower()
     profile = RUNTIMES.get(key)
     if profile is None:
         return RuntimeSupport(key, SupportLevel.UNVERIFIED, f"unknown runtime {runtime!r}")
 
+    # A GGUF's own Resolution carries `(header.architecture,)`, a ggml name,
+    # always lower case (`qwen3`, `nemotron_h_moe`); a base model's carries
+    # transformers classes, always CamelCase. The case is the tell, and only
+    # a ggml name is one the plugin's list can hold.
+    ggml = next((a.strip().lower() for a in architectures if a and a == a.lower()), None)
     architectures = tuple(normalize_architecture(a) for a in architectures)
     # The image's own registry when it has been read, the static table when
     # it has not. `found` is also what decides how a refusal is worded below:
@@ -637,6 +778,30 @@ def evaluate_runtime(
     #: was never refused a word about which build okayed it.
     version = found.version if found is not None else None
     quant_level = profile.quants.get(dtype, SupportLevel.UNSUPPORTED)
+    # vLLM loads GGUF only through vllm-gguf-plugin, so for an image that has
+    # been asked the static "unverified" gives way to its answer: SUPPORTED
+    # where the plugin registered `gguf`, refused where it did not.
+    # A GGUF by its file, not its dtype: a BF16 GGUF's dtype is `bf16`, and it
+    # skipped the plugin's check for the ggml-name guess below (breaker).
+    is_gguf = quant_info(dtype).family == "gguf" or ggml is not None
+    if key == "vllm" and found is not None and is_gguf:
+        why = _vllm_gguf_why_not(found, ggml, base_model_type)
+        if why is not None:
+            return RuntimeSupport(key, SupportLevel.UNSUPPORTED, why, version)
+        if base_model_type:
+            # The probe ran the plugin's map for this type and found its class
+            # in the registry; the class named from the ggml name below is a
+            # guess (it read `gemma4` as no class at all, breaker 2026-12-10).
+            return RuntimeSupport(
+                key, SupportLevel.SUPPORTED,
+                f"vllm-gguf-plugin in {found.provenance} maps a {base_model_type!r} "
+                f"model's GGUF", version)
+        quant_level = SupportLevel.SUPPORTED
+    elif key == "vllm" and is_gguf:
+        # Not asked yet: the probe runs once, in the background, as the
+        # coordinator starts. A launch in those seconds read "path is
+        # experimental" and named nothing to change (3090 bed, 2026-12-10).
+        return RuntimeSupport(key, SupportLevel.UNVERIFIED, _UNPROBED_GGUF, version)
     if quant_level is SupportLevel.UNSUPPORTED:
         return RuntimeSupport(
             key,
@@ -713,10 +878,14 @@ def evaluate_runtime(
     return RuntimeSupport(key, SupportLevel.SUPPORTED, f"{arch_reason} at {dtype}", version)
 
 
-def build_verdict(architectures: tuple[str, ...], dtype: str) -> SupportVerdict:
+def build_verdict(
+    architectures: tuple[str, ...], dtype: str, base_model_type: str | None = None
+) -> SupportVerdict:
     return SupportVerdict(
         architectures=architectures,
-        runtimes=tuple(evaluate_runtime(name, architectures, dtype) for name in RUNTIMES),
+        runtimes=tuple(
+            evaluate_runtime(name, architectures, dtype, base_model_type) for name in RUNTIMES
+        ),
         quant=quant_requirement(dtype),
     )
 
@@ -733,7 +902,9 @@ def refresh_verdict(res) -> None:
     """
     if not res.architectures:
         return
-    verdict = build_verdict(tuple(res.architectures), res.shape.dtype)
+    verdict = build_verdict(
+        tuple(res.architectures), res.shape.dtype, getattr(res.shape, "base_model_type", None)
+    )
     names = {r.runtime for r in res.support.runtimes} | {r.runtime for r in verdict.runtimes}
     kept = [w for w in res.warnings if not any(w.startswith(f"{n}: ") for n in names)]
     res.support = verdict

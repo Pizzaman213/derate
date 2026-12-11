@@ -8,7 +8,7 @@
 ``FitResult.ok`` covers FITS and FITS_DEGRADED. Degraded is not a failure: the
 model loads, it is just slow, and sometimes that is what someone wants.
 
-The planner calls :func:`kv_bytes_per_token` and :func:`min_nodes_required`.
+The planner sizes every shape it tries with :meth:`FitCalculator.check`.
 """
 
 from .calculator import (
@@ -21,6 +21,7 @@ from .calculator import (
     replicated_bytes_per_rank,
     weight_bytes_per_rank,
 )
+from .charges import GateCharges
 from .kv import (
     cached_layer_tokens,
     kv_bytes_per_token,
@@ -34,6 +35,7 @@ from .stub import StubFit
 
 __all__ = [
     "FitCalculator",
+    "GateCharges",
     "StubFit",
     "activation_bytes",
     "cached_layer_tokens",

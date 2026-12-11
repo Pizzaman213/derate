@@ -235,7 +235,7 @@ Eight tests exercising `RestartCoordinator` directly against a hand-built
 `GatewayContext` and a real `EventBus` -- not through `create_app()`/`TestClient`
 -- so every attempt runs on the one loop `asyncio.run()` gives the test, with no
 cross-thread timing to race. `_attempt_relaunch` runs for real against the same
-`StubResolver`/`StubPlanner`/`StubFit`/`FakeRegistry` fixtures `test_gateway.py`
+`StubResolver`/`StubFit`/`FakeRegistry` fixtures `test_gateway.py`
 uses, so the actual planning-and-launch path is exercised rather than a mock.
 `MAX_RESTART_ATTEMPTS` is left at its real value of 3 and only
 `RESTART_BACKOFF_S` is patched down, so a full exhaustion runs in under a second
@@ -302,9 +302,9 @@ and would otherwise answer the rest of the suite from a fake registry.
 
 ## `test_integration_kv.py`
 
-One test, and it is a cross-package agreement. Three places charge KV bytes for
-an MLA shape -- `fit.kv`, `planner.fit_bridge`, and the gateway's
-`admission.kv_bytes_per_token_fallback` -- and all three must charge
+One test, and it is a cross-package agreement. Two places charge KV bytes for
+an MLA shape -- `fit.kv` and the gateway's
+`admission.kv_bytes_per_token_fallback` -- and both must charge
 `mla_latent_dim + effective_mla_rope_dim`, never the latent alone, which
 under-counts a DeepSeek-family cache by about 11 percent **in the OOM
 direction**. Against the frozen `DEEPSEEK_V3` fixture (`mla_latent_dim=512`,

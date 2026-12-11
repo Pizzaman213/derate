@@ -277,8 +277,9 @@ per cluster with `DERATE_TTS_IMAGE`, exactly as `DERATE_VLLM_IMAGE` and
 
 ## The vLLM image is ours too, by one layer
 
-`DERATE_VLLM_IMAGE` defaults to `ghcr.io/pizzaman213/derate/vllm-audio`, not
-to `ghcr.io/spark-arena/dgx-vllm-eugr-nightly`. `docker/audio.Dockerfile` is
+`DERATE_VLLM_IMAGE` defaults to `ghcr.io/pizzaman213/derate/vllm-gguf`
+(vllm-audio plus vllm-gguf-plugin, below), not to
+`ghcr.io/spark-arena/dgx-vllm-eugr-nightly`. `docker/audio.Dockerfile` is
 that upstream image and two pip packages -- about 100 MB on top of layers a
 node that has served anything already has.
 
@@ -466,6 +467,63 @@ build-time assertion must not change what ships. No `ENTRYPOINT` and, unlike
 `tests/unit/test_deploy.py::test_the_audio_dockerfile_builds_on_the_image_it_is_a_layer_over`
 asserts the `BASE` line, both package args, and `load_audio` with `44100`.
 
+## `vllm-gguf.Dockerfile`
+
+A vLLM image that can load GGUF. vLLM removed its own GGUF loader
+(vllm-project/vllm#39583) and the f8d35134 nightly has none;
+[vllm-gguf-plugin](https://github.com/vllm-project/vllm-gguf-plugin) is the
+replacement, and its CUDA kernels have to be compiled against the torch in the
+image they load into, so this is a layer over the vLLM image derate already
+runs rather than a wheel:
+
+```bash
+# GB10 (DGX Spark): over the vLLM image derate already serves there
+docker build -f docker/vllm-gguf.Dockerfile \
+    --build-arg BASE=ghcr.io/pizzaman213/derate/vllm-audio:latest \
+    --build-arg TORCH_CUDA_ARCH_LIST=12.1 \
+    -t ghcr.io/pizzaman213/derate/vllm-gguf:latest .
+# RTX 3090 (x86): over upstream vLLM
+docker build -f docker/vllm-gguf.Dockerfile \
+    --build-arg BASE=vllm/vllm-openai:v0.35.0 \
+    --build-arg TORCH_CUDA_ARCH_LIST=8.6 \
+    -t ghcr.io/pizzaman213/derate/vllm-gguf:latest .
+```
+
+This is derate's vLLM: the first rows of `engines/vllm/releases.json`
+(`vllm-gguf-gb10`, `vllm-gguf-sm86`) name it, so every vLLM launch on those
+platforms can read a GGUF with nothing set. `TORCH_CUDA_ARCH_LIST` is the one
+GPU a build is for (12.1 on GB10, 8.6 on an RTX 3090, 12.0 on an RTX 5090), and
+a row claims only the capability its build was compiled for: another x86 card
+falls through to upstream, which has no GGUF loader, until a row for its build
+is added. On a Spark the plugin builds in under half a minute. It is pushed to
+ghcr.io (2026-12-10): `:gb10` (linux/arm64, sm_121) and `:sm86` (linux/amd64,
+sm_86), and `:latest` is the multi-arch index of the two, so a node pulls its
+own CPU's build. The package's visibility is set in GitHub's package settings,
+not here: while it is private, a node pulls it only with a `read:packages`
+login, and a node without one still needs a local build. The coordinator's image probe then reports `gguf`, and a hub GGUF plans
+and launches on vLLM. To republish after a rebuild, push the node's build as
+its GPU tag, then re-create the index (buildx is on the Sparks):
+
+```bash
+docker tag ghcr.io/pizzaman213/derate/vllm-gguf:latest ghcr.io/pizzaman213/derate/vllm-gguf:gb10
+docker push ghcr.io/pizzaman213/derate/vllm-gguf:gb10          # :sm86 from the 3090
+docker buildx imagetools create -t ghcr.io/pizzaman213/derate/vllm-gguf:latest \
+    ghcr.io/pizzaman213/derate/vllm-gguf:gb10 ghcr.io/pizzaman213/derate/vllm-gguf:sm86
+```
+
+The index pairs CPU architectures, not GPUs: a third build for the same CPU
+(an RTX 5090 at sm_120 on x86) needs its own tag and catalog row, not a slot
+in `:latest`.
+
+Two things in it are not obvious. The plugin is pinned to a `main` commit, not
+the 0.0.5 release, which predates this vLLM; and one upstream fix is applied
+on top, vllm-gguf-plugin#148, because the plugin imported Qwen3.5 configs from
+a vLLM module this nightly no longer has -- `Failed to load plugin gguf`, then
+every GGUF refused as "Invalid repository ID". The patch asserts it matched,
+so the build fails rather than shipping unpatched once upstream moves. The
+build-time check imports the plugin's adapters as well as reading its entry
+point: the broken build had the entry point too.
+
 ## `entrypoint.sh`
 
 The image's `ENTRYPOINT`: thirty lines that are not a comment or blank, and
@@ -496,7 +554,7 @@ The two model images are consumed by name, from
 `derate/core/backend/models/Drate_infrince/flags.py::RUNTIMES`:
 
 ```python
-ENGINES["vllm"].default_image      # ghcr.io/pizzaman213/derate/vllm-audio:latest
+ENGINES["vllm"].default_image      # ghcr.io/pizzaman213/derate/vllm-gguf:latest
 ENGINES["vllm"].default_image_env  # DERATE_VLLM_IMAGE
 ENGINES["tts"].default_image       # ghcr.io/pizzaman213/derate/tts:latest
 ENGINES["tts"].default_image_env   # DERATE_TTS_IMAGE

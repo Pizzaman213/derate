@@ -767,12 +767,6 @@
       "methods": [
         "POST"
       ],
-      "path": "/api/plan/candidates"
-    },
-    {
-      "methods": [
-        "POST"
-      ],
       "path": "/api/plan/command"
     },
     {

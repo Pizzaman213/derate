@@ -5,14 +5,6 @@ careful version -- it steps down through MiB and KiB so a near miss cannot
 render as "over budget by 0.0 GiB" -- and ``gateway/internal_api.py`` had a
 one-line divide that reproduced exactly that bug in the download strings, where
 "stopped after 0.0 GiB of 4.2 GiB" is what an early failure looked like.
-
-``planner/comm.py::human_bytes`` is deliberately **not** folded in here. It
-formats per-step transfer volumes that sit in the same sentence as a measured
-link bandwidth, and bandwidth is quoted in decimal GB/s throughout the planner
-because that is the unit the measurement comes back in. Binary volumes beside
-decimal rates would be a worse sentence, not a more consistent one. Two
-formatters is right when there are genuinely two units; the mistake was three
-formatters for two units.
 """
 
 from __future__ import annotations

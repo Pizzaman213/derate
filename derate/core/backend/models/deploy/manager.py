@@ -90,6 +90,7 @@ from backend.models.Drate_infrince.flags import (
     parse_nccl_env,
     speculative_refusal,
 )
+from backend.models.Drate_infrince.engines.vllm.gguf import gguf_refusal
 from backend.models.Drate_infrince.command import check_extra_args_safe, check_identifiers
 from backend.models.Drate_infrince.launcher import (
     LaunchError,
@@ -655,6 +656,9 @@ class DeploymentManager:
         # run the defaults -- the same silent-drop failure the kv_dtype
         # refusal exists for.
         world = max(1, plan.tensor_parallel * plan.pipeline_parallel * plan.data_parallel)
+        refusal = gguf_refusal(runtime, shape, world)
+        if refusal is not None:
+            raise ValueError(refusal)
         nccl_env = self._nccl_env_for(plan, name, dict(engine_options.env))
         refusal = nccl_env_refusal(runtime, nccl_env, world_size=world)
         if refusal is not None:

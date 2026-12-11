@@ -79,7 +79,11 @@ SPEC = EngineSpec(
     #
     # A text deployment cannot tell the two images apart. Set
     # DERATE_VLLM_IMAGE to go back to upstream exactly.
-    default_image="ghcr.io/pizzaman213/derate/vllm-audio:latest",
+    #
+    # And one more layer over that: vllm-gguf-plugin (docker/vllm-gguf.Dockerfile),
+    # because vLLM removed its own GGUF loader and derate's vLLM always reads a
+    # GGUF. The catalog's first rows name this image on both platforms.
+    default_image="ghcr.io/pizzaman213/derate/vllm-gguf:latest",
     # Built FROM a DGX Spark nightly (docker/audio.Dockerfile), so arm64 and
     # sm121 only; `releases.json` beside this file is where an x86 machine --
     # a discrete-GPU box joined to the cluster -- gets upstream vLLM instead,

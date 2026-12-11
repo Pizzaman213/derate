@@ -20,7 +20,6 @@ from backend.contracts import (
     Verdict,
 )
 from backend.models.fit import FitCalculator
-from backend.models.planner import Planner
 from backend.models.fit.capacity import largest_runnable
 from backend.serving.gateway import livefit
 from backend.serving.gateway.app import create_app
@@ -413,14 +412,12 @@ def _mixed_deps(allocatable):
         allocatable,
     )
     deps = dataclasses.replace(build_deps(registry=reg), fit=FitCalculator())
-    deps.planner = Planner()
     return deps
 
 
 def test_manual_placement_does_not_bypass_the_live_fit_gate():
     """Choosing the machine by hand still meets the same refusal."""
     deps = _deps({SPARK_01.node_id: 15 * GIB})
-    deps.planner = Planner()
     with TestClient(create_app(deps)) as client:
         refused = client.post(
             "/api/deployments",
@@ -447,15 +444,10 @@ def test_manual_placement_does_not_bypass_the_live_fit_gate():
     assert allowed.status_code == 201
 
 
-def test_the_two_overrides_are_independent():
-    """Neither permission implies the other.
-
-    The most important test in this feature. `allow_mixed_hardware` says
-    nothing about whether the memory is there, and `allow_over_live_memory`
-    says nothing about whether the machines belong in one pool. If either ever
-    starts unlocking the other, a launch can get through on a permission its
-    operator never granted.
-    """
+def test_unlike_machines_need_no_permission_but_memory_still_does():
+    """Mixed hardware is allowed (fit budgets every rank at the smallest card
+    and warns), so the only permission left is the memory one, and a flag
+    that used to unlock pooling must not unlock memory."""
     # A context wide enough that the plan genuinely spans both machines. At a
     # small context the model fits on one, only one machine is occupied, and
     # nothing is pooled -- correctly, since the gate reports what will actually
@@ -469,17 +461,14 @@ def test_the_two_overrides_are_independent():
     alloc = {SPARK_01.node_id: 15 * GIB, SPARK_LITE.node_id: 15 * GIB}
 
     with TestClient(create_app(_mixed_deps(alloc))) as client:
-        # The memory override alone must not permit the pool.
         memory_only = client.post(
             "/api/deployments", json={**body, "allow_over_live_memory": True}
         )
-        # The pooling override alone must not permit the memory.
         pool_only = client.post(
             "/api/deployments", json={**body, "allow_mixed_hardware": True}
         )
 
-    assert memory_only.status_code == 400
-    assert memory_only.json()["error"]["code"] == "mixed_hardware_not_allowed"
+    assert memory_only.status_code == 201, memory_only.text
 
     assert pool_only.status_code == 409
     assert pool_only.json()["error"]["code"] == "live_memory_insufficient"
@@ -508,7 +497,6 @@ def test_the_operators_choice_is_recorded_on_the_persisted_fit():
     the attribution has to live somewhere the deployment keeps."""
     recorded = {}
     deps = _deps({SPARK_01.node_id: 15 * GIB})
-    deps.planner = Planner()
     original = deps.deployments.launch
 
     def spy(shape, plan, fit, runtime, context_length, concurrency, **kwargs):
@@ -807,3 +795,27 @@ class TestAnUnmeasuredNodeIsNotALiveReading:
         assert registry.allocatable_or_none(SPARK_01.node_id) is None, (
             "an old reading of a shared pool is not a fact about now"
         )
+
+
+def test_a_machine_reading_zero_is_dropped_by_the_planner_as_by_the_gate():
+    """Seen on the Spark bed 2026-12-10: one named machine's live budget read
+    zero, the gate dropped it and said fits, and the plan's own sentence beside
+    that verdict said "Nothing on these machines holds this model right now",
+    because `place()` sized against the zero."""
+    from tests.fixtures import SPARK_02
+
+    reg = LiveRegistry(
+        [node_state(SPARK_01, memory_used_pct=20.0), node_state(SPARK_02, memory_used_pct=20.0)],
+        {SPARK_01.node_id: 100 * GIB, SPARK_02.node_id: 0},
+    )
+    deps = dataclasses.replace(build_deps(registry=reg), fit=FitCalculator())
+    with TestClient(create_app(deps)) as client:
+        body = client.post(
+            "/api/plan",
+            json={"model_id": "Qwen/Qwen3-30B-A3B", "context": 4096, "concurrency": 4,
+                  "node_ids": [SPARK_01.node_id, SPARK_02.node_id]},
+        ).json()
+
+    assert body["fit_live"]["verdict"] != "wont_fit"
+    assert "Nothing on these machines" not in body["plan"]["reason"]
+    assert "the machines you chose" in body["plan"]["reason"]

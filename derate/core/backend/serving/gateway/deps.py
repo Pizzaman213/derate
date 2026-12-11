@@ -12,7 +12,6 @@ from backend.contracts import (
     DeploymentPort,
     FitPort,
     LinkPort,
-    PlannerPort,
     ProviderPort,
     RegistryPort,
     ResolverPort,
@@ -29,7 +28,6 @@ class GatewayDeps:
     links: LinkPort = None  # type: ignore[assignment]
     resolver: ResolverPort = None  # type: ignore[assignment]
     fit: FitPort = None  # type: ignore[assignment]
-    planner: PlannerPort = None  # type: ignore[assignment]
     deployments: DeploymentPort = None  # type: ignore[assignment]
     providers: ProviderPort = None  # type: ignore[assignment]
     # When True, a missing port is a startup error rather than a stub. For a
@@ -52,7 +50,6 @@ class GatewayDeps:
             "links": self.links,
             "resolver": self.resolver,
             "fit": self.fit,
-            "planner": self.planner,
             "deployments": self.deployments,
             "providers": self.providers,
         }
@@ -74,8 +71,6 @@ class GatewayDeps:
                 self.resolver = stubs.StubResolver()
             if self.fit is None:
                 self.fit = stubs.StubFit()
-            if self.planner is None:
-                self.planner = stubs.StubPlanner()
             if self.deployments is None:
                 self.deployments = stubs.StubDeployments()
             if self.providers is None:

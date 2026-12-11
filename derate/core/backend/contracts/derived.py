@@ -96,9 +96,7 @@ FACTS: tuple[DerivedFact, ...] = (
         canonical="backend.core.humanize:binary_bytes",
         why=(
             "a rendering concern, not a contract, and the fit calculator that "
-            "wrote it needs it in the same sentence as a refusal. Kept out of "
-            "planner/comm.py on purpose: that one formats transfer volumes "
-            "beside decimal GB/s bandwidths and is right to stay decimal"
+            "wrote it needs it in the same sentence as a refusal"
         ),
         copies=("backend.models.fit.calculator:_gib",),
     ),

@@ -79,16 +79,6 @@ Four of its arguments exist because the default was observably wrong:
   coordinator means two Journal writer threads on one `journal.db`, two Archives
   on one `archive.db`, and two Collectors racing cursors over the same journal.
 
-`Planner()` is deliberately constructed with no argument, and the argument that
-looks obvious is the one that breaks it. The planner's `fit` parameter is its own
-`FitHelpers` protocol -- `planner/fit_bridge.py`, two methods,
-`min_nodes_required` and `kv_bytes_per_token` -- and `FitCalculator` implements
-neither of them; its surface is `check` and `max_context`.
-`Planner(fit=FitCalculator())` therefore constructs, starts, serves, and raises
-`AttributeError` inside `Planner._facts` the first time anybody asks for a plan.
-Left empty, the parameter resolves through `default_fit_helpers()`, which returns
-the `backend.models.fit` module when it exports both helpers and otherwise logs a
-warning naming the substitution before handing back the conservative fallback.
 `ModelResolver` is handed `runtime_images` -- `container_image(spec)` for every
 runtime in `Drate_infrince.flags.RUNTIMES` that `resolver.imageprobe.SCRIPTS` knows how
 to interrogate -- because the composition root is the only thing that knows both
@@ -298,7 +288,7 @@ No re-exports. Importing `backend` pulls in nothing, which is what lets
 | [`cluster/links/`](cluster/links/README.md) | what the interconnect actually delivers, not what the spec sheet claims. Nothing downstream may hold it as a constant |
 | [`models/resolver/`](models/resolver/README.md) | a HuggingFace id in, a complete `ModelShape` out, with provenance and real on-disk weight bytes |
 | [`models/fit/`](models/fit/README.md) | the blocking out-of-memory gate. It refuses, and names the term that blew the budget |
-| [`models/planner/`](models/planner/README.md) | TP/PP/EP/DP from measured facts, explained in a sentence the UI shows verbatim |
+| [`models/planner/`](models/planner/README.md) | Which engine, which machines and GPUs, and the TP/PP split: the fewest GPUs fit says hold the model |
 | [`models/deploy/`](models/deploy/README.md) | the deployment lifecycle: records, state machine, progress, adopt and reap |
 | [`models/Drate_infrince/`](models/Drate_infrince/README.md) | derate's own inference launcher: the engine table, the per-engine renderers, the node-side executor and the coordinator-side `Launcher` |
 | [`serving/gateway/`](serving/gateway/README.md) | the one HTTP surface: `/v1`, `/api`, and the built UI |
@@ -429,14 +419,6 @@ no error either way.
 "which build" with a release number, a string true of every build carrying it
 -- the exact failure this module exists to end, in a more confident voice.
 
-**A third byte formatter, and a second one folded away.**
-`planner/comm.py::human_bytes` stays where it is: it formats per-step transfer
-volumes in the same sentence as a measured link bandwidth, and bandwidth is
-quoted in decimal GB/s throughout the planner because that is the unit the
-measurement returns. Binary volumes beside decimal rates would be a worse
-sentence, not a more consistent one. Two formatters is right when there are two
-units; the mistake was three formatters for two.
-
 **An ACL implementation for platforms without modes.** `fsutil.py` hardens where
 it can and says so where it cannot. A partial Windows implementation that
 returned `True` would put the product back where `os.chmod` left it -- a write
@@ -525,7 +507,7 @@ backend/cluster/           the machines and the wire
 backend/models/            what to run and how
   resolver/                HuggingFace id -> ModelShape, quantization table
   fit/                     the blocking out-of-memory gate
-  planner/                 TP/PP/EP from measured facts
+  planner/                 engine, machines, TP/PP: five rules, one folder
   deploy/                  the deployment lifecycle: manager, store, fsm,
                            progress, adopt/reap, prefetch. legacy.py is the
                            one sentence a pre-cutover (schema 3) record gets.

@@ -136,6 +136,13 @@ Each one has a full version, with the failure that taught it, in the README name
   (`serving/gateway/README.md`)
 - **Routers register above the `StaticFiles` mount**, or `/api/...` quietly
   answers `index.html`. (`serving/gateway/README.md`)
+- **Placement has one path: `models/planner/place()`.** `/api/plan`, restart
+  and the capacity ladder all call it, sized on the gate's own budgets. It
+  stays explainable in one page. (`models/planner/README.md`, skill
+  `derate-planner`)
+- **derate's vLLM always reads GGUF.** The default image is the vLLM image plus
+  vllm-gguf-plugin, one build per GPU capability, and a catalog row claims only
+  the capability it was built for. (`docker/README.md`, skill `derate-vllm-gguf`)
 - **A launch path keeps the launcher's invariants.** Read "Invariants the
   launcher keeps" in `models/Drate_infrince/README.md` before touching one.
 - **A knob the gate priced must be rendered or refused, never dropped.** If the

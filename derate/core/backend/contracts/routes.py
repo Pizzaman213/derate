@@ -48,7 +48,6 @@ def _gateway_app():
     from backend.serving.gateway.stubs import (
         StubDeployments,
         StubLinks,
-        StubPlanner,
         StubProviders,
         StubRegistry,
         StubResolver,
@@ -60,7 +59,6 @@ def _gateway_app():
         links=StubLinks(),
         resolver=StubResolver(),
         fit=StubFit(),
-        planner=StubPlanner(),
         deployments=StubDeployments(),
         providers=StubProviders(),
         settings=GatewaySettings(),

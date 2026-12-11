@@ -14,6 +14,8 @@ Everything here reads. Nothing on these routes changes cluster state.
 
 from __future__ import annotations
 
+import dataclasses
+
 import asyncio
 import logging
 import time
@@ -26,11 +28,12 @@ from fastapi import APIRouter
 from starlette.responses import JSONResponse, Response
 
 from backend.contracts import DEFAULT_GUARDRAIL
+from backend.models.fit.capacity import MIN_USEFUL_CONTEXT
 from backend.models.fit.constants import KV_ELEM_BYTES
-from backend.models.planner import homogeneous_groups
+from backend.models.planner import Ask, Refused, place
 
 from . import errors, serialize
-from .plans import rank_plans, worst_link
+from .plans import worst_link
 from .deps import GatewayContext
 
 log = logging.getLogger("gateway.capacity")
@@ -855,11 +858,15 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             _variant_verdicts, ctx, model_id, variants, context, max_seqs, on
         )
         recommended = _recommend(rows)
+        from backend.models.resolver import support
+
         return JSONResponse(
             {
                 "model_id": model_id,
                 "variants": rows,
                 "recommended": recommended,
+                # The image's answer, so read per response, never cached with the rows.
+                "gguf_runtimes": support.gguf_runtimes(),
                 # What the rows above were sized against: which machines, at
                 # what degree, on which budget. On the wire so the screen can
                 # state it instead of apologising for not knowing it.
@@ -1003,7 +1010,10 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         shapes, unresolved, natives = await _resolve_many(ctx, wanted)
         unresolved.extend(over_cap)
 
-        plan_for = _plan_for(ctx, profiles)
+        plan_for = _placer(
+            ctx, profiles, pinned=wanted_ids is not None, context=context,
+            concurrency=max_seqs, kv_dtype=kv, allocatable=budgets, host=host_basis,
+        )
         # The degree is a property of the model, so it is only knowable per
         # row. Reported as the set actually used rather than as the set asked
         # for: a client that ticked three machines and got TP=1 has to be able
@@ -1189,7 +1199,12 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
     from backend.models.Drate_infrince import flags
     from backend.models.Drate_infrince.engines import ENGINES
     from backend.models.Drate_infrince.images import image_for
+    from backend.models.resolver import support
 
+    # GGUF is read off the image probe, the same answer the quant ladder's
+    # `gguf_runtimes` gives: vLLM with vllm-gguf-plugin loads one, and the
+    # engine list said it did not while the same GGUF served on it.
+    gguf = set(support.gguf_runtimes())
     out: list[dict] = []
     for name, spec in ENGINES.items():
         image = image_for(spec, pins=pins)
@@ -1203,7 +1218,8 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
             "name": name,
             "display_name": RUNTIME_DISPLAY.get(name, name),
             "memory_pool": spec.memory_pool,
-            "formats": ["gguf"] if spec.memory_pool == "host" else ["safetensors"],
+            "formats": ["gguf"] if spec.memory_pool == "host"
+            else ["safetensors"] + (["gguf"] if name in gguf else []),
             "image": image,
             "image_present": _image_present(image),
             "supports": {
@@ -1333,8 +1349,17 @@ def _variant_verdicts(
 
     from . import livefit
 
+    from backend.models.resolver import support
+
+    own_type = None
     try:
-        base_shape, _, base_window = _resolve(ctx, model_id)
+        full = getattr(ctx.deps.resolver, "resolve_full", None)
+        if callable(full):  # once: a row naming this model as its base reuses it
+            res = full(model_id, None)
+            base_shape, base_window = res.shape, getattr(res, "max_position_embeddings", None)
+            own_type = getattr(res, "config_model_type", "") or None
+        else:
+            base_shape, _, base_window = _resolve(ctx, model_id)
     except Exception:
         log.exception("could not resolve %s for variant verdicts", model_id)
         base_shape = None
@@ -1367,9 +1392,8 @@ def _variant_verdicts(
     # This ladder answers "which published variant of THIS model should I pull",
     # which is a question about the cluster the operator actually has -- a
     # two-Spark roster answered as one Spark reports refusals for variants the
-    # pair holds split. Which machines and which split come from the planner
-    # (`_ladder_placement`): one of the plans the Verdict card ranks, the
-    # widest, which the card itself recommends only when fewer will not do.
+    # pair holds split. Which machines and which split come from `place()`,
+    # the same call the Serve verdict makes, for the model as it ships.
     allocatable = None
     if profiles and host_basis:
         allocatable = _host_budget(ctx, profiles)
@@ -1414,12 +1438,13 @@ def _variant_verdicts(
     static_verdicts: dict[str, Any] = {}
     if base_shape is not None and base_shape.qwen4_cache is None and profiles:
         # One placement for the whole ladder, so the rows can be read against
-        # each other -- and one the planner ranked, so the rows use its group
-        # and its split. The caption names it, because the card may pick fewer.
-        placement = _ladder_placement(
-            ctx, profiles, base_shape, allow_mixed_hardware=named, context=context,
-            concurrency=concurrency, kv_dtype=ctx.settings.default_kv_dtype,
-        ) or _single_ladder_plan([profiles[0].node_id])
+        # each other: the one `place()` makes for the model as it ships. A
+        # smaller variant may need fewer machines; the caption names these.
+        placer = _placer(
+            ctx, profiles, pinned=named, context=context, concurrency=concurrency,
+            kv_dtype=ctx.settings.default_kv_dtype, allocatable=allocatable, host=host_basis,
+        )
+        placement = placer(base_shape)
         plan_for = lambda _shape: placement  # noqa: E731 -- every row, one placement
         # The placement, not the candidate set. Somebody who ticks three
         # machines for a model that only splits two ways has two machines under
@@ -1535,11 +1560,28 @@ def _variant_verdicts(
             else:
                 static_verdicts = verdicts
 
+    def row_base_type(variant) -> str | None:
+        """The model_type of the base THIS row's repository names -- what the
+        plan reads for the file -- or None when it names none. "" when it
+        cannot be read now, which the row says rather than guessing."""
+        base = getattr(variant, "gguf_base", None)
+        if not base:
+            return None
+        if own_type and base.lower() == model_id.lower():
+            return own_type
+        reader = getattr(ctx.deps.resolver, "base_model_type", None)
+        try:
+            return reader(base) if callable(reader) else ""
+        except Exception:
+            log.warning("could not read %s's model_type for its GGUF rows", base, exc_info=True)
+            return ""
+
     out: list[dict] = []
     for index, variant in enumerate(variants):
         row = verdicts.get(str(index))
         spec = static_verdicts.get(str(index))
         info = QUANT_INFO.get(variant.dtype)
+        row_base = row_base_type(variant) if variant.gguf_file else None
         out.append(
             {
                 "dtype": variant.dtype,
@@ -1553,6 +1595,19 @@ def _variant_verdicts(
                 # summed size otherwise disagree about what is being described.
                 "shard_count": getattr(variant, "shard_count", 1),
                 "shard_files": list(getattr(variant, "shard_files", ()) or ()),
+                # The file's ggml architecture and the engines that read it:
+                # vLLM reads a GGUF only where vllm-gguf-plugin maps the model
+                # type it was quantized from, so the ladder-wide
+                # `gguf_runtimes` offered a nemotron_h_moe file on vLLM. Read
+                # per response, as that is.
+                "gguf_architecture": getattr(variant, "gguf_architecture", None),
+                "gguf_runtimes": support.gguf_readers(
+                    variant.gguf_architecture, row_base, variant.gguf_projector
+                ) if variant.gguf_file else None,
+                # The gate's own sentence when vLLM will not load this file.
+                "vllm_refusal": support.vllm_gguf_refusal(
+                    variant.gguf_architecture, row_base, variant.gguf_projector
+                ) if variant.gguf_file else None,
                 # Measured or absent. Never an estimate dressed as a size.
                 "file_bytes": variant.file_bytes,
                 "downloads": variant.downloads,
@@ -1720,84 +1775,59 @@ def _order_profiles(ctx: GatewayContext, profiles: list) -> list:
     return ordered
 
 
-def _plan_for(ctx: GatewayContext, profiles: list):
-    """A per-shape placement across ``profiles``, or None for one machine.
-
-    None means "let the fit gate use its single-node probe", which is the
-    answer whenever there is one machine to talk about -- the overwhelming
-    majority of requests, and the path that must not grow a planner call.
-
-    The degree comes from the planner port's ``valid_tp_degrees``, not from
-    ``len(profiles)``: tensor parallelism has to divide both the query and
-    the KV heads, so three machines take a model at TP=1 however many boxes
-    somebody ticked. Reporting a fit at a degree the runtime would refuse
-    to start at is exactly the class of answer this project does not give.
-    """
-    node_ids = [p.node_id for p in profiles]
-    if len(node_ids) < 2:
-        return None
-    from backend.models.fit.capacity import probe_plan
-
-    legal = getattr(ctx.deps.planner, "valid_tp_degrees", None)
-
-    def build(shape):
-        degrees = {1}
-        if callable(legal):
-            try:
-                degrees = set(legal(shape, len(node_ids))) or {1}
-            except Exception:
-                log.exception("valid_tp_degrees failed for %s", shape.model_id)
-                degrees = {1}
-        tp = max(d for d in degrees if 1 <= d <= len(node_ids))
-        return probe_plan(node_ids, tp)
-
-    return build
-
-
-def _ladder_placement(
+def _placer(
     ctx: GatewayContext,
     profiles: list,
-    shape,
     *,
-    allow_mixed_hardware: bool,
-    context: int,
-    concurrency: int,
+    pinned: bool,
+    context: int | None,
+    concurrency: int | None,
     kv_dtype: str,
+    allocatable=None,
+    host: bool = False,
 ):
-    """The planner's placement, at its widest, for every row of the ladder.
+    """shape -> the plan `/api/plan` would make for it on these machines.
 
-    Asks `plans.rank_plans` what `/api/plan` asks -- same link lookup, unlike
-    hardware pooled only when the operator named the set -- so the rows get
-    the planner's group (no 3090 paired with a Spark by default) and its split
-    (PP over a slow link, not a TP probe). The widest ranked plan is kept: a
-    variant the group holds only when split is judged split. None for one
-    machine; the old TP probe when the planner cannot answer.
+    The same `place()` the Serve verdict uses, so a row here and the verdict
+    there are judged on the same machines and the same split. ``pinned`` is
+    True when the operator named the machines: all of them are used, as
+    `/api/plan` uses named machines. Named machines `place` refuses together
+    (two CPU architectures) are placed as the planner would among them; a
+    shape it cannot place at all falls back to one rank on the first machine,
+    which the gate then judges. `sized_on` reports whichever was used.
     """
-    if len(profiles) < 2:
+    from backend.models.fit.capacity import _single_node_plan
+
+    if not profiles:
         return None
-    ordered = sorted(profiles, key=lambda p: p.node_id)
-    link = worst_link(ctx.deps.links, [p.node_id for p in ordered])
-    try:
-        ranked = rank_plans(
-            ctx.deps.planner, shape, ordered, link, "throughput", max(1, concurrency),
-            context_length=context, kv_dtype=kv_dtype,
-            allow_mixed_hardware=allow_mixed_hardware,
+    if allocatable:
+        from . import livefit
+
+        # As `/api/plan` and the gate do: a machine whose budget reads zero is
+        # dropped, or every shape on it reads "does not fit".
+        allocatable, _ = livefit.drop_unbudgetable(list(profiles), dict(allocatable))
+
+    def build(shape):
+        ask = Ask(
+            shape=shape, nodes=list(profiles), runtime="llamacpp" if host else "vllm",
+            kv_dtype=kv_dtype, context=context or MIN_USEFUL_CONTEXT,
+            concurrency=max(1, concurrency or 1), pinned=pinned,
+            allocatable=allocatable or None,
         )
-    except Exception:
-        log.exception("planner could not place %s for the ladder", shape.model_id)
-        ranked = []
-    ranked = [p for p in ranked if getattr(p, "node_ids", None)]
-    if not ranked:
-        # The old TP probe, but over the planner's own grouping unless the
-        # operator pooled the set: probing the raw roster in coordinator-first
-        # order would pair a 3090 coordinator with a Spark.
-        if not allow_mixed_hardware:
-            group = set(homogeneous_groups(ordered)[0].node_ids)
-            profiles = [p for p in profiles if p.node_id in group]
-        probe = _plan_for(ctx, profiles)
-        return probe(shape) if probe is not None else None
-    widest = max(len(p.node_ids) for p in ranked)
-    return next(p for p in ranked if len(p.node_ids) == widest)
+        try:
+            try:
+                plan = place(ask, ctx.deps.fit).plan
+            except Refused:
+                if not pinned:
+                    raise
+                plan = place(dataclasses.replace(ask, pinned=False), ctx.deps.fit).plan
+            link = worst_link(ctx.deps.links, list(plan.node_ids))
+            return dataclasses.replace(plan, measured_link_gbps=link.all_reduce_gbps) if link else plan
+        except Exception:
+            log.exception("could not place %s for the capacity probe", shape.model_id)
+            return _single_node_plan([profiles[0].node_id])
+
+    return build
 
 
 def _serves_from_host_memory() -> bool:

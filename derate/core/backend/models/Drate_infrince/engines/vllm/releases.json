@@ -1,7 +1,19 @@
 {
   "engine": "vllm",
-  "_": "Read by Drate_infrince/catalog.py. First matching row wins, so order is preference. An operator adds rows in data_dir()/engines/vllm/releases.json, same schema, merged after these. Upstream tags are kept amd64-only on purpose: the arm64 variant Docker Hub publishes beside each is an sbsa (Grace) build nobody here has run on a GB10 or a Jetson; a row claiming it would be a claim, not evidence. cc ranges are what the image's CUDA build targets, not what derate has measured.",
+  "_": "Read by Drate_infrince/catalog.py. First matching row wins, so order is preference: derate's own vLLM, which always carries vllm-gguf-plugin, comes first on both platforms. An operator adds rows in data_dir()/engines/vllm/releases.json, same schema, merged after these. Upstream tags are kept amd64-only on purpose: the arm64 variant Docker Hub publishes beside each is an sbsa (Grace) build nobody here has run on a GB10 or a Jetson; a row claiming it would be a claim, not evidence. cc ranges are what the image's CUDA build targets, not what derate has measured.",
   "rows": [
+    {
+      "id": "vllm-gguf-gb10",
+      "image": "ghcr.io/pizzaman213/derate/vllm-gguf:latest",
+      "platform": {"os": "linux", "arch": "arm64", "accel": "cuda", "cc_min": 12.1, "cc_max": 12.1},
+      "note": "derate's vLLM: vllm-audio:latest plus vllm-gguf-plugin built for sm121 (docker/vllm-gguf.Dockerfile), so a GGUF loads on vLLM like any checkpoint"
+    },
+    {
+      "id": "vllm-gguf-sm86",
+      "image": "ghcr.io/pizzaman213/derate/vllm-gguf:latest",
+      "platform": {"os": "linux", "arch": "amd64", "accel": "cuda", "cc_min": 8.6, "cc_max": 8.6},
+      "note": "derate's vLLM on an RTX 3090-class card: upstream vllm/vllm-openai plus vllm-gguf-plugin, whose kernels are compiled for one capability per build (TORCH_CUDA_ARCH_LIST=8.6, docker/vllm-gguf.Dockerfile). Other x86 cards fall through to upstream, which has no GGUF loader, until a build for their capability is added here"
+    },
     {
       "id": "vllm-audio-latest",
       "image": "ghcr.io/pizzaman213/derate/vllm-audio:latest",

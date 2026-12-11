@@ -432,11 +432,8 @@ never pulls the package in.
 - **`gateway/capacity_api.py`** is the biggest consumer: `largest_runnable`,
   `ladder_context`, `probe_plan`, `_single_node_plan`, `CURATED_MODELS` and
   `QUANT_SUGGESTION_ORDER`.
-- **`planner/fit_bridge.py`** imports `backend.models.fit` by name, checks for
-  the two helpers, and falls back to its own conservative arithmetic if either
-  is missing — logging a warning at import time when it does, because the
-  fallback changes the capacity numbers a plan's reason rests on and must never
-  be silent.
+- **`planner/place.py`** asks `FitCalculator.check` about every shape it tries,
+  smallest first, with the same `GateCharges` (`fit/charges.py`) the gate gets.
 - **`inventory/api.py`** takes `CURATED_MODELS` only.
 - **`contracts/routes.py`** takes `StubFit` to enumerate routes.
 
@@ -452,9 +449,7 @@ if not result.ok:                 # .ok is FITS and FITS_DEGRADED; this is WONT_
 `backend.models.fit.calculator:_gib` is a declared copy of
 `backend.core.humanize:binary_bytes`, and `tests/unit/test_single_source.py` fails
 if the two stop matching. The formatter left this package because the gateway's
-download strings need the same ladder; it stayed out of `planner/comm.py` on
-purpose, because that one formats transfer volumes beside decimal GB/s
-bandwidths and is right to stay decimal.
+download strings need the same ladder.
 
 ## Things that look like details and are not
 

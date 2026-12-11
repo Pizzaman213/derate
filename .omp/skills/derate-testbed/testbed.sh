@@ -61,6 +61,7 @@ cmd_up() {
     -e DERATE_ROLE=coordinator -e DERATE_PORT="$PORT" -e DERATE_AGENT_PORT="$AGENT_PORT" \
     -e DERATE_DATA=/data -e DERATE_UI_DIR=/opt/derate/derate/core/frontend/dist \
     -e DERATE_IMAGE="$IMAGE" -e HOME="$HOME" -e HF_HOME="$HF" \
+    -e DERATE_AUTO_ADOPT_CONTAINERS="${TESTBED_ADOPT:-0}" \
     -v "$NAME-data:/data" \
     -v "$REPO/derate:/opt/derate/derate:ro" \
     -v "$HF:$HF" \
@@ -111,6 +112,7 @@ cmd_join() {
       docker run -d --name $NAME-node --network host --gpus all --pid=host --label derate.testbed=$NAME \
         --env-file \$f -e DERATE_ROLE=worker -e DERATE_JOIN=http://$HEAD:$PORT \
         -e DERATE_PORT=$PORT -e DERATE_AGENT_PORT=$AGENT_PORT -e DERATE_DATA=/data -e DERATE_IMAGE=$image \
+        -e DERATE_AUTO_ADOPT_CONTAINERS=${TESTBED_ADOPT:-0} \
         -v $NAME-node:/data -v $HF:$HF -e HOME=$HOME -e HF_HOME=$HF $code_mount \
         -v /var/run/docker.sock:/var/run/docker.sock $image >/dev/null; rm -f \$f"
   for _ in $(seq 1 30); do

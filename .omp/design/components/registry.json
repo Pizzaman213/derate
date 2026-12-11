@@ -693,6 +693,8 @@
         "class": [
           "pill",
           "pill mono",
+          "mdl-pill",
+          "mdl-pill mdl-pill-runs",
           "chips button"
         ]
       },
@@ -707,7 +709,11 @@
         "chip-bg",
         "chip-fg",
         "chip-border",
-        "chip-radius"
+        "chip-radius",
+        "pill-fg",
+        "pill-border",
+        "pill-runs-fg",
+        "pill-runs-border"
       ],
       "icons": [],
       "tests": null,

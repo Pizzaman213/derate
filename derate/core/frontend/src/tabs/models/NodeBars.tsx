@@ -1,17 +1,17 @@
 import { useId, useState } from 'react'
-import type { FitResult, ParallelismRequest, PlanAlternative } from '../../api/types'
+import type { FitResult, ParallelismPlan } from '../../api/types'
 import { SegmentBar, SegmentKey, type Segment } from '../../components/Bars'
 import { Lamp } from '../../components/Lamp'
-import { Select, type SelectOption } from '../../components/Select'
+import { Select } from '../../components/Select'
 import { Verbatim, VerbatimList } from '../../components/Verbatim'
 import { sizeLabel } from '../../format'
 import { toggle, toggleGpu, type BoardRow, type GpuTile } from './board'
 import type { ModelSession } from './useModelSession'
 import { gib } from './verdictView'
 
-/** A plan shape as the split select names it: degrees above one, `dp` as
+/** A plan's split as the header names it: degrees above one, `dp` as
  *  replicas because that is what it is to somebody choosing. */
-function shapeLabel(a: Pick<PlanAlternative, 'tensor_parallel' | 'pipeline_parallel' | 'expert_parallel' | 'data_parallel'>): string {
+function shapeLabel(a: Pick<ParallelismPlan, 'tensor_parallel' | 'pipeline_parallel' | 'expert_parallel' | 'data_parallel'>): string {
   const parts = [
     a.tensor_parallel > 1 ? `TP ${a.tensor_parallel}` : null,
     a.pipeline_parallel > 1 ? `PP ${a.pipeline_parallel}` : null,
@@ -52,46 +52,6 @@ export function NodeBars({ s }: { s: ModelSession }) {
   const terms = shown ? rankSegments(shown) : null
   const many = board.effective.length > 1 || (result?.plan.node_ids.length ?? 0) > 1
 
-  const alternatives = result?.alternatives ?? []
-  const matching = s.degrees
-    ? alternatives.findIndex(
-        (a) =>
-          a.tensor_parallel === (s.degrees?.tensor_parallel ?? 1) &&
-          a.pipeline_parallel === (s.degrees?.pipeline_parallel ?? 1) &&
-          a.expert_parallel === (s.degrees?.expert_parallel ?? 1),
-      )
-    : -1
-  const splitValue = s.degrees == null ? 'auto' : matching >= 0 ? `alt-${matching}` : 'yours'
-  const splitOptions: SelectOption<string>[] = [
-    { value: 'auto', label: 'Planner picks' },
-    ...alternatives.map((a, i) => ({ value: `alt-${i}`, label: shapeLabel(a) })),
-    ...(splitValue === 'yours' && s.degrees
-      ? [
-          {
-            value: 'yours',
-            label: shapeLabel({
-              tensor_parallel: s.degrees.tensor_parallel ?? 1,
-              pipeline_parallel: s.degrees.pipeline_parallel ?? 1,
-              expert_parallel: s.degrees.expert_parallel ?? 1,
-              data_parallel: s.degrees.data_parallel ?? 1,
-            }),
-          },
-        ]
-      : []),
-  ]
-  const pickSplit = (v: string) => {
-    if (v === 'auto') return s.setDegrees(null)
-    const a = alternatives[Number(v.slice(4))]
-    if (!a) return
-    const next: ParallelismRequest = {
-      tensor_parallel: a.tensor_parallel,
-      pipeline_parallel: a.pipeline_parallel,
-      expert_parallel: a.expert_parallel,
-      data_parallel: a.data_parallel,
-    }
-    s.setDegrees(next)
-  }
-
   const ownerValue = s.nodeIds != null ? 'you' : 'planner'
   const pickOwner = (v: 'you' | 'planner') => {
     if (v === 'planner') {
@@ -108,8 +68,10 @@ export function NodeBars({ s }: { s: ModelSession }) {
         <span className="label">Where it runs</span>
         <span className="unit">tick one node, or several to split</span>
         <span className="mdl-nodes-controls">
-          {many ? (
-            <Select aria-label="How it is split" value={splitValue} options={splitOptions} onChange={pickSplit} />
+          {many && result ? (
+            // Read-only: the split is the planner's, or the degrees set in
+            // Advanced under "Machines & split"; the plan's reason says which.
+            <span className="mono unit">{shapeLabel(result.plan)}</span>
           ) : null}
           <Select<'you' | 'planner'>
             aria-label="Who picks the nodes"

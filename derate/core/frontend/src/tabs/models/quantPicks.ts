@@ -4,6 +4,7 @@
 
 import type { QuantVariant, VariantLadder } from '../../api/types'
 import type { Runtime } from '../../state/runtime'
+import { memoryPool, servesOnCluster } from '../../state/runtime'
 import { partitionForRuntime, variantKey } from './ollamaTarget'
 
 export type Tier = '16' | '8' | '6' | '5' | '4' | '3' | '2' | '1' | 'other'
@@ -67,9 +68,22 @@ function isRecommended(ladder: VariantLadder, v: QuantVariant): boolean {
 
 const ROOMY: ReadonlySet<Tier> = new Set<Tier>(['16', '8', '6', '5', '4'])
 
+/** The servable rows this runtime may RECOMMEND or open on. A GGUF on a
+ *  runtime that also loads safetensors (vllm with vllm-gguf-plugin) is
+ *  offered -- selectable in the list, launchable from a pasted link -- but
+ *  never picked for the operator: it serves on one rank only, through a
+ *  plugin, and as the smallest file that fits it would win every ranking.
+ *  llamacpp and ollama load GGUF and nothing else, so nothing is held back
+ *  there; nor anywhere the repository offers this runtime nothing else. */
+function recommendable(servable: QuantVariant[], runtime: Runtime): QuantVariant[] {
+  if (!servesOnCluster(runtime) || memoryPool(runtime) === 'host') return servable
+  const rest = servable.filter((v) => !v.gguf_file)
+  return rest.length ? rest : servable
+}
+
 /** The Recommended tab's cards, in the gateway's rank order. */
 export function recommendedPicks(ladder: VariantLadder, runtime: Runtime): Pick[] {
-  const servable = partitionForRuntime(ladder.variants, runtime).servable
+  const servable = recommendable(partitionForRuntime(ladder.variants, runtime, ladder.gguf_runtimes).servable, runtime)
   const picks: Pick[] = []
 
   // The gateway's recommendation is runtime-blind (it can name a GGUF while
@@ -124,25 +138,33 @@ export function defaultVariant(
   preferLabel: string | null,
 ): QuantVariant | null {
   if (!ladder) return null
-  const { servable, reference } = partitionForRuntime(ladder.variants, runtime)
+  const { servable, reference } = partitionForRuntime(ladder.variants, runtime, ladder.gguf_runtimes)
   if (preferLabel) {
     const want = preferLabel.toUpperCase()
-    const hit = [...servable, ...reference].find((v) => {
+    const named = [...servable, ...reference].filter((v) => {
       const l = v.label.toUpperCase()
       return l === want || l.replace(/^UD-/, '') === want
     })
+    // Several publishers ship a `Q8_0`: the linked repository's own wins.
+    const hit = named.find((v) => v.repo_id === ladder.model_id) ?? named[0]
     if (hit) return hit
   }
+  // A page whose id names one file (a hub blob) is about that file: it opens
+  // on it, even where another publisher's larger copy ranks first. The page of
+  // a GGUF vLLM was serving judged softmaxxer101's instead (3090 bed).
+  const ownFile = servable.find((v) => v.source === 'self' && v.gguf_file)
+  if (ownFile) return ownFile
   return (
     // The recommendation only when this runtime can serve it: it is
     // runtime-blind, and a default that opens on a refusal is a dead end.
-    servable.find((v) => isRecommended(ladder, v)) ??
+    // A GGUF under vllm only when the repository offers it nothing else.
+    recommendable(servable, runtime).find((v) => isRecommended(ladder, v)) ??
     // Nothing recommended (an unsized ladder) is no reason to open on
     // somebody else's repository: the page's own checkpoint comes first.
     // RadixArk/Qwen4-35B-A3B-NVFP4 opened on Qwen/Qwen4-35B-A3B-FP8, rank 4
     // against its own 21, and the card judged a model nobody had asked about.
-    servable.find((v) => v.source === 'self') ??
-    servable[0] ??
+    recommendable(servable, runtime).find((v) => v.source === 'self') ??
+    recommendable(servable, runtime)[0] ??
     ladder.variants[0] ??
     null
   )
@@ -159,7 +181,7 @@ export interface RepoGroup {
 /** The ladder by repository, base model first, each with the row a `Use`
  *  button should select. */
 export function repoGroups(ladder: VariantLadder, runtime: Runtime): RepoGroup[] {
-  const servable = new Set(partitionForRuntime(ladder.variants, runtime).servable)
+  const servable = new Set(partitionForRuntime(ladder.variants, runtime, ladder.gguf_runtimes).servable)
   const byRepo = new Map<string, QuantVariant[]>()
   for (const v of ladder.variants) {
     const list = byRepo.get(v.repo_id)

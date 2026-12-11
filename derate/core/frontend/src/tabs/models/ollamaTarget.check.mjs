@@ -85,18 +85,21 @@ check('a row without a gguf file falls back to its label',
 // flips: what the cluster cannot launch is the only thing Ollama can fetch.
 // The flags below are deliberately set the wrong way round for each runtime,
 // so a partition that quietly read the other field would show up here.
+// The ladder's `gguf_runtimes` without vllm-gguf-plugin, and with it.
+const NO_PLUGIN = ['llamacpp']
+const PLUGIN = ['llamacpp', 'vllm']
 const ladder = [
   gguf({ label: 'Q4_K_M', launchable: false }),
   gguf({ label: 'Q8_0', gguf_file: 'q8.gguf', launchable: false }),
   gguf({ label: 'bf16', dtype: 'bf16', gguf_file: null, launchable: true }),
 ]
-const onCluster = partitionForRuntime(ladder, 'vllm')
+const onCluster = partitionForRuntime(ladder, 'vllm', NO_PLUGIN)
 check('vllm serves what the gateway marked launchable',
   onCluster.servable.map((v) => v.label).join(','), 'bf16')
 check('vllm leaves the gguf rows as reference',
   onCluster.reference.map((v) => v.label).join(','), 'Q4_K_M,Q8_0')
 
-const onOllama = partitionForRuntime(ladder, 'ollama')
+const onOllama = partitionForRuntime(ladder, 'ollama', NO_PLUGIN)
 check('ollama serves the gguf rows regardless of launchable',
   onOllama.servable.map((v) => v.label).join(','), 'Q4_K_M,Q8_0')
 check('ollama leaves the safetensors row as reference',
@@ -104,13 +107,13 @@ check('ollama leaves the safetensors row as reference',
 
 // The gateway's rank order is the ladder's order, and neither branch re-sorts.
 check('order is preserved, not recomputed',
-  partitionForRuntime([...ladder].reverse(), 'ollama').servable
+  partitionForRuntime([...ladder].reverse(), 'ollama', NO_PLUGIN).servable
     .map((v) => v.label).join(','), 'Q8_0,Q4_K_M')
 
 // sglang reads the same field vllm does -- the split is on the verb, not the
 // engine name, so only ollama diverges.
 check('sglang partitions exactly as vllm does',
-  partitionForRuntime(ladder, 'sglang').servable.map((v) => v.label).join(','),
+  partitionForRuntime(ladder, 'sglang', NO_PLUGIN).servable.map((v) => v.label).join(','),
   onCluster.servable.map((v) => v.label).join(','))
 
 // A GGUF row the gateway marks launchable is llamacpp's, not vllm's: the
@@ -120,9 +123,30 @@ const both = [
   gguf({ label: 'bf16', dtype: 'bf16', gguf_file: null, launchable: true }),
 ]
 check('vllm does not offer a launchable GGUF row',
-  partitionForRuntime(both, 'vllm').servable.map((v) => v.label).join(','), 'bf16')
+  partitionForRuntime(both, 'vllm', NO_PLUGIN).servable.map((v) => v.label).join(','), 'bf16')
 check('llamacpp offers only the GGUF row',
-  partitionForRuntime(both, 'llamacpp').servable.map((v) => v.label).join(','), 'Q4_K_M')
+  partitionForRuntime(both, 'llamacpp', NO_PLUGIN).servable.map((v) => v.label).join(','), 'Q4_K_M')
+
+// With vllm-gguf-plugin in vllm's image the server says so, and vllm offers
+// the launchable GGUF beside the safetensors row -- in the gateway's order.
+check('vllm with the plugin offers the GGUF row too',
+  partitionForRuntime(both, 'vllm', PLUGIN).servable.map((v) => v.label).join(','), 'Q4_K_M,bf16')
+// The row's own readers win over the ladder's: the plugin maps some
+// architectures, and a nemotron_h_moe file was offered on vllm by format alone.
+const unmapped = gguf({ label: 'Q4_K_M', gguf_architecture: 'nemotron_h_moe', gguf_runtimes: ['llamacpp'] })
+check('vllm with the plugin does not offer a GGUF whose architecture it cannot map',
+  partitionForRuntime([unmapped], 'vllm', PLUGIN).servable.length, 0)
+check('llamacpp still offers it', partitionForRuntime([unmapped], 'llamacpp', PLUGIN).servable.length, 1)
+check('nor does llamacpp when the row says nothing here reads it',
+  partitionForRuntime([{ ...unmapped, gguf_runtimes: [] }], 'llamacpp', PLUGIN).servable.length, 0)
+check('a row the plugin maps is offered on vllm',
+  partitionForRuntime([gguf({ gguf_architecture: 'qwen2', gguf_runtimes: ['llamacpp', 'vllm'] })], 'vllm', PLUGIN).servable.length, 1)
+check('the plugin does not make an unlaunchable GGUF servable',
+  partitionForRuntime(ladder, 'vllm', PLUGIN).servable.map((v) => v.label).join(','), 'bf16')
+check('sglang is not vllm: no GGUF even when vllm has the plugin',
+  partitionForRuntime(both, 'sglang', PLUGIN).servable.map((v) => v.label).join(','), 'bf16')
+check('llamacpp is unchanged by vllm having the plugin',
+  partitionForRuntime(both, 'llamacpp', PLUGIN).servable.map((v) => v.label).join(','), 'Q4_K_M')
 
 // --- what a row is LAUNCHED as, which is not what it is keyed by ---------
 //

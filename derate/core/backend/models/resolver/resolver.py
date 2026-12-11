@@ -37,6 +37,7 @@ from .config_map import Mapped, map_config, vision_config
 from .hf import (
     HubClient,
     ModelInfo,
+    base_model as hub_base_model,
     count_safetensors_params,
     is_hub_id,
     loaded_shards,
@@ -124,6 +125,15 @@ def _remote_code_sources(
 _TALLY_DISAGREEMENT_LIMIT = 0.15
 
 
+#: On a hub GGUF's resolution when its repository's tags could not be read:
+#: the size is measured, the base model is unknown, and nothing is cached.
+BASE_MODEL_UNREAD = (
+    "could not reach the hub for the model this GGUF was quantized from (its "
+    "repository's tags, or that model's config), so vLLM cannot be offered it "
+    "until they can be read; llamacpp needs neither"
+)
+
+
 class ModelResolver:
     """Implements ``ResolverPort``. Safe to share; the cache is thread safe enough."""
 
@@ -205,6 +215,11 @@ class ModelResolver:
         """Resolve a model id, a local directory, or a local ``.gguf`` file."""
         started = time.perf_counter()
 
+        # A hub GGUF's shape and deployment carry its id with the scheme gone,
+        # and a model page asks by that id: put the scheme back. Lexical, as
+        # the launcher decides it -- a path has a leading sigil (3090 bed).
+        if gguf_names.is_hub_gguf_blob(model_id) and not model_id.startswith("hf://"):
+            model_id = "hf://" + model_id.strip()
         is_remote_gguf = model_id.startswith("hf://")
         if not is_remote_gguf:
             local = _local_model_path(model_id)
@@ -441,6 +456,7 @@ class ModelResolver:
             weight_bytes=weight_bytes,
             architectures=mapped.architectures,
             model_type=mapped.model_type,
+            config_model_type=_usable_model_type(config.get("model_type")),
             target_model_type=mapped.target_model_type,
             max_position_embeddings=mapped.max_position_embeddings,
             param_breakdown=breakdown.as_dict(),
@@ -598,7 +614,11 @@ class ModelResolver:
 
         res = self.resolve_gguf_full(model_id, dtype=dtype)
         res.elapsed_ms = (time.perf_counter() - started) * 1000.0
-        self.cache.put(model_id, revision, dtype, res)
+        # The blob cannot change, but a base model missing because the hub
+        # failed is a failed request, not a fact about the file: cached, it
+        # would refuse vLLM for the whole TTL after the hub came back.
+        if BASE_MODEL_UNREAD not in res.warnings:
+            self.cache.put(model_id, revision, dtype, res)
         return res
 
     def resolve_gguf(self, path: str) -> ModelShape:
@@ -629,21 +649,88 @@ class ModelResolver:
             filename = "/".join(parts[2:])
             if not is_hub_id(repo) or ".." in parts[2:] or "" in parts[2:]:
                 raise ModelNotFound("expected hf://owner/repo/file.gguf")
-            reader = gguf_mod.RangeReader(
-                lambda start, length: self.client.read_range(repo, filename, start, length)
-            )
-            header = gguf_mod.read_header(reader)
             name = f"{repo}/{filename}"
+
+            def read(file: str) -> gguf_mod.GGUFHeader:
+                return gguf_mod.read_header(gguf_mod.RangeReader(
+                    lambda start, length: self.client.read_range(repo, file, start, length)
+                ))
+
+            header = gguf_mod.read_whole(read, filename, name)
         else:
             local = _local_model_path(path)
             if local is None or not local.is_file():
                 raise ModelNotFound(_LOCAL_REFUSED)
-            header = gguf_mod.read_gguf_file(str(local))
             name = str(local)
 
+            def read(file: str) -> gguf_mod.GGUFHeader:
+                part = _local_model_path(file)  # every part confined as the named one is
+                if part is None or not part.is_file():
+                    raise ModelNotFound(f"{file} is part of the split GGUF {name} and is not beside it")
+                return gguf_mod.read_gguf_file(str(part))
+
+            # The parts are named beside the path as given: in the HF cache each
+            # is a symlink into blobs/, where the names are hashes.
+            header = gguf_mod.read_whole(read, str(Path(path).expanduser()), name)
+
         res = _resolution_from_gguf(header, name, dtype)
+        if path.startswith("hf://"):
+            try:
+                base, projector = self._gguf_repo_facts(repo, filename)
+            except ResolverError as exc:  # the size is read; a missing base is vLLM's refusal, not a failed resolve
+                log.warning("could not read %s's tags for its base model: %s", repo, exc)
+                base, projector = None, None
+                res.warnings.append(BASE_MODEL_UNREAD)
+            try:
+                base_type = self._base_model_type(base) if base else None
+            except MetadataUnavailable as exc:  # the hub, not the base: re-read later
+                log.warning("could not read %s's config for its model_type: %s", base, exc)
+                base_type = ""
+                res.warnings.append(BASE_MODEL_UNREAD)
+            res.shape = dataclasses.replace(
+                res.shape, base_model=base, gguf_projector=projector, base_model_type=base_type,
+            )
+            support.refresh_verdict(res)  # vLLM's verdict turns on the base's type
         res.elapsed_ms = (time.perf_counter() - started) * 1000.0
         return res
+
+    def base_model_type(self, base: str) -> str:
+        """`_base_model_type`, remembered for this process: a ladder asks it
+        once per distinct base its GGUF rows name. A hub outage is not kept."""
+        memo = self.__dict__.setdefault("_base_types", {})
+        if base not in memo:
+            memo[base] = self._base_model_type(base)
+        return memo[base]
+
+    def _base_model_type(self, base: str) -> str:
+        """The base model's `model_type`, which vllm-gguf-plugin keys on; ""
+        when no plausible one can be read. The base is whatever repository a
+        GGUF's tags name, so its config is a stranger's file: anything but a
+        short identifier is no answer, not text for the refusal."""
+        try:
+            config = self.client.config(base)
+        except MetadataUnavailable:
+            raise  # the hub is down, not the base unreadable: the caller does not cache
+        except ResolverError as exc:  # gated or gone: an answer, kept
+            log.warning("could not read %s's config for its model_type: %s", base, exc)
+            return ""
+        found = _usable_model_type(config.get("model_type") if isinstance(config, dict) else None)
+        if not found:
+            log.warning("%s's config.json names no usable model_type", base)
+        return found
+
+    def _gguf_repo_facts(self, repo: str, filename: str) -> tuple[str | None, str | None]:
+        """What a GGUF on vLLM needs from its repository, from one hub read:
+        `hf.base_model` of its tags -- None when they name no single base,
+        which vLLM then refuses rather than guesses at, and a repo that names
+        ITSELF has no config.json to give `--tokenizer` and is no base -- and
+        `gguf_names.projector_beside` of its files. Raises `ResolverError`
+        when the hub cannot be asked."""
+        info = self.client.model_info(repo)
+        base = hub_base_model(info.tags)
+        if base is not None and base.lower() == repo.lower():
+            base = None
+        return base, gguf_names.projector_beside(filename, info.siblings)
 
     # ---- support ---------------------------------------------------------
 
@@ -654,7 +741,9 @@ class ModelResolver:
         from the cached resolution for this model id when there is one.
         """
         architectures = self._architectures_for(shape)
-        return support.evaluate_runtime(runtime, architectures, shape.dtype).as_tuple()
+        return support.evaluate_runtime(
+            runtime, architectures, shape.dtype, getattr(shape, "base_model_type", None)
+        ).as_tuple()
 
     def supported_on(
         self, shape: ModelShape, runtime: str, nodes: list[NodeProfile]
@@ -682,7 +771,9 @@ class ModelResolver:
         return support.modality_for(self._architectures_for(shape))
 
     def support_verdict(self, shape: ModelShape) -> SupportVerdict:
-        return support.build_verdict(self._architectures_for(shape), shape.dtype)
+        return support.build_verdict(
+            self._architectures_for(shape), shape.dtype, getattr(shape, "base_model_type", None)
+        )
 
     def _architectures_for(self, shape: ModelShape) -> tuple[str, ...]:
         """The architecture for a shape, from whatever resolution produced it.
@@ -692,16 +783,21 @@ class ModelResolver:
         no architecture, and the support check says unverified rather than
         inventing a verdict.
         """
-        for dtype in (None, shape.dtype):
-            cached = self.cache.get(shape.model_id, "main", dtype)
-            if cached is not None and cached.architectures:
-                return cached.architectures
+        # A hub GGUF is cached under the ``hf://`` spelling it was resolved by,
+        # and its shape carries the id with the scheme gone -- so asking only
+        # by `model_id` missed every one, and each read "no architecture on
+        # record" and was refused on every runtime, llama.cpp included.
+        ids = [shape.model_id]
+        if gguf_names.is_hub_gguf_blob(shape.model_id):
+            ids.append("hf://" + shape.model_id)
+        for model_id in ids:
+            for dtype in (None, shape.dtype):
+                cached = self.cache.get(model_id, "main", dtype)
+                if cached is not None and cached.architectures:
+                    return cached.architectures
         return ()
 
     # ---- quantization variants -------------------------------------------
-
-    #: Shard suffix llama.cpp writes when a quantization spans several files.
-    _SHARD_RE = re.compile(r"-\d{5}-of-\d{5}(?=\.gguf$)", re.IGNORECASE)
 
     #: Suffixes a quantizer appends to a repository name. Stripped from both
     #: sides of a comparison so a repo differing only by its quantization is
@@ -917,47 +1013,65 @@ class ModelResolver:
         # times larger, which is the timeout this exists to prevent.
         budget = [self._MAX_HEADER_PROBES]
 
+        # A hub blob (`owner/repo/file.gguf`) names one file, not a repository
+        # to list: its own row is built from the file below.
+        blob = model_id.strip().removeprefix("hf://")
+        blob = blob if gguf_names.is_hub_gguf_blob(blob) else ""
         own_files: list[QuantVariant] = []
-        if not self.offline:
+        if not self.offline and not blob:
             own_files = self._gguf_file_variants(model_id, add_to=None, budget=budget)
 
         try:
             res = self.resolve_full(model_id)
             is_collection = bool(own_files)
-            add(
-                QuantVariant(
-                    dtype=res.shape.dtype,
-                    label=res.shape.dtype,
-                    repo_id=model_id,
-                    source="self",
-                    file_bytes=res.weight_bytes,
-                    # A repository that ships nothing but .gguf files is not
-                    # launchable by its own id, whatever its config.json says.
-                    # These repos keep the original config, so torch_dtype reads
-                    # "bfloat16" and the repo resolves to a confident bf16 that
-                    # is not a set of weights anything here could load. That is
-                    # the single most misleading answer this resolver can give
-                    # about a quantization catalogue, so it is refused here
-                    # rather than left for a launch to discover.
-                    #
-                    # Unchanged by the arrival of a llama.cpp runtime, and the
-                    # reason is worth keeping straight: the refusal was never
-                    # "nothing loads this format", it was "this id does not
-                    # name a set of weights". A repository holding nine
-                    # quantizations still does not. The file-level rows are
-                    # the launchable ones now.
-                    launchable=(
-                        not is_collection
-                        and quant_info(res.shape.dtype).family != "gguf"
-                    ),
-                    note=(
-                        f"this repository ships {len(own_files)} quantizations; "
-                        "choose one of them rather than the repository itself"
-                        if is_collection
-                        else "the repository as it stands"
-                    ),
+            if blob:
+                # A hub blob names one file, so its own row is that file's row:
+                # launchable, `launchId` giving hf://repo/file back. Built as a
+                # repository it read "can't be loaded by vllm" on the page of
+                # a GGUF vLLM was serving (3090 bed, 2026-12-10).
+                repo, _, file = blob.partition("/")[2].partition("/")
+                add(QuantVariant(
+                    dtype=res.shape.dtype, label=res.shape.dtype.upper(),
+                    repo_id=blob.split("/")[0] + "/" + repo, source="self", gguf_file=file,
+                    file_bytes=res.weight_bytes, launchable=True, note="this file",
+                    gguf_architecture=(res.architectures or (None,))[0],
+                    gguf_base=res.shape.base_model, gguf_projector=res.shape.gguf_projector,
+                ))
+            else:
+                add(
+                    QuantVariant(
+                        dtype=res.shape.dtype,
+                        label=res.shape.dtype,
+                        repo_id=model_id,
+                        source="self",
+                        file_bytes=res.weight_bytes,
+                        # A repository that ships nothing but .gguf files is not
+                        # launchable by its own id, whatever its config.json says.
+                        # These repos keep the original config, so torch_dtype reads
+                        # "bfloat16" and the repo resolves to a confident bf16 that
+                        # is not a set of weights anything here could load. That is
+                        # the single most misleading answer this resolver can give
+                        # about a quantization catalogue, so it is refused here
+                        # rather than left for a launch to discover.
+                        #
+                        # Unchanged by the arrival of a llama.cpp runtime, and the
+                        # reason is worth keeping straight: the refusal was never
+                        # "nothing loads this format", it was "this id does not
+                        # name a set of weights". A repository holding nine
+                        # quantizations still does not. The file-level rows are
+                        # the launchable ones now.
+                        launchable=(
+                            not is_collection
+                            and quant_info(res.shape.dtype).family != "gguf"
+                        ),
+                        note=(
+                            f"this repository ships {len(own_files)} quantizations; "
+                            "choose one of them rather than the repository itself"
+                            if is_collection
+                            else "the repository as it stands"
+                        ),
+                    )
                 )
-            )
         except ResolverError:
             pass
 
@@ -965,7 +1079,7 @@ class ModelResolver:
             add(variant)
 
         if self.offline:
-            return variants
+            return _shared_gguf_architecture(variants)
 
         stem = model_id.split("/")[-1]
         for suffix in self._QUANT_SUFFIXES:
@@ -974,7 +1088,7 @@ class ModelResolver:
         try:
             hits = self.client.search(stem, limit=60)
         except ResolverError:
-            return variants
+            return _shared_gguf_architecture(variants)
 
         needle = self._quant_stem(model_id)
         gguf_repos: list[tuple[int, str]] = []
@@ -1046,7 +1160,7 @@ class ModelResolver:
         gguf_repos.sort(key=lambda pair: pair[0], reverse=True)
         for _, repo in gguf_repos[: self._MAX_GGUF_REPOS]:
             self._gguf_file_variants(repo, add_to=add, budget=budget)
-        return self._size_launchable(variants)
+        return self._size_launchable(_shared_gguf_architecture(variants))
 
     def _size_launchable(self, variants: list[QuantVariant]) -> list[QuantVariant]:
         """Measure the shards of every launchable variant that has no size yet.
@@ -1151,6 +1265,12 @@ class ModelResolver:
         except ResolverError:
             return []
 
+        # Every file in a repository is one model, so the hub's one reading
+        # of `general.architecture` speaks for all of them.
+        arch = (info.gguf or {}).get("architecture")
+        arch = arch.strip().lower() if isinstance(arch, str) and arch.strip() else None
+        base = hub_base_model(info.tags)
+        base = None if base is not None and base.lower() == repo_id.lower() else base
         grouped: dict[str, dict] = {}
         for filename in info.gguf_files():
             if not gguf_names.is_weight_file(filename):
@@ -1252,6 +1372,9 @@ class ModelResolver:
                 # choice nobody made.
                 launchable=True,
                 note="; ".join(notes),
+                gguf_architecture=arch,
+                gguf_base=base,
+                gguf_projector=gguf_names.projector_beside(first, info.siblings),
             )
             out.append(variant)
             if add_to is not None:
@@ -1333,6 +1456,40 @@ def _shape_from(model_id: str, mapped: Mapped, accounting, dtype: str) -> ModelS
     )
 
 
+def _usable_model_type(value) -> str:
+    """A config's `model_type` when it is a plausible one, else "": a
+    stranger's file, whose text ends up in a refusal."""
+    return value if isinstance(value, str) and re.fullmatch(r"[a-z0-9_]{1,64}", value) else ""
+
+
+def _shared_gguf_architecture(variants: list[QuantVariant]) -> list[QuantVariant]:
+    """Give every GGUF row the architecture the hub read off any one of them.
+
+    Every row here is the same model (`quant_variants` keeps a hit only when
+    `ModelResolver._quant_stem` reduces it to the asked model), and llama.cpp's
+    converter names one ggml architecture per model, so one repository's
+    reading speaks for the rest. The hub reads none for some (Mungert's
+    Nemotron-3-Super repo, files in subfolders), and a row with none was
+    offered on vLLM by format alone. Two disagreeing readings fill nothing.
+    """
+    seen = {v.gguf_architecture for v in variants if v.gguf_file and v.gguf_architecture}
+    if len(seen) != 1:
+        return variants
+    arch = seen.pop()
+    return [
+        dataclasses.replace(v, gguf_architecture=arch)
+        if v.gguf_file and not v.gguf_architecture else v
+        for v in variants
+    ]
+
+
+def _per_layer_max(value) -> int:
+    """A head count that may be one number or one per layer, as its largest."""
+    if isinstance(value, (list, tuple)):
+        return max((int(v) for v in value if v), default=0)
+    return int(value or 0)
+
+
 def _resolution_from_gguf(
     header: gguf_mod.GGUFHeader, name: str, dtype_override: str | None
 ) -> Resolution:
@@ -1340,7 +1497,7 @@ def _resolution_from_gguf(
     warnings: list[str] = []
     layers = int(header.get("block_count") or 0)
     hidden = int(header.get("embedding_length") or 0)
-    heads = int(header.get("attention.head_count") or 0)
+    heads = _per_layer_max(header.get("attention.head_count"))
     if not (layers and hidden and heads):
         raise UnsupportedArchitecture(
             f"GGUF header for {name!r} is missing block_count, embedding_length "
@@ -1354,7 +1511,16 @@ def _resolution_from_gguf(
             "GGUF header has no attention.head_count_kv; assuming multi-head "
             f"attention with {heads} KV heads (no grouping)"
         )
-    kv_heads = int(kv_heads) or heads
+    if isinstance(kv_heads, (list, tuple)):
+        # A hybrid (Nemotron-H, Jamba) lists heads per layer, 0 on its SSM
+        # layers. `int()` of the list crashed the plan. Every layer is charged
+        # KV at the largest count; the SSM state is not, and the warning says so.
+        warnings.append(
+            "GGUF header lists KV heads per layer (a hybrid model); charged "
+            "every layer's KV cache at the largest count, and the SSM layers' "
+            "own state not at all"
+        )
+    kv_heads = _per_layer_max(kv_heads) or heads
 
     key_length = header.get("attention.key_length")
     head_dim = int(key_length) if key_length else (hidden // heads if heads else None)
@@ -1444,8 +1610,9 @@ def _resolution_from_gguf(
     architecture = header.architecture
     verdict = support.build_verdict((architecture,) if architecture else (), dtype)
     warnings.append(
-        "GGUF is llama.cpp's format; neither vLLM nor SGLang loads it reliably, "
-        "so this shape is for planning, not for a launch through either runtime"
+        "GGUF is llama.cpp's format. vLLM loads it only from an image carrying "
+        "vllm-gguf-plugin (docker/vllm-gguf.Dockerfile), and only for an "
+        "architecture the plugin maps; SGLang not at all"
     )
 
     return Resolution(
@@ -1456,7 +1623,9 @@ def _resolution_from_gguf(
         support=verdict,
         warnings=warnings,
         weight_bytes=weight_bytes,
-        architectures=(architecture,) if architecture else (),
+        # ggml names are lower case; a header that is not would skip the
+        # file-vs-base check, which finds the ggml name by its case.
+        architectures=(architecture.strip().lower(),) if architecture else (),
         model_type=architecture,
         max_position_embeddings=int(header.get("context_length") or 0) or None,
         param_breakdown={

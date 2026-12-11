@@ -563,10 +563,6 @@ above the `StaticFiles` mount.
   carries `prompt_tokens = context` and each point `ttft_floor_s =
   users * fit.calculator.prefill_floor_seconds(...)` up to the wall, null past
   it. `ttft_caveat` is literal and says it is a floor.
-- **`POST /api/plan/candidates`** -- the plan body without `parallelism`; the
-  best alternative per `kind` (at most 5), each re-planned at the pick's context
-  and concurrency. A refused shape carries `verdict: null` and its `error`.
-  `recommended_kind` is the plain plan's pick.
 - **`POST /api/compute/measure`** / **`GET /api/compute`** -- times bf16
   8192^3 matmuls in the serving image on the coordinator's own GPU
   (`computeprobe.py`), stored under `data_dir()/measurements/compute/` keyed
@@ -728,8 +724,8 @@ the guard any page open on the LAN could blind-POST to every unauthenticated
 
 ## `stubs.py`
 
-Seven day-0 ports -- `StubRegistry`, `StubLinks`, `StubResolver`, `StubFit`,
-`StubPlanner`, `StubDeployments`, `StubProviders` -- serving the entire surface
+Six day-0 ports -- `StubRegistry`, `StubLinks`, `StubResolver`, `StubFit`,
+`StubDeployments`, `StubProviders` -- serving the entire surface
 from fixtures, so the UI could be built before any other component worked. Every
 one returns real contract types; a stub that returns something else is worse than
 no stub, because it certifies a consumer against a shape that will never arrive.

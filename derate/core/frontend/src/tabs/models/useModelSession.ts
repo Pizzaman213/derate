@@ -60,7 +60,7 @@ export type { FlagRow } from './launchRequest'
 /** Everything the Serve and Advanced tabs share, owned in one place.
  *
  *  The plan request and the launch request have to agree about every field
- *  that shapes them -- the runtime, the target, the variant, the KV width, the
+ *  that shapes them -- the runtime, the variant, the KV width, the
  *  forced weight scheme, the machines and the degrees -- and two copies of any
  *  of them would let the verdict describe one launch while Serve started
  *  another. So this hook is the only owner, and the components below it only
@@ -84,8 +84,6 @@ export interface ModelSession extends EngineOptionControls {
   runtime: Runtime
   setRuntime: (r: Runtime) => void
   runtimeBecause: string | null
-  target: 'throughput' | 'latency'
-  setTarget: (t: 'throughput' | 'latency') => void
   pullTargets: Provider[]
   /** Resolved: the picked provider, else the first configured one, else ''. */
   providerId: string
@@ -248,10 +246,6 @@ export function useModelSession(p: {
   const [ladderError, setLadderError] = useState<string | null>(null)
   const [loadingLadder, setLoadingLadder] = useState(true)
 
-  // Owned here because the plan call and the launch have to agree about them:
-  // `target` changes what the planner ranks, and two copies of it would let
-  // the verdict describe one shape while the Serve button starts another.
-  const [target, setTarget] = useState<'throughput' | 'latency'>('throughput')
   const [runtime, setRuntimeState] = useState<Runtime>('vllm')
   // Why the runtime above is what it is, when the answer was not the default.
   // Rendered next to the picker rather than inferred from it: a control that
@@ -557,7 +551,6 @@ export function useModelSession(p: {
     const engine = engineJson ? (JSON.parse(engineJson) as EngineOptions | null) : null
     return {
       model_id: subjectId,
-      target,
       // The engine the verdict is FOR. `/api/plan` reads it (absent is vllm),
       // and it was never sent: every verdict on this screen was vLLM's, which
       // went unnoticed until a gate depended on the runtime -- Qwen4 with
@@ -582,7 +575,7 @@ export function useModelSession(p: {
       // tokens, the processor cache), so the plan sees what launch sends.
       ...(engine ? { engine_options: engine } : {}),
     }
-  }, [subjectId, target, runtime, context, concurrency, nodeIds, sentGpus, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson])
+  }, [subjectId, runtime, context, concurrency, nodeIds, sentGpus, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson])
 
   const noLocalVerdict = detailError != null && servedBy.length > 0
   const planSeq = useRef(0)
@@ -747,7 +740,6 @@ export function useModelSession(p: {
     modelId: subjectId,
     context: result?.context ?? liveContext,
     concurrency: result?.concurrency ?? liveConcurrency,
-    target,
     runtime,
     nodeIds,
     gpuIds: sentGpus ?? null,
@@ -835,7 +827,7 @@ export function useModelSession(p: {
       // was sent above.
       const trimmedCommand = customCommandText.trim()
       if (customCommand && trimmedCommand) {
-        recordCustomServe({ modelId, runtime, target, command: trimmedCommand })
+        recordCustomServe({ modelId, runtime, command: trimmedCommand })
       }
       // Take you to the thing you just started. `served_name`, NOT
       // `deployment_id`: `?dep=` is matched against the served name
@@ -854,7 +846,6 @@ export function useModelSession(p: {
   const applyRequest = (req: LaunchRequest, source: Profile | null, how: 'loaded' | 'default' | 'last-run' = 'loaded') => {
     const { knobs, route: fields, variant: v } = knobsFromRequest(req, ladder)
     if (v) setVariantKeyChosen(variantKey(v))
-    setTarget(knobs.target === 'latency' ? 'latency' : 'throughput')
     if (knobs.runtime && knobs.runtime !== runtime) {
       setRuntimeState(knobs.runtime as Runtime)
       setRuntimeBecause(null)
@@ -878,7 +869,6 @@ export function useModelSession(p: {
 
   const resetToDefaults = () => {
     setVariantKeyChosen(null)
-    setTarget('throughput')
     setCustomCommand(false)
     setCustomCommandText('')
     setFlags([])
@@ -968,8 +958,6 @@ export function useModelSession(p: {
       setRuntimeBecause(null)
     },
     runtimeBecause,
-    target,
-    setTarget,
     pullTargets,
     providerId,
     setProviderId,

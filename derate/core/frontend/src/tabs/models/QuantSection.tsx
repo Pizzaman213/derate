@@ -55,7 +55,7 @@ export function QuantSection({ s }: { s: ModelSession }) {
 
   const { servableKeys, picks, formats, byTier } = useMemo(() => {
     if (!ladder) return { servableKeys: new Set<string>(), picks: [], formats: [], byTier: new Map<Tier, QuantVariant[]>() }
-    const keys = new Set(partitionForRuntime(ladder.variants, runtime).servable.map(variantKey))
+    const keys = new Set(partitionForRuntime(ladder.variants, runtime, ladder.gguf_runtimes).servable.map(variantKey))
     const fmts = new Set(ladder.variants.map(formatOf))
     const tiers = new Map<Tier, QuantVariant[]>()
     for (const v of ladder.variants) {
@@ -104,6 +104,12 @@ export function QuantSection({ s }: { s: ModelSession }) {
     v.label === ladder.recommended.label
 
   const tierRows = tab === 'recommended' ? [] : (byTier.get(tab) ?? [])
+  const whys = new Set(
+    runtime === 'vllm'
+      ? tierRows.filter((v) => !servableKeys.has(variantKey(v)) && v.vllm_refusal).map((v) => v.vllm_refusal as string)
+      : [],
+  )
+  const sharedWhy = whys.size === 1 ? [...whys][0] : null
 
   return (
     <section className="mdl-quant" aria-label="Quantization">
@@ -186,41 +192,70 @@ export function QuantSection({ s }: { s: ModelSession }) {
       ) : tierRows.length === 0 ? (
         <p className="unit">{`No ${format === 'all' ? '' : format === 'gguf' ? 'GGUF ' : 'safetensors '}quants at this precision.`}</p>
       ) : (
-        <div className="mdl-qlist" role="radiogroup" aria-label={`${TIER_LABEL[tab]} quantizations`}>
-          {tierRows.map((v) => {
-            const key = variantKey(v)
-            const lamp = fitLamp(v, onCluster)
-            const loadable = servableKeys.has(key)
-            const id = `${uid}-q-${key}`
-            return (
-              <label key={key} htmlFor={id} className={`mdl-qrow${loadable ? '' : ' unloadable'}`}>
-                <input
-                  id={id}
-                  type="radio"
-                  name={`${uid}-quant`}
-                  checked={key === selectedKey}
-                  onChange={() => s.selectVariant(key)}
-                />
-                <span className="mdl-qrow-main">
-                  <span className="mdl-qrow-line">
-                    <span className="mono">{v.label}</span>
-                    {isUnslothDynamic(v) ? <span className="mdl-pill">Dynamic</span> : null}
-                    {isRecommended(v) ? <span className="mdl-pill">best fit</span> : null}
-                  </span>
-                  <span className="unit" title={v.repo_id}>
-                    {`${ownerOf(v.repo_id)} · ${formatOf(v) === 'gguf' ? 'GGUF' : 'safetensors'}`}
-                    {loadable ? '' : ` · not loadable by ${runtime}`}
-                  </span>
-                </span>
-                <span className="mono unit">{gib(v.file_bytes)}</span>
-                <span className="mdl-qrow-fit unit">
-                  <Lamp signal={lamp.signal} hollow={lamp.signal === 'idle'} label={lamp.label} />
-                  {lamp.label}
-                </span>
-              </label>
-            )
-          })}
-        </div>
+        <>
+          {/* The gate's sentence for why vLLM will not load these files. One
+              model's GGUFs share an architecture and a base, so it is nearly
+              always one sentence: said once above the list, at full ink, and
+              read as each refused radio's description rather than its name. */}
+          {sharedWhy ? (
+            <div id={`${uid}-why`} className="mdl-qlist-why">
+              <Verbatim text={sharedWhy} size="unit" />
+            </div>
+          ) : null}
+          <div className="mdl-qlist" role="radiogroup" aria-label={`${TIER_LABEL[tab]} quantizations`}>
+            {tierRows.map((v) => {
+              const key = variantKey(v)
+              const lamp = fitLamp(v, onCluster)
+              const loadable = servableKeys.has(key)
+              const id = `${uid}-q-${key}`
+              const why = !loadable && runtime === 'vllm' ? v.vllm_refusal ?? null : null
+              const whyId = why ? (sharedWhy ? `${uid}-why` : `${id}-why`) : undefined
+              return (
+                <div key={key} className="mdl-qitem">
+                  <label htmlFor={id} className={`mdl-qrow${loadable ? '' : ' unloadable'}`}>
+                    <input
+                      id={id}
+                      type="radio"
+                      name={`${uid}-quant`}
+                      checked={key === selectedKey}
+                      onChange={() => s.selectVariant(key)}
+                      aria-describedby={whyId}
+                    />
+                    <span className="mdl-qrow-main">
+                      <span className="mdl-qrow-line">
+                        <span className="mono">{v.label}</span>
+                        {isUnslothDynamic(v) ? <span className="mdl-pill">Dynamic</span> : null}
+                        {isRecommended(v) ? <span className="mdl-pill">best fit</span> : null}
+                        {loadable && formatOf(v) === 'gguf' && runtime === 'vllm' ? (
+                          <span
+                            className="mdl-pill mdl-pill-runs"
+                            title={`vllm-gguf-plugin reads this file${v.gguf_architecture ? ` (${v.gguf_architecture})` : ''}; whether it fits is the lamp`}
+                          >
+                            vllm reads it
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="unit" title={v.repo_id}>
+                        {`${ownerOf(v.repo_id)} · ${formatOf(v) === 'gguf' ? 'GGUF' : 'safetensors'}`}
+                        {loadable ? '' : ` · not loadable by ${runtime}`}
+                      </span>
+                    </span>
+                    <span className="mono unit">{gib(v.file_bytes)}</span>
+                    <span className="mdl-qrow-fit unit">
+                      <Lamp signal={lamp.signal} hollow={lamp.signal === 'idle'} label={lamp.label} />
+                      {lamp.label}
+                    </span>
+                  </label>
+                  {why && !sharedWhy ? (
+                    <div id={whyId} className="mdl-qrow-why">
+                      <Verbatim text={why} size="unit" />
+                    </div>
+                  ) : null}
+                </div>
+              )
+            })}
+          </div>
+        </>
       )}
 
       {/* Not on disk yet, so the first launch pulls it. Stated from the

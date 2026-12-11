@@ -423,6 +423,11 @@ export interface LinkMeasurement {
   gpudirect_rdma: boolean
   measured_at: number
   method: string
+  /** `/api/links` lists every pair, and a pair nobody has probed arrives as
+   *  `{src, dst, measured: false, stale, measuring, tuning}` with none of the
+   *  figures above. Optional because a hand-built fixture omits it; ask
+   *  `board.ts::linkMeasured` rather than reading a figure. */
+  measured?: boolean
   /** Below here: present only when the measurement carries a
    *  `links.record.LinkAnnotation` (link_serde.link_payload) -- a bare
    *  `LinkMeasurement` (a hand-built fixture, the stub) says nothing about
@@ -872,21 +877,6 @@ export interface PlacementBlock {
   requested_gpu_ids?: Record<string, number[]> | null
 }
 
-/** One legal shape on this node set: degrees and hosts, no prose.
- *
- *  Deliberately carries neither `reason` nor `rejected` -- a rejection list per
- *  shape is kilobytes of text to populate a hint, and choosing one triggers a
- *  re-plan that returns its full planner prose anyway. */
-export interface PlanAlternative {
-  kind: ParallelismKind
-  world_size: number
-  tensor_parallel: number
-  pipeline_parallel: number
-  expert_parallel: number
-  data_parallel: number
-  node_ids: string[]
-}
-
 export interface PlanResponse {
   plan: ParallelismPlan
   /** What this verdict was taken at, which is not necessarily what was sent:
@@ -931,12 +921,9 @@ export interface PlanResponse {
   /** Whose choice the degrees were. `source` is the explicit "you overruled
    *  me" signal -- read it rather than comparing plans. */
   degrees?: PlanDegrees
-  /** The planner's own pick over the SAME node set, reason and rejected list
-   *  intact, so an overruled recommendation stays on screen. Always sent by a
-   *  gateway that has it, whether or not it differs from `plan`. */
-  recommended_plan?: ParallelismPlan | null
-  /** Every legal shape on this node set, for the degree hints. */
-  alternatives?: PlanAlternative[]
+  /** The engine the plan is for: the one named, or the one the planner
+   *  picked from the model when none was. */
+  runtime?: string
   /** Every speculative method this checkpoint declares. Absent on a gateway
    *  that predates the feature; empty only from a resolver that could not say
    *  what the model declares — never a claim that a model supports none, since
@@ -955,14 +942,10 @@ export interface LaunchRequest {
   model_id: string
   context: number
   concurrency: number
-  target: string
   runtime: string
   /** Named for exactly what it overrides. Sent only when a person has read
    *  the sentence naming the measured figure and chosen to proceed. */
   allow_over_live_memory?: boolean
-  /** The second override, same rule. Independent of the one above: neither
-   *  implies the other, and both must be sent when both gates apply. */
-  allow_mixed_hardware?: boolean
   node_ids?: string[]
   gpu_ids?: Record<string, number[]>
   parallelism?: ParallelismRequest
@@ -1061,7 +1044,6 @@ export interface PlanRequest {
    *  has overridden it in the Serve panel's advanced disclosure. */
   context?: number
   concurrency?: number
-  target: string
   /** SIZING ONLY, and deliberately absent from `LaunchRequest`.
    *
    *  Overrides bytes-per-parameter in the fit arithmetic so "what would this
@@ -2302,6 +2284,16 @@ export interface QuantVariant {
   /** Every file in the set, in shard order. What the summed size is the sum
    *  of, so the count is checkable rather than merely asserted. */
   shard_files: string[]
+  /** A GGUF's ggml architecture (`general.architecture`, e.g. `qwen3`), or
+   *  null when not a GGUF or the hub did not say. */
+  gguf_architecture?: string | null
+  /** The runtimes that read THIS file: `vllm` only where vllm-gguf-plugin maps
+   *  the model type it was quantized from. Null on a safetensors row; absent from an older
+   *  coordinator, where the ladder's `gguf_runtimes` answers instead. */
+  gguf_runtimes?: string[] | null
+  /** The gate's sentence when vLLM will not load this GGUF (which
+   *  architecture, and what to serve instead). Rendered verbatim. */
+  vllm_refusal?: string | null
   /** Position in the gateway's ordering: fit first, then the best quality
    *  inside that tier. Sent as a number so the browser sorts by an integer
    *  instead of reimplementing the judgement and disagreeing with the fit
@@ -2379,6 +2371,12 @@ export interface VariantLadder {
   /** The largest variant that both fits and can be served here, or null when
    *  nothing does. */
   recommended: { repo_id: string; label: string; dtype: string; reason: string } | null
+  /** The runtimes that load a GGUF file right now: always `llamacpp`, and
+   *  `vllm` when its image's probe found vllm-gguf-plugin
+   *  (`support.gguf_runtimes`). Read per response, never cached with the rows.
+   *  Absent from a coordinator older than the UI it serves (a `vite build` is
+   *  live without a restart): read as no plugin. */
+  gguf_runtimes?: string[]
   /** Always true, and shown: names are the only signal most quantizers leave. */
   heuristic: boolean
   note: string
@@ -3562,23 +3560,6 @@ export interface PlanDegrees {
   pipeline_parallel: number
   expert_parallel: number
   data_parallel: number
-}
-
-/** `POST /api/plan/candidates`: the best plan of each kind, each re-judged. */
-export interface PlanCandidate {
-  kind: string
-  degrees: PlanDegrees
-  node_ids: string[]
-  /** Null when this shape was refused; `error` then says why (verbatim). */
-  verdict: Verdict | null
-  per_node_bytes: number | null
-  reason: string | null
-  error: string | null
-}
-
-export interface CandidatesResponse {
-  candidates: PlanCandidate[]
-  recommended_kind: string
 }
 
 /** A finished benchmark's headline, copied onto every profile with the same

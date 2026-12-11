@@ -172,6 +172,14 @@ def test_runtimes_lists_every_runtime(searching, monkeypatch):
     assert set(rows) == {"vllm", "sglang", "tts", "llamacpp"}
     assert rows["llamacpp"]["formats"] == ["gguf"]
     assert rows["vllm"]["formats"] == ["safetensors"]
+    # vLLM reads GGUF once its image's probe found vllm-gguf-plugin -- the
+    # same function the quant ladder's gguf_runtimes reads.
+    from backend.models.resolver import support
+
+    monkeypatch.setattr(support, "gguf_runtimes", lambda: ["llamacpp", "vllm"])
+    rows = {r["name"]: r for r in c.get("/api/runtimes").json()}
+    assert rows["vllm"]["formats"] == ["safetensors", "gguf"]
+    assert rows["sglang"]["formats"] == ["safetensors"]
     assert rows["vllm"]["supports"]["speculative"] is True
     assert rows["sglang"]["supports"]["speculative"] is False
     assert rows["vllm"]["kv_dtypes"] and rows["sglang"]["kv_dtypes"] == []

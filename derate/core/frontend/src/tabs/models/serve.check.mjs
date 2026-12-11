@@ -80,33 +80,33 @@ ok('`overrides` supersedes the legacy pair when both are sent', () => {
     reason: 'memory',
     overrides: [
       { param: 'allow_over_live_memory', reason: 'memory' },
-      { param: 'allow_mixed_hardware', reason: 'not alike' },
+      { param: 'allow_second_gate', reason: 'a second permission' },
     ],
   }
   const gates = gatesOf(serve)
   assert.equal(gates.length, 2)
   // One button, and it stays away until BOTH are ticked.
   assert.equal(canServeWith(serve, gates, { allow_over_live_memory: true }), false)
-  assert.equal(canServeWith(serve, gates, { allow_mixed_hardware: true }), false)
+  assert.equal(canServeWith(serve, gates, { allow_second_gate: true }), false)
   assert.equal(
-    canServeWith(serve, gates, { allow_over_live_memory: true, allow_mixed_hardware: true }),
+    canServeWith(serve, gates, { allow_over_live_memory: true, allow_second_gate: true }),
     true,
   )
 })
 
 ok('a gate can be needed while the fit itself passes', () => {
   // The case `allowed: false` could never express, and the reason `overrides`
-  // exists: pooling unlike hardware with plenty of memory.
+  // exists: a permission that is not about memory, with plenty of memory.
   const serve = {
     allowed: true,
     override_required: false,
     override_param: null,
     reason: 'fits',
-    overrides: [{ param: 'allow_mixed_hardware', reason: 'not alike' }],
+    overrides: [{ param: 'allow_second_gate', reason: 'a second permission' }],
   }
   const gates = gatesOf(serve)
   assert.equal(canServeWith(serve, gates, {}), false)
-  assert.equal(canServeWith(serve, gates, { allow_mixed_hardware: true }), true)
+  assert.equal(canServeWith(serve, gates, { allow_second_gate: true }), true)
 })
 
 ok('a hard refusal offers no way through', () => {

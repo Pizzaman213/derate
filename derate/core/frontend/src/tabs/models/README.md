@@ -39,7 +39,8 @@
 | `CapabilityChips.tsx` | 104 | MoE, MLA, GQA, sliding window, vision, MTP, context — as tags |
 | `ParamBreakdownTable.tsx` | 82 | where the parameters are, and why two totals differ |
 | `QuantTableCard.tsx` | 86 | the quantization table exactly as the gateway reports it |
-| `DegreeFields.tsx` | 114 | TP, PP and EP, owned as a set; `null` means the planner picks |
+| `DegreeFields.tsx` | 78 | TP and PP, owned as a pair; `null` means the planner picks |
+| `MachinesSplit.tsx` | 120 | Advanced → Machines & split: the plan's reason, TP/PP, links the plan crosses |
 | `speculative.ts` | 180 | the speculative field's pure decisions |
 | `SpeculativeField.tsx` | 697 | which speculative method to serve with; `null` means one token per step |
 | `CustomServes.tsx` | 59 | replaying a hand-written launch command |
@@ -289,7 +290,8 @@ person has. Rows are in cluster order, not an order this file invented. Ticking
 uses `board.ts::toggle`, which sorts before handback; unticking the last machine
 is impossible, because "plan on nothing" is a 400 rather than "the planner
 picks". An ineligible machine renders the registry's own sentence through
-`Verbatim`. The split select lists `result.alternatives` as the planner sent them.
+`Verbatim`. The header names the plan's split (`TP 2 · PP 2`), read-only: it is
+set in Advanced under Machines & split.
 
 ## `QuantSection.tsx`
 
@@ -308,7 +310,7 @@ is `buffer`. The `FailureBanner` for the newest failed deployment lives here.
 
 ## `AdvancedTab.tsx`
 
-Profile bar, Engine, Speed, Memory, Context, Multimodal, Parallelism, API,
+Profile bar, Engine, Speed, Memory, Context, Machines & split, Multimodal, API,
 Lifecycle, Custom flags, and the command preview, as disclosures (the sections
 live in `AdvancedSections.tsx`). Engine rows come from `useRuntimes`
 (`/api/runtimes`) and are disabled only when the variant's format is not in the
@@ -321,8 +323,9 @@ derives. The preview is fetched 600 ms after the plan settles and only while
 this tab is mounted (`wantPreview`). Lifecycle edits on a running deployment
 PATCH it at once; otherwise they ride the launch request. "Create a key for this
 model" mints a key restricted to the served name and shows it in `RevealModal`.
-Parallelism offers Measure for an unmeasured pair. It mints its `DegreeFields`
-`idPrefix` with `useId`: the pane is mounted in the Models tab *and* the sheet
+Machines & split (`MachinesSplit.tsx`) shows the plan's reason verbatim, TP
+and PP fields, and Measure for each pair the plan crosses; the link is reported,
+not ranked on. It mints its `DegreeFields` `idPrefix` with `useId`: the pane is mounted in the Models tab *and* the sheet
 while `AppShell` keeps every destination mounted, so a hardcoded id would focus
 the other pane's field.
 
@@ -718,15 +721,16 @@ omits one of the answers the caption promises.
 
 ## `DegreeFields.tsx`
 
-TP and PP, owned as a set. Per-axis handback reads well and encodes badly: with
+TP and PP, owned as a pair (no EP or DP: the planner sets EP for a mixture-of-
+experts model on one machine). Per-axis handback reads well and encodes badly: with
 `parallelism` sent as an object an omitted key means 1, so "TP mine, PP the
 planner's" cannot be expressed on the wire at all. The whole object is adopted on
 the first edit and handed back by one Reset, and `null` means the planner picks
 and sends no `parallelism`. The placeholder shows the degrees in force, so an
 untouched field displays the planner's answer in muted type.
 
-Nothing here checks legality. Head divisibility, layer counts and the bandwidth
-thresholds are the planner's arithmetic. `idPrefix` exists because
+Nothing here checks legality. Head divisibility and layer counts are the
+planner's arithmetic. `idPrefix` exists because
 thresholds are the planner's arithmetic. `idPrefix` exists because
 `ModelPane` is mounted from the Models tab *and* the sheet while `AppShell`
 keeps every destination mounted, so with one hardcoded id clicking "TP" in one

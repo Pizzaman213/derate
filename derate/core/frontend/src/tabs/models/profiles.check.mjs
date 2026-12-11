@@ -8,7 +8,7 @@ const M = await load(import.meta.url, './profiles.ts')
 const { check, done } = report()
 
 const base = {
-  model_id: 'Qwen/Qwen3-8B', context: 32768, concurrency: 8, target: 'cluster', runtime: 'vllm',
+  model_id: 'Qwen/Qwen3-8B', context: 32768, concurrency: 8, runtime: 'vllm',
   node_ids: ['spark-01', 'spark-02'], kv_dtype: 'fp8',
   speculative: { method: 'eagle3', num_speculative_tokens: 4 },
   extra_args: '--max-num-seqs 8 --disable-log-requests',
