@@ -495,9 +495,25 @@ platforms can read a GGUF with nothing set. `TORCH_CUDA_ARCH_LIST` is the one
 GPU a build is for (12.1 on GB10, 8.6 on an RTX 3090, 12.0 on an RTX 5090), and
 a row claims only the capability its build was compiled for: another x86 card
 falls through to upstream, which has no GGUF loader, until a row for its build
-is added. On a Spark the plugin builds in under half a minute. The tag is not
-published yet; build it on each node, as with the tts image. The coordinator's
-image probe then reports `gguf`, and a hub GGUF plans and launches on vLLM.
+is added. On a Spark the plugin builds in under half a minute. It is pushed to
+ghcr.io (2026-12-10): `:gb10` (linux/arm64, sm_121) and `:sm86` (linux/amd64,
+sm_86), and `:latest` is the multi-arch index of the two, so a node pulls its
+own CPU's build. The package's visibility is set in GitHub's package settings,
+not here: while it is private, a node pulls it only with a `read:packages`
+login, and a node without one still needs a local build. The coordinator's image probe then reports `gguf`, and a hub GGUF plans
+and launches on vLLM. To republish after a rebuild, push the node's build as
+its GPU tag, then re-create the index (buildx is on the Sparks):
+
+```bash
+docker tag ghcr.io/pizzaman213/derate/vllm-gguf:latest ghcr.io/pizzaman213/derate/vllm-gguf:gb10
+docker push ghcr.io/pizzaman213/derate/vllm-gguf:gb10          # :sm86 from the 3090
+docker buildx imagetools create -t ghcr.io/pizzaman213/derate/vllm-gguf:latest \
+    ghcr.io/pizzaman213/derate/vllm-gguf:gb10 ghcr.io/pizzaman213/derate/vllm-gguf:sm86
+```
+
+The index pairs CPU architectures, not GPUs: a third build for the same CPU
+(an RTX 5090 at sm_120 on x86) needs its own tag and catalog row, not a slot
+in `:latest`.
 
 Two things in it are not obvious. The plugin is pinned to a `main` commit, not
 the 0.0.5 release, which predates this vLLM; and one upstream fix is applied

@@ -2114,6 +2114,12 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   color: var(--pill-fg);
   font-size: var(--size-badge);
 }
+/* A GGUF the picked engine reads through vllm-gguf-plugin: found at a glance
+   by a firmer outline and ink, not by --accent, which means "selected" here. */
+.mdl-pill-runs {
+  border-color: var(--pill-runs-border);
+  color: var(--pill-runs-fg);
+}
 .mdl-hub-card-foot {
   display: flex;
   align-items: center;
@@ -2547,17 +2553,27 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   border: 1px solid var(--rule);
   border-radius: var(--radius);
 }
+.mdl-qitem {
+  border-bottom: 1px solid var(--rule);
+}
+.mdl-qitem:last-child {
+  border-bottom: 0;
+}
 .mdl-qrow {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) 72px minmax(120px, auto);
   align-items: center;
   gap: var(--space-8);
   padding: var(--space-8) var(--space-10);
-  border-bottom: 1px solid var(--rule);
   cursor: pointer;
 }
-.mdl-qrow:last-child {
-  border-bottom: 0;
+/* The gate's sentence for a refused row: outside the dimmed label so it keeps
+   full ink (Verbatim), indented under the row's text column. */
+.mdl-qrow-why {
+  padding: 0 var(--space-10) var(--space-8) calc(var(--space-10) + 18px + var(--space-8));
+}
+.mdl-qlist-why {
+  margin-bottom: var(--space-6);
 }
 .mdl-qrow:hover {
   background: var(--row-hover);

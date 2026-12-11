@@ -1299,7 +1299,12 @@ class TestRuntimeSupport:
         assert _SGLANG_QUANTS["nf4"] is SupportLevel.UNSUPPORTED
 
     def test_ggml_architecture_names_are_understood(self):
-        assert build_verdict(("qwen2",), "bf16").for_runtime("vllm").ok
+        verdict = build_verdict(("qwen2",), "bf16")
+        # A ggml name is a GGUF file whatever its dtype (a BF16 GGUF is
+        # `bf16`), and vLLM reads one only through the plugin the image probe
+        # vouches for -- the dtype once routed it past that check (breaker,
+        # 2026-12-10).
+        assert "has not read its vLLM image" in verdict.for_runtime("vllm").reason
 
     def test_nvfp4_needs_blackwell(self):
         ok, problems = check_nodes("nvfp4", [WS_3090])

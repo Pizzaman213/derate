@@ -11,6 +11,8 @@ static table instead of raising.
 from __future__ import annotations
 
 import json
+import sys
+import types
 import stat
 
 import pytest
@@ -209,6 +211,7 @@ class TestImageProbeRoundTrip:
             removed={"MllamaForConditionalGeneration": "v0.10.2"},
             out_of_tree={"BartForConditionalGeneration": "https://example.com/bart-plugin"},
             gguf=True,
+            gguf_model_types={"llama": "llama", "qwen3_moe": "qwen3moe"},
         )
         restored = ImageProbe.from_dict(original.as_dict())
         assert restored == original
@@ -463,3 +466,92 @@ class TestSglangClassificationHeuristic:
 
         payload = self._run_script({"FooForCausalLM": FooForCausalLM}, version="0.6.0")
         assert payload["version"] == "0.6.0"
+
+
+class TestVllmGgufModelTypes:
+    """`gguf_model_types()` decides which GGUFs vLLM is offered, and it runs
+    only inside the image. This execs the literal function from
+    `_VLLM_SCRIPT` against fake gguf / transformers / plugin / registry
+    modules (repo-steward review, 2026-12-10: nothing ran it outside the
+    image, and the support tests fed hand-written maps)."""
+
+    def _run(self, *, plugin=True, quant=("gguf",)):
+        script = imageprobe._VLLM_SCRIPT
+        body = script[script.index("def gguf_model_types():"):script.index('print("derate-imageprobe:"')]
+
+        class Config:
+            def __init__(self, mt):
+                self.model_type, self.num_hidden_layers = mt, 32
+
+            def get_text_config(self):
+                return self
+
+        class Adapter:
+            def __init__(self, cfg):
+                self.cfg = cfg
+
+            def build_name_map(self, files, model_config):
+                # At full depth: cut short, DeepSeek-V3's dense layers hid its experts.
+                assert self.cfg.num_hidden_layers == 32
+                if self.cfg.model_type == "qwen3_moe_broken":
+                    raise RuntimeError("Failed to map GGUF parameters (2)")
+                return {"model.embed_tokens.weight": "token_embd.weight"}
+
+        class ClaimsGemma4:
+            @staticmethod
+            def matches(cfg):
+                return cfg.model_type == "gemma4"
+
+        mods = {
+            "gguf": types.SimpleNamespace(MODEL_ARCH_NAMES={
+                1: "llama", 2: "qwen3moe", 3: "mpt", 4: "gemma4", 5: "qwen3_moe_broken"}),
+            "transformers": types.SimpleNamespace(
+                AutoConfig=types.SimpleNamespace(for_model=Config)),
+            "transformers.models.auto.configuration_auto": types.SimpleNamespace(
+                CONFIG_MAPPING_NAMES={"llama": 1, "qwen3_moe": 1, "mpt": 1, "gemma4": 1,
+                                      "qwen3_moe_broken": 1, "bert": 1}),
+            "transformers.models.auto.modeling_auto": types.SimpleNamespace(
+                MODEL_FOR_CAUSAL_LM_MAPPING_NAMES={
+                    "llama": "LlamaForCausalLM", "qwen3_moe": "Qwen3MoeForCausalLM",
+                    "mpt": "MptForCausalLM", "qwen3_moe_broken": "Qwen3MoeForCausalLM"}),
+            "vllm.model_executor.models": types.SimpleNamespace(
+                ModelRegistry=types.SimpleNamespace(get_supported_archs=lambda: [
+                    "LlamaForCausalLM", "Qwen3MoeForCausalLM", "MPTForCausalLM"])),
+        }
+        if plugin:
+            mods["vllm_gguf_plugin"] = types.ModuleType("vllm_gguf_plugin")
+            mods["vllm_gguf_plugin.weights_adapter"] = types.SimpleNamespace(
+                _ADAPTER_REGISTRY=[ClaimsGemma4], get_weights_adapter=Adapter)
+        saved = {k: sys.modules.get(k) for k in [*mods, "vllm_gguf_plugin", "vllm_gguf_plugin.weights_adapter"]}
+        for k in saved:
+            sys.modules.pop(k, None)
+        sys.modules.update(mods)
+        # The script silences logging and warnings for its whole process (the
+        # image's); here that process is pytest's, so both are put back.
+        import logging
+        import warnings
+
+        disabled = logging.root.manager.disable
+        try:
+            with warnings.catch_warnings():
+                scope = {"QUANTIZATION_METHODS": list(quant)}
+                exec(body, scope)
+                return scope["gguf_model_types"]()
+        finally:
+            logging.disable(disabled)
+            for k, v in saved.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+
+    def test_only_types_whose_own_map_completes_and_whose_class_vllm_has(self):
+        # llama maps; qwen3_moe is renamed to its ggml name; gemma4 is
+        # claimed by an adapter with no causal-LM class; mpt's class is not in
+        # vLLM's registry (vLLM spells it MPTForCausalLM); the broken type's
+        # map raises; bert has no causal class and no adapter.
+        assert self._run() == {"llama": "llama", "qwen3_moe": "qwen3moe", "gemma4": "gemma4"}
+
+    def test_no_gguf_method_maps_nothing_and_no_plugin_is_unread(self):
+        assert self._run(quant=("fp8",)) == {}
+        assert self._run(plugin=False) is None

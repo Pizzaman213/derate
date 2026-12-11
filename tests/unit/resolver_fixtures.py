@@ -95,6 +95,10 @@ def write_gguf(path: Path, metadata: dict, tensors: list[tuple[str, tuple[int, .
             out += struct.pack("<I", 7) + struct.pack("<?", value)
         elif isinstance(value, int):
             out += struct.pack("<I", 4) + struct.pack("<I", value)
+        elif isinstance(value, list) and value and all(isinstance(i, int) for i in value):
+            # array of uint32, a hybrid's per-layer head counts
+            out += struct.pack("<I", 9) + struct.pack("<IQ", 4, len(value))
+            out += struct.pack(f"<{len(value)}I", *value)
         elif isinstance(value, list):  # array of strings, the token vocabulary
             out += struct.pack("<I", 9) + struct.pack("<IQ", 8, len(value))
             for item in value:
@@ -112,10 +116,12 @@ class FilesRangeClient:
     """A hub serving GGUF blobs by filename through ``read_range``, counting
     calls; a GGUF resolve that asks for anything else is a test failure."""
 
-    def __init__(self, files: dict[str, bytes], tags: tuple[str, ...] = (), extra: tuple[str, ...] = ()) -> None:
+    def __init__(self, files: dict[str, bytes], tags: tuple[str, ...] = (), extra: tuple[str, ...] = (),
+                 configs: dict[str, dict] | None = None) -> None:
         self._files = files
         self._tags = tags
         self._extra = extra
+        self._configs = configs or {}  # a BASE model's config.json, by repo id
         self.calls = 0
         self.info_calls = 0
 
@@ -141,4 +147,10 @@ class FilesRangeClient:
         return []
 
     def config(self, model_id: str, revision: str = "main"):
-        raise AssertionError("GGUF resolution must not fetch config.json")
+        """Only a base model's, for its model_type (vLLM's plugin keys on it);
+        the GGUF's own repository has none and is never asked."""
+        from backend.models.resolver import ModelNotFound
+
+        if model_id in self._configs:
+            return self._configs[model_id]
+        raise ModelNotFound(f"{model_id!r} has no config.json here")

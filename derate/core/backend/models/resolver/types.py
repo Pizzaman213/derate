@@ -121,6 +121,16 @@ class QuantVariant:
     #: these. Carried so a screen can show what a summed size is the sum *of*
     #: rather than asserting a count nobody can check.
     shard_files: tuple[str, ...] = ()
+    #: A GGUF's ggml architecture (``general.architecture``, e.g. ``qwen3``),
+    #: as the hub read it from the repository's files. Which engines load a
+    #: GGUF depends on it, not only on the format. None when not a GGUF or
+    #: the hub did not say.
+    gguf_architecture: str | None = None
+    #: The model THIS row's repository says it was quantized from (its own
+    #: `base_model:quantized:` tag), and the projector beside its file: what
+    #: the plan reads for this file, so the row is judged on the same facts.
+    gguf_base: str | None = None
+    gguf_projector: str | None = None
 
 
 @dataclass(frozen=True)
@@ -197,6 +207,11 @@ class Resolution:
     weight_bytes: int | None = None
     architectures: tuple[str, ...] = ()
     model_type: str = ""
+    #: The ROOT config.json's own `model_type` (a vision model's wrapper,
+    #: `gemma3`, where `model_type` is its text stack's, `gemma3_text`): what
+    #: vllm-gguf-plugin keys a GGUF of this model on. Empty for a GGUF and
+    #: for an entry cached before the field.
+    config_model_type: str = ""
     #: What a draft head declares it was TRAINED AGAINST, from its own
     #: ``target_model_type``. Empty for an ordinary model and for the many
     #: heads that do not say -- absence is "did not declare", never "matches",

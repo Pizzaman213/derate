@@ -2284,6 +2284,16 @@ export interface QuantVariant {
   /** Every file in the set, in shard order. What the summed size is the sum
    *  of, so the count is checkable rather than merely asserted. */
   shard_files: string[]
+  /** A GGUF's ggml architecture (`general.architecture`, e.g. `qwen3`), or
+   *  null when not a GGUF or the hub did not say. */
+  gguf_architecture?: string | null
+  /** The runtimes that read THIS file: `vllm` only where vllm-gguf-plugin maps
+   *  the model type it was quantized from. Null on a safetensors row; absent from an older
+   *  coordinator, where the ladder's `gguf_runtimes` answers instead. */
+  gguf_runtimes?: string[] | null
+  /** The gate's sentence when vLLM will not load this GGUF (which
+   *  architecture, and what to serve instead). Rendered verbatim. */
+  vllm_refusal?: string | null
   /** Position in the gateway's ordering: fit first, then the best quality
    *  inside that tier. Sent as a number so the browser sorts by an integer
    *  instead of reimplementing the judgement and disagreeing with the fit

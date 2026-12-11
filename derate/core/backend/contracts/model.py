@@ -80,6 +80,12 @@ class ModelShape:
     # no single base -- which vLLM then refuses up front.
     base_model: str | None = None
 
+    # That base model's `model_type`, from its config.json: vllm-gguf-plugin
+    # decides by it, not by the file's ggml name (a Mistral GGUF is `llama`
+    # in its header and is refused by the plugin as `mistral`). None when
+    # there is no base; "" when its config could not be read.
+    base_model_type: str | None = None
+
     # The multimodal projector (`*mmproj*.gguf`) beside a hub GGUF in its own
     # repository, chosen as vllm-gguf-plugin chooses one. The plugin refuses a
     # Qwen3.5/3.8 GGUF whose base config declares vision unless one is beside

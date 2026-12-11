@@ -101,8 +101,9 @@ export function launchId(variant: QuantVariant): string {
  *  the llamacpp runtime arrived: a GGUF row is launchable now, by llamacpp,
  *  and the gateway's ladder says so without saying by which runtime.
  *  llamacpp loads GGUF and nothing else. Every other runtime loads the rest,
- *  plus GGUF when `ggufRuntimes` -- the ladder's `gguf_runtimes`, the image
- *  probe's answer -- names it: vllm from an image carrying vllm-gguf-plugin.
+ *  plus GGUF when the row's own `gguf_runtimes` (else the ladder's,
+ *  `ggufRuntimes`) names it: vllm from an image carrying vllm-gguf-plugin,
+ *  and only for a model type the plugin maps (the gateway decides, per row).
  *  sglang never. Offered is not recommended: `quantPicks` keeps a GGUF out of
  *  vllm's default and its cards, because it was the default pick on every
  *  popular model once and it serves on one rank only. Under ollama it is
@@ -120,9 +121,11 @@ export function partitionForRuntime(
   ggufRuntimes: readonly string[] | undefined,
 ): { servable: QuantVariant[]; reference: QuantVariant[] } {
   const ggufOnly = memoryPool(runtime) === 'host'
-  const loadsGguf = ggufOnly || (ggufRuntimes ?? []).includes(runtime)
+  // The row's own readers first: vllm reads a GGUF only where the plugin maps
+  // its architecture, which the ladder-wide list cannot say.
+  const loadsGguf = (v: QuantVariant) => (v.gguf_runtimes ?? (ggufOnly ? [runtime] : ggufRuntimes) ?? []).includes(runtime)
   const canServe = servesOnCluster(runtime)
-    ? (v: QuantVariant) => v.launchable && (v.gguf_file ? loadsGguf : !ggufOnly)
+    ? (v: QuantVariant) => v.launchable && (v.gguf_file ? loadsGguf(v) : !ggufOnly)
     : runnableOnOllama
   const servable: QuantVariant[] = []
   const reference: QuantVariant[] = []

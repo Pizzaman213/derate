@@ -1349,8 +1349,17 @@ def _variant_verdicts(
 
     from . import livefit
 
+    from backend.models.resolver import support
+
+    own_type = None
     try:
-        base_shape, _, base_window = _resolve(ctx, model_id)
+        full = getattr(ctx.deps.resolver, "resolve_full", None)
+        if callable(full):  # once: a row naming this model as its base reuses it
+            res = full(model_id, None)
+            base_shape, base_window = res.shape, getattr(res, "max_position_embeddings", None)
+            own_type = getattr(res, "config_model_type", "") or None
+        else:
+            base_shape, _, base_window = _resolve(ctx, model_id)
     except Exception:
         log.exception("could not resolve %s for variant verdicts", model_id)
         base_shape = None
@@ -1551,11 +1560,28 @@ def _variant_verdicts(
             else:
                 static_verdicts = verdicts
 
+    def row_base_type(variant) -> str | None:
+        """The model_type of the base THIS row's repository names -- what the
+        plan reads for the file -- or None when it names none. "" when it
+        cannot be read now, which the row says rather than guessing."""
+        base = getattr(variant, "gguf_base", None)
+        if not base:
+            return None
+        if own_type and base.lower() == model_id.lower():
+            return own_type
+        reader = getattr(ctx.deps.resolver, "base_model_type", None)
+        try:
+            return reader(base) if callable(reader) else ""
+        except Exception:
+            log.warning("could not read %s's model_type for its GGUF rows", base, exc_info=True)
+            return ""
+
     out: list[dict] = []
     for index, variant in enumerate(variants):
         row = verdicts.get(str(index))
         spec = static_verdicts.get(str(index))
         info = QUANT_INFO.get(variant.dtype)
+        row_base = row_base_type(variant) if variant.gguf_file else None
         out.append(
             {
                 "dtype": variant.dtype,
@@ -1569,6 +1595,19 @@ def _variant_verdicts(
                 # summed size otherwise disagree about what is being described.
                 "shard_count": getattr(variant, "shard_count", 1),
                 "shard_files": list(getattr(variant, "shard_files", ()) or ()),
+                # The file's ggml architecture and the engines that read it:
+                # vLLM reads a GGUF only where vllm-gguf-plugin maps the model
+                # type it was quantized from, so the ladder-wide
+                # `gguf_runtimes` offered a nemotron_h_moe file on vLLM. Read
+                # per response, as that is.
+                "gguf_architecture": getattr(variant, "gguf_architecture", None),
+                "gguf_runtimes": support.gguf_readers(
+                    variant.gguf_architecture, row_base, variant.gguf_projector
+                ) if variant.gguf_file else None,
+                # The gate's own sentence when vLLM will not load this file.
+                "vllm_refusal": support.vllm_gguf_refusal(
+                    variant.gguf_architecture, row_base, variant.gguf_projector
+                ) if variant.gguf_file else None,
                 # Measured or absent. Never an estimate dressed as a size.
                 "file_bytes": variant.file_bytes,
                 "downloads": variant.downloads,

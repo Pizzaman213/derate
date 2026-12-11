@@ -131,6 +131,16 @@ check('llamacpp offers only the GGUF row',
 // the launchable GGUF beside the safetensors row -- in the gateway's order.
 check('vllm with the plugin offers the GGUF row too',
   partitionForRuntime(both, 'vllm', PLUGIN).servable.map((v) => v.label).join(','), 'Q4_K_M,bf16')
+// The row's own readers win over the ladder's: the plugin maps some
+// architectures, and a nemotron_h_moe file was offered on vllm by format alone.
+const unmapped = gguf({ label: 'Q4_K_M', gguf_architecture: 'nemotron_h_moe', gguf_runtimes: ['llamacpp'] })
+check('vllm with the plugin does not offer a GGUF whose architecture it cannot map',
+  partitionForRuntime([unmapped], 'vllm', PLUGIN).servable.length, 0)
+check('llamacpp still offers it', partitionForRuntime([unmapped], 'llamacpp', PLUGIN).servable.length, 1)
+check('nor does llamacpp when the row says nothing here reads it',
+  partitionForRuntime([{ ...unmapped, gguf_runtimes: [] }], 'llamacpp', PLUGIN).servable.length, 0)
+check('a row the plugin maps is offered on vllm',
+  partitionForRuntime([gguf({ gguf_architecture: 'qwen2', gguf_runtimes: ['llamacpp', 'vllm'] })], 'vllm', PLUGIN).servable.length, 1)
 check('the plugin does not make an unlaunchable GGUF servable',
   partitionForRuntime(ladder, 'vllm', PLUGIN).servable.map((v) => v.label).join(','), 'bf16')
 check('sglang is not vllm: no GGUF even when vllm has the plugin',

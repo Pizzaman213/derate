@@ -23,7 +23,9 @@ from backend.models.Drate_infrince.engines.vllm.gguf import gguf_refusal
 from backend.models.resolver import MetadataUnavailable, ModelNotFound, ModelResolver, ShapeCache, support
 from backend.models.resolver.resolver import BASE_MODEL_UNREAD
 from backend.models.resolver.hf import base_model
+from backend.models.resolver import types
 from backend.models.resolver.imageprobe import ImageProbe, parse
+from backend.models.resolver.support import GGUF_ARCHITECTURE_NAMES
 from tests import fixtures as fx
 from tests.unit.fakes import GGUF_CONTAINER_PATH, GGUF_MODEL_ID, launch_ctx
 from tests.unit.resolver_fixtures import FilesRangeClient, write_gguf
@@ -36,7 +38,13 @@ def _probe(gguf: bool) -> ImageProbe:
     return ImageProbe(
         runtime="vllm", image="derate-local/vllm-gguf:test", image_id="sha256:aaa",
         version="0.35.0", architectures=frozenset({"LlamaForCausalLM"}), gguf=gguf,
+        gguf_model_types=_EVERY_TYPE if gguf else {},
     )
+
+
+#: With the plugin, the probe maps every model type whose ggml name derate
+#: knows (the real image proves 28); a test narrows it with dataclasses.replace.
+_EVERY_TYPE = {g: g for g in GGUF_ARCHITECTURE_NAMES}
 
 
 @pytest.fixture
@@ -67,14 +75,14 @@ def test_the_base_model_is_the_hubs_single_quantized_from_tag(tags, expected):
     assert base_model(tags) == expected
 
 
-def _hub_gguf(tmp_path, tags=(), extra=()):
+def _hub_gguf(tmp_path, tags=(), extra=(), configs=None):
     path = tmp_path / "m.gguf"
     write_gguf(path, {
         "general.architecture": "llama", "general.file_type": 15, "llama.block_count": 1,
         "llama.embedding_length": 64, "llama.attention.head_count": 4,
         "llama.attention.head_count_kv": 4, "llama.vocab_size": 32,
     }, [("token_embd.weight", (64, 32), 1)])
-    client = FilesRangeClient({"m.gguf": path.read_bytes()}, tags=tags, extra=extra)
+    client = FilesRangeClient({"m.gguf": path.read_bytes()}, tags=tags, extra=extra, configs=configs)
     return ModelResolver(client=client, cache=ShapeCache(directory=tmp_path / "c")), client
 
 
@@ -98,6 +106,59 @@ def test_a_hub_gguf_resolves_by_the_id_its_shape_and_deployment_carry(tmp_path):
     # serving does not read "This file can't be loaded by vllm".
     own = [v for v in resolver.quant_variants("someone/repo-GGUF/m.gguf") if v.source == "self"]
     assert [(v.repo_id, v.gguf_file, v.launchable) for v in own] == [("someone/repo-GGUF", "m.gguf", True)]
+
+
+def test_the_base_type_survives_the_cache_and_an_outage_is_not_cached(tmp_path, probed):
+    """Repo-steward review, 2026-12-10: `config_model_type` was not written to
+    the cache, so a second visit judged a Mistral ladder's GGUFs by `llama`
+    alone; and a hub outage on the base's config was cached as "unreadable"
+    for the whole TTL, as the tags read once was."""
+    configs = {"someone/Mistral-7B": {"model_type": "mistral"}}
+    resolver, client = _hub_gguf(tmp_path, tags=("base_model:quantized:someone/Mistral-7B",),
+                                 configs=configs)
+    config = client.config
+    client.config = lambda *_a, **_k: (_ for _ in ()).throw(MetadataUnavailable("hub 503"))
+    first = resolver.resolve_full("hf://someone/repo-GGUF/m.gguf")
+    assert first.shape.base_model_type == "" and BASE_MODEL_UNREAD in first.warnings
+    client.config = config
+    again = resolver.resolve_full("hf://someone/repo-GGUF/m.gguf")
+    assert again.shape.base_model_type == "mistral"
+    client.config = lambda *_a, **_k: pytest.fail("a cached answer must not ask the hub")
+    assert resolver.resolve_full("hf://someone/repo-GGUF/m.gguf").shape.base_model_type == "mistral"
+    # The Resolution's own root type rides the cache too.
+    from backend.models.resolver.cache import from_dict, to_dict
+    assert from_dict(to_dict(dataclasses.replace(again, config_model_type="gemma3"))).config_model_type == "gemma3"
+    # And a GGUF with no base is not offered on vLLM: its launch is refused.
+    probed(_probe(gguf=True))
+    assert support.gguf_readers("llama", None) == ["llamacpp"]
+    assert support.vllm_gguf_refusal("llama", None) == support.NO_BASE_MODEL
+
+
+def test_breaker_round_two(tmp_path, probed):
+    """Breaker, 2026-12-10: a BF16 GGUF skipped the plugin's check (its dtype
+    is `bf16`); a Qwen3.5 GGUF with no projector beside it was approved; and
+    every row was judged by the asked model's base, not its own repository's."""
+    probed(dataclasses.replace(_probe(gguf=True), gguf_model_types={"llama": "llama", "qwen3_5": "qwen35"}))
+    bf16 = support.evaluate_runtime("vllm", ("qwen3moe",), "bf16", "qwen3_moe")
+    assert not bf16.ok and "cannot map a 'qwen3_moe'" in bf16.reason
+    # The projector rule: the row and the launch ask the same helper.
+    why = support.vllm_gguf_refusal("qwen35", "qwen3_5", None)
+    assert why == support.gguf_projector_refusal("qwen3_5", None) and "mmproj" in why
+    assert support.vllm_gguf_refusal("qwen35", "qwen3_5", "mmproj-F16.gguf") is None
+    shape = dataclasses.replace(SHAPE, base_model_type="qwen3_5", gguf_projector=None)
+    assert "mmproj" in gguf_refusal("vllm", shape, 1)
+    # Each row carries its own repository's base and projector.
+    from types import SimpleNamespace
+
+    files = ("m-Q4_K_M.gguf", "m-Q8_0.gguf", "mmproj-F16.gguf")
+    info = SimpleNamespace(
+        tags=("base_model:quantized:someone/Base",), siblings=files, gguf={"architecture": "qwen35"},
+        file_sizes={f: 1 << 30 for f in files}, gguf_files=lambda: files)
+    client = SimpleNamespace(model_info=lambda *_a, **_k: info)
+    rows = ModelResolver(client=client, cache=ShapeCache(directory=tmp_path / "c"))._gguf_file_variants(
+        "someone/repo-GGUF")
+    assert {v.gguf_file for v in rows} == {"m-Q4_K_M.gguf", "m-Q8_0.gguf"}
+    assert all(v.gguf_base == "someone/Base" and v.gguf_projector == "mmproj-F16.gguf" for v in rows)
 
 
 def test_a_failed_tags_read_is_not_cached_so_the_next_resolve_asks_again(tmp_path):
@@ -189,13 +250,15 @@ def test_qwen35_ggufs_map_to_the_class_their_checkpoints_declare(gguf_name, cls,
 
 
 def test_the_probe_reads_gguf_and_an_entry_without_it_is_a_miss():
-    line = 'derate-imageprobe:{"version": "0.35.0", "architectures": ["LlamaForCausalLM"], "gguf": true}'
+    line = ('derate-imageprobe:{"version": "0.35.0", "architectures": ["LlamaForCausalLM"], '
+            '"gguf": true, "gguf_model_types": {"llama": "llama", "qwen3": "qwen3"}}')
     found = parse("vllm", "img", "sha256:aaa", line)
-    assert found.gguf is True
-    old = found.as_dict()
-    del old["gguf"]  # written before the field: re-probe, never "no GGUF"
-    with pytest.raises(KeyError):
-        ImageProbe.from_dict(old)
+    assert found.gguf is True and found.gguf_model_types == {"llama": "llama", "qwen3": "qwen3"}
+    for field in ("gguf", "gguf_model_types"):
+        old = found.as_dict()
+        del old[field]  # written before the field: re-probe, never "no GGUF"
+        with pytest.raises(KeyError):
+            ImageProbe.from_dict(old)
 
 
 def test_an_image_without_the_plugin_refuses_gguf_and_names_it(probed):
@@ -296,4 +359,131 @@ def test_the_variants_ladder_carries_them_for_the_models_screen(probed):
     with TestClient(create_app(deps)) as client:
         body = client.get("/api/models/variants?model_id=acme/Plugged").json()
     assert body["gguf_runtimes"] == ["llamacpp", "vllm"], body
+
+
+# ------------------------------------------------- which GGUFs vllm reads
+
+
+def test_vllm_reads_a_gguf_only_where_the_plugins_own_map_completes(probed):
+    """Models screen, 2026-12-10: Nemotron-3-Super GGUFs (`nemotron_h_moe`)
+    read as runnable on vLLM. The plugin decides by the BASE model's
+    model_type and its own name map, which the probe now runs per type: on
+    the real image it fails for nemotron_h, qwen3_moe and mistral, and a
+    Mistral GGUF is `llama` in its header (breaker, same day)."""
+    types = {"llama": "llama", "qwen3": "qwen3", "deepseek_v3": "deepseek2"}
+    probed(dataclasses.replace(_probe(gguf=True), gguf_model_types=types))
+
+    # The base's type is what the plugin maps.
+    assert support.evaluate_runtime("vllm", ("qwen3",), "q4_k_m", "qwen3").ok
+    assert support.evaluate_runtime("vllm", ("deepseek2",), "q4_k_m", "deepseek_v3").ok
+    mistral = support.evaluate_runtime("vllm", ("llama",), "q4_k_m", "mistral")
+    assert not mistral.ok and "cannot map a 'mistral' model's GGUF" in mistral.reason
+    moe = support.evaluate_runtime("vllm", ("qwen3moe",), "q4_k_m", "qwen3_moe")
+    assert not moe.ok and "safetensors build on vLLM" in moe.reason
+    # A file that is not the name the plugin maps that type to.
+    odd = support.evaluate_runtime("vllm", ("qwen2",), "q4_k_m", "qwen3")
+    assert not odd.ok and "maps a 'qwen3' model's GGUF as 'qwen3'" in odd.reason
+    # No base on record: only the file's name can be checked.
+    nemo = support.evaluate_runtime("vllm", ("nemotron_h_moe",), "q4_k_m")
+    assert not nemo.ok and "maps no 'nemotron_h_moe' GGUF" in nemo.reason
+    assert "llamacpp" not in nemo.reason  # llama.cpp's table does not list it either
+    # A base whose config could not be read.
+    assert "could not read one" in support.evaluate_runtime("vllm", ("llama",), "q4_k_m", "").reason
+
+    # The screen's rows answer from the same helper, in the same words.
+    assert support.gguf_readers("qwen3", "qwen3") == ["llamacpp", "vllm"]
+    assert support.gguf_readers("nemotron_h_moe", "nemotron_h") == []
+    assert support.gguf_readers("llama", "mistral") == ["llamacpp"]
+    assert support.gguf_readers(None, None) == ["llamacpp"]  # nothing known: no claim
+    assert support.vllm_gguf_refusal("llama", "mistral") == mistral.reason
+    assert support.vllm_gguf_refusal("qwen3", "qwen3") is None
+    assert support.gguf_runtimes() == ["llamacpp", "vllm"]  # the format, for /api/runtimes
+
+    # A plugin map the probe could not read offers nothing on vLLM, never everything.
+    probed(dataclasses.replace(_probe(gguf=True), gguf_model_types=None))
+    assert support.gguf_readers("qwen3", "qwen3") == ["llamacpp"]
+    assert "does not guess" in support.evaluate_runtime("vllm", ("qwen3",), "q4_k_m", "qwen3").reason
+    unread = parse("vllm", "img", "sha256:a", 'derate-imageprobe:{"architectures": ["A"], "gguf": true, "gguf_model_types": null}')
+    assert unread.gguf_model_types is None
+    assert ImageProbe.from_dict(unread.as_dict()).gguf_model_types is None
+
+
+def test_the_base_type_has_one_home_and_every_verdict_reads_it(tmp_path, probed):
+    """Review, 2026-12-10: the ladder read the text stack's type (gemma3_text)
+    where the GGUF path reads the root config's (gemma3), and supported_by /
+    support_verdict -- the engine picker's check -- never got the base type,
+    so they approved the Mistral GGUF resolve_full refused."""
+    resolver, _ = _hub_gguf(tmp_path, tags=("base_model:quantized:someone/Mistral-7B",),
+                            configs={"someone/Mistral-7B": {"model_type": "mistral"}})
+    probed(dataclasses.replace(_probe(gguf=True), gguf_model_types={"llama": "llama"}))
+    res = resolver.resolve_full("hf://someone/repo-GGUF/m.gguf")
+    assert support.gguf_base_type(res) == "mistral"
+    ok, why = resolver.supported_by(res.shape, "vllm")
+    assert not ok and "cannot map a 'mistral'" in why
+    assert not resolver.support_verdict(res.shape).for_runtime("vllm").ok
+    # A model's own rows: the ROOT config's type, which is what the plugin reads.
+    vl = types.Resolution(shape=res.shape, revision="main", param_source=res.param_source,
+                          quant_source=res.quant_source, support=res.support,
+                          model_type="gemma3_text", config_model_type="gemma3")
+    vl.shape = dataclasses.replace(res.shape, base_model=None, base_model_type=None)
+    assert support.gguf_base_type(vl) == "gemma3"
+    # A GGUF naming no base, or an entry cached before the field: unknown.
+    assert support.gguf_base_type(dataclasses.replace(vl, config_model_type="")) is None
+
+
+def test_a_strangers_base_config_cannot_crash_or_write_the_refusal(tmp_path, probed):
+    """Security review: the base is whatever repository the GGUF's tags name."""
+    for config in (["not", "an", "object"], {"model_type": "x" * 5000}, {"model_type": {"a": 1}}):
+        resolver, _ = _hub_gguf(tmp_path, tags=("base_model:quantized:someone/Base",),
+                                configs={"someone/Base": config})
+        res = resolver.resolve_full("hf://someone/repo-GGUF/m.gguf")
+        assert res.shape.base_model_type == ""
+    # A probe payload of the wrong shape is no map, and not a crash.
+    assert parse("vllm", "i", "sha256:a",
+                 'derate-imageprobe:{"architectures": ["A"], "gguf": true, "gguf_model_types": 3}'
+                 ).gguf_model_types is None
+
+
+def test_a_hub_gguf_carries_its_bases_model_type(tmp_path, probed):
+    """The plan's verdict turns on it, read once beside the base model."""
+    resolver, _ = _hub_gguf(tmp_path, tags=("base_model:quantized:someone/Mistral-7B",),
+                            configs={"someone/Mistral-7B": {"model_type": "mistral"}})
+    probed(dataclasses.replace(_probe(gguf=True), gguf_model_types={"llama": "llama"}))
+    res = resolver.resolve_full("hf://someone/repo-GGUF/m.gguf")
+    assert res.shape.base_model_type == "mistral"
+    assert "cannot map a 'mistral'" in res.support.for_runtime("vllm").reason
+
+
+def test_one_repositorys_architecture_speaks_for_every_gguf_row():
+    """The hub reads `general.architecture` for some repositories and not
+    others (Mungert's, files in subfolders); every row is the same model."""
+    from backend.models.resolver.resolver import _shared_gguf_architecture
+    from backend.models.resolver.types import QuantVariant
+
+    def row(repo, arch):
+        return QuantVariant(dtype="q4_k_m", label="Q4_K_M", repo_id=repo, source="gguf_file",
+                            gguf_file="m.gguf", gguf_architecture=arch)
+
+    filled = _shared_gguf_architecture([row("a/x-GGUF", "nemotron_h_moe"), row("b/x-GGUF", None)])
+    assert [v.gguf_architecture for v in filled] == ["nemotron_h_moe", "nemotron_h_moe"]
+    split = [row("a/x-GGUF", "llama"), row("b/x-GGUF", "qwen3"), row("c/x-GGUF", None)]
+    assert _shared_gguf_architecture(split) == split
+
+
+def test_a_hybrid_ggufs_per_layer_heads_resolve_at_the_largest(tmp_path):
+    """Nemotron-H lists KV heads per layer, 0 on its Mamba layers, and
+    `int()` of that list crashed the plan for the file."""
+    path = tmp_path / "h.gguf"
+    write_gguf(path, {
+        "general.architecture": "nemotron_h_moe", "general.file_type": 15,
+        "nemotron_h_moe.block_count": 3, "nemotron_h_moe.embedding_length": 64,
+        "nemotron_h_moe.attention.head_count": [4, 0, 4],
+        "nemotron_h_moe.attention.head_count_kv": [2, 0, 2],
+        "nemotron_h_moe.vocab_size": 32,
+    }, [("token_embd.weight", (64, 32), 1)])
+    client = FilesRangeClient({"h.gguf": path.read_bytes()})
+    res = ModelResolver(client=client, cache=ShapeCache(directory=tmp_path / "c")).resolve_full(
+        "hf://someone/h-GGUF/h.gguf")
+    assert (res.shape.num_attention_heads, res.shape.num_kv_heads) == (4, 2)
+    assert any("per layer" in w and "not at all" in w for w in res.warnings)
 

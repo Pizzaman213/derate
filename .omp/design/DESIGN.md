@@ -222,7 +222,9 @@ itself is `aria-disabled`, muted with a not-allowed cursor (the speculative
 method picker). **States:** default, focus
 (when a button), disabled n/a, others n/a. **Tokens:** `--chip-bg/fg/border/radius/pad-x`.
 The Models tab's outlined facts (`.mdl-pill`: Dynamic, best fit, a task) use
-`--pill-fg/border`; its pressed toolbar toggles and segmented controls use
+`--pill-fg/border`; `.mdl-pill-runs` ("vllm reads it", a GGUF the plugin
+maps) uses `--pill-runs-fg/border` (ink on the perceivable `--edge` outline;
+never `--accent`, which means selected); its pressed toolbar toggles and segmented controls use
 `--toggle-on-bg/fg`, which are `--fill`/`--on-fill` under a name that says
 what they are for.
 

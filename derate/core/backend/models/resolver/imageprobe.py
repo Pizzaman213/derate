@@ -88,6 +88,75 @@ generative = cat("_TEXT_GENERATION_MODELS") | cat("_MULTIMODAL_MODELS")
 speculators = cat("_SPECULATIVE_DECODING_MODELS")
 servable = (set(r._VLLM_MODELS) - speculators
             - cat("_TRANSFORMERS_BACKEND_MODELS") - (pooling - generative))
+
+def gguf_model_types():
+    # {model_type: ggml name} for every base model_type whose GGUF weights
+    # vllm-gguf-plugin can map, by running the plugin's own code: its config
+    # parser accepts the type (a weights adapter claims it, or transformers has
+    # a causal-LM class) and its weights adapter's build_name_map completes on
+    # that type's default config, and vLLM's registry holds the type's
+    # causal-LM class. The plugin keys on the BASE model's
+    # model_type (it reads the --tokenizer repo's config), not the file's
+    # ggml name: a Mistral GGUF says `llama` and dies as `mistral`. A name
+    # lookup alone passed nemotron_h and qwen3_moe, whose maps fail. The
+    # renames are build_name_map's (PLUGIN_REF 497542d1 in
+    # docker/vllm-gguf.Dockerfile, whose build asserts these imports). None,
+    # not {}, when they fail: unread is not "maps none".
+    if "gguf" not in QUANTIZATION_METHODS:
+        return {}
+    try:
+        import logging
+        import warnings
+        from types import SimpleNamespace
+        import gguf
+        from transformers import AutoConfig
+        from transformers.models.auto.configuration_auto import CONFIG_MAPPING_NAMES
+        from transformers.models.auto.modeling_auto import MODEL_FOR_CAUSAL_LM_MAPPING_NAMES as causal
+        from vllm_gguf_plugin.weights_adapter import _ADAPTER_REGISTRY as adapters
+        from vllm_gguf_plugin.weights_adapter import get_weights_adapter
+        from vllm.model_executor.models import ModelRegistry
+    except Exception:
+        return None
+    registry = set(ModelRegistry.get_supported_archs())
+    warnings.filterwarnings("ignore")
+    logging.disable(logging.WARNING)
+    names = set(gguf.MODEL_ARCH_NAMES.values())
+    renames = {"cohere": "command-r", "gemma3_text": "gemma3", "deepseek_v3": "deepseek2",
+               "deepseek_v2": "deepseek2", "minimax_m2": "minimax-m2",
+               "qwen2_moe": "qwen2moe", "qwen3_moe": "qwen3moe"}
+    files = SimpleNamespace(primary_backbone=None, backbone=None, mm_proj=None, all_files=[])
+    out = {}
+    for mt in sorted(set(CONFIG_MAPPING_NAMES) | set(causal)):
+        probe = SimpleNamespace(model_type=mt)
+        adapted = any(_matches(c, probe) for c in adapters)
+        if not adapted and mt not in causal:
+            continue
+        if mt in causal and causal[mt] not in registry:
+            continue  # the class vLLM would load is not in this image
+        ggml = next((c for c in (renames.get(mt, mt), mt.replace("_", "")) if c in names), None)
+        if ggml is None:
+            continue
+        try:
+            # At the type's own default depth: cut to 2 layers, DeepSeek-V3's
+            # first three dense layers hid its experts, and Moonlight passed
+            # a map its real config fails (breaker, 2026-12-10). Meta device,
+            # so depth costs nothing; the whole probe runs in ~16 s.
+            cfg = AutoConfig.for_model(mt)
+            get_weights_adapter(cfg).build_name_map(
+                files, SimpleNamespace(hf_config=cfg, trust_remote_code=False))
+        except Exception:
+            continue
+        out[mt] = ggml
+    return out
+
+
+def _matches(cls, cfg):
+    try:
+        return bool(cls.matches(cfg))
+    except Exception:
+        return False
+
+
 print("derate-imageprobe:" + json.dumps({
     "version": vllm.__version__,
     "architectures": sorted(servable),
@@ -95,6 +164,7 @@ print("derate-imageprobe:" + json.dumps({
     "removed": dict(getattr(r, "_PREVIOUSLY_SUPPORTED_MODELS", {})),
     "out_of_tree": dict(getattr(r, "_OOT_SUPPORTED_MODELS", {})),
     "gguf": "gguf" in QUANTIZATION_METHODS,
+    "gguf_model_types": gguf_model_types(),
 }))
 """
 
@@ -220,6 +290,13 @@ class ImageProbe:
     #: import -- the first build of docker/vllm-gguf.Dockerfile -- reads False
     #: here, exactly as it would fail the launch.
     gguf: bool = False
+    #: Base model_type -> the ggml name (`general.architecture`) of the GGUF
+    #: vllm-gguf-plugin can map for it, each proved by running the plugin's
+    #: own name map in the image (`gguf_model_types()` in the script). `gguf`
+    #: says the format loads; this says which GGUFs. None when the script
+    #: could not import the plugin: then no GGUF is offered on vLLM
+    #: (`support._vllm_gguf_why_not`), rather than every one.
+    gguf_model_types: dict[str, str] | None = None
 
     @property
     def provenance(self) -> str:
@@ -243,11 +320,15 @@ class ImageProbe:
             "removed": dict(self.removed),
             "out_of_tree": dict(self.out_of_tree),
             "gguf": self.gguf,
+            "gguf_model_types": (
+                None if self.gguf_model_types is None else dict(sorted(self.gguf_model_types.items()))
+            ),
         }
 
     @classmethod
     def from_dict(cls, data: dict) -> "ImageProbe":
-        # `speculators`, `removed`, `out_of_tree` and `gguf` are required, not
+        # `speculators`, `removed`, `out_of_tree`, `gguf` and
+        # `gguf_model_types` are required, not
         # defaulted, and that is the point. The cache is keyed by image id, so
         # an entry written before one of these fields existed would otherwise
         # be served forever as "this image registers no speculators" / "vLLM
@@ -265,6 +346,7 @@ class ImageProbe:
             removed=dict(data["removed"]),
             out_of_tree=dict(data["out_of_tree"]),
             gguf=bool(data["gguf"]),
+            gguf_model_types=_types(data["gguf_model_types"]),
         )
 
 
@@ -382,13 +464,19 @@ def parse(runtime: str, image: str, image_id: str, stdout: str) -> ImageProbe | 
         removed=dict(payload.get("removed") or {}),
         out_of_tree=dict(payload.get("out_of_tree") or {}),
         gguf=bool(payload.get("gguf")),
+        gguf_model_types=_types(payload.get("gguf_model_types")),
     )
+
+
+def _types(value) -> dict[str, str] | None:
+    """The plugin's model_type map, keeping unread (None) apart from empty."""
+    return {str(k): str(v) for k, v in value.items()} if isinstance(value, dict) else None
 
 
 def _read_cache(path: Path) -> ImageProbe | None:
     try:
         return ImageProbe.from_dict(json.loads(path.read_text()))
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, TypeError):
         return None
 
 

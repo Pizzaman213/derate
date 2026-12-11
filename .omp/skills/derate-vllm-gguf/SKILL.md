@@ -45,10 +45,16 @@ row, and a GGUF launch on that card passes the check below.
 build's patch assert fails; delete the patch block and its comment. Then
 rebuild on every node that serves vLLM.
 
-**Publishing.** The tag is local-only today, so a node without the build fails
-to pull it at launch. Publishing to ghcr.io is outward-facing: ask the operator
-first. Until then, `DERATE_VLLM_IMAGE`, or a pin, points a node back at a
-plain vLLM image.
+**Publishing.** Pushed since 2026-12-10: `:gb10` (arm64) and `:sm86`
+(amd64), with `:latest` the multi-arch index of the two. Check the package's
+visibility before saying a node can pull it: `gh api
+users/Pizzaman213/packages/container/derate%2Fvllm-gguf --jq .visibility`;
+private means a node needs a `read:packages` login. After a rebuild, push
+the node's build as its GPU tag and re-create the index; the commands are in
+`docker/README.md`. Pushing is outward-facing: ask the operator first. Log in
+through a throwaway `DOCKER_CONFIG` fed by `gh auth token` (needs
+`write:packages`), never a saved docker login. Until a rebuild is pushed, the
+node that built it is the only one running it.
 
 ## The check every branch ends on
 

@@ -75,4 +75,6 @@ from importlib.metadata import entry_points; \
 names = {e.name: e.value for e in entry_points(group='vllm.general_plugins')}; \
 assert names.get('gguf') == 'vllm_gguf_plugin:register', names; \
 import vllm_gguf_plugin.weights_adapter, vllm_gguf_plugin.config_parser; \
+from vllm_gguf_plugin.weights_adapter import _ADAPTER_REGISTRY, get_weights_adapter; import gguf; \
+assert gguf.MODEL_ARCH_NAMES and _ADAPTER_REGISTRY, 'imageprobe.gguf_model_types runs these'; \
 print('vllm.general_plugins:', sorted(names))"

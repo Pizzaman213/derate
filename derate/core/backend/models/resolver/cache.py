@@ -96,7 +96,13 @@ from .types import (
 #:
 #: 13 is the merge of the two lines above: a store written at 11 or 12 by
 #: either line lacks the other's fields.
-SCHEMA_VERSION = 13
+#:
+#: 14 adds the shape's `base_model_type` and the Resolution's
+#: `config_model_type`, the model_type vllm-gguf-plugin keys a GGUF on. An
+#: entry from 13 decodes them to None and "", which judges a GGUF by its ggml
+#: name alone and offers a Mistral GGUF (`llama` in its header) on vLLM,
+#: where it dies at load -- so those are re-read rather than kept.
+SCHEMA_VERSION = 14
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 
@@ -162,6 +168,7 @@ def to_dict(res: Resolution) -> dict[str, Any]:
         "weight_bytes": res.weight_bytes,
         "architectures": list(res.architectures),
         "model_type": res.model_type,
+        "config_model_type": res.config_model_type,
         "target_model_type": res.target_model_type,
         "max_position_embeddings": res.max_position_embeddings,
         "param_breakdown": dict(res.param_breakdown),
@@ -175,6 +182,10 @@ def to_dict(res: Resolution) -> dict[str, Any]:
 def from_dict(data: dict[str, Any]) -> Resolution:
     support = data.get("support", {})
     shape = dict(data["shape"])
+    # Required, not defaulted: an entry without them is a miss whatever its
+    # number (another line's store also reached 14 without them).
+    shape["base_model_type"] = shape["base_model_type"]
+    config_model_type = data["config_model_type"]
     shape["qwen4_cache"] = from_json(shape.get("qwen4_cache"), shape["num_layers"])
     if shape["qwen4_cache"] is None and (
         data.get("model_type") == "qwen4_moe_text"
@@ -203,6 +214,7 @@ def from_dict(data: dict[str, Any]) -> Resolution:
         weight_bytes=data.get("weight_bytes"),
         architectures=tuple(data.get("architectures", ())),
         model_type=data.get("model_type", ""),
+        config_model_type=config_model_type,
         target_model_type=data.get("target_model_type", ""),
         max_position_embeddings=data.get("max_position_embeddings"),
         param_breakdown=dict(data.get("param_breakdown", {})),

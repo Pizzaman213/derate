@@ -26,6 +26,9 @@ export function Verbatim({
         // Preserve whatever whitespace the component sent, without collapsing
         // an intentional line break into a space.
         whiteSpace: 'pre-wrap',
+        // `.unit` sets line-height 1 for one-line chrome; a server sentence
+        // wraps, and at 1 its lines touch. `.label`'s leading.
+        lineHeight: size === 'unit' ? 1.3 : undefined,
       }}
     >
       {text}

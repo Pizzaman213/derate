@@ -95,6 +95,12 @@ def gguf_refusal(runtime: str, shape: "ModelShape", world_size: int) -> str | No
             f"hub card names no single base model (no base_model:quantized: tag). "
             f"Serve it on llamacpp, which reads both from the file."
         )
+    from backend.models.resolver import support  # the row on the Models screen asks it too
+
+    projector = support.gguf_projector_refusal(
+        getattr(shape, "base_model_type", None), shape.gguf_projector)
+    if projector is not None:
+        return f"vLLM cannot launch {shape.model_id}: {projector}."
     if world_size > 1:
         return (
             f"vLLM serves a GGUF on one rank only: vllm-gguf-plugin's tensor-"

@@ -23,8 +23,8 @@ full  = resolver.resolve_full("openai/gpt-oss-120b")  # + warnings, support, rea
 
 | File | Lines | What it owns |
 |---|---|---|
-| `resolver.py` | 1212 | `ModelResolver`: `resolve`, `resolve_full`, `resolve_gguf_full`, `quant_variants`, `search_models` |
-| `support.py` | 639 | the architecture and quantization tables, per runtime, and the refusal wording |
+| `resolver.py` | 1640 | `ModelResolver`: `resolve`, `resolve_full`, `resolve_gguf_full`, `quant_variants`, `search_models` |
+| `support.py` | 928 | the architecture and quantization tables, per runtime, and the refusal wording |
 | `config_map.py` | 634 | `config.json` keys to shape fields, explicitly rather than cleverly |
 | `gguf.py` | 330 | the GGUF header and tensor directory, summed per tensor |
 | `hf.py` | 305 | hub access: metadata only, never weights |
@@ -32,9 +32,9 @@ full  = resolver.resolve_full("openai/gpt-oss-120b")  # + warnings, support, rea
 | `quant_detect.py` | 282 | which quantization scheme a repo ships, in order of trust |
 | `params.py` | 277 | parameter accounting by bucket, reconciled against the weight index |
 | `speculators.py` | 227 | which speculative-decoding methods a checkpoint declares, and what each costs |
-| `cache.py` | 250 | the disk cache: sha-pinned entries never expire, floating refs get a TTL |
-| `imageprobe.py` | 248 | asks the runtime image what it can load, instead of keeping a list |
-| `types.py` | 223 | `Resolution`, `RuntimeSupport`, `QuantVariant` — the provenance `ModelShape` has no room for |
+| `cache.py` | 325 | the disk cache: sha-pinned entries never expire, floating refs get a TTL |
+| `imageprobe.py` | 491 | asks the runtime image what it can load, instead of keeping a list |
+| `types.py` | 258 | `Resolution`, `RuntimeSupport`, `QuantVariant` — the provenance `ModelShape` has no room for |
 | `gguf_names.py` | 167 | what a `.gguf` filename tells you, and that a projector is not a model |
 | `stub.py` | 78 | the day-0 `ResolverPort`; an unknown id is an error, not a guess |
 | `__init__.py` | 64 | the export surface, and the import path other packages use |
@@ -649,6 +649,39 @@ SGLang does not. A `QuantVariant` read off a repository NAME or TAG is still
 `launchable=False`: it names a repository, and a launch has to name one
 `.gguf` file in it. A hub GGUF's architecture is cached under its `hf://`
 spelling, which `_architectures_for` also asks.
+
+vLLM also needs the plugin to map THIS model. The plugin decides by the base
+model's `model_type` (it reads the `--tokenizer` repo's config), not the file's
+ggml name: a Mistral GGUF is `llama` in its header and dies as `mistral`. The
+probe runs the plugin's own `build_name_map` on the default config of every
+type and keeps those whose map completes and whose class is in vLLM's
+registry (`ImageProbe.gguf_model_types`, type -> ggml name; 28 on the pinned
+image, without nemotron_h, qwen3_moe or mistral -- a name lookup alone passed
+them). `resolve_gguf_full` reads the base's type into
+`ModelShape.base_model_type`, and `support._vllm_gguf_why_not` refuses an
+unmapped type, a file whose ggml name is not the one the type maps to, an
+unreadable base config, and -- with no base on record -- a ggml name no type
+maps. A map the probe could not read is `None` and offers no GGUF on vLLM,
+never every one. Each ladder row carries its architecture
+(`QuantVariant.gguf_architecture`, shared across the ladder by
+`_shared_gguf_architecture`), the runtimes that read it
+(`support.gguf_readers`) and, when vLLM does not, the gate's own sentence
+(`support.vllm_gguf_refusal`), which the screen renders verbatim. The type a
+ladder's rows are judged by comes from one place, `support.gguf_base_type`: a
+GGUF's base's, else the model's ROOT config type (`Resolution.config_model_type`,
+`gemma3` where its text stack says `gemma3_text`) -- the root is what the
+plugin reads. Each GGUF row is judged on its OWN repository's facts, as the
+plan judges that file: the base its tags name (`QuantVariant.gguf_base`, its
+type read once per base by `ModelResolver.base_model_type`) and the projector
+beside it (`QuantVariant.gguf_projector`). A row whose repository names no
+base is not offered on vLLM (`support.NO_BASE_MODEL`), because the launch
+refuses it; nor is a Qwen3.5/3.8 GGUF with no projector beside it
+(`support.gguf_projector_refusal`, which the launch asks too). A file is a
+GGUF by its ggml name, not its dtype: a BF16 GGUF's dtype is `bf16`, and it
+once skipped the plugin's check. The probe maps each type at its default
+depth -- cut to 2 layers, DeepSeek-V3's dense first layers hid its experts. Both types are
+cached (schema 14); a hub outage while reading the base's config is
+`BASE_MODEL_UNREAD` and not cached, as the tags read is.
 
 ## Failure behaviour
 
