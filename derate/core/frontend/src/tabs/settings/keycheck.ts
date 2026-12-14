@@ -38,7 +38,7 @@ export function keyCheckTone(check: Check): 'ok' | 'fault' | 'muted' {
  *  does something at once. Null for every other source. */
 export function environmentKeyNote(source: Provider['key_source'], ref: string): string | null {
   if (source !== 'environment' || !ref) return null
-  return `${ref} is read from the coordinator's environment at startup: a new value there takes effect only after a restart. Replace key stores a key in secrets.json, which takes effect at once.`
+  return `${ref} is read from the environment at startup, so a change needs a restart. Replace key takes effect at once.`
 }
 
 /** The warn-days field: a whole number from 0 to 365, or null. */

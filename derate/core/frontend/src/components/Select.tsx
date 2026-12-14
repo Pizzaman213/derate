@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { firstIndex, lastIndex, moveActive, typeaheadIndex } from './listNav'
 import { useDismiss } from './useDismiss'
 
@@ -139,6 +139,38 @@ export function Select<T extends string>({
     }
   }
 
+  // A list with no room under its trigger opens upward, the way a native
+  // <select> does, so it stays beside the field. `main` clips
+  // (overflow: hidden), so "room" is what is left inside both it and the
+  // window. Only when it fits neither way does the page grow under it.
+  const [up, setUp] = useState(false)
+  useLayoutEffect(() => {
+    if (!open) {
+      setUp(false)
+      return
+    }
+    const wrap = wrapRef.current
+    const panel = wrap?.querySelector<HTMLElement>('.ddpanel')
+    const main = wrap?.closest('main')
+    if (!wrap || !panel || !main) return
+    const trigger = wrap.getBoundingClientRect()
+    const height = panel.getBoundingClientRect().height + 8
+    const mainBox = main.getBoundingClientRect()
+    const below = Math.min(window.innerHeight, mainBox.bottom) - trigger.bottom
+    const above = trigger.top - Math.max(0, mainBox.top)
+    if (height > below && height <= above) {
+      setUp(true)
+      return
+    }
+    const over = Math.ceil(trigger.bottom + height - mainBox.bottom)
+    const before = main.style.paddingBottom
+    if (over > 0) main.style.paddingBottom = `calc(${getComputedStyle(main).paddingBottom} + ${over}px)`
+    panel.scrollIntoView({ block: 'nearest' })
+    return () => {
+      main.style.paddingBottom = before
+    }
+  }, [open])
+
   return (
     <div
       className={['ddwrap', className].filter(Boolean).join(' ')}
@@ -170,7 +202,7 @@ export function Select<T extends string>({
         </span>
       </button>
       {open ? (
-        <div className="ddpanel" id={listId} role="listbox">
+        <div className={up ? 'ddpanel up' : 'ddpanel'} id={listId} role="listbox">
           {options.map((o, i) => (
             <div
               key={o.value}

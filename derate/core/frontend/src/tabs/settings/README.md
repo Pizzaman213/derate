@@ -67,8 +67,15 @@ picker: `present on N/M nodes` says where a pull would still cost something.
 
 ## `ProvidersCard.tsx`
 
-A `Providers` heading, then one closed row per provider and the add form
-under the table. The card has no intro paragraph.
+A `Providers` heading with an **Add provider** button beside it, then one
+closed row per provider. The card has no intro paragraph. The button opens
+`ProviderAddForm` in a shaded *Add a provider* panel under the table, styled
+like a provider's own panel; it closes on Cancel or once a provider is added.
+While there is no provider at all it starts open, since an empty list with a
+closed form is a dead end. The form carries no standing help text: only
+warnings that depend on what was typed (a key-shaped name, a localhost
+address), the reference a pasted key will be stored under, and the Claude
+plan's risk notice.
 
 **Closed, a row is what an operator scans:** a chevron, a `Lamp` for the
 state, the display name, served-of-published model count, today's spend
@@ -97,11 +104,21 @@ sections:
   opens `ProviderBackupPanel` in place) and Remove provider, set apart on the
   right.
 
-**A closed row never hides a problem.** The panel opens by itself while any
-model is not admitting, there is a `key_warning`, the key check failed, a
-sign-in needs renewing, an enabled provider is unreachable or has no key, or
-the row has its own error, and while its key editor or backup panel is open.
-An operator's own open/close wins once they press the chevron.
+**Every line of the card stays one line.** Table cells do not wrap. The free
+text columns (State on the row, State and Upstream error in a panel's models
+table) take the width that is left and clip with an ellipsis, the full sentence
+in the tooltip; the panel adds nothing to the table's minimum width, so a long
+model table cannot push the row's buttons off the card. Warnings are written to
+fit one line at 1100 px.
+
+**Every row starts closed, and a closed row still shows a problem.** Its lamp
+and state text carry an expired sign-in, an unreachable provider, a key
+warning or a retry, so the operator decides what to open. The panel opens by
+itself only for something started inside it: the key editor, the backup panel,
+or the notice an action on that row left.
+A click anywhere on the row's bar opens or closes it, except on a control in
+the row (Enable, Disable) or while text is selected; the chevron button is the
+keyboard control. An operator's own open/close wins from then on.
 
 **Model cooldowns are not provider failures.** Each model keeps its own
 admitting state in the Models section; provider-wide auth, transport and budget
@@ -331,15 +348,16 @@ line.
 
 ## `KeyField.tsx`
 
-The two ways to give a provider a credential, as one field with a radio pair:
-"Paste a key" and "Name a reference". Shared by the add-provider form and the
-per-row Set key editor, because they are the same decision made at two moments
-and catch the same mistake.
+The key field, on one line under its label: paste a key and the coordinator
+stores it. The "Paste a key / Name a reference" switch was removed from the
+screen to keep the field one line, so the UI no longer names a reference; the
+`ref` mode and its input are still in the component (callers always pass
+`key`), and the API still takes `api_key_ref`. Shared by the add-provider form
+and the per-row Set key editor.
 
 **`idPrefix` is required and unique per instance.** Two of these are on screen
-at once — the add form and whichever row is being edited — and a shared radio
-`name` makes them one group, so choosing "Paste a key" in the row would
-silently switch the form above it.
+at once — the add form and whichever row is being edited — so their ids must
+differ.
 
 The reference input is deliberately not `type="password"`. A reference is a
 name, and masking it is what invited a key into the field in the first place;

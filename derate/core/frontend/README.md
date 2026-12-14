@@ -497,8 +497,9 @@ can add one without this client launching past it.
 scrubs every response on the way in as a backstop; `api_key_ref` is a reference
 name and is kept, anything key-shaped is replaced. Do not add an inverse.
 
-A key can be *sent* — Settings -> Providers offers "Paste a key" beside "Name a
-reference", and the coordinator writes it to `secrets.json` and keeps only the
+A key can be *sent* — Settings -> Providers takes a pasted key (the "Name a
+reference" option was removed from the screen; the API still takes
+`api_key_ref`), and the coordinator writes it to `secrets.json` and keeps only the
 name — but nothing sends one back, so the rule above is unchanged. The two
 modes exist because one masked field labelled "Key reference" was the whole
 bug: it looked exactly like somewhere to paste a key, took the name of an

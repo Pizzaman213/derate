@@ -65,8 +65,13 @@ export function ProvidersCard() {
   // The warn-days field while it is being typed in; absent means "show what
   // the server has".
   const [warnDraft, setWarnDraft] = useState<Record<string, string>>({})
+  // The add form, behind a button: adding a provider is rare, so the everyday
+  // view is the list alone. Null means "not chosen yet", which opens it while
+  // there is no provider at all -- an empty table with a closed form is a dead end.
+  const [adding, setAdding] = useState<boolean | null>(null)
 
   const list = providers.data ?? []
+  const addOpen = adding ?? (providers.data != null && list.length === 0)
   const specs = kinds.data ?? []
   const knownRefs = secretRefs.data ?? []
 
@@ -187,7 +192,18 @@ export function ProvidersCard() {
 
   return (
     <div className="card2">
-      <h3>Providers</h3>
+      <div className="prov-head">
+        <h3>Providers</h3>
+        <button
+          type="button"
+          className="prov-btn"
+          aria-expanded={addOpen}
+          aria-controls="prov-add"
+          onClick={() => setAdding(!addOpen)}
+        >
+          {addOpen ? 'Cancel' : 'Add provider'}
+        </button>
+      </div>
       <div style={{ overflowX: 'auto' }}>
         <table className="prov-table">
           <thead>
@@ -211,17 +227,13 @@ export function ProvidersCard() {
               const served = p.model_count ?? p.models.length
               const rotatesTo = mintedRef(p.provider_id)
 
-              // A closed row never hides a problem: anything that needs a
-              // hand opens the panel by itself until somebody closes it.
-              const needsHand =
-                p.models.some((m) => m.admitting === false) ||
-                !!p.key_warning ||
-                p.key_state === 'reauth' ||
-                (p.enabled && p.key_state === 'missing') ||
-                (p.enabled && p.healthy === false) ||
-                checkTone === 'fault' ||
-                rowNotice?.id === p.provider_id
-              const open = modelRows[p.provider_id] ?? (needsHand || editing || showingBackup)
+              // Every row starts closed. A problem still shows on the closed
+              // row (its lamp and state text); the panel opens on its own only
+              // for something the operator started inside it -- the key editor,
+              // the backup panel, or the notice an action of theirs left.
+              const open =
+                modelRows[p.provider_id] ??
+                (editing || showingBackup || rowNotice?.id === p.provider_id)
               const toggle = () => setModelRows((rows) => ({ ...rows, [p.provider_id]: !open }))
 
               const [signal, stateText, stateDetail]: ['live' | 'warn' | 'fault' | 'idle', string, string | null] =
@@ -250,7 +262,20 @@ export function ProvidersCard() {
 
               return (
                 <Fragment key={p.provider_id}>
-                  <tr className="prov-row" data-open={open || undefined}>
+                  <tr
+                    className="prov-row"
+                    data-open={open || undefined}
+                    // The whole bar opens and closes the panel. The chevron
+                    // button stays the keyboard and screen-reader control; a
+                    // click on another control in the row (Enable, Disable)
+                    // or a text selection leaves the panel alone.
+                    onClick={(e) => {
+                      const t = e.target as HTMLElement
+                      if (t.closest('button, a, input, select, label, textarea')) return
+                      if (window.getSelection()?.toString()) return
+                      toggle()
+                    }}
+                  >
                     <td>
                       <button
                         type="button"
@@ -272,11 +297,16 @@ export function ProvidersCard() {
                       {p.catalogue_count != null ? <span className="unit"> of {p.catalogue_count}</span> : null}
                     </td>
                     <td className="num">{today}</td>
-                    <td className="unit">
-                      <span style={{ color: signal === 'idle' ? 'var(--ink-muted)' : signal === 'live' ? 'var(--ink)' : `var(--${signal})` }}>
+                    <td className="unit prov-fill">
+                      <div
+                        className="prov-clip"
+                        title={stateText}
+                        style={{ color: signal === 'idle' ? 'var(--ink-muted)' : signal === 'live' ? 'var(--ink)' : `var(--${signal})` }}
+                      >
                         {stateText}
-                      </span>
-                      {stateDetail ? <div style={{ whiteSpace: 'pre-wrap' }}>{stateDetail}</div> : null}
+                      </div>
+                      {/* One line; the whole sentence is the tooltip. */}
+                      {stateDetail ? <div className="prov-clip" title={stateDetail}>{stateDetail}</div> : null}
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       <button
@@ -431,7 +461,7 @@ export function ProvidersCard() {
                               Models <span className="unit">· {served} served{p.catalogue_count != null ? ` of ${p.catalogue_count} published` : ''}</span>
                             </h4>
                             {p.models.length ? (
-                              <table aria-label={`Models served from ${p.display_name}`}>
+                              <table className="prov-models" aria-label={`Models served from ${p.display_name}`}>
                                 <thead>
                                   <tr>
                                     <th>Model</th>
@@ -448,7 +478,7 @@ export function ProvidersCard() {
                                       .find((t) => t.target_id === `${p.provider_id}:${m.upstream_id}`)?.circuit
                                     return (
                                       <tr key={m.upstream_id}>
-                                        <td className="mono" style={{ overflowWrap: 'anywhere' }}>
+                                        <td className="mono">
                                           <a href={href({ ...parse('/models'), model: m.served_name })} onClick={openHistory}>
                                             {m.served_name}
                                           </a>
@@ -457,12 +487,15 @@ export function ProvidersCard() {
                                         <td className="num">
                                           {m.output_cost_per_mtok != null ? `$${m.output_cost_per_mtok.toFixed(3)}` : '—'}
                                         </td>
-                                        <td className="unit" style={{ color: m.admitting === false ? 'var(--warn)' : 'var(--ink-muted)' }}>
-                                          {m.admission_block ?? (m.admitting == null ? 'state unknown' : m.admitting ? 'admitting' : 'not admitting')}
+                                        <td className="unit prov-fill" style={{ color: m.admitting === false ? 'var(--warn)' : 'var(--ink-muted)' }}>
+                                          {(() => {
+                                            const st = m.admission_block ?? (m.admitting == null ? 'state unknown' : m.admitting ? 'admitting' : 'not admitting')
+                                            return <div className="prov-clip" title={st}>{st}</div>
+                                          })()}
                                           {circuit && circuit !== 'closed' ? <div>circuit {circuit.replace('_', ' ')}</div> : null}
                                         </td>
-                                        <td className="unit" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                                          {m.last_error ?? '—'}
+                                        <td className="unit prov-fill">
+                                          <div className="prov-clip" title={m.last_error ?? undefined}>{m.last_error ?? '—'}</div>
                                         </td>
                                         <td className="unit">
                                           <a
@@ -529,7 +562,17 @@ export function ProvidersCard() {
           </tbody>
         </table>
       </div>
-      <ProviderAddForm providers={list} kinds={specs} knownRefs={knownRefs} />
+      {addOpen ? (
+        <section id="prov-add" className="prov-panel prov-add">
+          <h4 className="label">Add a provider</h4>
+          <ProviderAddForm
+            providers={list}
+            kinds={specs}
+            knownRefs={knownRefs}
+            onAdded={() => setAdding(false)}
+          />
+        </section>
+      ) : null}
 
       {error ? (
         <div className="label" style={{ color: 'var(--fault)', marginTop: 'var(--space-8)', whiteSpace: 'pre-wrap' }}>

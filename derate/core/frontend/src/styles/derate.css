@@ -1452,6 +1452,10 @@ svg text.m {
   box-shadow: var(--shadow-raised);
   padding: 4px;
 }
+.ddpanel.up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
 .ddpanel .ddopt {
   display: flex;
   align-items: center;
@@ -2780,6 +2784,52 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 }
 .prov-btn {
   padding: var(--space-3) var(--space-9);
+  font-size: var(--size-label);
+}
+.prov-row {
+  cursor: pointer;
+}
+/* The whole row is the click target, so the toggle inside it is not shaded
+   on its own. */
+.prov-toggle:hover:not(:disabled),
+.prov-toggle:active:not(:disabled) {
+  background: none;
+}
+/* Every cell keeps to one line. The one column that holds free text (State
+   on the row, Upstream error in the panel) takes the width that is left and
+   clips, with the full sentence as its tooltip. */
+.prov-table > thead th,
+.prov-row > td,
+.prov-models th,
+.prov-models td {
+  white-space: nowrap;
+}
+.prov-row > .prov-fill,
+.prov-models .prov-fill {
+  width: 100%;
+  max-width: 0;
+}
+/* The panel adds nothing to the table's minimum width (width 0) and then
+   fills the row (min-width 100%), so a long model table cannot push the
+   row's buttons off the card. */
+.prov-panel-row > td > .prov-panel {
+  width: 0;
+  min-width: 100%;
+}
+.prov-models {
+  width: 100%;
+}
+.signin-notice {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--warn);
+  border-left: 2px solid var(--warn);
+  padding-left: var(--space-8);
+}
+.prov-clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .prov-row[data-open] > td {
   border-bottom: 0;
@@ -2815,6 +2865,41 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 }
 .prov-editor {
   margin-top: var(--space-8);
+}
+.prov-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+}
+.prov-head > h3 {
+  margin: 0;
+}
+.prov-head > button {
+  margin-left: auto;
+}
+.prov-add {
+  margin: var(--space-14) 0 0;
+}
+/* One height for every box in the add row -- select, inputs and the button --
+   and labels on one line, so the boxes start and end level. */
+.prov-add .fld > label {
+  min-height: var(--space-18);
+  line-height: var(--space-18);
+}
+/* The card reads at label size (13px), like the provider panels above it, so
+   the add row and its dropdown do too, at the panels' button height. */
+.prov-add input:not([type='radio']),
+.prov-add .ddtrigger,
+.prov-add .fld > button,
+.prov-add .fld button {
+  box-sizing: border-box;
+  height: var(--space-30);
+  font-size: var(--size-label);
+}
+.prov-add .ddpanel .ddopt {
+  font-size: var(--size-label);
+  padding: var(--space-4) var(--space-8);
 }
 /* Settings → Storage → Disks: one row per node. Closed, it is the node's
    name and its free-space bar; the summary is the whole bar, so the marker
