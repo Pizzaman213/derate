@@ -2761,6 +2761,61 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   align-items: center;
   gap: var(--space-8);
 }
+/* Settings → Providers: one row per provider, the panel under it holds the
+   key, the models and the provider's own actions. */
+.prov-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  border: 0;
+  background: none;
+  padding: var(--space-4) 0;
+  min-height: var(--space-24);
+  cursor: pointer;
+  text-align: left;
+}
+.prov-chevron {
+  color: var(--ink-muted);
+  width: 1ch;
+}
+.prov-btn {
+  padding: var(--space-3) var(--space-9);
+}
+.prov-row[data-open] > td {
+  border-bottom: 0;
+}
+.prov-panel-row > td {
+  padding-top: 0;
+}
+.prov-panel {
+  display: grid;
+  gap: var(--space-14);
+  padding: var(--space-12) var(--space-14);
+  margin-left: var(--space-16);
+  background: var(--panel-recessed);
+  border-left: 2px solid var(--rule);
+}
+.prov-sec > h4 {
+  margin: 0 0 var(--space-6);
+}
+.prov-kv {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-12);
+}
+.prov-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  margin-top: var(--space-8);
+}
+.prov-remove {
+  margin-left: auto;
+}
+.prov-editor {
+  margin-top: var(--space-8);
+}
 /* Settings → Storage → Disks: one row per node. Closed, it is the node's
    name and its free-space bar; the summary is the whole bar, so the marker
    sits beside the name rather than taking a column of its own. */

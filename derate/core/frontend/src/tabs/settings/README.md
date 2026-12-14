@@ -67,26 +67,48 @@ picker: `present on N/M nodes` says where a pull would still cost something.
 
 ## `ProvidersCard.tsx`
 
-One table row per provider: display name, key reference and whether it
-resolves, served-of-published model count, `$/Mtok`, today's spend against its
-budget, admission state, when the catalogue was last refreshed, and three
-buttons — Backs up, Set key, Remove. The middle one reads Replace key once
-`key_state` is `set`, because a provider that already authenticates is not
-being given a first key.
+A `Providers` heading, then one closed row per provider and the add form
+under the table. The card has no intro paragraph.
 
-**Model cooldowns are not provider failures.** A read-only “Model status”
-disclosure under each provider lists only its served models, with each model's
-admission reason, remaining cooldown and full upstream error. It opens by
-default when a model is blocked; other models keep their own admitting states.
-Served aliases retain the upstream ID so the source of a limit is unambiguous.
-Provider-wide auth, transport and budget failures stay on the provider row;
-circuit state is matched to the exact model target. The 15-second provider poll
-refreshes the server's remaining-time reason and removes expired errors.
-`providers-status.check.mjs` in `.omp/tests/ui/` checks the production card's
-attribution, recovery, keyboard disclosure, axe and responsive overflow.
-Provider and model rows link to Usage → Rate limits, where historical 429s
-remain visible after cooldown expiry. “Catalogue refreshed” labels model-list
-freshness explicitly; it is not the time of the last request or rate limit.
+**Closed, a row is what an operator scans:** a chevron, a `Lamp` for the
+state, the display name, served-of-published model count, today's spend
+(against `daily_budget_usd` when one is set), the state in words, and
+Enable/Disable. The state is, in order: `sign-in expired` (a `reauth`
+sign-in kind, prefixed `disabled ·` when off), `disabled`, `unreachable` with
+`last_error` and the retry countdown, the provider's `admission_block`,
+`retrying` with `last_error`, `available · key warning`, or `available`.
+
+**Open, the panel under it is where everything is acted on**, in three
+sections:
+
+- **Key** (**Account** for a sign-in kind): the reference or
+  `sign_in_account`, whether it resolves and from where, the last key check,
+  `key_warning` verbatim, the environment note, the expiry-warning days input
+  when `key_expires_at` is known, then Test key and Set key / Replace key /
+  Sign in again. Replace key reads so once `key_state` is `set`, because a
+  provider that already authenticates is not being given a first key. The key
+  editor and `ProviderSignIn` open inside this section.
+- **Models**: every served model with its own `output_cost_per_mtok`, its
+  admission reason and circuit, the full upstream error, and a Rate limits
+  link. The name links to the model's page on the Models tab. Served aliases
+  keep the upstream id under them so the source of a limit is unambiguous.
+- **Provider**: when the catalogue was last refreshed (model-list freshness,
+  not the last request), the provider-wide rate-limit history, Backs up… (which
+  opens `ProviderBackupPanel` in place) and Remove provider, set apart on the
+  right.
+
+**A closed row never hides a problem.** The panel opens by itself while any
+model is not admitting, there is a `key_warning`, the key check failed, a
+sign-in needs renewing, an enabled provider is unreachable or has no key, or
+the row has its own error, and while its key editor or backup panel is open.
+An operator's own open/close wins once they press the chevron.
+
+**Model cooldowns are not provider failures.** Each model keeps its own
+admitting state in the Models section; provider-wide auth, transport and budget
+failures stay on the closed row. Circuit state is matched to the exact model
+target. The 15-second provider poll refreshes the server's remaining-time
+reason and removes expired errors. Rate limits link to Usage → Rate limits,
+where historical 429s remain visible after cooldown expiry.
 
 **A kind with a non-null `sign_in` is added by signing in, never by a key.**
 Choosing it hides Base URL, `KeyField` and Add and renders `ProviderSignIn`
@@ -127,8 +149,7 @@ machine and failed as a bare connection timeout. `isLocalUrl` is the residue of
 that second half, warning that `localhost` in this field means the coordinator
 and not the box the operator is picturing.
 
-`$/Mtok` is the single model's `output_cost_per_mtok`, dashed unless the
-provider serves exactly one model and that model carries a price. A provider's
+`$/Mtok` is per model, in the panel, never on the provider row: a provider's
 own accounting is provider-wide, so there is no honest single rate for one
 serving many at different prices.
 
@@ -504,7 +525,7 @@ Models tab. The reverse is not offered here either: a bulk control that could
 only take things away would be the old list with half its verbs.
 
 **A provider's spend figures are provider-wide, not per-model.** That is why
-`$/Mtok` is dashed for anything but a single-model provider, and why the Today
+`$/Mtok` lives on each model in the panel rather than on the provider row, and why the Today
 column reads `$x of $y` only when `daily_budget_usd` is set.
 
 **The `key_source` distinction is not cosmetic.** A key in `secrets.json` is one
