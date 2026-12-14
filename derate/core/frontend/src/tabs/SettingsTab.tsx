@@ -157,11 +157,13 @@ export function SettingsTab() {
       </div>
 
       <div id="st-policy" role="tabpanel" aria-labelledby="st-tab-policy" hidden={sub !== 'policy'}>
-        <ContainmentCard />
         <ReliabilityCard />
-        {/* What a local model's tokens cost, for the dollar limits on keys.
-            Policy, because it decides what a request is charged. */}
+        {/* What a local model's tokens cost, for the dollar limits on keys,
+            with the electricity rate and daily cap beside it. Policy,
+            because it decides what a request is charged. */}
         <PricingCard />
+        {/* Local only, last: one switch, on its own card. */}
+        <ContainmentCard />
       </div>
 
       <div id="st-admins" role="tabpanel" aria-labelledby="st-tab-admins" hidden={sub !== 'admins'}>

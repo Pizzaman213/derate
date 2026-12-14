@@ -27,13 +27,14 @@ email it is signed in as.
 | `TailscaleCard.tsx` | — | a button that reveals the commands to put `/v1` on your tailnet (`tailscale.ts` builds them; `tailscale.check.mjs` verifies) |
 | `CoordinatorCard.tsx` | 175 | which gateway this browser tab talks to, and a probe that finds out if it answers |
 | `NodesCard.tsx` | 167 | the node table, plus discovered candidates and the one click that admits them |
-| `ContainmentCard.tsx` | 165 | the three mutable cost and locality settings, each showing its `SettingSource` |
+| `ContainmentCard.tsx` | 47 | the Local only switch, alone, last under Policy |
+| `CostFields.tsx` | 110 | the daily cap and the electricity rate, rendered inside `PricingCard` |
 | `allowlist.check.mjs` | 138 | the verifier that proves only switched-on provider models reach a screen |
 | `KeyField.tsx` | 137 | the two-mode credential field, shared by the add form and the per-row editor |
 | `keyfield.ts` | 131 | the pure half: shape warnings, minted names, predicted ids, key-state prose |
 | `ScopeCards.tsx` | 101 | three read-only cards — planned, reversed, and never |
 | `InstanceCard.tsx` | — | pick a node and, optionally, a deployment on it; renders NodeInspector's own panels plus `NodeLogFiles` |
-| `ReliabilityCard.tsx` | 61 | one toggle, `auto_restart_crashed_deployments`, with its source |
+| `ReliabilityCard.tsx` | 49 | one toggle, `auto_restart_crashed_deployments` |
 | `ClusterCard.tsx` | 42 | five read-only cluster facts, and two rows deliberately absent |
 | `AppearanceCard.tsx` | 29 | the theme select, moved out of the header |
 | `UpdateCard.tsx` / `update.ts` | 98 / 20 | the Update tab: the branch this node follows (read off its image name), whether a newer build exists, and a pull-and-swap button |
@@ -297,15 +298,27 @@ model can actually have.
 
 ## `ContainmentCard.tsx`
 
-Local-only routing, the daily spend cap, and the electricity rate — the only
-place these three are mutable — each with `SOURCE_LABEL` printing its
-`SettingSource` as "set by env", "file" or "default".
+The Local only switch on a card of its own, last under Policy. It is the only
+place `local_only` is mutable.
+
+**No setting on Policy shows its `SettingSource`.** The "set by env" / "file" /
+"default" line under each control was removed: a saved value always wins over
+the environment (`settings_store.resolve` is file > env > default), so the
+label never changed what a control does.
+
+## `CostFields.tsx`
+
+The daily spend cap and the electricity rate — the only place these two are
+mutable — moved out of `ContainmentCard` into Local model pricing
+(`PricingCard` renders them under its intro), beside the per-model rates they
+belong with. The cap keeps its one note: the 501 sentence when
+`daily_spend_cap_enforceable` is false, with the input disabled.
 
 **`commitCap` returns early when `capInput` is still `null`.** Untouched means
 the value on screen is the server's own, arriving through the `capValue`
 fallback; committing anyway would PATCH that value straight back, which moves
-it into the settings file and flips its source hint from "set by env" or
-"default" to "file" purely because focus passed through the input. Blank means
+it into the settings file (where it then beats the environment) purely because
+focus passed through the input. Blank means
 "no cap" and sends `null`; a typed number including zero is a real instruction
 and must reach the server as that number rather than collapsing into the same
 `null` a cleared field sends.
@@ -438,9 +451,7 @@ serving log (`DeploymentLog`) and not the structured archive
 
 ## `ReliabilityCard.tsx`
 
-One switch — `auto_restart_crashed_deployments` — with `SOURCE_LABEL` under it
-saying whether the value came from the environment, the settings file or the
-default. Split out of `ContainmentCard` rather than folded into it: bringing a
+One switch — `auto_restart_crashed_deployments`. Split out of `ContainmentCard` rather than folded into it: bringing a
 crashed deployment back is a reliability concern and not a cost or locality
 one, and each card's heading names exactly one policy family.
 
@@ -479,8 +490,9 @@ the fourteen files directly; `KeyField`, `keyfield.ts` and
 
 ```tsx
 <div id="st-policy" role="tabpanel" aria-labelledby="st-tab-policy" hidden={sub !== 'policy'}>
-  <ContainmentCard />
   <ReliabilityCard />
+  <PricingCard />      {/* with CostFields: daily cap, electricity rate */}
+  <ContainmentCard />  {/* Local only, last */}
 </div>
 ```
 
