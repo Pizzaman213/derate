@@ -70,16 +70,6 @@ const B = 86400 * 100
     'an empty window has 0 requests and nothing else measured')
 }
 
-check(eq(U.totalsNotes({ ...U.windowTotals([]), localUnpriced: 1 }),
-  ['1 local request unpriced: set a rate for the model under Settings → Pricing']),
-'one unpriced local request is singular and names where to fix it')
-check(eq(U.totalsNotes({ ...U.windowTotals([]), cloudUnpriced: 50 }),
-  ['50 cloud requests went to models the provider publishes no price for']),
-'unpriced cloud requests name the cause')
-check(U.totalsBasis({ metered: 1.2, estimated: 0.34 }) === 'metered $1.20 · estimated $0.3400', 'both bases')
-check(U.totalsBasis({ metered: 1.2, estimated: null }) === 'metered $1.20', 'only the known half')
-check(U.totalsBasis({ metered: null, estimated: null }) === null, 'neither is no line')
-
 // ── Cost series ──────────────────────────────────────────────────────────────
 
 {

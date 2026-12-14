@@ -16,7 +16,7 @@ destination-to-panel mapping, the sheet's mechanics, and the boundary between
 | File | Lines | What it owns |
 |---|---|---|
 | `AppShell.tsx` | 185 | the frame: `SelectionProvider`, the seven sections (Apps mounted only while showing), the rail's auto-collapse, `useFirstRunRedirect` |
-| `Header.tsx` | 116 | the monogram, the roster pill, the seven nav anchors, and the stored theme |
+| `Header.tsx` | 116 | the monogram, the seven nav anchors, log out, and the stored theme |
 | `screens.check.mjs` | 215 | the only verifier that opens a browser; writes `derate/core/frontend/screens/<dest>.png` |
 | `Sheet.tsx` | 249 | the one modal: portal, scrim, scroll lock, focus trap, and the kind dispatch |
 
@@ -85,11 +85,10 @@ than onboarding.
 
 ## `Header.tsx`
 
-`Header({ dest })` renders the monogram, the wordmark, a roster pill, an
-optional `cloud off` pill when `settings.data.local_only`, and the nav. The
-pill counts nodes, healthy nodes, and deployments in state `ready` or
-`degraded` -- three numbers off `useCluster()`, and the whole pill is absent
-until `cluster.data` arrives rather than showing zeros.
+`Header({ dest })` renders the monogram, the wordmark, an optional
+`cloud off` pill when `settings.data.local_only`, the nav, and a `Log out`
+button whose tooltip names the signed-in user. There is no roster pill: the
+node and serving counts live on the Dashboard and Cluster screens.
 
 `DESTS` lists six destinations: Dashboard, Models, Cluster, Chat, Spend,
 Settings. `setup` is a real `Dest` and is deliberately not among them -- it is
@@ -351,9 +350,6 @@ hand after the derived loop instead of finding them in the list.
   dashboard renders. No redirect, no error surface.
 - **The person is not on `dash` when the setup answer arrives.** No redirect,
   ever, whatever the answer says.
-- **`cluster.data` is null.** The header renders monogram, wordmark and nav,
-  and simply omits the roster pill rather than showing `0 nodes · 0 healthy ·
-  0 serving`.
 - **The metrics stream goes stale.** `stream-fault` on the header; nothing
   unmounts, nothing is hidden.
 - **A sheet's subject vanishes from the cluster while it is open.** `Gone`
