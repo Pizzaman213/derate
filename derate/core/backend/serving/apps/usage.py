@@ -16,15 +16,11 @@ from typing import Callable
 from backend.cluster.telemetry import query as tquery
 
 WINDOW_S = 24 * 3600
-#: "Recent" is the current hour bucket and the one before it -- what the
-#: hourly rollups can say without splitting an hour at the clock's roll.
-RECENT_S = 2 * 3600
 TTL_S = 30.0
 
 
 def _empty() -> dict:
-    return {"window_s": WINDOW_S, "requests": 0, "tokens_in": 0, "tokens_out": 0,
-            "recent_s": RECENT_S, "recent_tokens": 0, "recent_requests": 0}
+    return {"window_s": WINDOW_S, "requests": 0, "tokens_in": 0, "tokens_out": 0}
 
 
 class AppUsage:
@@ -57,9 +53,6 @@ class AppUsage:
             acc["requests"] += reqs
             acc["tokens_in"] += tin
             acc["tokens_out"] += tout
-            if (row.get("bucket") or 0) >= (now // 3600) * 3600 - 3600:
-                acc["recent_tokens"] += tin + tout
-                acc["recent_requests"] += reqs
         with self._lock:
             self._cached = (now, ids, out)
         return out

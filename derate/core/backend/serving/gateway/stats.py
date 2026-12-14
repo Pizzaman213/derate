@@ -1,4 +1,4 @@
-"""Live per-target counters.
+"""Live per-target counters, and a live token window per client key.
 
 The gateway is the only component that sees every request end to end, which
 makes it the authoritative source for measured decode throughput and TTFT.
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 _EWMA_ALPHA = 0.2
@@ -116,10 +117,41 @@ class TargetStats:
 
 
 class StatsRegistry:
-    """target_id -> TargetStats, created on first use."""
+    """target_id -> TargetStats, created on first use.
+
+    Beside it, the same live token window per client key: an app's wire on
+    the Cluster tab shows the rate its own key is drawing right now. Kept
+    apart from the targets so the cluster total never counts a token twice,
+    and looked up by id on every note rather than held by a request, so an
+    idle key's window can be dropped without stranding one mid-stream.
+    """
 
     def __init__(self) -> None:
         self._by_target: dict[str, TargetStats] = {}
+        self._by_key: dict[str, TargetStats] = {}
+
+    def note_key(self, key_id: str | None, tokens: int, now: float | None = None) -> None:
+        """Tokens a request on ``key_id`` delivered. No key (an internal
+        call has no principal) or nothing delivered records nothing."""
+        if not key_id or tokens <= 0:
+            return
+        st = self._by_key.get(key_id)
+        if st is None:
+            st = self._by_key[key_id] = TargetStats(target_id=key_id)
+        st.note_tokens(tokens, now)
+
+    def key_rates(self, window_s: float, now: float | None = None) -> dict[str, float]:
+        """``{key_id: tok/s}`` for the keys drawing tokens in the window.
+        A key with nothing in it is dropped: it has no rate to report, and
+        a window per key ever seen would grow until restart."""
+        now = time.time() if now is None else now
+        out: dict[str, float] = {}
+        for key_id, st in list(self._by_key.items()):
+            if not st._recent or st._recent[-1][0] < now - window_s:
+                del self._by_key[key_id]
+                continue
+            out[key_id] = st.tokens_per_sec(window_s, now)
+        return out
 
     def get(self, target_id: str) -> TargetStats:
         st = self._by_target.get(target_id)
@@ -140,3 +172,19 @@ class StatsRegistry:
 
     def total_tokens_per_sec(self, window_s: float, now: float | None = None) -> float:
         return sum(st.tokens_per_sec(window_s, now) for st in self._by_target.values())
+
+
+
+def live_counter(
+    target: TargetStats, stats: StatsRegistry, key_id: str | None
+) -> Callable[[int], None]:
+    """Streamed tokens go to the target's window and, when the request has a
+    key, to that key's too: the same count, never counted twice in either."""
+    if not key_id:
+        return target.note_tokens
+
+    def note(tokens: int) -> None:
+        target.note_tokens(tokens)
+        stats.note_key(key_id, tokens)
+
+    return note

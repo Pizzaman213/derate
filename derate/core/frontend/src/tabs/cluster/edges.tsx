@@ -8,7 +8,9 @@ import {
   type EdgeProps,
 } from '@xyflow/react'
 import { Icon } from '../../components/Icon'
+import { useMetrics } from '../../state/metrics'
 import { EditorContext } from './blocks/editor'
+import { clientTokensPerSec, clientWireLabel } from './clients'
 import type { Wire } from './doc'
 import type { PathLike } from './particles'
 import { FAULT_COLOUR, SOCKET_TYPES, WARN_COLOUR, WIRE_STEP_OFFSET, WIRE_STROKE, WIRE_WEIGHT } from './sockets'
@@ -57,6 +59,29 @@ export function WireConnectionLine({ fromX, fromY, fromPosition, toX, toY, toPos
     targetPosition: toPosition,
   })
   return <path d={path} fill="none" className="react-flow__connection-path" style={connectionLineStyle} />
+}
+
+/** An app's client wire says the tok/s its key is drawing right now, and
+ *  nothing while the app is idle. While the stream is down the last figure
+ *  stays, greyed, so a dropped stream never reads as an idle app. Its own
+ *  component so only client wires re-render on each metrics frame. */
+function ClientRateLabel({ keyId, x, y }: { keyId: string | null | undefined; x: number; y: number }) {
+  const { frame, stale } = useMetrics()
+  const label = clientWireLabel(clientTokensPerSec(frame?.keys, keyId))
+  if (!label) return null
+  return (
+    <EdgeLabelRenderer>
+      <span
+        className="wlabel"
+        style={{
+          transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
+          color: stale ? 'var(--ink-muted)' : undefined,
+        }}
+      >
+        {label}
+      </span>
+    </EdgeLabelRenderer>
+  )
 }
 
 /** One wire: orthogonal steps in its socket type's colour. The wires you own stand
@@ -126,6 +151,7 @@ export function WireEdge({
       {/* An invisible twin that particles walk: BaseEdge keeps its own path
           element private, and a flight has to follow exactly this path. */}
       <path ref={register} d={path} fill="none" stroke="none" />
+      {w.kind === 'client' ? <ClientRateLabel keyId={w.key_id} x={labelX} y={labelY} /> : null}
       {w.label ? (
         <EdgeLabelRenderer>
           <span

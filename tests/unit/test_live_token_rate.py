@@ -10,8 +10,16 @@ twice, and a fast stream cannot overrun the window's fixed-size buffer.
 
 from __future__ import annotations
 
-from backend.serving.gateway.proxy import _StreamAccounting
-from backend.serving.gateway.stats import TargetStats
+import asyncio
+from types import SimpleNamespace
+
+import httpx
+
+from backend.cluster.telemetry import RequestTrace
+from backend.contracts import RouteTarget, TargetKind
+from backend.serving.gateway import GatewaySettings
+from backend.serving.gateway.proxy import UpstreamProxy, _StreamAccounting
+from backend.serving.gateway.stats import StatsRegistry, TargetStats, live_counter
 
 
 def test_rate_rises_while_streaming_not_after() -> None:
@@ -74,3 +82,106 @@ def test_a_failing_live_counter_never_breaks_the_stream() -> None:
     acc.note_chunk(b'data: {"a":1}\n\n', 0.1)
     assert acc.usage.tokens == 1
     assert acc.live == 0, "nothing was counted live, so settle adds it all"
+
+
+# ---------------------------------------------------------------------------
+# Per client key: an app's wire on the Cluster tab shows only the tok/s its
+# own key is drawing right now, so the gateway counts the same live window per
+# key, apart from the targets the cluster total sums.
+# ---------------------------------------------------------------------------
+
+
+def test_key_windows_are_kept_apart_from_the_cluster_total() -> None:
+    reg = StatsRegistry()
+    reg.get("d-1").note_tokens(40, now=100.0)
+    reg.note_key("k-hermes", 40, now=100.0)
+    assert reg.total_tokens_per_sec(10.0, now=100.0) == 4.0, "a key's tokens are not counted twice"
+    assert reg.key_rates(10.0, now=100.0) == {"k-hermes": 4.0}
+
+
+def test_an_idle_key_has_no_rate_and_no_window() -> None:
+    """Only a key drawing tokens is reported, and an idle key's window is
+    dropped rather than kept until restart for every key ever seen."""
+    reg = StatsRegistry()
+    reg.note_key("k-hermes", 40, now=100.0)
+    assert reg.key_rates(10.0, now=111.0) == {}
+    assert reg._by_key == {}
+    reg.note_key("k-hermes", 10, now=112.0)
+    assert reg.key_rates(10.0, now=112.0) == {"k-hermes": 1.0}, "it comes back the moment it draws again"
+
+
+def test_a_keyless_or_empty_note_records_nothing() -> None:
+    reg = StatsRegistry()
+    reg.note_key(None, 40)
+    reg.note_key("k", 0)
+    reg.note_key("k", -3)
+    assert reg._by_key == {}
+
+
+def test_live_counter_feeds_the_key_beside_the_target() -> None:
+    reg = StatsRegistry()
+    target = reg.get("d-1")
+    note = live_counter(target, reg, "k")
+    note(5)
+    assert target.tokens_per_sec(10.0) == 0.5
+    assert reg.key_rates(10.0) == {"k": 0.5}
+    assert live_counter(target, reg, None) == target.note_tokens, "no key: the target's own counter, unchanged"
+
+
+def test_the_metrics_frame_carries_only_keys_drawing_tokens() -> None:
+    from backend.serving.gateway.metrics import MetricsHub
+
+    class _Nothing:
+        def all(self):
+            return []
+
+        def list(self):
+            return []
+
+    reg = StatsRegistry()
+    reg.note_key("k-hermes", 50)
+    hub = MetricsHub(registry=_Nothing(), deployments=_Nothing(), stats=reg, settings=GatewaySettings())
+    window = GatewaySettings().metrics_rate_window_s
+    assert hub.snapshot()["keys"] == [{"key_id": "k-hermes", "tokens_per_sec": round(50 / window, 1)}]
+
+
+def test_a_streamed_request_lands_on_its_key_once() -> None:
+    """Through forward() for real: the frames stream to the key's window as
+    they pass, and settle adds only what the frame count missed."""
+
+    async def run() -> None:
+        frames = [b'data: {"a":1}\n\n', b'data: {"a":2}\n\n', b'data: {"a":3}\n\n', b"data: [DONE]\n\n"]
+
+        class _Frames(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                for frame in frames:
+                    yield frame
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=_Frames())
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            proxy = UpstreamProxy(GatewaySettings(), client=client)
+            stats = StatsRegistry()
+            trace = RequestTrace(request_id="r-1", served_name="m")
+            trace.key_id = "k-hermes"
+            target = RouteTarget(
+                target_id="d-1", kind=TargetKind.LOCAL, backend_url="http://upstream",
+                weight=1.0, outstanding=0, healthy=True, admitting=True,
+                strength=1.0, cost_per_mtok=None,
+            )
+            attempt = await proxy.forward(
+                selection=SimpleNamespace(target=target), path="/chat/completions",
+                body={"model": "m", "messages": []}, client_headers={}, api_key=None,
+                stats=stats, streaming=True, trace=trace,
+            )
+            async for _ in attempt.response.body_iterator:
+                pass
+            window = 60.0
+            assert stats.key_rates(window)["k-hermes"] * window == 3
+            assert stats.get("d-1").tokens_per_sec(window) * window == 3
+        finally:
+            await client.aclose()
+
+    asyncio.run(run())

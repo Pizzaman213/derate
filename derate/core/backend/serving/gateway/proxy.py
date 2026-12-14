@@ -50,7 +50,7 @@ from backend.serving.providers.adapters.usage import (
 
 from .errors import error_response
 from .settings import GatewaySettings
-from .stats import StatsRegistry
+from .stats import StatsRegistry, live_counter
 from .upstream_client import OriginClient, join_cleanup
 
 log = logging.getLogger("gateway.proxy")
@@ -1046,6 +1046,7 @@ class UpstreamProxy:
 
         target_stats = stats.get(target.target_id)
         target_stats.begin()
+        key_id = getattr(trace, "key_id", None)
         started = time.monotonic()
         # Token accounting reads SSE frames or a JSON usage block; an audio
         # body is neither. Sniffing one would buffer a megabyte of MP3 to
@@ -1053,7 +1054,7 @@ class UpstreamProxy:
         if not count_tokens:
             accounting = _NoAccounting(started)
         elif streaming:
-            accounting = _StreamAccounting(started, on_tokens=target_stats.note_tokens)
+            accounting = _StreamAccounting(started, on_tokens=live_counter(target_stats, stats, key_id))
         else:
             accounting = _BodyAccounting(started)
         finished = False
@@ -1085,6 +1086,7 @@ class UpstreamProxy:
                     ttft_s=usage.ttft_s,
                     already_counted=getattr(accounting, "live", 0),
                 )
+                stats.note_key(key_id, usage.tokens - getattr(accounting, "live", 0))
             # The numbers above are folded into an EWMA and are unrecoverable
             # from here on. This is the one moment they exist as themselves.
             if trace is not None:
@@ -1463,6 +1465,7 @@ class UpstreamProxy:
         """
         target_stats = stats.get(target.target_id)
         target_stats.begin()
+        key_id = getattr(trace, "key_id", None)
         started = time.monotonic()
         if not count_tokens or content is not None:
             # An opaque upload, or audio bytes: no usage block to look for, and
@@ -1470,7 +1473,7 @@ class UpstreamProxy:
             accounting = _NoAccounting(started)
         elif streaming:
             accounting = _StreamAccounting(
-                started, on_tokens=target_stats.note_tokens, metered=_meters_cost(selection)
+                started, on_tokens=live_counter(target_stats, stats, key_id), metered=_meters_cost(selection)
             )
         else:
             accounting = _BodyAccounting(started, metered=_meters_cost(selection))
@@ -1503,6 +1506,7 @@ class UpstreamProxy:
                     ttft_s=usage.ttft_s,
                     already_counted=getattr(accounting, "live", 0),
                 )
+                stats.note_key(key_id, usage.tokens - getattr(accounting, "live", 0))
             # Mirrors forward(): the one moment these numbers exist as
             # themselves, before they are folded into an EWMA. Without this a
             # request that a client can name by its X-Request-Id has no row

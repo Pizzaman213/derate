@@ -2,12 +2,14 @@
 // Output because each is a CLIENT of /v1 -- it calls the cluster with a key of
 // its own -- never a target the router sends to. These are the sentences its
 // block and its wire say, pure and React-free so clients.check.mjs can pin
-// them. The figures come from the app key's usage rollups (`usage` on the
-// topology's app entry); `null` there means usage is not recorded, which is a
-// different answer from zero.
+// them. The block's day of traffic comes from the app key's usage rollups
+// (`usage` on the topology's app entry; `null` there means usage is not
+// recorded, a different answer from zero). The wire's rate is live: the
+// metrics frame's `keys`, the gateway's own count for that key.
 
 import type { AppUsage, TopologyApp } from '../../api/appsTypes'
-import type { Topology } from '../../api/types'
+import type { MetricsKeyFrame, Topology } from '../../api/types'
+import { fmtUnit } from '../../format'
 import { agoText, count } from '../keys/rows'
 
 const hours = (s: number) => `${Math.round(s / 3600)}h`
@@ -18,18 +20,24 @@ export function usageLine(u: AppUsage | null): string {
   return `${hours(u.window_s)}: ${count(u.requests)} req · ${count(u.tokens_in)} in / ${count(u.tokens_out)} out`
 }
 
-/** The wire's label: tokens in the recent window, "12,400 tok · 2h"; null
- *  when usage is not recorded, so the wire does not claim a zero. */
-export function clientWireLabel(u: AppUsage | null): string | null {
-  if (u === null) return null
-  return `${count(u.recent_tokens)} tok · ${hours(u.recent_s)}`
+/** The live rate the app's key is drawing, from the metrics frame's
+ *  `keys`: the gateway's own count over its rate window. 0 when the key drew
+ *  nothing in it (the frame lists only keys that did) or the app has no key
+ *  -- a still wire, never an invented rate. The caller greys or stills it
+ *  while the stream is down. */
+export function clientTokensPerSec(
+  keys: readonly MetricsKeyFrame[] | null | undefined,
+  keyId: string | null | undefined,
+): number {
+  if (!keyId) return 0
+  const tps = keys?.find((k) => k.key_id === keyId)?.tokens_per_sec
+  return tps != null && Number.isFinite(tps) && tps > 0 ? tps : 0
 }
 
-/** The rate the wire's particles run at: the recent window's tokens over
- *  its length -- measured, averaged, never made up. 0 when unknown, so an
- *  app with no recorded usage draws a still wire like a model with none. */
-export function clientTokensPerSec(u: AppUsage | null): number {
-  return u === null || u.recent_s <= 0 ? 0 : u.recent_tokens / u.recent_s
+/** The wire's label: the live rate while the app is drawing tokens,
+ *  "42.0 tok/s", and nothing at all while it is idle. */
+export function clientWireLabel(tps: number): string | null {
+  return tps > 0 ? fmtUnit(tps, 1, 'tok/s') : null
 }
 
 /** "last call 4m ago", or "never called". */

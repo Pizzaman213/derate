@@ -129,7 +129,7 @@ check(machine('spark-01').apps.length === 0, 'a node the topology names no apps 
   // Apps (/apps): each is a CLIENT of /v1, drawn as its own block right of
   // API Output with one fixed wire from Output to it. Derived from the
   // topology like the machine rows: in no draft, no diff, no op.
-  const usage = { window_s: 86400, requests: 12, tokens_in: 900, tokens_out: 300, recent_s: 7200, recent_tokens: 1200, recent_requests: 3 }
+  const usage = { window_s: 86400, requests: 12, tokens_in: 900, tokens_out: 300 }
   const app = (id, over = {}) => ({
     id, title: id, state: 'running', state_label: 'Running', state_detail: null, model: 'qwen', ui_port: 9119, ui_path: '/',
     icon_url: null, key_id: `k-${id}`, last_used_at: null, usage, ...over,
@@ -138,7 +138,7 @@ check(machine('spark-01').apps.length === 0, 'a node the topology names no apps 
     ...setup,
     topology: { ...setup.topology, nodes: setup.topology.nodes.map((n) => (n.node_id === 'spark-01' ? { ...n, apps } : n)) },
   })
-  const s2 = withApps([app('hermes'), app('webui', { usage: { ...usage, recent_tokens: 0 } }), app('quiet', { usage: null })])
+  const s2 = withApps([app('hermes'), app('webui', { usage: { ...usage, requests: 0, tokens_in: 0, tokens_out: 0 } }), app('quiet', { usage: null })])
   const bs2 = D.blocks(base, s2)
   const ws2 = D.wires(base, s2)
   const apps = bs2.filter((b) => b.kind === 'app')
@@ -151,9 +151,10 @@ check(machine('spark-01').apps.length === 0, 'a node the topology names no apps 
   check(clients.length === 3 && clients.every((w) => w.from.block === 'output' && w.from.socket === 'out' && !w.editable), 'one fixed client wire from Output to each app')
   check(clients.map((w) => w.to.block).join() === 'app:hermes,app:webui,app:quiet', 'each lands on its app')
   const byApp = Object.fromEntries(clients.map((w) => [w.to.block, w]))
-  check(byApp['app:hermes'].label === '1,200 tok · 2h' && byApp['app:hermes'].tone === null, 'a busy app: tokens in the label, full weight')
-  check(byApp['app:webui'].label === '0 tok · 2h' && byApp['app:webui'].tokens_per_sec === 0, 'a quiet app: zero labelled, a still wire')
-  check(byApp['app:quiet'].label === null && byApp['app:quiet'].tokens_per_sec === 0, 'usage not recorded: no made-up zero on the wire')
+  // A client wire carries no label of its own: the live rate its key draws
+  // (the metrics frame's `keys`) labels it at render, and only while active.
+  check(clients.every((w) => w.label === null && w.tone === null), 'a client wire has no fixed label: an idle app shows no figure')
+  check(byApp['app:hermes'].key_id === 'k-hermes' && byApp['app:quiet'].key_id === 'k-quiet', 'each client wire carries its app key, whose live rate it shows')
   check(Object.values(byApp).every((w) => w.tone === null && w.type === 'responses'), "an app wire is drawn exactly like a model's response wire")
   check(D.diff(base, base, s2).length === 0, 'apps never become wiring ops')
   check(D.removeBlock(base, 'app:hermes') === base, 'an app block cannot be removed from the canvas')

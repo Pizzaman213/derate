@@ -3,7 +3,7 @@
 from backend.serving.apps import usage as mod
 
 
-def test_usage_sums_the_window_and_the_last_two_hours(monkeypatch):
+def test_usage_sums_the_window_per_key(monkeypatch):
     now = 10 * 86400 + 5400  # 1h30 into an hour bucket
     hour = (now // 3600) * 3600
     rows = [
@@ -17,7 +17,6 @@ def test_usage_sums_the_window_and_the_last_two_hours(monkeypatch):
     u = mod.AppUsage(lambda: object(), clock=lambda: now)
     got = u.for_keys(["a", "b"])
     assert got["a"]["tokens_in"] == 130 and got["a"]["requests"] == 7
-    assert got["a"]["recent_tokens"] == 35 and got["a"]["recent_requests"] == 3
     assert got["b"]["requests"] == 0, "a key that sent nothing has used nothing"
     assert "zzz" not in got
     u.for_keys(["b", "a"])
