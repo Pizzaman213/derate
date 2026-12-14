@@ -8,6 +8,13 @@ should read, and the live deployments with the version each launched on;
 the three POSTs start a pin job, start a rollback (the same job over the
 previous row) or run the pre-pin verify synchronously.
 
+Find versions (Settings -> Engines) is three more: ``GET .../versions`` reads
+the engine's registry (`upstream.search`), ``POST .../releases {"tag"}``
+writes that tag to the operator's catalog as a ``pin_only`` row -- looked up
+in the registry again here, so only a published tag is ever written, never an
+image somebody typed -- and ``DELETE .../releases/{id}`` removes one of the
+operator's rows that is not the current or previous pin.
+
 ``present_on`` is one ``GET /agent/images?refs=`` fan-out over the healthy
 nodes, cached for `PRESENCE_TTL_S`, so the screen's poll never asks a node
 anything. Every agent call here is synchronous and runs under
@@ -25,7 +32,7 @@ from fastapi import APIRouter, Request
 from starlette.responses import JSONResponse, Response
 
 from backend.contracts import AuditAction
-from backend.models.Drate_infrince import catalog, images
+from backend.models.Drate_infrince import catalog, images, upstream
 from backend.models.Drate_infrince.agentclient import AgentError, fan_out
 from backend.models.Drate_infrince.command import IMAGE_REF_RE
 from backend.models.Drate_infrince.engines import ENGINES, SUPPORTED
@@ -268,5 +275,84 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         if isinstance(result, str):
             return JSONResponse({"refusal": result})
         return JSONResponse({"verified": result.as_dict()})
+
+    @router.get("/api/engines/{engine}/versions")
+    async def engine_versions(engine: str, q: str = "", nightlies: bool = False) -> Response:
+        if engine not in SUPPORTED:
+            return refuse(404, "engine_not_found", f"No engine '{engine}'. This build has: {', '.join(SUPPORTED)}.")
+        try:
+            body = await asyncio.to_thread(upstream.search, engine, q[:64], nightlies=nightlies)
+        except LookupError as exc:
+            return refuse(404, "no_upstream", str(exc))
+        rows, _ = catalog.load(engine)
+        have = {r.image for r in rows}
+        return JSONResponse({
+            **body,
+            "results": [{**v, "in_catalog": v["image"] in have} for v in body["results"]],
+        })
+
+    @router.post("/api/engines/{engine}/releases")
+    async def add_engine_release(engine: str, request: Request) -> Response:
+        if engine not in SUPPORTED:
+            return refuse(404, "engine_not_found", f"No engine '{engine}'. This build has: {', '.join(SUPPORTED)}.")
+        body = await json_object(request)
+        if isinstance(body, Response):
+            return body
+        tag = body.get("tag")
+        if not isinstance(tag, str) or not tag or len(tag) > 128:
+            return refuse(400, "invalid_request", "Body must carry the published \"tag\" to add.")
+        nightly = upstream.UPSTREAM.get(engine) is not None and (upstream.UPSTREAM[engine].classify(tag) or ("",))[0] == "nightly"
+        try:
+            found = await asyncio.to_thread(upstream.search, engine, tag, nightlies=nightly)
+        except LookupError as exc:
+            return refuse(404, "no_upstream", str(exc))
+        if found["error"]:
+            return refuse(502, "registry_unreachable", found["error"])
+        version = next((v for v in found["results"] if v["tag"] == tag), None)
+        if version is None:
+            return refuse(404, "tag_not_found", f"{found['source']} has no {tag!r} that this engine offers.")
+        arches = version["arches"] or []
+        pushed = (version["pushed_at"] or "")[:10]
+        raw = {
+            "id": f"upstream-{tag}"[:64],
+            "image": version["image"],
+            "platform": {
+                "os": "linux",
+                # One architecture: that one. Both, or not stated: a multi-arch
+                # manifest, and the pin job pulls it only where it resolves.
+                "arch": arches[0] if len(arches) == 1 else None,
+                "accel": version["accel"],
+                "cc_min": None,
+                "cc_max": None,
+            },
+            "note": f"found on {found['source']}" + (f", pushed {pushed}" if pushed else "")
+            + "; pin it to prove it on your machines",
+            "pin_only": True,
+        }
+        try:
+            row = await asyncio.to_thread(catalog.add_operator_row, engine, raw)
+        except ValueError as exc:
+            return refuse(409, "release_not_added", str(exc))
+        audit_request(request, AuditAction.API_WRITE, "engine_release", f"{engine}/{row.id}",
+                      after={"image": row.image, "pin_only": True})
+        return JSONResponse({"row": row.as_dict()}, status_code=201)
+
+    @router.delete("/api/engines/{engine}/releases/{row_id}")
+    async def remove_engine_release(engine: str, row_id: str, request: Request) -> Response:
+        if engine not in SUPPORTED:
+            return refuse(404, "engine_not_found", f"No engine '{engine}'. This build has: {', '.join(SUPPORTED)}.")
+        if ctx.engines is not None:
+            current, previous = ctx.engines.pins.get(engine)
+            if row_id in {p.id for p in (current, previous) if p is not None}:
+                return refuse(409, "release_pinned",
+                              f"{row_id} is {engine}'s {'current' if current and current.id == row_id else 'previous'} pin; pin another release first.")
+        try:
+            await asyncio.to_thread(catalog.remove_operator_row, engine, row_id)
+        except LookupError as exc:
+            return refuse(404, "release_not_found", str(exc))
+        except ValueError as exc:
+            return refuse(409, "release_not_removed", str(exc))
+        audit_request(request, AuditAction.API_WRITE, "engine_release", f"{engine}/{row_id}", after={"removed": True})
+        return JSONResponse({"removed": row_id})
 
     return router

@@ -34,7 +34,8 @@ frozen; "engine" is the word for the thing itself.
 | `cluster.py` | where each container goes: one per `plan.node_ids` entry, rank `r` on node `r`, the first the head. A rank is a container, not a GPU -- each drives `world_size // len(node_ids)` engine ranks on its own cards -- so `placement_refusal` refuses only a world size that does not divide across the nodes |
 | `launcher.py` | `Launcher`, the surface `deploy/manager.py` drives: `hosts_for`, `preview` (one `WorkloadStart` per node, no agent asked), `launch` (refuse, prepare on every node at once, let the head pick its ports, resolve a GGUF's path, render, post every rank, tear the started ones down on the first refusal), `is_running` (three-valued; the head decides, an unreachable node is `None`), `logs`/`log_snapshot`/`stream_logs`/`post_mortem`, `stop` (every node, one line each), `image_for`/`engine_version`/`version` (off the pin store). `LaunchResult`, `LaunchError`, `OOM_SIGNATURES`, `is_oom`, `backend_origin`, `default_served_name` and `BASE_PORT` live here |
 | `platform.py` | `Platform(arch, accel, cc)` with its key (`linux/arm64/cuda/12.1`); `derive(profile)` -- the platform a `NodeProfile` describes, or the sentence saying why it cannot be placed on (no architecture reported, no compute capability, Apple Silicon -> issue #75, unidentified); `platform_refusal(engine, profile, pins=)`, the one predicate the plan path, the launcher and the harness ask after `flags.placement_refusal`. Replaced the per-architecture refusal that lived in `flags.py` |
-| `catalog.py` | `ReleaseRow`, `load(engine)` (shipped rows then the operator's; a malformed file is one problem sentence, never a raise), `select(engine, platform)` (first match: arch equal or multi-arch, accel equal or a `cpu` row, cc within range), `row(engine, id)` |
+| `catalog.py` | `ReleaseRow`, `load(engine)` (shipped rows then the operator's; a malformed file is one problem sentence, never a raise), `select(engine, platform)` (first match: arch equal or multi-arch, accel equal or a `cpu` row, cc within range; a `pin_only` row is never selected), `row(engine, id)`, `add_operator_row`/`remove_operator_row` (the operator's file only, atomic; a file that does not parse is refused, never overwritten) |
+| `upstream.py` | Find versions: `UPSTREAM` (one registry repository per published engine -- Docker Hub `vllm/vllm-openai` and `lmsysorg/sglang`, GHCR `ggml-org/llama.cpp`; TTS has none) and `search(engine, query, nightlies=)`, the engine's own release tags (and immutable nightlies on request) newest first, with what the registry states: push time, compressed size, architectures. GHCR states no time or size, and those stay `None`. No registry states a compute capability, so no result carries one. Cached 10 min; an unreachable registry is a sentence |
 | `pins.py` | `EnginePinStore` over `data_dir()/engines.json`: per engine a current and a previous `Pin` (row id, image, digest, engine version, the platform keys it was verified on, when); `set_current` moves current to previous; one lock, re-read before every write, written private and atomic; a corrupt file is no pins plus `problems` |
 | `images.py` | the one image rule, `image_source(spec, platform, pins=, env=)`: `DERATE_<ENGINE>_IMAGE` wins, else the current pin when it was verified on this platform, else the first catalog row, else the default only when no platform could be derived. `image_for(spec, arch)` is the same rule for a caller that knows an architecture at most |
 | `pinjob.py` | `verify_image(engine, image, node=, client=)`: the node's agent runs the image -- version and model registry (`imageprobe.SCRIPTS`), `llama-server --version` where there is no python, and the engine's `FLAG_PROBE` held to `RENDERED_FLAGS` through `flagcatalog.flag_refusal`; a string is the refusal. `PinJob`: pull the row on every healthy node it is built for (a node that already holds a tag the registry refuses to serve keeps its copy), verify on one node per platform, write the pin, prune the compile caches of versions neither current nor previous. `PinJobs`: one job per engine at a time, `rollback` is the previous row through the same job, `verify` is the pre-pin check |
@@ -43,7 +44,9 @@ The routes over `host.py`, `imagejobs.py` and `weightjobs.py` are
 `cluster/registry/workloads_api.py`, mounted by `startup.NodeRuntime.agent_app`.
 The routes over `catalog.py`, `pins.py` and `pinjob.py` are
 `serving/gateway/engines_api.py` (`GET /api/engines`, `POST
-/api/engines/{engine}/pin|rollback|verify`, `GET /api/engines/{engine}/job`),
+/api/engines/{engine}/pin|rollback|verify`, `GET /api/engines/{engine}/job`,
+and Find versions' `GET .../versions`, `POST .../releases {tag}`, `DELETE
+.../releases/{id}`),
 and `node.py` builds the one `EnginePinStore` the `Launcher` and the
 `PinJobs` share.
 
@@ -73,6 +76,18 @@ the previous row through the same job. The next launch reads the store: its
 handle records the pin's `engine_version`, which `GET /api/deployments` shows
 per row, and its compile cache is keyed by it, so the previous version's
 cache survives for a rollback.
+
+### A found version
+
+Settings -> Engines -> Find versions reads `upstream.search`. "Add as
+release" sends only the tag: the route searches the registry again and
+writes the image it read back -- never a reference the operator typed -- to
+the operator's `releases.json` as `upstream-<tag>`, `pin_only: true`, with no
+compute-capability range (no registry states one) and an architecture only
+when the manifest lists exactly one. `catalog.select` skips `pin_only` rows,
+so the row reaches a launch only through a pin job, which is what proves it
+on each platform. A row that is the current or previous pin cannot be
+removed.
 
 ## The seam with `deploy/manager.py`
 

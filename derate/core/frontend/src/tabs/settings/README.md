@@ -38,11 +38,19 @@ email it is signed in as.
 | `ClusterCard.tsx` | 42 | five read-only cluster facts, and two rows deliberately absent |
 | `AppearanceCard.tsx` | 29 | the theme select, moved out of the header |
 | `UpdateCard.tsx` / `update.ts` | 98 / 20 | the Update tab: the branch this node follows (read off its image name), whether a newer build exists, and a pull-and-swap button |
-| `EnginesSection.tsx` / `engines.ts` / `engines.check.mjs` | — | the Engines tab: one card per inference engine with its pinned release, the previous one, and the catalog rows that can be pinned (`api/enginesTypes.ts` is the wire shape) |
+| `EnginesSection.tsx` / `engines.ts` / `engines.check.mjs` | — | the Engines tab: the machines once, then one row per inference engine that opens to its pin, the previous one, its releases (Pin on each) and deployments (`api/enginesTypes.ts` is the wire shape) |
+| `FindVersions.tsx` | — | the Engines tab's Find versions panel: each engine's registry, newest first, with Add as release |
 
 ## `EnginesSection.tsx`
 
-One `.card2` per engine from `GET /api/engines`. A pin is a job, not a write:
+A Machines card lists every node once, reachable first, with its platform key
+or the refusal. Then one table row per engine from `GET /api/engines`, drawn
+like a provider's: the engine's own logo (`components/EngineMark.tsx`, shared
+with Models -> Advanced), the pin, counts, and a state that names the
+uncovered machines and, when the newest published release is not in the
+catalog yet, `· v0.35.0 published`. Rows start closed and the whole bar
+toggles; the panel holds the pin, rollback, the releases table and the
+deployments. A pin is a job, not a write:
 `POST /api/engines/{engine}/pin {id}` answers 202 and the coordinator pulls
 the image on every node, probes its version, checks every flag the engine's
 renderer can emit against the image's own parser, and only then writes
@@ -60,6 +68,15 @@ platform (`arm64/cuda sm12.1`, `amd64/cuda sm7–12`, `any/cpu`); `nodeProgress`
 is the per-node line while pulling; `driftedDeployments` is the list of
 deployments launched on a version other than the pin. `engines.check.mjs`
 pins all of it from fixture payloads built to the contract.
+
+`FindVersions.tsx` is `GET /api/engines/{engine}/versions` for vLLM, SGLang
+and llama.cpp (TTS is built on each node and has nothing to search), filtered
+by tag text, engine and a nightlies toggle. Every field a registry does not
+state reads `not stated`. "Could run on" (`engines.ts::machinesFor`) matches
+the architecture and CUDA versus CPU only, and an unstated architecture
+matches nothing: no registry states the GPU generation, which is why the
+footnote says to pin. "Add as release" posts the tag alone; the row it writes
+is `pin_only` and can be removed again while it is neither pin.
 
 Shown but never decided here: `problems` (a malformed operator
 `releases.json`, a node no row covers) and each machine's platform key or

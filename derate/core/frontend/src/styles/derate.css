@@ -2716,6 +2716,10 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   font-size: var(--size-badge);
   font-weight: 500;
 }
+.mdl-tile-sm {
+  width: var(--space-22);
+  height: var(--space-22);
+}
 .mdl-tile img {
   width: 70%;
   height: 70%;
@@ -2782,6 +2786,27 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   color: var(--ink-muted);
   width: 1ch;
 }
+/* Engines: the caret is drawn, not a glyph, so it centres on the logo tile
+   beside it exactly (a text triangle sits on the font's baseline). A 22px
+   box like the tile, holding a 12px-wide triangle; open turns it down. */
+.eng-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: var(--space-22);
+  height: var(--space-22);
+}
+.eng-chevron::before {
+  content: '';
+  border-style: solid;
+  border-color: transparent transparent transparent var(--ink-muted);
+  border-width: var(--space-7) 0 var(--space-7) var(--space-12);
+  transition: transform 120ms ease;
+}
+.eng-chevron[data-open]::before {
+  transform: rotate(90deg);
+}
 .prov-btn {
   padding: var(--space-3) var(--space-9);
   font-size: var(--size-label);
@@ -2825,6 +2850,56 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   color: var(--warn);
   border-left: 2px solid var(--warn);
   padding-left: var(--space-8);
+}
+/* Settings -> Engines. */
+.eng-machines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+.eng-machine {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  max-width: 100%;
+  padding: var(--space-3) var(--space-8);
+  border: 1px solid var(--rule);
+  background: var(--panel-raised);
+  font-size: var(--size-unit);
+  white-space: nowrap;
+}
+.eng-find-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: center;
+}
+.eng-find-bar > input {
+  flex: 1 1 180px;
+  height: var(--space-30);
+  font-size: var(--size-label);
+}
+.eng-find-chips {
+  display: flex;
+  gap: var(--space-4);
+}
+.eng-find-chips > button[aria-pressed='true'] {
+  background: var(--fill);
+  color: var(--on-fill);
+  border-color: var(--fill);
+}
+.eng-find-nightly {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.eng-version {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.prov-models .eng-fits {
+  max-width: 260px;
 }
 .prov-clip {
   overflow: hidden;

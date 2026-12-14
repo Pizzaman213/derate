@@ -717,7 +717,7 @@ the canonical value.
 
 ## HTTP surface
 
-### Coordinator gateway (188 routes)
+### Coordinator gateway (191 routes)
 
 | Method | Path |
 |---|---|
@@ -790,8 +790,11 @@ the canonical value.
 | GET | `/api/engines` |
 | GET | `/api/engines/{engine}/job` |
 | POST | `/api/engines/{engine}/pin` |
+| POST | `/api/engines/{engine}/releases` |
+| DELETE | `/api/engines/{engine}/releases/{row_id}` |
 | POST | `/api/engines/{engine}/rollback` |
 | POST | `/api/engines/{engine}/verify` |
+| GET | `/api/engines/{engine}/versions` |
 | GET | `/api/enroll` |
 | POST | `/api/enroll` |
 | DELETE | `/api/enroll/{token_id}` |
