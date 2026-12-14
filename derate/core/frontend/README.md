@@ -1060,7 +1060,7 @@ sanitized reasons and retry delays in `attempt_chain`, including logical
 429s received after a translated stream's HTTP 200 headers were sent.
 
 This list said `/storage` and did not say `/setup`. Storage has never been a
-destination -- `tabs/storage/*` is four cards composed inside `SettingsTab`
+destination -- `tabs/storage/*` is three cards composed inside `SettingsTab`
 -- and a `Dest` that is not in `SEGMENT` parses as the dashboard and renders
 `/undefined`, silently, which is why `router.check.mjs` now walks the whole
 `Dest` union rather than a hand-kept list of paths.

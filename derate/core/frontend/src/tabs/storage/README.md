@@ -1,6 +1,6 @@
 # storage
 
-Four cards that answer what the cluster's disks are holding and what can be
+Three cards that answer what the cluster's disks are holding and what can be
 taken off them. Every number is measured when somebody asks: `GET /api/storage`
 fans out to each node agent and walks a directory on it, and `api/types.ts` says
 why there is no alternative — "disk is not in the metrics frame and not in the
@@ -8,7 +8,7 @@ archive, deliberately, so nothing here has a history and every number is 'as of
 `measured_at`'".
 
 This folder has no tab file and `storage` is not a `Dest`. `SettingsTab.tsx`
-imports all four and composes them into its `#st-storage` panel; `StorageTab.tsx`
+imports all three and composes them into its `#st-storage` panel; `StorageTab.tsx`
 was deleted in `a58af4b`. Storage stopped being a destination because it is the
 same job as Nodes — reading facts off the machines behind this coordinator — and
 `SettingsTab`'s own docstring records the move.
@@ -20,39 +20,41 @@ appear on screen.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `FilesystemsCard.tsx` | 126 | free space per node per filesystem, and the `severity` → tone mapping |
-| `ModelCacheCard.tsx` | 105 | downloaded weights per node, and the only delete in the product that reaches them |
+| `DisksCard.tsx` | 207 | one collapsible row per node: free space per filesystem closed, its downloaded weights and the only delete that reaches them open |
 | `EstateCard.tsx` | 167 | what derate itself stores, itemised, plus the retention horizons and the resolver-cache clear |
 | `CollectionCard.tsx` | 131 | whether the durable telemetry record is actually durable |
 
-## `FilesystemsCard.tsx`
+## `DisksCard.tsx`
 
-Capacity where this cluster keeps its data, per node, per filesystem. A
+Disk, per node: how much is left, and the downloaded weights filling it. This
+was two cards (Filesystems and Downloaded models) listing the same nodes twice;
+it is now one row per node, a `<details>` that is closed by default. The card has
+no intro text. Nodes that could not be read (`available: false`) sort to the
+bottom, after every measured node, in the server's order otherwise.
+
+**Closed**, a row is the node's name, `N models · size` from its model cache,
+and one `FsBar` per filesystem: free space as the `Readout` (`width={6}`,
+`size="readout"`, unit `GB free`) with `used / (used + free) GB · used_pct%
+used` beside it, and a `ProportionBar` under both. The summary is the whole
+bar, so how much is left on every node reads without opening anything. A
 filesystem appears **once** however many of our paths sit on it: the data root
-and the resolver cache are usually one disk, and listing them
-separately would report the same bytes twice. `fs.mount_paths.join(' · ')`
-then names every one of our paths that landed on that device, which is what
-shows an operator that two things they think are separate are not.
+and the resolver cache are usually one disk, and listing them separately would
+report the same bytes twice. `tone()` maps `Filesystem['severity']` (`ok` /
+`warn` / `critical`, computed server side) onto `ink` / `warn` / `fault` for the
+readout and the bar. The denominator is `used + free`, not `total`, which is
+what `df` reports and what a launch can actually allocate into.
 
-Free space is the number an operator decides against, so free gets the
-`Readout` — `width={6}`, `size="readout"`, unit `GB free` — and `used / (used + free) GB ·
-used_pct% used` is the caption beside it, whose denominator is deliberately not
-`total`. `tone()` maps `Filesystem['severity']`
-(`ok` / `warn` / `critical`, computed server side) onto `ink` / `warn` / `fault`
-for both the readout and the `ProportionBar` under it. `fs.reserved` is
-captioned only when it is above zero, because `used + free` is short of `total`
-by exactly the blocks the filesystem holds back for root — and `used_pct` is
-against `used + free`, which is what `df` reports and what a launch can
-actually allocate into.
+**Open**, it names every one of our paths on each filesystem
+(`fs.mount_paths.join(' · ')`), which is what shows an operator that two things
+they think are separate are not, plus `GB reserved for root` when
+`fs.reserved > 0` (the blocks `used + free` is short of `total` by). Then
+`node.unreadable` in `var(--warn)`, then `CacheTable` with `bare`, which drops
+the table's own node-name header because the row already names the node.
 
-## `ModelCacheCard.tsx`
-
-Downloaded weights on each node, largest first, and the only way in the product
-to delete them. These are the biggest files on the machine by orders of
-magnitude — the card's own docstring puts a single 120B repository at 182 GB —
-and nothing else here can see them. The control plane never downloads them: the
-runtime container does, into the host cache it mounts, which is the same
-directory the node agent reads for this card.
+Downloaded weights are the biggest files on the machine by orders of
+magnitude, and this is the only place in the product that can delete them. The
+control plane never downloads them: the runtime container does, into the host
+cache it mounts, which is the same directory the node agent reads here.
 
 `servedFolders` is the safety interlock. It takes `useCluster()`'s deployments,
 keeps the non-terminal ones (`state !== 'stopped' && state !== 'failed'`,
@@ -63,10 +65,9 @@ place of the button for a match. Deleting calls
 `backend.deleteCachedModel(nodeId, m.folder)` behind a `window.confirm` that
 names the size and says it cannot be undone, then `invalidate()`.
 
-The table itself is `components/CacheTable.tsx` (138 lines). It used to be
-shared with the Models tab's read-only installed card, which passed neither
-`onDelete` nor `servedFolders`; that card was replaced by the Models tab's
-"On this cluster" view, and this card is now its only caller.
+The table is `components/CacheTable.tsx`; this card is its only caller, and
+the size formatter is `CacheTable`'s exported `sizeLabel`, so the confirm, the
+freed line and the table print one unit.
 
 ## `EstateCard.tsx`
 
@@ -120,8 +121,7 @@ counts, the oldest sample, and this node's own journal size and queue depth.
 
 ```tsx
 <div id="st-storage" role="tabpanel" aria-labelledby="st-tab-storage" hidden={sub !== 'storage'}>
-  <FilesystemsCard />
-  <ModelCacheCard />
+  <DisksCard />
   <EstateCard />
   <CollectionCard />
 </div>
@@ -131,11 +131,11 @@ Everything else is read through hooks rather than props — no card takes an
 argument.
 
 - **`useStorage()`** (`state/resources.ts`, 30 s) is the single data source for
-  all four. Its comment is explicit about why it is slow on purpose: one call
+  all three. Its comment is explicit about why it is slow on purpose: one call
   fans out to every node agent and walks a directory on each, "and the number it
   returns moves over hours, not seconds. There is no stream to fall back on —
   disk is not sampled anywhere".
-- **`useCluster()`** (5 s), only in `ModelCacheCard`, and only to build
+- **`useCluster()`** (5 s), only in `DisksCard`, and only to build
   `servedFolders`.
 - **`useBackend()`** for the two mutations and for `invalidate()`, which bumps
   the provider's `revision` so every polled resource refetches immediately
@@ -155,17 +155,17 @@ The routes behind them are `GET /api/storage`,
 ## Things that look like details and are not
 
 **`available: false` is never rendered as a number, in any of the three places
-it can appear.** `FilesystemsCard`'s `NodeRow` returns early with a dash and the
-server's sentence through `Verbatim` — its comment says why: "a 0 here reads as
-'full', and a dash plus the server's sentence is the only honest rendering of
-'we could not look'". `EstateCard` filters the node list on `n.available` before it
+it can appear.** `DisksCard`'s `NodeDisk` returns early, with no bar and no
+`<details>`, and prints the server's sentence through `Verbatim` — its comment
+says why: "a 0 here reads as 'full', and the server's sentence is the only
+honest rendering of 'we could not look'". `EstateCard` filters the node list on `n.available` before it
 renders a row. `CacheTable` prints `not measured` and the cache's own
 `reason`. The same rule governs `EstateEntry.bytes`, which is `null` — never 0 —
 when a component does not exist or could not be read, and `bytesLabel(null)` is
 an em dash.
 
 **The in-use check compares encoded folder names, never decoded repository
-ids.** `ModelCacheCard` maps every live deployment's `model_id` through
+ids.** `DisksCard` maps every live deployment's `model_id` through
 `folderFor` and compares folders; `internal_api.py` does the identical thing
 server side before refusing with a 409. Decoding is the direction that does not
 work: `api/modelcache.ts` records that `models--a--b--c` could be `a/b--c` or
@@ -182,18 +182,18 @@ merely disabled, because the reason is the useful half.
 
 **Each card carries its own byte formatter, and the two are not one function
 under two names.** `EstateCard` and `CollectionCard` call theirs `bytesLabel`;
-`ModelCacheCard` and `CacheTable` call theirs `sizeLabel`, and grepping for the
+`DisksCard` imports `CacheTable`'s exported `sizeLabel`, and grepping for the
 wrong one finds nothing. `EstateCard`'s is the only one that steps down to raw
 bytes, because a `cluster.json` is 69 of them; `CollectionCard`'s stops at KB
-and gives GB two decimals; both `sizeLabel`s stop at KB with one decimal at GB,
+and gives GB two decimals; `sizeLabel` stops at KB with one decimal at GB,
 where the smallest interesting object is a blob. `format.ts`'s `gbytes()` is not
 a fourth: it divides by 1024³ and returns a bare number with no unit, so every
-caller appends its own `GB` — `FilesystemsCard`'s captions and its readout
+caller appends its own `GB` — `DisksCard`'s captions and its readout
 `title`, and the GB branch inside `EstateCard`'s `bytesLabel`. The `Readout`
 itself does not call it; it is handed `fs.free / 1024 ** 3` with
 `decimals={0}`.
 
-**All four cards call `useStorage()`, and `useResource` does not deduplicate.**
+**All three cards call `useStorage()`, and `useResource` does not deduplicate.**
 `state/resources.ts` states that plainly at `useActivity`, and
 `useKeyedResource` holds its state per component with no shared cache. Because
 `SettingsTab` keeps every panel mounted and hides it with `hidden` rather than
@@ -206,18 +206,18 @@ Storage sub-tab is opened.
 owned by a module in this repo, `workloads/` (the node agent's per-rank
 container logs) included. A symlink under the root is skipped on purpose:
 following it would attribute another tool's bytes to ours — which is exactly
-the case `FilesystemsCard`'s one-row-per-device rule exists to keep honest.
+the case `DisksCard`'s one-bar-per-device rule exists to keep honest.
 
 ## Failure behaviour
 
 - **Reading.** Each card renders `Measuring…` while `storage.loading`.
-- **The read failed.** Only `FilesystemsCard` surfaces `storage.error.message`,
+- **The read failed.** Only `DisksCard` surfaces `storage.error.message`,
   in `var(--fault)` with `white-space: pre-wrap`. It is the first card on the
-  panel; the other three fall through to their empty states, which is why a
-  failed fetch does not look like four separate problems.
-- **Nothing to show.** `No nodes in the cluster.` (Filesystems), `No node
-  reported a data root.` (Estate, after the `available` filter), `No node
-  reported a model cache.` (Model cache, when no node carries `models`).
+  panel; the other two fall through to their empty states, which is why a
+  failed fetch does not look like three separate problems.
+- **Nothing to show.** `No nodes in the cluster.` (Disks), `No node
+  reported a data root.` (Estate, after the `available` filter). A node with no
+  model cache says `no model cache reported` in its closed row.
 - **A node could not be read.** Its id plus the server's `reason` through
   `Verbatim`. Never a zero.
 - **Individual paths could not be read.** `node.unreadable` renders one line per
@@ -240,7 +240,7 @@ the case `FilesystemsCard`'s one-row-per-device rule exists to keep honest.
   every polled resource, so the table redraws from a new measurement rather than
   from a local edit to the old one. The two cards place it differently:
   `EstateCard` puts `<bytes> freed` beside its own button, while
-  `ModelCacheCard` puts `<size> freed from <node>` under the tables, because the
+  `DisksCard` puts `<size> freed from <node>` under the node rows, because the
   button that started it is one row inside one of them.
 
 ## Deliberately not built
@@ -253,7 +253,8 @@ a directory walk on every node.
 
 **No second destination.** Storage is a sub-tab of Settings rather than a
 `Dest`, because it is the same job as Nodes. `SettingsTab`'s docstring notes the
-four cards moved in unchanged, docstrings included.
+storage cards moved in unchanged, docstrings included (Filesystems and
+Downloaded models have since merged into Disks).
 
 **No delete for anything else under the data root.** The resolver cache is the
 only offer on this screen, and `EstateCard` says why: nothing else there can be
@@ -267,5 +268,5 @@ without anybody pressing a button.
 These cards reach a browser only through `shell/screens.check.mjs`, which walks
 `routes.ts`'s `DESTINATIONS` (derived from `SEGMENT`, never a hand-kept list).
 `/settings` is a destination and `SettingsTab` opens on
-`useState<Sub>('connection')`, so the four cards are mounted and hidden in that
+`useState<Sub>('connection')`, so the three cards are mounted and hidden in that
 capture — typechecked and screenshot-adjacent, not asserted on.

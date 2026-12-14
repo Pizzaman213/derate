@@ -17,8 +17,7 @@ import { AppearanceCard } from './settings/AppearanceCard'
 import { UpdateCard } from './settings/UpdateCard'
 import { EnginesSection } from './settings/EnginesSection'
 import { ScopeCards } from './settings/ScopeCards'
-import { FilesystemsCard } from './storage/FilesystemsCard'
-import { ModelCacheCard } from './storage/ModelCacheCard'
+import { DisksCard } from './storage/DisksCard'
 import { EstateCard } from './storage/EstateCard'
 import { CollectionCard } from './storage/CollectionCard'
 import { AuditTab } from './audit/AuditTab'
@@ -143,8 +142,7 @@ export function SettingsTab() {
       </div>
 
       <div id="st-storage" role="tabpanel" aria-labelledby="st-tab-storage" hidden={sub !== 'storage'}>
-        <FilesystemsCard />
-        <ModelCacheCard />
+        <DisksCard />
         <EstateCard />
         <CollectionCard />
       </div>

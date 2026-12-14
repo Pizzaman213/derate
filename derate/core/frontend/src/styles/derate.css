@@ -2761,6 +2761,49 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   align-items: center;
   gap: var(--space-8);
 }
+/* Settings → Storage → Disks: one row per node. Closed, it is the node's
+   name and its free-space bar; the summary is the whole bar, so the marker
+   sits beside the name rather than taking a column of its own. */
+.disk-node,
+.disk-node-flat {
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.disk-node > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.disk-node > summary::-webkit-details-marker {
+  display: none;
+}
+.disk-node-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  margin-bottom: var(--space-4);
+}
+.disk-node-title::before {
+  content: '▸';
+  color: var(--ink-muted);
+}
+.disk-node[open] .disk-node-title::before {
+  content: '▾';
+}
+.disk-node-title > .unit {
+  margin-left: auto;
+}
+.disk-fs + .disk-fs {
+  margin-top: var(--space-8);
+}
+.disk-fs-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  margin-bottom: var(--space-4);
+}
+.disk-node-body {
+  margin-top: var(--space-8);
+}
 .mdl-subdetails > summary {
   cursor: pointer;
 }

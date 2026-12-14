@@ -189,7 +189,8 @@ The read/write split is carried by optional props rather than a flag.
 No caller passes `node` alone any more (the Models tab's read-only installed
 card was replaced by its "On this cluster" view); the read-only case still
 renders no actions column rather than a disabled delete.
-`tabs/storage/ModelCacheCard.tsx` passes all four. `inUse` is
+`tabs/storage/DisksCard.tsx` passes all four, plus `bare`, which drops the
+node-name header because the card's row already names the node. `inUse` is
 `servedFolders?.has(m.folder) ?? false`, and a repo that is serving shows the
 word `serving` in `--live` instead of a greyed button: marked, not merely
 disabled, because the server refuses that delete with a 409 and the reason is
@@ -353,7 +354,7 @@ Every consumer is a screen module, and it imports by path — there is no
 | `Bars` | 8 | the roster, activity, two storage cards, the deployment inspector, containers, key detail, spend overview |
 | `Panel` | 5 | plan section, models advanced tab, chat transcript, key create, providers card |
 | `OverrideGate` | 2 | `tabs/models/VerdictBox.tsx`, `tabs/cluster/blocks/ModelBlock.tsx` |
-| `CacheTable` | 1 | `tabs/storage/ModelCacheCard.tsx` |
+| `CacheTable` | 1 | `tabs/storage/DisksCard.tsx` |
 | `Combobox` | 2 | `tabs/settings/KeyField.tsx`, `tabs/settings/ProviderBackupPanel.tsx` (x2) |
 | `Copyable` | 1 | `tabs/settings/AddNodeCard.tsx` |
 | `Popover` | 0 | — |

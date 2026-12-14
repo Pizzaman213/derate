@@ -4,7 +4,7 @@ const PREFIX = 'models--'
 
 /** Encoded cache folder for a repository id.
  *
- *  Moved here out of `tabs/storage/ModelCacheCard.tsx` so there is one copy of
+ *  Moved here out of the storage tab's model-cache card (now `tabs/storage/DisksCard.tsx`) so there is one copy of
  *  the encoder. Mirrors `registry/modelcache.py`'s `folder_for`, whose
  *  docstring notes that this direction is the unambiguous one. */
 export function folderFor(modelId: string): string {

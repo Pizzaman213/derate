@@ -153,7 +153,7 @@ server accepts or stay quiet about input it refuses.
 
 `folderFor(modelId)` is the HuggingFace cache folder encoder — `models--` plus
 the id with `/` replaced by `--` — mirroring `registry/modelcache.py::folder_for`.
-It moved out of `tabs/storage/ModelCacheCard.tsx` so there is one copy.
+It moved out of the storage tab's model-cache card (now `tabs/storage/DisksCard.tsx`) so there is one copy.
 
 `repoIdIsUnambiguous` is the interesting half, and it records a test that does
 *not* work: re-encoding the decoded repo id and comparing it to the folder. Both
@@ -229,7 +229,7 @@ takes `apiUrl`, and `tabs/settings/CoordinatorCard.tsx` takes the four an
 operator's Test-and-save needs — `describeBase`, `normalizeBase`,
 `probeCoordinator`, `setCoordinatorBase`, plus the `ProbeResult` type — and
 never `apiUrl`. `tabs/settings/keyfield.ts` takes `keyshape`,
-`tabs/storage/ModelCacheCard.tsx` takes `folderFor`. Ten files in all reach
+`tabs/storage/DisksCard.tsx` takes `folderFor`. Ten files in all reach
 past `api/types`; the other 76 import types only.
 
 `toNodeState` is exported for one reason: `tabs/models/rows.check.mjs` drives
