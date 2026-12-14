@@ -39,7 +39,7 @@ spill-on-saturation, change the one constant `LB_POLICY` in `sockets.ts`.
 | `ParticleLayer.tsx` | particles in the viewport, fed from routing and the 1 Hz frame |
 | `particles.ts` | what gets emitted, where and how fast; `useParticleField` |
 | `positions.ts` | dragged block positions in localStorage |
-| `GraphToolbar.tsx` | Add model, Add rate limit, zoom, Arrange, Discard, Save N changes |
+| `GraphToolbar.tsx` | Add rate limit, zoom, Arrange, Discard, Save N changes |
 | `BalancerDialog.tsx` | one served name's dialog: policy, its rate limit, its live targets, Remove this load balancer |
 | `SelectionRail.tsx` | the Links card: measured pairs, Measure, reachability |
 | `loading.ts` | a launch's phase (preparing, downloading, loading, serving) and its clock |
