@@ -158,7 +158,7 @@ function EngineRows({
         }}
       >
         <td>
-          <button type="button" className="prov-toggle" aria-expanded={open} aria-controls={panelId} onClick={onToggle}>
+          <button type="button" className="prov-toggle eng-toggle" aria-expanded={open} aria-controls={panelId} onClick={onToggle}>
             <span className="eng-chevron" data-open={open || undefined} aria-hidden="true" />
             <EngineMark engine={engine.name} small />
             <span>{ENGINE_MARK[engine.name]?.name ?? engine.name}</span>

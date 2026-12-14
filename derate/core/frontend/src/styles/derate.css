@@ -2786,6 +2786,16 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   color: var(--ink-muted);
   width: 1ch;
 }
+/* Engines: the row's cells share a text baseline, and a flex button takes
+   its baseline from its first item -- here the caret, which has no text. So
+   the name sets it, and the caret and the logo tile centre on the line. */
+.eng-toggle {
+  align-items: baseline;
+}
+.eng-toggle > .eng-chevron,
+.eng-toggle > .mdl-tile {
+  align-self: center;
+}
 /* Engines: the caret is drawn, not a glyph, so it centres on the logo tile
    beside it exactly (a text triangle sits on the font's baseline). A 22px
    box like the tile, holding a 12px-wide triangle; open turns it down. */
