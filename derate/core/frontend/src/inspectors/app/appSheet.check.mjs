@@ -7,7 +7,7 @@ const { check, done } = report()
 
 const installed = { model: 'qwen', key_id: 'k1', key_name: 'app: Hermes', key_expires_at: null, key_status: 'active', key_rotates_at: null, installed_at: 1, installed_by: 'a', login_user: null }
 const entry = (over = {}) => ({ id: 'hermes', title: 'Hermes Agent', installed, state: 'running', job: null, orphan: false, has_readme: true, has_changelog: false, ...over })
-const usage = { window_s: 86400, requests: 0, tokens_in: 0, tokens_out: 0, recent_s: 7200, recent_tokens: 0, recent_requests: 0 }
+const usage = { window_s: 86400, requests: 0, tokens_in: 0, tokens_out: 0 }
 
 // Entry pick and gone
 check(A.pickEntry({ apps: [entry(), entry({ id: 'webui' })] }, 'webui').id === 'webui', 'the entry is picked by id')

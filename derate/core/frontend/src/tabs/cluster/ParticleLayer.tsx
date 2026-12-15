@@ -6,6 +6,7 @@ import type { RouteTarget, RoutingConfig } from '../../api/types'
 import { useMetrics } from '../../state/metrics'
 import { useRequestMix } from '../../state/resources'
 import { useSelection } from '../../state/selection'
+import { clientTokensPerSec } from './clients'
 import type { Wire } from './doc'
 import { PathRegistry } from './edges'
 import { mostlyStreaming, streamingRatio, targetFlows, useParticleField } from './particles'
@@ -59,7 +60,7 @@ export function ParticleLayer({ wires, routing }: { wires: Wire[]; routing: Rout
           tokensPerSec: stale
             ? 0
             : w.kind === 'client'
-              ? (w.tokens_per_sec ?? 0)
+              ? clientTokensPerSec(frame?.keys, w.key_id)
               : ((w.kind === 'local-back'
                 ? frame?.deployments?.find((d) => d.deployment_id === w.target_id)?.tokens_per_sec
                 : frame?.remotes?.find((r) => r.target_id === w.target_id)?.tokens_per_sec) ?? 0),

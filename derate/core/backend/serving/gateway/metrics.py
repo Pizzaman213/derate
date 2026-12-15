@@ -490,6 +490,15 @@ class MetricsHub:
             log.exception("provider list unavailable for metrics")
             remotes_payload = None
 
+        # Each client key's live rate, from the same window as the targets.
+        # Only keys that delivered tokens inside the window: an idle key has
+        # no row, and the UI reads its absence as the zero it is. The Cluster
+        # tab's app wires read this.
+        keys_payload = [
+            {"key_id": key_id, "tokens_per_sec": round(tps, 1)}
+            for key_id, tps in self._stats.key_rates(window, now).items()
+        ]
+
         return {
             "ts": now,
             "cluster": {
@@ -511,4 +520,5 @@ class MetricsHub:
             "nodes": nodes_payload,
             "deployments": deployments_payload,
             "remotes": remotes_payload,
+            "keys": keys_payload,
         }

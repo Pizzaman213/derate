@@ -1,5 +1,6 @@
 {
   "budget": {
+    "derate/core/backend/serving/gateway/proxy.py": {"max": 1898, "reason": "live tok/s per client key for the Cluster tab's app wires: forward() and the provider path each read the request's key id (+1 each) and credit it at settle with what the frame count missed (+1 each). The window, its pruning and live_counter live in stats.py"},
     "derate/core/backend/cluster/registry/telemetry.py": {
       "max": 1069,
       "reason": "per-node OOM floor: TelemetrySample.oom_floor_bytes (+1), filled by both sample builders from oomfloor.floor_bytes (+2), its import (+1), and allocatable_bytes keeping back config.host_reserve_for(reserve, floor) instead of the flat reserve (+2). The reading itself lives in the new oomfloor.py"

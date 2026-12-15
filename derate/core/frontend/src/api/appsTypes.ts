@@ -260,14 +260,12 @@ export interface TopologyApp {
   usage: AppUsage | null
 }
 
-/** One app key's traffic: the last `window_s` (a day) and the last
- *  `recent_s` (two hours), the latter for the Cluster tab's wire label. */
+/** One app key's traffic over the last `window_s` (a day), from the usage
+ *  rollups. The Cluster tab's wire reads the live rate from the metrics
+ *  frame's `keys` instead. */
 export interface AppUsage {
   window_s: number
   requests: number
   tokens_in: number
   tokens_out: number
-  recent_s: number
-  recent_tokens: number
-  recent_requests: number
 }

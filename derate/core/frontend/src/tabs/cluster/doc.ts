@@ -29,7 +29,7 @@ import type {
 import type { TopologyApp } from '../../api/appsTypes'
 import { DEFAULT_CONCURRENCY, DEFAULT_CONTEXT } from '../../state/routes'
 import { deploymentSignal, runners } from '../models/rows'
-import { appsOf, clientTokensPerSec, clientWireLabel } from './clients'
+import { appsOf } from './clients'
 import {
   LB_POLICY,
   rowIn,
@@ -1108,8 +1108,9 @@ export interface Wire {
   label: string | null
   /** The routing target a request wire feeds, for particles. */
   target_id?: string
-  /** Client (app) wires only: measured recent tok/s its particles run at. */
-  tokens_per_sec?: number
+  /** Client (app) wires only: the app's own key, whose live tok/s (the
+   *  metrics frame's `keys`) labels the wire and runs its particles. */
+  key_id?: string | null
   /** Link wires only. */
   link?: { a: string; b: string; gbps: number | null; measured: boolean; edge: TopologyEdge | null }
 }
@@ -1198,8 +1199,7 @@ export function wires(doc: Doc, s: ServerSnapshot): Wire[] {
   for (const { app } of appsOf(s.topology)) {
     out.push(
       wire({ block: 'output', socket: 'out' }, { block: `app:${app.id}`, socket: 'in' }, 'responses', 'client', false, {
-        label: clientWireLabel(app.usage),
-        tokens_per_sec: clientTokensPerSec(app.usage),
+        key_id: app.key_id,
       }),
     )
   }

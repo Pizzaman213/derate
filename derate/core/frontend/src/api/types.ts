@@ -1721,6 +1721,16 @@ export interface MetricsFrame {
   /** null on the degraded path, absent on a coordinator older than this key.
    *  Both mean "no figure", which is why every reader goes through `?.`. */
   remotes?: MetricsRemoteFrame[] | null
+  /** Each client key's live rate over the same window, for the keys that
+   *  drew tokens in it. A key missing here is idle; the whole field is absent
+   *  on a coordinator older than this key. */
+  keys?: MetricsKeyFrame[] | null
+}
+
+export interface MetricsKeyFrame {
+  key_id: string
+  /** Always above zero: an idle key has no row. */
+  tokens_per_sec: number
 }
 
 // ── OpenAI surface: GET /v1/models, POST /v1/chat/completions ────────────────

@@ -3768,7 +3768,7 @@ def test_metrics_stream_sustains_its_cadence_to_multiple_subscribers():
         gaps = [b[0] - a[0] for a, b in zip(events, events[1:])]
         assert all(g < interval * 3 for g in gaps), (index, gaps)
         payload = events[-1][1]
-        assert set(payload) == {"ts", "cluster", "nodes", "deployments", "remotes"}
+        assert set(payload) == {"ts", "cluster", "nodes", "deployments", "remotes", "keys"}
         assert payload["deployments"][0]["deployment_id"] == "d-a"
         assert payload["nodes"][0]["node_id"] == "spark-01"
 

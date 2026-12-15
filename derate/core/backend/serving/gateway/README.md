@@ -949,6 +949,9 @@ straight off the node state, because a node with no GPU reports 0.0 W and sendin
 the raw figure here put a measured-looking 0 W beside the null `/api/nodes` sends
 for the same machine. Every node row carries `sample_ts`, so the UI can grey a
 reading that has aged out instead of passing a frozen sample off as current.
+`keys` carries each client key's live tok/s over the same window, only for keys
+that drew tokens in it: the Cluster tab's app wires show it, and an idle app's
+wire shows nothing rather than a two-hour average that made it look busy.
 
 ## `settings.py`
 
@@ -1082,6 +1085,13 @@ first-token boundary was seen and over the whole request when it was not, which 
 the non-streaming case. `retry_after_s(default)` answers a rejected client from
 observed request time rather than a constant, so the number it is told to wait is
 one this cluster has actually produced.
+
+Beside the targets, `StatsRegistry` keeps the same live token window per client
+key (`note_key`, `key_rates`, and `live_counter`, which feeds a stream's tokens
+to both). It is a separate dict so `total_tokens_per_sec` never counts a token
+twice. It is looked up by id on every note rather than held by the request, so
+`key_rates` can drop an idle key's window without stranding a request
+mid-stream.
 
 ## `gpu_procs.py`
 
