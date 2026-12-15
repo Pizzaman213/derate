@@ -2,7 +2,6 @@ import { useReactFlow, useViewport } from '@xyflow/react'
 import { Icon } from '../../components/Icon'
 
 interface Props {
-  onAddModel: () => void
   /** Absent when this gateway has no per-name limits to set. */
   onAddLimit: (() => void) | null
   /** Clears every dragged position: each block takes its dealt,
@@ -18,8 +17,8 @@ interface Props {
   onSave: () => void
 }
 
-/** The palette (a draft model, a rate limit), the view controls, and Save. */
-export function GraphToolbar({ onAddModel, onAddLimit, onArrange, onDiscard, changes, errors, saving, onSave }: Props) {
+/** The palette (a rate limit), the view controls, and Save. */
+export function GraphToolbar({ onAddLimit, onArrange, onDiscard, changes, errors, saving, onSave }: Props) {
   const flow = useReactFlow()
   const { zoom } = useViewport()
   const blocked = saving || changes === 0 || errors > 0
@@ -32,9 +31,6 @@ export function GraphToolbar({ onAddModel, onAddLimit, onArrange, onDiscard, cha
         : 'Apply the wiring, then launch'
   return (
     <div className="wtoolbar">
-      <button type="button" onClick={onAddModel}>
-        <Icon name="plus" size={12} decorative /> Add model
-      </button>
       {onAddLimit ? (
         <button type="button" onClick={onAddLimit}>
           <Icon name="gauge" size={12} decorative /> Add rate limit

@@ -10,7 +10,6 @@ import { useSelection } from '../state/selection'
 import type { EditorApi } from './cluster/blocks/editor'
 import {
   addLimit,
-  addModel,
   addProviderModel,
   blocks as blocksOf,
   connect,
@@ -405,10 +404,6 @@ function Editor({ active }: { active: boolean }) {
     edit(fn)
     if (xy) moved(id, xy)
   }
-  const addDraftModel = () => {
-    const id = `model:${crypto.randomUUID()}`
-    spawn(id, (d) => addModel(d, id))
-  }
   const addRateLimit = () => {
     const id = `limit:${crypto.randomUUID()}`
     spawn(id, (d) => addLimit(d, id, { rpm: 60 }))
@@ -578,7 +573,6 @@ function Editor({ active }: { active: boolean }) {
   return (
     <div className="stage bare clusterstage">
       <GraphToolbar
-        onAddModel={addDraftModel}
         onAddLimit={supported ? addRateLimit : null}
         onArrange={arrange}
         onDiscard={dirty ? discard : null}
