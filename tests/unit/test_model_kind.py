@@ -9,7 +9,9 @@ to be "unknown".
 from __future__ import annotations
 
 import json
+import os
 import struct
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,13 +20,13 @@ from backend.contracts import Modality
 from backend.cluster.inventory import ModelInventory
 from backend.cluster.inventory.api import record_payload
 from backend.cluster.registry import modelcache
-from backend.models.resolver import ModelResolver
+from backend.models.resolver import ModelResolver, gguf
 from backend.models.resolver.cache import ShapeCache
 from backend.models.resolver.kind import kind_for, kind_for_tag, kind_from_evidence
 from backend.serving.gateway import create_app, engine_targets
 from backend.serving.gateway.internal_api import _modality_of
 
-from .resolver_fixtures import WeightIndexHarness, load_config
+from .resolver_fixtures import FilesRangeClient, WeightIndexHarness, load_config, write_gguf
 from .test_gateway import (
     FakeBackend,
     FakeDeployments,
@@ -48,6 +50,7 @@ EMBEDDING_REPO = {
     "pools": True,
     "pipeline_tag": "feature-extraction",
     "vision": False,
+    "weights": False,
 }
 
 
@@ -153,28 +156,17 @@ def test_a_vision_config_or_a_projector_is_vision_evidence(tmp_path):
     assert evidence(tmp_path / "g")["vision"] is True
 
 
-def gguf_bytes(pairs):
-    """A GGUF opening: string and uint32 metadata, then a tokenizer key that
-    runs off the end of the file, as a half-read vocabulary would."""
-    text = lambda s: struct.pack("<Q", len(s)) + s.encode()  # noqa: E731
-    body = b"GGUF" + struct.pack("<IQQ", 3, 0, len(pairs) + 1)
-    for key, value in pairs:
-        body += text(key)
-        body += (
-            struct.pack("<I", 8) + text(value)
-            if isinstance(value, str)
-            else struct.pack("<II", 4, value)
-        )
-    return body + text("tokenizer.ggml.tokens") + struct.pack("<IIQ", 9, 8, 10**5)
+def half_read(path, metadata):
+    """A GGUF whose tokenizer runs off the end of the file."""
+    write_gguf(path, {**metadata, "tokenizer.ggml.tokens": ["a"] * 5000}, [])
+    path.write_bytes(path.read_bytes()[:-100])
 
 
 def test_a_gguf_says_what_it_is_in_its_own_header(tmp_path):
     chat = snapshot(tmp_path / "c", "models--a--c", {})
-    (chat / "m-Q4.gguf").write_bytes(gguf_bytes([("general.architecture", "qwen3")]))
+    half_read(chat / "m-Q4.gguf", {"general.architecture": "qwen3"})
     embed = snapshot(tmp_path / "e", "models--a--e", {})
-    (embed / "m-Q4.gguf").write_bytes(
-        gguf_bytes([("general.architecture", "qwen3"), ("qwen3.pooling_type", 3)])
-    )
+    half_read(embed / "m-Q4.gguf", {"general.architecture": "qwen3", "qwen3.pooling_type": 3})
     assert kind_from_evidence(evidence(tmp_path / "c")) == "text"
     assert kind_from_evidence(evidence(tmp_path / "e")) == "embedding"
 
@@ -188,6 +180,124 @@ def test_a_tag_in_the_body_of_the_card_is_prose_not_metadata(tmp_path):
 def test_files_a_stranger_wrote_never_break_the_scan(tmp_path, body):
     snapshot(tmp_path, "models--a--b", {"config.json": body, "README.md": body})
     assert evidence(tmp_path)["architectures"] == []
+
+
+def nested_arrays(depth):
+    """A GGUF whose first value is an array in an array in an array..."""
+    return (
+        b"GGUF" + struct.pack("<IQQ", 3, 0, 1) + struct.pack("<Q", 1) + b"a"
+        + struct.pack("<I", 9) + struct.pack("<IQ", 9, 1) * depth
+    )
+
+
+def test_a_header_nested_past_the_stack_hides_only_itself(tmp_path):
+    """It used to raise RecursionError out of the scan, and one 36 KB download
+    then read as a node with no models at all."""
+    (snapshot(tmp_path, "models--a--bad", {}) / "m-Q4.gguf").write_bytes(nested_arrays(3000))
+    snapshot(tmp_path, "models--a--good", {"modules.json": "[]"})
+    found = {r["repo_id"]: r["evidence"] for r in modelcache.scan(tmp_path)["repos"]}
+    assert kind_from_evidence(found["a/good"]) == "embedding"
+    assert kind_from_evidence(found["a/bad"]) is None
+
+
+def test_a_repository_that_cannot_be_read_costs_only_its_own_evidence(tmp_path, monkeypatch):
+    snapshot(tmp_path, "models--a--b", {"config.json": "{}"})
+    monkeypatch.setattr(
+        "backend.cluster.registry.evidence._read", lambda _repo, _revisions: 1 / 0
+    )
+    (found,) = modelcache.scan(tmp_path)["repos"]
+    assert (found["bytes"], found["evidence"]) == (10, None)
+
+
+def test_what_a_repository_says_can_always_be_sent(tmp_path):
+    """JSON can spell half a character, and no response can carry one."""
+    snapshot(
+        tmp_path,
+        "models--a--b",
+        {
+            "config.json": '{"architectures": ["Qwen3ForCausalLM", "\\ud800"]}',
+            "README.md": "---\npipeline_tag: " + "x" * 100_000 + "\n---\n",
+        },
+    )
+    sent = json.dumps(evidence(tmp_path), ensure_ascii=False).encode("utf-8")
+    assert len(sent) < 1000
+    assert kind_from_evidence(evidence(tmp_path)) is None
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes here")
+@pytest.mark.parametrize("name", ["config.json", "README.md", "m-Q4.gguf"])
+def test_a_pipe_in_the_cache_is_not_waited_on(tmp_path, name):
+    """Opening one blocks until something writes to it, and nothing will."""
+    os.mkfifo(snapshot(tmp_path, "models--a--b", {}) / name)
+    scan = threading.Thread(target=modelcache.scan, args=(tmp_path,), daemon=True)
+    scan.start()
+    scan.join(5)
+    assert not scan.is_alive()
+
+
+def test_a_poll_reads_the_start_of_a_header_and_no_more(tmp_path):
+    """The resolver may walk 256 MiB of a header once. A scan runs for every
+    repository on every poll."""
+    path = snapshot(tmp_path, "models--a--b", {}) / "m-Q4.gguf"
+    many = 4_000_000
+    with path.open("wb") as out:
+        out.write(b"GGUF" + struct.pack("<IQQ", 3, 0, 1) + struct.pack("<Q", 1) + b"a")
+        out.write(struct.pack("<IIQ", 9, 8, many))
+        out.truncate(out.tell() + 8 * many)
+    reads = []
+    real = gguf.FileReader.read
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(gguf.FileReader, "read", lambda s, n: reads.append(n) or real(s, n))
+        assert evidence(tmp_path)["architectures"] == []
+    assert sum(reads) <= gguf.OPENING_BYTE_BUDGET + 8
+
+
+@pytest.mark.parametrize(
+    "files,whole",
+    [
+        (["config.json", "tokenizer.json"], False),
+        (["model.safetensors"], True),
+        (["model-00001-of-00002.safetensors"], False),
+        (["model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"], True),
+        # Either quantization alone is a model somebody can run.
+        (["Q8-00001-of-00002.gguf", "Q4.gguf"], True),
+        (["mmproj-F16.gguf", "imatrix.gguf"], False),
+        (["optimizer.pt", "training_args.bin"], False),
+    ],
+)
+def test_a_folder_is_a_download_when_its_weights_are_in_it(tmp_path, files, whole):
+    """76 of the 412 folders on one real machine held no model."""
+    snapshot(tmp_path, "models--a--b", dict.fromkeys(files, "x"))
+    assert evidence(tmp_path)["weights"] is whole
+
+
+def test_a_model_in_the_shared_store_is_its_own_size(tmp_path):
+    """The newer hub library links each blob into ``hub/blobs/``. Counting the
+    links called a 15 GiB model 4 MiB."""
+    snapshot(tmp_path, "models--a--b", {})
+    (tmp_path / "blobs").mkdir()
+    (tmp_path / "blobs" / "shared").write_bytes(b"x" * 5000)
+    (tmp_path / "models--a--b" / "blobs" / "w").symlink_to("../../blobs/shared")
+    (found,) = modelcache.scan(tmp_path)["repos"]
+    assert found["model_bytes"] == 5010
+    assert found["bytes"] < 1000
+
+
+def test_weights_in_a_folder_count_and_a_link_to_nothing_does_not(tmp_path):
+    snap = snapshot(tmp_path / "in", "models--a--b", {})
+    (snap / "UD-Q4").mkdir()
+    (snap / "UD-Q4" / "m.gguf").write_text("x")
+    assert evidence(tmp_path / "in")["weights"] is True
+    snap = snapshot(tmp_path / "gone", "models--a--b", {})
+    (snap / "model.safetensors").symlink_to("../../blobs/never")
+    assert evidence(tmp_path / "gone")["weights"] is False
+
+
+@pytest.mark.parametrize("beside", ["Dflash-model.gguf", "imatrix.gguf", "._model-Q4.gguf"])
+def test_the_weights_are_read_and_not_what_sits_beside_them(tmp_path, beside):
+    snap = snapshot(tmp_path, "models--a--b", {beside: "not a model"})
+    write_gguf(snap / "model-Q4.gguf", {"general.architecture": "qwen3"}, [])
+    assert kind_from_evidence(evidence(tmp_path)) == "text"
 
 
 def test_the_revision_main_points_at_is_the_one_read(tmp_path):
@@ -215,6 +325,12 @@ def test_a_model_only_on_disk_has_a_kind(inv):
     assert kinds(inv) == {"org/e": "embedding"}
 
 
+def test_the_list_gives_the_models_size_and_not_its_folders(inv):
+    folder = {**repo("org/e", size=10), "model_bytes": 5000}
+    inv.refresh_cache(cache_report([node_ok("a", [folder, repo("org/old", size=7)])]))
+    assert {m.model_id: m.bytes_on_disk for m in inv.list_models()} == {"org/e": 5000, "org/old": 7}
+
+
 def test_an_older_node_reports_no_evidence_and_the_kind_is_unknown(inv):
     inv.refresh_cache(cache_report([node_ok("a", [repo("org/m")])]))
     assert kinds(inv) == {"org/m": None}
@@ -230,17 +346,26 @@ def test_evidence_arriving_for_unchanged_bytes_is_taken(inv):
     assert kinds(inv) == {"org/e": "embedding"}
 
 
-def test_the_files_refine_a_deployment_that_only_says_text(inv):
+def test_the_files_answer_for_a_deployment_that_only_says_text(inv):
     """Text is what a launch records when nothing told it otherwise, so it is
     the weakest evidence here rather than the first word."""
     dep = FakeDeployment("d-1", "m", FakeShape("org/e"))
     dep.modality = "text"
     inv.refresh_fast(deployments=[dep])
-    assert kinds(inv) == {"org/e": "text"}
+    assert kinds(inv) == {"org/e": None}
     inv.refresh_cache(
         cache_report([node_ok("a", [{**repo("org/e"), "evidence": EMBEDDING_REPO}])])
     )
     assert kinds(inv) == {"org/e": "embedding"}
+
+
+def test_text_is_not_claimed_because_a_launch_recorded_nothing_better(inv):
+    """The files name a kind this build has no word for, and the launch wrote
+    text because it had to write something."""
+    dep = FakeDeployment("d-1", "m", FakeShape("org/e"))
+    dep.modality = "text"
+    inv.refresh_fast(deployments=[dep])
+    assert kinds(inv) == {"org/e": None}
 
 
 def test_a_deployment_that_names_a_modality_is_believed(inv):
@@ -250,17 +375,14 @@ def test_a_deployment_that_names_a_modality_is_believed(inv):
     assert kinds(inv) == {"org/s": "speech"}
 
 
-def test_a_provider_model_takes_its_published_modality(inv):
+def test_a_provider_model_has_no_kind_of_its_own(inv):
+    """No provider here publishes one. The modality on its record is read off
+    the model's name, and text when the name says nothing."""
     inv.refresh_fast(
         provider_facts=[provider_fact()],
-        catalogues={
-            "openrouter": [
-                catalogue_row("a/chat"),
-                catalogue_row("a/embed", modality="embedding", enabled=False),
-            ]
-        },
+        catalogues={"openrouter": [catalogue_row("qwen/qwen2.5-vl-72b", modality="text")]},
     )
-    assert kinds(inv) == {"a/chat": "text", "a/embed": "embedding"}
+    assert kinds(inv) == {"qwen/qwen2.5-vl-72b": None}
 
 
 def test_a_curated_model_nobody_has_read_yet_is_unknown(inv):
@@ -306,6 +428,40 @@ class TestResolvedKind(WeightIndexHarness):
         resolver, res = self._resolved(tmp_path, tag=None, info=False)
         assert res.modality == "text"
         assert resolver.known_kind("org/m") is None
+
+
+class TestHubGGUFKind:
+    """One file in a Hugging Face repository, resolved and then looked up by
+    the id its deployment carries, which has no ``hf://``."""
+
+    def _resolve(self, tmp_path, *, extra=(), tag=None):
+        path = tmp_path / "m-Q4_K_M.gguf"
+        write_gguf(
+            path,
+            {
+                "general.architecture": "qwen3",
+                "qwen3.block_count": 1,
+                "qwen3.embedding_length": 8,
+                "qwen3.attention.head_count": 1,
+                "qwen3.attention.head_count_kv": 1,
+            },
+            [("token_embd.weight", (8, 4), 1)],
+        )
+        client = FilesRangeClient({path.name: path.read_bytes()}, extra=extra)
+        facts = client.model_info
+        client.model_info = lambda *a: (lambda i: setattr(i, "pipeline_tag", tag) or i)(facts(*a))
+        resolver = ModelResolver(client=client, cache=ShapeCache(directory=tmp_path / "cache"))
+        resolver.resolve_full(f"hf://org/repo-GGUF/{path.name}")
+        return resolver.known_kind(f"org/repo-GGUF/{path.name}")
+
+    def test_it_is_found_under_the_id_it_runs_as(self, tmp_path):
+        assert self._resolve(tmp_path) == "text"
+
+    def test_a_projector_beside_it_is_vision_as_it_is_on_disk(self, tmp_path):
+        assert self._resolve(tmp_path, extra=("mmproj-BF16.gguf",)) == "vision"
+
+    def test_its_publisher_is_heard_as_it_is_on_disk(self, tmp_path):
+        assert self._resolve(tmp_path, tag="sentence-similarity") == "embedding"
 
 
 def embedding_deps(url):

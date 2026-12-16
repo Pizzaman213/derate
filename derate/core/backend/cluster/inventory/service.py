@@ -57,6 +57,13 @@ log = logging.getLogger(__name__)
 FAST_SOURCES = ("deployments", "providers", "catalog")
 
 
+def model_bytes(repo: dict):
+    """How big the model is. ``bytes`` is what its folder holds, which is a few
+    links when the weights sit in the hub library's shared store; a node too
+    old to tell the two apart sends only that."""
+    return repo.get("model_bytes") or repo.get("bytes")
+
+
 class ModelInventory:
     """Owns the registry database. Every entry point takes the lock."""
 
@@ -338,7 +345,7 @@ class ModelInventory:
                                 repo_id,
                                 node_id,
                                 repo.get("folder") or repo_id,
-                                int(repo.get("bytes") or 0),
+                                int(model_bytes(repo) or 0),
                                 repo.get("blob_count"),
                                 kind_from_evidence(repo.get("evidence")),
                             )
@@ -660,7 +667,7 @@ def _cache_digest(nodes: Sequence[Mapping[str, Any]]) -> str:
             (
                 r.get("repo_id"),
                 r.get("folder"),
-                r.get("bytes"),
+                model_bytes(r),
                 r.get("blob_count"),
                 # The evidence, not the kind read off it, is what a node sends;
                 # both are stored facts, so both must move the digest.

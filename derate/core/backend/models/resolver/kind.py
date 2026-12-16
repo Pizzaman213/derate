@@ -65,6 +65,24 @@ def kind_for(
     return None
 
 
+#: The warning on a resolution made from config.json alone. :func:`kind_on_record`
+#: looks for it in resolutions already cached, so new words need a new
+#: ``cache.SCHEMA_VERSION``.
+HUB_RECORD_UNREAD = (
+    "the hub's model record could not be read; parameter counts come "
+    "from the config rather than from the weight index"
+)
+
+
+def kind_on_record(cached) -> str | None:
+    """The kind a cached resolution may claim. Text is not claimed when the
+    hub's record failed: the class generates text, and the file that would say
+    otherwise was never seen."""
+    if cached.kind == "text" and HUB_RECORD_UNREAD in cached.warnings:
+        return None
+    return cached.kind
+
+
 def kind_from_evidence(evidence: Mapping[str, Any] | None) -> str | None:
     """:func:`kind_for`, off what a node read from its own disk
     (``cluster/registry/modelcache.py``). None from a node too old to say."""

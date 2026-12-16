@@ -139,16 +139,17 @@ class ModelRecord:
     def kind(self) -> str | None:
         """What this model is for, or None when nothing here says.
 
-        A deployment or provider naming something other than text is believed
-        first. Text comes last, because it is what both record when nothing
-        told them otherwise: the files on disk are the better witness to a
-        vision or embedding model that was launched as plain text.
+        A deployment naming something other than text is believed first. Text
+        is not asked of one at all: it is what a launch records when nothing
+        told it otherwise, so only the files may say it.
+
+        A provider's modality is not asked. No provider publishes one, so
+        ``catalog/discovery.py`` reads it off the model's name, which routes a
+        request well enough and is no evidence of what a model is for.
         """
-        stated = [m.modality for m in (*self.deployments, *self.providers) if m.modality]
+        stated = [d.modality for d in self.deployments if d.modality not in (None, "text")]
         on_disk = [c.kind for c in self.cached if c.kind]
-        specific = [m for m in stated if m != "text"]
-        known = [self.resolved_kind] if self.resolved_kind else []
-        return next(iter((*specific, *on_disk, *known, *stated)), None)
+        return next(iter((*stated, *on_disk)), self.resolved_kind)
 
     @property
     def cached_on(self) -> list[str]:

@@ -22,11 +22,11 @@ never a wrong row that no re-read will correct.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `service.py` | 690 | `ModelInventory`: the two refresh paths, the digests, and every read |
+| `service.py` | 697 | `ModelInventory`: the two refresh paths, the digests, and every read |
 | `db.py` | 254 | the SQLite schema, the connection, and `SCHEMA_VERSION` |
-| `api.py` | 245 | `GET /api/models`, and the payload the screen already reads |
+| `api.py` | 246 | `GET /api/models`, and the payload the screen already reads |
 | `build.py` | 190 | the pure merge -- deployments, curated and providers on `model_id` |
-| `records.py` | 175 | `ModelRecord`, the three row types it carries, and `CacheScan` |
+| `records.py` | 176 | `ModelRecord`, the three row types it carries, and `CacheScan` |
 | `__init__.py` | 37 | the export surface: ten names, and the only import path |
 
 ## `service.py`
@@ -175,13 +175,15 @@ HuggingFace search, and neither is one of the five things being folded.
 `api_key_ref` is a name, not a value, and it is not here either.
 
 **`kind` is what a model is for -- text, vision, speech, transcription,
-embedding -- and null when nothing here says.** A deployment or provider naming
-something other than text wins, then what the files on disk say, then text. Text
-is last because a launch and a provider both record it when nothing told them
-otherwise: `Qwen/Qwen3-Embedding-0.6B` launched as text is still an embedding
-model, and its own `modules.json` says so. The rule that turns files into a kind
-is `models/resolver/kind.py`; a node sends only the evidence. A model nobody has
-downloaded takes the resolver's cached answer, read per request and not stored.
+embedding -- and null when nothing here says.** A deployment naming something
+other than text wins, then what the files on disk say. A deployment's "text" is
+not an answer, because a launch records it when nothing told it otherwise:
+`Qwen/Qwen3-Embedding-0.6B` launched as text is still an embedding model, and its
+own `modules.json` says so. Neither is a provider's modality, which
+`catalog/discovery.py` reads off the model's name. The rule that turns files into
+a kind is `models/resolver/kind.py`; a node sends only the evidence. A running or
+curated model whose files say nothing takes the resolver's cached answer, read
+per request and not stored.
 
 **`bytes_on_disk` is the largest figure any node reports, never the sum.** Two
 node records can share one physical cache -- this cluster registers a node and a

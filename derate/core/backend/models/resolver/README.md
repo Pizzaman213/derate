@@ -23,20 +23,20 @@ full  = resolver.resolve_full("openai/gpt-oss-120b")  # + warnings, support, rea
 
 | File | Lines | What it owns |
 |---|---|---|
-| `resolver.py` | 1640 | `ModelResolver`: `resolve`, `resolve_full`, `resolve_gguf_full`, `quant_variants`, `search_models` |
+| `resolver.py` | 1646 | `ModelResolver`: `resolve`, `resolve_full`, `resolve_gguf_full`, `quant_variants`, `search_models` |
 | `support.py` | 928 | the architecture and quantization tables, per runtime, and the refusal wording |
 | `config_map.py` | 634 | `config.json` keys to shape fields, explicitly rather than cleverly |
-| `gguf.py` | 330 | the GGUF header and tensor directory, summed per tensor |
+| `gguf.py` | 454 | the GGUF header and tensor directory, summed per tensor |
 | `hf.py` | 305 | hub access: metadata only, never weights |
 | `avatars.py` | 291 | publisher marks, resolved coordinator-side and cached forever |
 | `quant_detect.py` | 282 | which quantization scheme a repo ships, in order of trust |
 | `params.py` | 277 | parameter accounting by bucket, reconciled against the weight index |
 | `speculators.py` | 227 | which speculative-decoding methods a checkpoint declares, and what each costs |
-| `cache.py` | 325 | the disk cache: sha-pinned entries never expire, floating refs get a TTL |
-| `kind.py` | 78 | what a model is for, from its files and the hub's tag, never its name |
+| `cache.py` | 341 | the disk cache: sha-pinned entries never expire, floating refs get a TTL |
+| `kind.py` | 96 | what a model is for, from its files and the hub's tag, never its name |
 | `imageprobe.py` | 491 | asks the runtime image what it can load, instead of keeping a list |
-| `types.py` | 258 | `Resolution`, `RuntimeSupport`, `QuantVariant` — the provenance `ModelShape` has no room for |
-| `gguf_names.py` | 167 | what a `.gguf` filename tells you, and that a projector is not a model |
+| `types.py` | 286 | `Resolution`, `RuntimeSupport`, `QuantVariant` — the provenance `ModelShape` has no room for |
+| `gguf_names.py` | 240 | what a `.gguf` filename tells you, and that a projector is not a model |
 | `stub.py` | 78 | the day-0 `ResolverPort`; an unknown id is an error, not a guess |
 | `__init__.py` | 64 | the export surface, and the import path other packages use |
 | `NOTES.md` | 79 | six things the type signature does not tell a downstream caller |
@@ -281,8 +281,9 @@ carries the same evidence, so a launched embedding model records
 route, because it answers on `/v1/rerank`. `ModelResolver.known_kind` reads the
 cache and never the hub.
 
-`KIND_OF_TAG` is the only tag table; hub search hits carry the
-`kind` it gives them, so the browser holds no second one.
+`KIND_OF_TAG` is the only table from a tag to a kind; hub search hits carry the
+`kind` it gives them. The browser holds the one tag per kind it asks the hub's
+search for, and `query.check.mjs` holds each to this table.
 
 ## `quant_detect.py`
 
@@ -399,7 +400,7 @@ non-positive TTL does not mean "cache forever"; it means the cache is disabled
 and every read counts as stale, because 0-as-infinite is the trap a caller
 reaches for when they mean "no TTL configured".
 
-`SCHEMA_VERSION` is 4, and the last bump moved no field. A cached resolution
+A `SCHEMA_VERSION` bump need not move a field. A cached resolution
 stores facts about the model *and* this build's opinions about it — the support
 verdict per runtime and the warnings derived from it — so a build that adds a
 runtime would read yesterday's answer and report that nothing can load a model
@@ -559,7 +560,7 @@ compatible.
   seconds, and a step that timed out would be recorded as degraded *and* throw
   the answer away.
 - **`gateway/internal_api.py`** prefers `resolve_full` when the port has it,
-  falls back to `resolve`, and imports `support.modality_for` to decide which
+  falls back to `resolve`, and reads `Resolution.modality` to record which
   endpoint family a deployment answers on. It also owns the two avatar routes:
   `GET /api/publishers/avatars` resolves a batch, `GET
   /api/publishers/{owner}/avatar` serves only what is already cached.

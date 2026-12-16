@@ -31,6 +31,7 @@ is the ceiling.
 | `procs.py` | the narrow kill verb, bounded to PIDs holding GPU memory |
 | `enrollment.py` | short-lived, spendable enrollment tokens — not the cluster token |
 | `modelcache.py` | the downloaded weights, and getting rid of them |
+| `evidence.py` | what each download's own files say it is |
 | `storage.py` | filesystem capacity and what this product is spending it on |
 | `discovery.py` | `_derate._tcp.local.`, advertised and browsed. zeroconf is a soft import |
 | `reach.py` | can these two machines talk. Explicitly not the link measurement |
@@ -488,6 +489,11 @@ cache held 894 GiB across 51 repositories, and `openai/gpt-oss-120b` alone was
 weights once per revision. `_blob_bytes` is one `scandir` of a flat directory —
 6 ms for those 51 repositories.
 
+**What a folder holds is not how big the model is.** huggingface_hub 1.x keeps a
+finished blob in a shared `hub/blobs/` and links to it, so `bytes` (what deleting
+the folder gives back) read 4 MiB for a 15 GiB Qwen3-8B. `model_bytes` follows the
+links, and is the figure beside a model.
+
 **A repository is matched by folder name, never a decoded id.** `models--a--b--c`
 could be `a/b--c` or `a--b/c`; `folder_for` encodes, which is exact, and
 `repo_from_folder` decodes only for display. `resolve_target` bounds the delete
@@ -497,12 +503,25 @@ caller can reach `rmtree` without passing them. `delete` measures before and
 confirms the directory's absence after, because "the call did not raise" and "the
 bytes came back" are different claims.
 
-`scan` also reports `evidence` per repository: the architectures in its
+## `evidence.py`
+
+What `scan` reports per repository as `evidence`: the architectures in its
 `config.json` (or a GGUF's own header), the card's `pipeline_tag`, whether its
-output is pooled into one vector, whether it has a vision tower. Facts and no
-verdict, so the rule that names a kind can change on the coordinator without
-every node being updated. Measured at 42 ms for 412 repositories, against 6 ms
-for 51 when only `blobs/` was read.
+output is pooled into one vector, whether it has a vision tower, and whether a
+whole set of weights is there. Facts and no verdict, so the rule that names a
+kind can change on the coordinator without every node being updated.
+
+`weights` exists because resolving a model caches its config and nothing else,
+and that folder looked like a download: 76 of 412 on one machine.
+
+**A stranger's file costs only its own repository.** Every file here was written
+by whoever published the model, and the scan runs on every poll. One 36 KB GGUF
+with arrays nested 3,000 deep once raised out of the scan and the node read as
+holding no models at all; half a surrogate pair in a `config.json` did the same
+from the JSON encoder. So `read` never raises, opens only ordinary files (a named
+pipe would be waited on for good), reads at most 1 MiB of any one, and returns
+nothing a response cannot carry. The whole scan is 71 ms for 412
+repositories.
 
 ## `storage.py`
 

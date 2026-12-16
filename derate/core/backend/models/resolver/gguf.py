@@ -109,6 +109,11 @@ GGML_MAX_DIMS = 4
 MAX_KV_COUNT = 65_536
 MAX_ARRAY_ITEMS = 1 << 22
 HEADER_BYTE_BUDGET = 256 << 20
+#: For :func:`read_opening`, which a poll runs for every downloaded file. What
+#: it wants sits in the first few KiB.
+OPENING_BYTE_BUDGET = 1 << 20
+#: Arrays inside arrays. No real header nests one.
+MAX_ARRAY_DEPTH = 4
 #: The largest single ranged fetch a header walk may make.
 RANGE_FETCH_MAX = 64 << 20
 
@@ -116,16 +121,19 @@ RANGE_FETCH_MAX = 64 << 20
 class _Reader:
     """Sequential reader over a local file or an HTTP byte range source.
 
-    Every byte read or skipped is charged against ``HEADER_BYTE_BUDGET``, so a
+    Every byte read or skipped is charged against ``budget``, so a
     hostile header cannot make the walk run (or fetch) without bound.
     """
 
     _consumed = 0
+    #: None is the resolver's, ``HEADER_BYTE_BUDGET``.
+    budget: int | None = None
 
     def _charge(self, n: int) -> None:
         self._consumed += n
-        if self._consumed > HEADER_BYTE_BUDGET:
-            raise MetadataUnavailable("GGUF header exceeds 256 MiB")
+        budget = HEADER_BYTE_BUDGET if self.budget is None else self.budget
+        if self._consumed > budget:
+            raise MetadataUnavailable(f"GGUF header exceeds {budget >> 20} MiB")
 
     def read(self, n: int) -> bytes:  # pragma: no cover - interface
         raise NotImplementedError
@@ -141,8 +149,9 @@ class _Reader:
 
 
 class FileReader(_Reader):
-    def __init__(self, handle: BinaryIO) -> None:
+    def __init__(self, handle: BinaryIO, budget: int | None = None) -> None:
         self._handle = handle
+        self.budget = budget
 
     def read(self, n: int) -> bytes:
         self._charge(n)
@@ -281,13 +290,17 @@ def _read_string(reader: _Reader) -> str:
     return reader.read(length).decode("utf-8", errors="replace")
 
 
-def _read_value(reader: _Reader, value_type: int, *, materialize: bool = True) -> Any:
+def _read_value(
+    reader: _Reader, value_type: int, *, materialize: bool = True, depth: int = 0
+) -> Any:
     if value_type in _SCALAR_FORMAT:
         fmt, size = _SCALAR_FORMAT[value_type]
         return struct.unpack(fmt, reader.read(size))[0]
     if value_type == _STRING:
         return _read_string(reader)
     if value_type == _ARRAY:
+        if depth >= MAX_ARRAY_DEPTH:
+            raise MetadataUnavailable("GGUF arrays nested too deep to be real")
         (item_type,) = struct.unpack("<I", reader.read(4))
         (count,) = struct.unpack("<Q", reader.read(8))
         if count > MAX_ARRAY_ITEMS:
@@ -300,7 +313,7 @@ def _read_value(reader: _Reader, value_type: int, *, materialize: bool = True) -
             reader.skip(_SCALAR_FORMAT[item_type][1] * count)
             return _ArrayStub(count, item_type)
         for _ in range(count):
-            value = _read_value(reader, item_type, materialize=keep)
+            value = _read_value(reader, item_type, materialize=keep, depth=depth + 1)
             if keep:
                 items.append(value)
         return items if keep else _ArrayStub(count, item_type)
@@ -343,7 +356,7 @@ def read_opening(handle: BinaryIO) -> dict[str, Any]:
     """The metadata before the tokenizer: what the model is, not its
     vocabulary, which is megabytes. Empty for a file that is not a GGUF."""
     out: dict[str, Any] = {}
-    reader = FileReader(handle)
+    reader = FileReader(handle, OPENING_BYTE_BUDGET)
     try:
         for key, value in _read_metadata(reader, _read_counts(reader)[2]):
             if key.startswith("tokenizer."):
