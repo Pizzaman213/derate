@@ -135,6 +135,7 @@ def prepare_node(
     clock: Callable[[], float],
     sleep: Callable[[float], None],
     pinned_image_id: str | None = None,
+    extras: Sequence[WeightsRequest] = (),
 ) -> str | None:
     """Pull the image and download the weights on *ref*, polling both until
     done; the image id afterwards. ``AgentError`` names what the node said.
@@ -160,10 +161,10 @@ def prepare_node(
     weights = with_projector(ctx.engine.name, ctx.shape, weights)
     if weights is not None:
         weights_job = _start_weights(agent, ref, weights)
-    # A second download some launches need beside the weights (today: a GGUF
-    # on vLLM, whose config and tokenizer come from its base repository).
+    # What some launches need beside the weights: the base repository's config
+    # and tokenizer for a GGUF on vLLM, and *extras*, a chosen function's file.
     extra = tokenizer_request(ctx.engine.name, ctx.shape)
-    tokenizer_job = _start_weights(agent, ref, extra) if extra is not None else None
+    beside = [_start_weights(agent, ref, wanted) for wanted in (*([extra] if extra is not None else []), *extras)]
 
     if pulling:
         # The pull is polled by the client; the weights job rides along with
@@ -182,7 +183,7 @@ def prepare_node(
                     ref.node_id, image_missing(ctx.engine, image, arch, exc.message.split(": ", 1)[-1])
                 ) from exc
             raise
-    for job in (weights_job, tokenizer_job):
+    for job in (weights_job, *beside):
         while job is not None:
             if clock() >= deadline:
                 raise AgentError(ref.node_id, "was still downloading weights when the launch deadline passed")

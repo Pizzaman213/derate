@@ -169,6 +169,7 @@ Every value that crosses the wire as a string.
 | `cpu_offload_gb` | `float | None` | yes |
 | `cpu_offload_experts` | `bool` | yes |
 | `kv_offload_gb` | `float | None` | yes |
+| `functions` | `tuple[tuple[str, str], ...]` | yes |
 
 ### `FitRequest`
 

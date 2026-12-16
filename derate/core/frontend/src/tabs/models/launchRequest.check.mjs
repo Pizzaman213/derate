@@ -48,6 +48,7 @@ const full = {
     cpu_offload_gb: 6,
     cpu_offload_experts: true,
     kv_offload_gb: 8,
+    functions: { drafting: 'on', saved_chats: '4' },
     async_scheduling: true,
     limit_mm_per_prompt: { image: 2 },
     rope_factor: 2,

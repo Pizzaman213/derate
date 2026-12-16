@@ -371,7 +371,7 @@ def _decode_speculative(raw: dict[str, Any] | None) -> SpeculativeSpec | None:
     )
 
 
-_PAIR_FIELDS = ("limit_mm_per_prompt", "generation_overrides", "env")
+_PAIR_FIELDS = ("limit_mm_per_prompt", "generation_overrides", "env", "functions")
 
 
 def _decode_engine_options(raw: dict[str, Any] | None) -> EngineOptions:

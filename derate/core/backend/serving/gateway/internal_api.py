@@ -72,7 +72,7 @@ from backend.core.humanize import binary_bytes
 
 from backend.contracts.auth import AuditAction, AuthUnavailable
 
-from backend.models.Drate_infrince.engines import spec_for
+from backend.models.Drate_infrince.engines import functions, spec_for
 from backend.models.Drate_infrince.engines.sglang import outside_pool as sglang_outside_pool
 from backend.models.Drate_infrince.engines.vllm.gguf import gguf_refusal
 from backend.models.Drate_infrince.flags import (
@@ -437,6 +437,12 @@ def _parse_engine_options(payload: dict) -> EngineOptions:
                 )
             pairs.append((name, value))
         out["env"] = tuple(sorted(pairs))
+    chosen = raw.get("functions")
+    if chosen is not None:
+        # Names and values are the engine's own, judged by `engine_options_refusal`.
+        if not isinstance(chosen, dict) or not all(isinstance(v, str) for v in chosen.values()):
+            raise ValueError("engine_options.functions must be an object of function names to the choice for each.")
+        out["functions"] = tuple(sorted(chosen.items()))
     return EngineOptions(**out)
 
 
@@ -1641,6 +1647,20 @@ def _launch_options(payload: dict) -> dict:
     return out
 
 
+def _with_automatic_functions(
+    options: EngineOptions, runtime: str, model_id: str, context: int, sessions: int, usable: int,
+) -> EngineOptions:
+    """*options* with what the engine should turn on by itself, judged by what
+    *usable* has left once the launch as asked for is in it."""
+    spec = spec_for(runtime)
+    model = spec.proved_model(model_id)
+    if not spec.functions or model is None or (peak := model.charge(context, sessions)) is None:
+        return options
+    room = usable - peak - functions.extra_bytes(spec, model_id, options.functions)
+    chosen = functions.automatic(spec, model_id, options.functions, sessions=sessions, room=room)
+    return dataclasses.replace(options, functions=tuple(sorted(chosen.items())))
+
+
 async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     """Resolve, plan and check fit without launching.
 
@@ -1732,7 +1752,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     forced = str(dtype or "").lower()
     quantized_online = (
         runtime == "vllm" and forced in forceable_quantizations() and render_quantization(forced) is not None)
-    if why := (engine_options_refusal(engine_options, runtime)
+    if why := (engine_options_refusal(engine_options, runtime, model_id=shape.model_id, sessions=concurrency)
                or offload.options_refusal(shape, engine_options, quantized_online=quantized_online)):
         raise ValueError(why)
     # Shrink before both planning and fit.
@@ -1858,7 +1878,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         int(engine_options.mm_processor_cache_gb * 2**30)
         if engine_options.mm_processor_cache_gb
         else 0
-    )
+    ) + functions.extra_bytes(spec_for(runtime), shape.model_id, engine_options.functions)
     # Everything the gate charges beyond the shape, built once: the placement,
     # both derivations, the gate itself and the users chart all take this.
     # What the engine holds beyond the pool it is told to fill -- SGLang's on
@@ -2018,6 +2038,12 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         while (known := charges_on(plan, context_length)) != billed:
             billed = known
             context_length = min(context_length, await longest())
+    asked = engine_options.functions
+    engine_options = _with_automatic_functions(
+        engine_options, runtime, shape.model_id, context_length, concurrency, min(budgets.values(), default=0))
+    if engine_options.functions != asked:
+        billed = dataclasses.replace(billed, extra_replicated_bytes=functions.extra_bytes(
+            spec_for(runtime), shape.model_id, engine_options.functions))
     req = FitRequest(
         shape=shape,
         context_length=context_length,
@@ -4496,6 +4522,12 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 # it were actually computed under.
                 "speculative_options": out.speculative_options,
                 "speculative": serialize.speculative_payload(out.speculative),
+                # The engine's own functions: what each did with this file,
+                # and what this verdict has on, the automatic ones included.
+                "functions": {
+                    "model": functions.model_rows(spec_for(out.runtime).proved_model(out.shape.model_id)),
+                    "chosen": dict(out.engine_options.functions),
+                },
             }
         )
 

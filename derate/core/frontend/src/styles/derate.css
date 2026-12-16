@@ -2739,6 +2739,25 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   display: grid;
   gap: var(--space-4);
 }
+.mdl-fn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.mdl-fn label {
+  color: var(--ink);
+}
+.mdl-fn-said {
+  grid-column: 1 / -1;
+}
+.mdl-fn-list {
+  display: grid;
+  gap: var(--space-8);
+  margin: var(--space-8) 0 0;
+}
+.mdl-fn-list dd {
+  margin: 0;
+}
 .mdl-shapes,
 .mdl-kvgrid {
   display: grid;

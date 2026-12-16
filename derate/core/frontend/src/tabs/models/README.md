@@ -11,13 +11,13 @@
 | `WorthTrying.tsx` | 57 | undownloaded models that fit now, above the fits view |
 | `DownloadsPanel.tsx` | 103 | launches and pulls in flight, read-only, plus the pull form |
 | `SplitHandle.tsx` | 94 | the resizable split between list and detail |
-| `useModelSession.ts` | 815 | the ONE owner of everything the plan request and the launch request share |
+| `useModelSession.ts` | 1047 | the ONE owner of everything the plan request and the launch request share |
 | `ModelPane.tsx` | 300 | one model: header, Serve / Advanced / History / Hugging Face, sticky footer |
 | `VerdictBox.tsx` | 328 | the verdict word, where, per-node GiB, the primary button, both budgets |
 | `NodeBars.tsx` | 254 | "Where it runs": one row per machine (tick, name, free/left/short), the split select, Why X? |
 | `QuantSection.tsx` | 244 | Recommended picks, precision tiers, format filter; selecting re-plans |
 | `LivePanel.tsx` | 143 | a running deployment's engine metrics and log tail |
-| `AdvancedTab.tsx` | 527 | engine, speed, memory, context, parallelism, API name, custom flags |
+| `AdvancedTab.tsx` | 519 | engine, speed, memory, context, parallelism, API name, custom flags |
 | `HistoryTab.tsx` | 130 | this model's deployments, their events, "Serve again with these settings" |
 | `HubTab.tsx` | 223 | hub stats, the repos on the hub, About, the quantization table |
 | `gates.ts` | 118 | launch permissions: `gatesOf`, `canServeWith`, `claimFor`, `refusalCode` |
@@ -40,6 +40,8 @@
 | `ParamBreakdownTable.tsx` | 82 | where the parameters are, and why two totals differ |
 | `QuantTableCard.tsx` | 86 | the quantization table exactly as the gateway reports it |
 | `DegreeFields.tsx` | 78 | TP and PP, owned as a pair; `null` means the planner picks |
+| `EngineFunctions.tsx` | 72 | Advanced → Functions: what this engine can be told to do, and what it cannot, with reasons |
+| `engineFunctions.ts` | 162 | the decisions behind it, and which of vLLM's own controls an engine takes |
 | `MachinesSplit.tsx` | 120 | Advanced → Machines & split: the plan's reason, TP/PP, links the plan crosses |
 | `speculative.ts` | 180 | the speculative field's pure decisions |
 | `SpeculativeField.tsx` | 697 | which speculative method to serve with; `null` means one token per step |
@@ -51,6 +53,7 @@
 | `quantPicks.check.mjs` | 310 | tiers, picks and the default variant against a trimmed live ladder |
 | `verdictView.check.mjs` | 35 | every `planWord` rule, every band, `formatParams` |
 | `speculative.check.mjs` | 205 | the speculative field's decisions |
+| `engineFunctions.check.mjs` | 82 | the Functions section's rows, reasons and heading |
 | `ollamaTarget.check.mjs` | 150 | the target string and the ladder partition |
 
 ## `rows.ts`
@@ -310,7 +313,7 @@ is `buffer`. The `FailureBanner` for the newest failed deployment lives here.
 
 ## `AdvancedTab.tsx`
 
-Profile bar, Engine, Speed, Memory, Context, Machines & split, Multimodal, API,
+Profile bar, Engine, Functions, Speed, Memory, Context, Machines & split, Multimodal, API,
 Lifecycle, Custom flags, and the command preview, as disclosures (the sections
 live in `AdvancedSections.tsx`). Engine rows come from `useRuntimes`
 (`/api/runtimes`) and are disabled only when the variant's format is not in the
@@ -332,6 +335,14 @@ and PP fields, and Measure for each pair the plan crosses; the link is reported,
 not ranked on. It mints its `DegreeFields` `idPrefix` with `useId`: the pane is mounted in the Models tab *and* the sheet
 while `AppShell` keeps every destination mounted, so a hardcoded id would focus
 the other pane's field.
+
+**Functions** (`EngineFunctions.tsx`) is drawn for an engine with something to pick.
+The list, the words and the reasons are the engine's own (`/api/runtimes`,
+`functions`); what each one costs on this file is the plan's (`functions.model`),
+kept from the last answered plan so a refusal does not blank the section. One that
+cannot be turned on is disabled and says why, and one that is already on stays
+changeable. `engineFunctions.takes` hides the controls the picked engine refuses
+(eager mode, KV precision, sampling defaults, ...) unless one still holds a value.
 
 Thinking output starts at **Auto** in a fresh session or after Reset. The pure
 `launchRequest.reasoningOptions` helper reuses Chat's `profileFor` family table

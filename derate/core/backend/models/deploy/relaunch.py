@@ -15,7 +15,7 @@ from backend.contracts.deployment import Deployment, EngineOptions, Lifecycle
 
 #: The `EngineOptions` fields whose wire form is a JSON object rather than
 #: the contract's tuple of pairs.
-_OBJECT_FIELDS = ("limit_mm_per_prompt", "generation_overrides", "env")
+_OBJECT_FIELDS = ("limit_mm_per_prompt", "generation_overrides", "env", "functions")
 
 
 def engine_options_wire(options: EngineOptions) -> dict:

@@ -32,7 +32,7 @@ from typing import Any, Mapping, Sequence
 from backend.contracts.deployment import EngineOptions
 from backend.models.resolver.gguf_names import is_hub_gguf_blob as _is_hub_gguf_blob
 from backend.contracts.quant import BYTES_PER_PARAM
-from .engines import ENGINES, RUNTIME_CACHE_DIR, EngineSpec, spec_for
+from .engines import ENGINES, RUNTIME_CACHE_DIR, EngineSpec, functions, spec_for
 
 
 #: What `--kv-cache-dtype` accepts, read off the pinned image's own
@@ -489,6 +489,12 @@ def kv_cache_dtype_refusal(
     return None
 
 
+def cache_slug(model_id: str) -> str:
+    """One model's folder name in the runtime cache."""
+    text = "".join(c if c.isalnum() else "-" for c in model_id.lower())
+    return text.strip("-")[:64] or "model"
+
+
 def cache_env_for(
     spec: EngineSpec, model_id: str, engine_version: str
 ) -> tuple[tuple[str, str], ...]:
@@ -507,8 +513,7 @@ def cache_env_for(
     if not spec.cache_per_model:
         return spec.cache_env
     version = engine_version or "unpinned"
-    text = "".join(c if c.isalnum() else "-" for c in model_id.lower())
-    slug = text.strip("-")[:64] or "model"
+    slug = cache_slug(model_id)
     prefix = RUNTIME_CACHE_DIR + "/"
     out = []
     for name, path in spec.cache_env:
@@ -941,9 +946,11 @@ def engine_options_set_fields(options: EngineOptions) -> list[str]:
 
 
 def engine_options_refusal(
-    options: EngineOptions, runtime: str, *, world_size: int | None = None
+    options: EngineOptions, runtime: str, *, world_size: int | None = None,
+    model_id: str | None = None, sessions: int | None = None,
 ) -> str | None:
-    """Why this runtime cannot be told these engine options, or None.
+    """Why this runtime cannot be told these engine options, or None. With
+    *model_id* and *sessions*, also why this launch cannot have its functions.
 
     Refused rather than dropped, like `kv_cache_dtype_refusal`. A non-empty
     `env` runs `nccl_env_refusal` too when *world_size* is given.
@@ -951,7 +958,10 @@ def engine_options_refusal(
     spec = spec_for(runtime)
     for name in engine_options_set_fields(options):
         if name not in spec.engine_options_supported:
-            return f"{name} is a vLLM option; {runtime} launches do not take it."
+            return (f"{spec.name} has no functions to choose between." if name == "functions"
+                    else f"{name} is a vLLM option; {runtime} launches do not take it.")
+    if options.functions and (why := functions.refusal(spec, model_id, options.functions, sessions)):
+        return why
     if options.env and world_size is not None:
         return nccl_env_refusal(runtime, dict(options.env), world_size=world_size)
     return None

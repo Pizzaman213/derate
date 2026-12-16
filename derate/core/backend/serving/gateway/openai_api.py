@@ -37,6 +37,8 @@ from backend.access.limits.service import MAX_OUTPUT_FIELDS
 from backend.cluster.telemetry import RequestTrace
 from backend.cluster.telemetry.records import spec_fields
 
+from backend.models.Drate_infrince.engines import functions, spec_for
+
 from . import authz, errors, policies, proxy as proxy_mod, realtime
 from .body import read_bounded_body
 from .media import media_url_refusal
@@ -1318,6 +1320,15 @@ def create_router(ctx: GatewayContext) -> APIRouter:
 
                 if target.kind is TargetKind.LOCAL:
                     deployment = selection.deployment
+                    if deployment is not None and body is not None and (
+                        why := functions.request_refusal(spec_for(deployment.runtime), body)
+                    ):
+                        # Another target of the name may serve it.
+                        ctx.breaker.abandon(target.target_id)
+                        if not declined:
+                            declined.append(errors.error_response(
+                                400, why, "invalid_request_error", "invalid_request"))
+                        return None
                     # Admission is KV-cache arithmetic end to end, and a KV
                     # cache is not what a speech or transcription server has.
                     # Charging one a budget that does not describe it would

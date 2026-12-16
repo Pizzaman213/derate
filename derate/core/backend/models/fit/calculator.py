@@ -1196,7 +1196,8 @@ class FitCalculator:
         """
         used, _ = self._participating(plan, nodes)
         if (engine := proved.proved_engine(charges.get("runtime", "vllm"))) is not None:
-            return proved.largest_context(engine, shape, max_seqs, self._budget(used, allocatable)[1])
+            return proved.largest_context(
+                engine, shape, max_seqs, self._budget(used, allocatable)[1], charges.get("extra_replicated_bytes", 0))
         req = self._one_chunk(FitRequest(
             shape, CONTEXT_ROUNDING, max_seqs, kv_dtype, plan, weight_bytes=weight_bytes, **charges), used)
         return min(self._largest_context(self._charged(req, node), usable)
@@ -1231,7 +1232,8 @@ class FitCalculator:
         """
         used, _ = self._participating(plan, nodes)
         if (engine := proved.proved_engine(charges.get("runtime", "vllm"))) is not None:
-            return min(ceiling, proved.largest_sessions(engine, shape, context, self._budget(used, allocatable)[1]))
+            return min(ceiling, proved.largest_sessions(
+                engine, shape, context, self._budget(used, allocatable)[1], charges.get("extra_replicated_bytes", 0)))
         req = self._one_chunk(FitRequest(shape, context, 1, kv_dtype, plan, weight_bytes=weight_bytes, **charges), used)
         return min(self._largest_max_seqs(self._charged(req, node), usable, ceiling)
                    for node, usable in self._tightest(used, allocatable))

@@ -17,6 +17,7 @@ import type {
   PullAccepted,
   QuantVariant,
   ServeRequirement,
+  PlanFunctions,
   SpeculativeOption,
   VariantLadder,
 } from '../../api/types'
@@ -96,6 +97,8 @@ export interface ModelSession extends EngineOptionControls {
    *  one is refused -- so the field that undoes a refused choice stays. */
   specOptions: SpeculativeOption[]
   specOptionsFrom: 'plan' | 'last-plan' | 'none'
+  /** What the engine's functions did with this file, off the same plan. */
+  functions: PlanFunctions | null
   specResets: number // bumped by Reset; ends the field's local "name a head" mode
 
   // ── Or routed ─────────────────────────────────────────────────────────────
@@ -491,7 +494,11 @@ export function useModelSession(p: {
   // see tabs/models/README.md. `options` is what the last answered plan for
   // `optionsFor` (a variant) offered, shown while this one is refused.
   const [specOf, setSpecOf] = useState<{ model: string; spec: SpecRef | null }>({ model: modelId, spec: null })
-  const [lastOptions, setLastOptions] = useState<{ optionsFor: string; options: SpeculativeOption[] } | null>(null)
+  const [lastOptions, setLastOptions] = useState<{
+    optionsFor: string
+    options: SpeculativeOption[]
+    functions: PlanFunctions | null
+  } | null>(null)
   const spec = specOf.model === modelId ? specOf.spec : null
   const setSpec = useCallback((next: SpecRef | null) => setSpecOf({ model: modelId, spec: next }), [modelId])
   const [specResets, setSpecResets] = useState(0)
@@ -605,7 +612,9 @@ export function useModelSession(p: {
           if (planSeq.current !== mine) return
           setResult(r)
           setError(null)
-          setLastOptions({ optionsFor: planBody.model_id, options: r.speculative_options ?? [] })
+          setLastOptions({
+            optionsFor: planBody.model_id, options: r.speculative_options ?? [], functions: r.functions ?? null,
+          })
         })
         .catch((e: unknown) => {
           if (planSeq.current !== mine) return
@@ -941,6 +950,7 @@ export function useModelSession(p: {
     setSpec,
     specOptions: result ? (result.speculative_options ?? []) : lastFor ? lastOptions.options : [],
     specOptionsFrom: result ? 'plan' : lastFor ? 'last-plan' : 'none',
+    functions: (result ? result.functions : lastFor ? lastOptions.functions : null) ?? null,
     specResets,
     detail,
     detailError,

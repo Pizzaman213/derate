@@ -1,0 +1,28 @@
+{
+  "engine": "tts",
+  "_": "What tests/Drate_infrince.py --live --record saw each function do.",
+  "image": "ghcr.io/pizzaman213/derate/tts:latest",
+  "version": "e17e8d9a8cee",
+  "seen": {
+    "concurrency": {
+      "model": "Audio8-TTS-Preview-0.6b",
+      "on": "2026-12-16",
+      "what": "two requests at once both answered"
+    },
+    "key": {
+      "model": "Audio8-TTS-Preview-0.6b",
+      "on": "2026-12-16",
+      "what": "401 without a key and with a wrong one"
+    },
+    "speech": {
+      "model": "Audio8-TTS-Preview-0.6b",
+      "on": "2026-12-16",
+      "what": "9 KiB of sound"
+    },
+    "too_long": {
+      "model": "Audio8-TTS-Preview-0.6b",
+      "on": "2026-12-16",
+      "what": "a prompt far past the window answered 400"
+    }
+  }
+}

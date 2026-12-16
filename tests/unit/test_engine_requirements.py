@@ -9,6 +9,7 @@ declared flags are the conformance harness's (`tests/Drate_infrince.py`).
 
 from __future__ import annotations
 
+import dataclasses
 import shlex
 
 import pytest
@@ -16,9 +17,10 @@ import pytest
 from backend.models.deploy.adopt import parse_serve_command
 from backend.models.Drate_infrince import catalog
 from backend.models.Drate_infrince.command import render
-from backend.models.Drate_infrince.engines import ENGINES
+from backend.models.Drate_infrince.engines import ENGINES, functions
 from backend.models.resolver import imageprobe
 from backend.models.resolver.support import RUNTIMES
+from tests.Drate_infrince_data.function_cases import proofs
 from tests.unit.fakes import launch_ctx
 
 #: Requirements an engine is known not to meet, and why it is here anyway. An
@@ -91,3 +93,73 @@ def test_its_own_command_is_read_back_as_itself(name):
     assert (found.context_length, found.max_concurrent_seqs) == (
         ctx.context_length, ctx.max_concurrent_seqs,
     )
+
+
+# -- what it can do -----------------------------------------------------------
+
+
+@every_engine
+def test_it_answers_for_every_function(name):
+    """ds4 went in with nobody having asked whether it could draft or keep to a
+    schema: it did neither, and said so nowhere."""
+    said = [f.id for f in ENGINES[name].functions]
+    assert len(said) == len(set(said))
+    missing = [label for fn, label in functions.REQUIRED.items() if fn not in said]
+    assert not missing, f"{name} does not say whether it can do: {', '.join(missing)}"
+
+
+def unanswered(name: str) -> list[str]:
+    """What is wrong with *name*'s list: every entry is proved or explained."""
+    spec, kept = ENGINES[name], proofs(name)
+    out = []
+    if kept.get("image") != spec.default_image:
+        out.append(f"the proofs are of {kept.get('image')}, and it runs {spec.default_image}")
+    for f in spec.functions:
+        if f.state == functions.WORKS and f.id not in kept.get("seen", {}):
+            out.append(f"{f.id} works, and nobody has seen it: python3 -m tests.Drate_infrince --live --functions "
+                       f"--record --engine {name}")
+        if f.state != functions.WORKS and not f.why:
+            out.append(f"{f.id} is {f.state} with no reason")
+        if f.state != functions.WORKS and f.choices:
+            out.append(f"{f.id} is {f.state} and still has choices")
+        if f.state not in (functions.WORKS, functions.REFUSED, functions.NOT_OFFERED):
+            out.append(f"{f.id} is {f.state!r}")
+    return out
+
+
+@every_engine
+def test_every_function_is_proved_or_explained(name):
+    assert not unanswered(name), "\n".join(unanswered(name))
+
+
+@every_engine
+@pytest.mark.parametrize("change", [
+    dict(state=functions.NOT_OFFERED, why=""), dict(id="never_seen"), dict(state="")])
+def test_a_blank_is_caught(name, change, monkeypatch):
+    spec = ENGINES[name]
+    broken = dataclasses.replace(spec.functions[0], **change)
+    monkeypatch.setitem(ENGINES, name, dataclasses.replace(spec, functions=(broken, *spec.functions[1:])))
+    assert any(broken.id in line for line in unanswered(name))
+
+
+@every_engine
+def test_a_function_that_does_not_work_is_refused_not_dropped(name):
+    spec = ENGINES[name]
+    for f in spec.functions:
+        for value in ("on", *(c.value for c in f.choices)):
+            refused = functions.refusal(spec, None, [(f.id, value)], 1)
+            if f.state != functions.WORKS or f.choice(value) is None:
+                assert refused and f.name in refused
+    assert "has no function 'nonsense'" in functions.refusal(spec, None, [("nonsense", "on")])
+
+
+@pytest.mark.parametrize("name, model", [(n, m) for n, s in ENGINES.items() for m in s.proved or ()],
+                         ids=lambda v: v if isinstance(v, str) else v.model_id.split("/")[-1][:24])
+def test_every_choice_is_measured_or_explained_for_every_model(name, model):
+    """The screen greys a choice out for a model that cannot have it, and says
+    why: "nobody has measured it" is only for a row somebody is still filling in."""
+    spec = ENGINES[name]
+    blank = [f.id for f in spec.functions if f.choices and (
+        (row := model.function(f.id)) is None
+        or not row.why_not and {c.value for c in f.choices[1:]} != set(dict(row.extra)))]
+    assert not blank, f"{model.model_id} says nothing about {', '.join(blank)}"

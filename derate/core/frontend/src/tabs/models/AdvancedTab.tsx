@@ -5,6 +5,8 @@ import { Verbatim } from '../../components/Verbatim'
 import { useRuntimes } from '../../state/resources'
 import { useRouter } from '../../state/router'
 import { RUNTIME_OPTIONS, servesOnCluster, shardsAcrossNodes, type Runtime } from '../../state/runtime'
+import { EngineFunctions } from './EngineFunctions'
+import { takes } from './engineFunctions'
 import { MachinesSplit } from './MachinesSplit'
 import { ProviderPicker } from './ProviderPicker'
 import { SpeculativeField } from './SpeculativeField'
@@ -79,7 +81,7 @@ const CONTEXT_CHIPS: { label: string; value: number }[] = [
   { label: '128k', value: 131072 },
 ]
 
-type Group = 'engine' | 'speed' | 'memory' | 'context' | 'parallel' | 'multimodal' | 'api' | 'lifecycle' | 'flags'
+type Group = 'engine' | 'functions' | 'speed' | 'memory' | 'context' | 'parallel' | 'multimodal' | 'api' | 'lifecycle' | 'flags'
 
 /** An example capture list that never suggests a size above `concurrency`
  *  itself -- doubling from 1 up to it, then the exact value. Illustrative
@@ -112,6 +114,13 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
   const kvOptions = info
     ? [{ value: '', label: 'The model’s own (default)' }, ...info.kv_dtypes.map((d) => ({ value: d, label: d }))]
     : KV_OPTIONS
+  const can = takes(info)
+  // A value set for another engine stays on screen, or its refusal could not be cleared.
+  const graphs = can.graphs || s.enforceEager || s.cudagraphSizesText !== ''
+  const scheduler = can.scheduler || !!s.engineOptions.max_num_batched_tokens || !!s.engineOptions.async_scheduling
+  const speculative = can.speculative || s.spec !== null
+  const kvWidth = can.kvWidth || s.kvDtype !== ''
+  const flagRows = can.ownFlags || s.customCommand || s.flags.some((f) => f.k.trim())
 
   return (
     <div className="mdl-adv">
@@ -167,6 +176,15 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
       </Disclosure>
 
       {onCluster ? (
+        <EngineFunctions
+          s={s}
+          info={info}
+          open={open.functions !== false}
+          onToggle={() => setOpen((o) => ({ ...o, functions: o.functions === false }))}
+        />
+      ) : null}
+
+      {onCluster && (graphs || scheduler || speculative) ? (
         <Disclosure
           summary={`Speed — ${s.spec && !(s.customCommand && s.customCommandText.trim()) ? `speculating (${s.result?.speculative?.method ?? (s.spec.model ? s.spec.model.split('/').pop() : s.spec.method)})` : 'one token per step'}${s.enforceEager ? ', eager' : ''}`}
           open={open.speed === true}
@@ -174,25 +192,31 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
         >
           {/* Always, including while the plan is refused: this is where a
               refused speculative choice is turned off. */}
-          <SpeculativeField
-            options={s.specOptions}
-            optionsFrom={s.specOptionsFrom}
-            resets={s.specResets}
-            chosen={s.spec}
-            onChoose={s.setSpec}
-            modelId={s.subjectId}
-          />
+          {speculative ? (
+            <SpeculativeField
+              options={s.specOptions}
+              optionsFrom={s.specOptionsFrom}
+              resets={s.specResets}
+              chosen={s.spec}
+              onChoose={s.setSpec}
+              modelId={s.subjectId}
+            />
+          ) : null}
           {s.customCommand ? (
             <p className="unit">A custom command replaces every flag these would add, so they are off while it is in use.</p>
           ) : (
             <div className="mdl-stack">
-              <SchedulerFields s={s} />
-              <label className="mdl-check label">
-                <input type="checkbox" checked={s.enforceEager} onChange={(e) => s.setEnforceEager(e.target.checked)} />
-                Eager mode <span className="mono unit">--enforce-eager</span>
-              </label>
-              <p className="unit">Faster launch, slower decode.</p>
-              {!s.enforceEager ? (
+              {scheduler ? <SchedulerFields s={s} /> : null}
+              {graphs ? (
+                <>
+                  <label className="mdl-check label">
+                    <input type="checkbox" checked={s.enforceEager} onChange={(e) => s.setEnforceEager(e.target.checked)} />
+                    Eager mode <span className="mono unit">--enforce-eager</span>
+                  </label>
+                  <p className="unit">Faster launch, slower decode.</p>
+                </>
+              ) : null}
+              {graphs && !s.enforceEager ? (
                 <div className="fld">
                   <label htmlFor={`${uid}-graphs`}>CUDA graph sizes</label>
                   <input
@@ -217,7 +241,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
         </Disclosure>
       ) : null}
 
-      {onCluster ? (
+      {onCluster && (can.ownFlags || kvWidth) ? (
         <Disclosure
           summary={memorySummary(s)}
           open={open.memory === true}
@@ -230,7 +254,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
               {/* KV cache width. Unlike a launch-only flag this changes what
                   the gate APPROVES: the verdict re-plans when it moves, so
                   every number above is already the number for this width. */}
-              <div className="mdl-kvgrid" role="radiogroup" aria-label="KV cache precision">
+              {kvWidth ? <div className="mdl-kvgrid" role="radiogroup" aria-label="KV cache precision">
                 {kvOptions.map((o) => {
                   const bytes = o.value ? info?.kv_dtype_bytes?.[o.value] : undefined
                   return (
@@ -247,11 +271,11 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                     </label>
                   )
                 })}
-              </div>
-              <p className="unit">The verdict above is already recomputed for this width.</p>
-              <PrefixAndShare s={s} />
+              </div> : null}
+              {kvWidth ? <p className="unit">The verdict above is already recomputed for this width.</p> : null}
+              <PrefixAndShare s={s} prefix={can.prefix} />
               <OffloadFields s={s} info={info} />
-              {s.forcedQuantApplies ? (
+              {s.forcedQuantApplies && (can.quantization || s.forcedQuant) ? (
                 <>
                   <div className="fld">
                     <label htmlFor={`${uid}-quant`}>Force weight quantization</label>
@@ -344,7 +368,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                 : 'The coordinator picks the largest window that fits, capped at this model’s own.'
               : 'Every verdict on this screen is taken at these numbers.'}
           </p>
-          {!s.customCommand ? <YarnField s={s} /> : null}
+          {!s.customCommand && can.yarn ? <YarnField s={s} /> : null}
         </Disclosure>
       ) : null}
 
@@ -352,7 +376,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
         <MachinesSplit s={s} open={open.parallel === true} onToggle={() => flip('parallel')} />
       ) : null}
 
-      {onCluster ? (
+      {onCluster && can.multimodal ? (
         <Disclosure summary="Multimodal" open={open.multimodal === true} onToggle={() => flip('multimodal')}>
           <MultimodalFields s={s} />
         </Disclosure>
@@ -408,7 +432,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
         </Disclosure>
       ) : null}
 
-      {onCluster ? (
+      {onCluster && flagRows ? (
         <Disclosure
           summary={`Custom flags — ${
             s.customCommand

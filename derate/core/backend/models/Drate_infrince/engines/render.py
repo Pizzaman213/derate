@@ -97,7 +97,7 @@ def _plan_flags(ctx: "LaunchContext") -> list[str]:
         if spec.context_is_shared_pool:
             context *= max(1, ctx.max_concurrent_seqs)
         out += [spec.context_arg, str(context)]
-    if spec.max_seqs_arg:
+    if spec.max_seqs_arg and (ctx.max_concurrent_seqs > 1 or not spec.max_seqs_from_two):
         out += [spec.max_seqs_arg, str(ctx.max_concurrent_seqs)]
     if spec.gpu_util_arg:
         out += [spec.gpu_util_arg, "%.2f" % float(ctx.gpu_memory_utilization)]
@@ -233,7 +233,8 @@ def rendered_flags(spec: EngineSpec, *extra: str) -> tuple[str, ...]:
         if template:
             out += [t for t in template.split() if t.startswith("-")]
     out += [t for t in spec.fixed_args if t.startswith("-")]
-    options = spec.engine_options_supported - {"env"}
+    out += [t for f in spec.functions for c in f.choices for t in c.args if t.startswith("-")]
+    options = spec.engine_options_supported - {"env", "functions"}
     if options and options <= PARSER_OPTIONS:
         out += [flag for flag, name in PARSER_OPTION_FLAGS if name in options]
     elif options:

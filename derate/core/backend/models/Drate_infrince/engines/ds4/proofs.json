@@ -1,0 +1,98 @@
+{
+  "engine": "ds4",
+  "_": "What tests/Drate_infrince.py --live --record saw each function do.",
+  "image": "ghcr.io/pizzaman213/derate/ds4:latest",
+  "version": "cb9475da44b5",
+  "seen": {
+    "answer_length": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "an answer with no limit of its own ended at 1024 tokens"
+    },
+    "chat": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "named the capital of France"
+    },
+    "concurrency": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "two answers written side by side"
+    },
+    "drafting": {
+      "model": "GLM-5.3-Flash-Q2.gguf",
+      "on": "2026-12-16",
+      "what": "19 tok/s on JSON, 16.1 without it"
+    },
+    "exact_math": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "answered with it on"
+    },
+    "exact_sampling": {
+      "model": "Qwen3.8-Flash-Next-Q2.gguf",
+      "on": "2026-12-16",
+      "what": "answered while drafting, 2 different answers of 6"
+    },
+    "expert_cache": {
+      "model": "DeepSeek-V4.1-Flash-1214-IQ2_XXS-Q2_K-imatrix.gguf",
+      "on": "2026-12-16",
+      "what": "answered with an 80 GB cache"
+    },
+    "images": {
+      "model": "GLM-5.3-Flash-Q2.gguf",
+      "on": "2026-12-16",
+      "what": "named the colour of a red square"
+    },
+    "key": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "401 without a key and with a wrong one"
+    },
+    "power": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "8.5 tok/s on prose at 40%, 21.1 at 100%"
+    },
+    "prompt_reuse": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "2749 of 2756 tokens reused by a follow-up"
+    },
+    "saved_chats": {
+      "model": "GLM-5.3-Flash-Q2.gguf",
+      "on": "2026-12-16",
+      "what": "2048 of 2458 tokens reused after another chat"
+    },
+    "stop": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "stopped before the word it was given"
+    },
+    "streaming": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "a reply in 174 pieces"
+    },
+    "thinking": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "thought, and stopped when told to"
+    },
+    "too_long": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "a prompt far past the window answered 400"
+    },
+    "tools": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "called the tool and used its answer"
+    },
+    "usage": {
+      "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
+      "on": "2026-12-16",
+      "what": "counted both ways, streamed and not"
+    }
+  }
+}

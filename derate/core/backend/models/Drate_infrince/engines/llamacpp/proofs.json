@@ -1,0 +1,63 @@
+{
+  "engine": "llamacpp",
+  "_": "What tests/Drate_infrince.py --live --record saw each function do.",
+  "image": "ghcr.io/ggml-org/llama.cpp:server",
+  "version": "ce48e4fba8e6",
+  "seen": {
+    "chat": {
+      "model": "Qwen3-0.6B-Q4_K_M.gguf",
+      "on": "2026-12-16",
+      "what": "named the capital of France"
+    },
+    "concurrency": {
+      "model": "Qwen3-0.6B-Q4_K_M.gguf",
+      "on": "2026-12-16",
+      "what": "two answers written side by side"
+    },
+    "json_schema": {
+      "model": "Qwen3-0.6B-Q4_K_M.gguf",
+      "on": "2026-12-16",
+      "what": "kept to a schema the message contradicted"
+    },
+    "key": {
+      "model": "Qwen3-0.6B-Q4_K_M.gguf",
+      "on": "2026-12-16",
+      "what": "401 without a key and with a wrong one"
+    },
+    "prompt_reuse": {
+      "model": "Qwen3-0.6B-Q4_K_M.gguf",
+      "on": "2026-12-16",
+      "what": "3510 of 3527 tokens reused by a follow-up"
+    },
+    "stop": {
+      "model": "Qwen3-0.6B-Q4_K_M.gguf",
+      "on": "2026-12-16",
+      "what": "stopped before the word it was given"
+    },
+    "streaming": {
+      "model": "Qwen3-0.6B-Q4_K_M.gguf",
+      "on": "2026-12-16",
+      "what": "a reply in 201 pieces"
+    },
+    "thinking": {
+      "model": "Qwen3-0.6B-Q4_K_M.gguf",
+      "on": "2026-12-16",
+      "what": "thought, and stopped when told to"
+    },
+    "too_long": {
+      "model": "Qwen3-0.6B-Q4_K_M.gguf",
+      "on": "2026-12-16",
+      "what": "a prompt far past the window answered 400"
+    },
+    "tools": {
+      "model": "Qwen3-0.6B-Q4_K_M.gguf",
+      "on": "2026-12-16",
+      "what": "called the tool and used its answer"
+    },
+    "usage": {
+      "model": "Qwen3-0.6B-Q4_K_M.gguf",
+      "on": "2026-12-16",
+      "what": "counted both ways, streamed and not"
+    }
+  }
+}

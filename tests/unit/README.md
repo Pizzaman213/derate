@@ -48,8 +48,9 @@ test are readable, and it is the one convention a new file must keep.
 | `test_kv_admission.py` | 113 | the request gate admits what the launch gate planned, for every kind of cache, and a draft head's own cache |
 | `test_engine_room.py` | 346 | what vLLM takes beyond the files and the cache: padded experts, their setup, position tables, one attention kernel's workspace, room to unpack an IQ GGUF, and a shared pool's host side |
 | `test_speed.py` | 160 | decode speed learned from measured models: each one predicted without itself, and what an unmeasured GPU says |
-| `test_ds4.py` | 311 | ds4 in the gate: charged what it was measured to take, refused past it, launched with the flags it was measured with |
-| `test_engine_requirements.py` | 93 | every engine in the table held to the written requirements, with the gaps named |
+| `test_ds4.py` | 312 | ds4 in the gate: charged what it was measured to take, refused past it, launched with the flags it was measured with |
+| `test_engine_functions.py` | 221 | an engine's own functions: refused where nobody measured them, charged, and on the command line |
+| `test_engine_requirements.py` | 165 | every engine in the table held to the written requirements, its functions among them, with the gaps named |
 | `test_fit.py` | 1482 | the out-of-memory gate, and that every refusal names a term and a fix |
 | `test_gateway.py` | 6227 | the composition root, routing, admission, streaming, failover |
 | `test_gateway_csrf.py` | 128 | the Origin/Host cross-site write guard |

@@ -44,18 +44,18 @@ def check(model=FLASH, context=65536, seqs=1, free=110 * GIB, node=SPARK):
 
 def test_the_charge_is_the_smallest_run_that_covers_the_request():
     assert [FLASH.charge(c, n) / GIB for c, n in ((4096, 1), (8192, 1), (8193, 1), (65537, 1), (8192, 2))] == [
-        pytest.approx(g) for g in (96.1, 96.1, 97.0, 98.5, 99.9)]
+        pytest.approx(g) for g in (96.1, 96.1, 99.1, 99.1, 99.9)]
     assert FLASH.charge(131073, 1) is None and FLASH.charge(65537, 2) is None and FLASH.charge(1, 3) is None
 
 
 def test_a_plan_says_what_was_measured():
     fit = check(free=102 * GIB)
-    assert fit.verdict is Verdict.FITS and fit.breakdown.total == int(97.0 * GIB)
+    assert fit.verdict is Verdict.FITS and fit.breakdown.total == int(99.1 * GIB)
     assert fit.reason == (
-        f"Fits: ds4 took 97.0 GiB at its highest with this file, measured on 2026-12-15, and {SPARK.node_id} "
-        "can give it 102.0 GiB right now, 5.0 GiB more. Measured decode about 20 tok/s. Proved up to 131072 "
+        f"Fits: ds4 took 99.1 GiB at its highest with this file, measured on 2026-12-16, and {SPARK.node_id} "
+        "can give it 102.0 GiB right now, 2.9 GiB more. Measured decode about 21 tok/s with every function off. Proved up to 131072 "
         "tokens for 1 user and 65536 tokens for 2 users.")
-    assert fit.decode_measured and fit.predicted_decode_tps == 20
+    assert fit.decode_measured and fit.predicted_decode_tps == 21
 
 
 def test_past_the_last_run_is_refused_and_names_what_works():
@@ -70,19 +70,19 @@ def test_past_the_last_run_is_refused_and_names_what_works():
 
 
 def test_a_machine_short_of_memory_is_told_how_much_to_free():
-    short = check(GLM, context=131072, free=103 * GIB)
+    short = check(context=131072, free=98 * GIB)
     assert short.verdict is Verdict.WONT_FIT
     assert short.reason.endswith(f"Lower the context to 8192, or free 1.1 GiB on {SPARK.node_id}.")
-    assert check(GLM, context=8192, free=103 * GIB).ok
+    assert check(context=8192, free=98 * GIB).ok
     # Nothing fits, so a shorter context alone is not offered: the figure is
     # for the context asked, and the smaller one comes with its own.
-    none = check(GLM, context=131072, free=90 * GIB)
-    assert none.reason.endswith(f"Free 14.1 GiB on {SPARK.node_id}, or free 12.2 GiB and lower the context to 8192, "
+    none = check(context=131072, free=90 * GIB)
+    assert none.reason.endswith(f"Free 9.1 GiB on {SPARK.node_id}, or free 6.1 GiB and lower the context to 8192, "
                                 "or choose a smaller model.")
-    assert none.breakdown.total == int(104.1 * GIB)
+    assert none.breakdown.total == int(99.1 * GIB)
     # No run covers the context either: both, not one or the other.
-    assert f"Free 12.2 GiB on {SPARK.node_id} and lower the context to 8192" in check(
-        GLM, context=1_048_576, free=90 * GIB).reason
+    assert f"Free 6.1 GiB on {SPARK.node_id} and lower the context to 8192" in check(
+        context=1_048_576, free=90 * GIB).reason
 
 
 @pytest.mark.parametrize("model", [FLASH, GLM, QWEN])
@@ -107,9 +107,9 @@ def test_every_fix_a_refusal_names_is_one_the_gate_accepts(model):
 
 
 def test_fewer_users_are_offered_where_a_shorter_context_is_no_help():
-    fit = check(seqs=2, free=98 * GIB)
-    assert fit.reason.endswith(f"Lower the users to 1, or free 1.9 GiB on {SPARK.node_id}.")
-    assert check(seqs=1, free=98 * GIB).ok
+    fit = check(seqs=2, free=int(99.5 * GIB))
+    assert fit.reason.endswith(f"Lower the users to 1, or free 0.4 GiB on {SPARK.node_id}.")
+    assert check(seqs=1, free=int(99.5 * GIB)).ok
 
 
 def test_a_model_read_from_disk_says_so():
@@ -239,11 +239,12 @@ def test_a_flag_nobody_measured_is_refused(field):
     assert flags.own_flags_refusal("vllm", flag, ()) is None
 
 
-def test_a_peak_is_measured_with_the_command_a_launch_renders():
+@pytest.mark.parametrize("users", [1, 2])
+def test_a_peak_is_measured_with_the_command_a_launch_renders(users):
     from tests import ds4_models
 
-    ctx = launch_ctx("ds4", shape=shape(QWEN), max_concurrent_seqs=2, served_name=ds4_models.NAME, port=ds4_models.PORT)
-    ran = ds4_models.serve_command(ctx.model_path_in_container, ctx.context_length, 2, QWEN.args)
+    ctx = launch_ctx("ds4", shape=shape(QWEN), max_concurrent_seqs=users, served_name=ds4_models.NAME, port=ds4_models.PORT)
+    ran = ds4_models.serve_command(ctx.model_path_in_container, ctx.context_length, users, QWEN.args)
     ran[ran.index("--host") + 1] = "0.0.0.0"  # the one difference: --prove has no key
     assert sorted(ran) == sorted(render(ctx, 0).argv)
 

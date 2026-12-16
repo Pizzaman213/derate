@@ -10,6 +10,7 @@ from typing import NamedTuple
 from backend.contracts import NodeProfile, is_discrete
 
 from ..spec import RUNTIME_CACHE_DIR, ContainerDefaults, EngineSpec, Markers, MultiNode
+from .functions import FUNCTIONS
 
 #: Memory SGLang needs beyond its static pool on a discrete card. Measured
 #: once, 2026-12-08, on an RTX 5090 (32 GB) serving
@@ -183,4 +184,5 @@ SPEC = EngineSpec(
     markers=MARKERS,
     version_probe="import sglang; print(sglang.__version__)",
     metrics_path="/metrics",
+    functions=FUNCTIONS,
 )
