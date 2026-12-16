@@ -116,6 +116,20 @@ class TestProbe:
         assert found is not None
         assert "Gemma4ForConditionalGeneration" in found.architectures
 
+    def test_sglang_is_asked_with_a_gpu_and_vllm_is_not(self, tmp_path):
+        """Without one the image lists 59 of its 178 architectures, and Qwen3
+        was refused on SGLang."""
+        for runtime, wants in (("sglang", True), ("vllm", False)):
+            (where := tmp_path / runtime).mkdir()
+            docker, log = _fake_docker(where)
+            imageprobe.probe(runtime, IMAGE, cache_dir=where / "c", docker=docker)
+            assert ("--gpus all" in log.read_text()) is wants
+
+    def test_a_short_list_read_without_a_gpu_is_not_kept(self, tmp_path, monkeypatch):
+        new = imageprobe._cache_path(tmp_path, "sglang", "sha256:1")
+        monkeypatch.setattr(imageprobe, "NEEDS_GPU", frozenset())
+        assert new != imageprobe._cache_path(tmp_path, "sglang", "sha256:1")
+
     def test_a_container_that_fails_degrades(self, tmp_path):
         docker, _ = _fake_docker(tmp_path, run_rc=1)
         assert imageprobe.probe("vllm", IMAGE, cache_dir=tmp_path / "c", docker=docker) is None

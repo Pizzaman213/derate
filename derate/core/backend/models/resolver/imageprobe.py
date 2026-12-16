@@ -264,6 +264,11 @@ print("derate-imageprobe:" + json.dumps({
 #: and its support table is authored, not read out of somebody else's image.
 SCRIPTS: dict[str, str] = {"vllm": _VLLM_SCRIPT, "sglang": _SGLANG_SCRIPT}
 
+#: Images that answer wrongly without a device. SGLang skips every model file
+#: that fails to import, and most need libcuda: 59 architectures of 178 were
+#: listed without a GPU (dgx-spark-sglang:0.5.9-t5, 2026-12-16), so Qwen3 was refused.
+NEEDS_GPU = frozenset({"sglang"})
+
 #: The marker the script prints its JSON behind.
 #:
 #: It has to be findable in the middle of noise rather than assumed to be the
@@ -412,8 +417,9 @@ def _cache_path(cache_dir: Path, runtime: str, ident: str) -> Path:
     # The script is part of the key: the same image asked a different
     # question is a different answer, and a cache keyed by image id alone
     # kept serving the pre-alias SGLang registry after the script learned
-    # Qwen4's config-time rename.
-    script = hashlib.sha256(SCRIPTS.get(runtime, "").encode()).hexdigest()[:12]
+    # Qwen4's config-time rename. Asked with a GPU is another question too.
+    asked = SCRIPTS.get(runtime, "") + ("\n# with a GPU" if runtime in NEEDS_GPU else "")
+    script = hashlib.sha256(asked.encode()).hexdigest()[:12]
     return cache_dir / f"{runtime}-{ident.replace(':', '-')}-{script}.json"
 
 
@@ -445,7 +451,8 @@ def probe(
             return hit
 
     out = _run(
-        [docker, "run", "--rm", "--entrypoint", "python3", image, "-c", script],
+        [docker, "run", "--rm", *(["--gpus", "all"] if runtime in NEEDS_GPU else []),
+         "--entrypoint", "python3", image, "-c", script],
         timeout,
     )
     if out is None:
