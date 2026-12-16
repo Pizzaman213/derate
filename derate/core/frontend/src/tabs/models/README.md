@@ -182,12 +182,21 @@ word may be the model's name. `Hits.tsx` marks the matched words.
 the filter", "Filters", "Show only", "Models matching" — so the toolbar renders and applies
 them and `query.check.mjs` asserts them without a DOM.
 
-## `ModelToolbar.tsx`, `ModelRows.tsx`, `HubCards.tsx`, `WorthTrying.tsx`
+## `ModelToolbar.tsx`, `FilterMenu.tsx`, `ModelRows.tsx`, `HubCards.tsx`, `WorthTrying.tsx`
 
 The list pane. The toolbar is one bar: view select with counts, the search
-combobox (`#mdl-suggest` listbox, ↑↓/Enter/Tab/Esc), Clear, the syntax help
-toggle, Sort, Downloads with its badge, Provider. Filter chips sit under it and
-each one rewrites the query without its token.
+combobox (`#mdl-suggest` listbox, ↑↓/Enter/Tab/Esc) with the filter chips in it,
+Clear, Filters, Sort, Downloads with its badge, Provider. The query string is the
+one place a filter lives: `splitBar` reads it as chips plus the text still being
+typed, and `joinBar` is its inverse. A space or Enter finishes a typed filter
+into its chip, and Backspace in an empty box takes the last filter off. There is
+one chip per key ("Text or Embedding"), because filters of one key widen.
+
+`FilterMenu.tsx` draws `filterMenu` as one grid. Each column takes the grid's own
+three rows (name, note, choices) by `subgrid`, so the headers line up when the
+columns wrap too. It and the suggestions both hang from the bar
+(`.mdl-bar-panel`). Unticking a choice that now shows nothing removes its row, so
+the menu takes the focus back rather than dropping it on the page.
 
 `ModelRows` is the row list. Rows are real `<button>`s rather than
 `role="button"` divs with hand-rolled key handling — that was two bugs waiting,

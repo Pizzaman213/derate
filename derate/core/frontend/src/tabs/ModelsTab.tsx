@@ -8,7 +8,7 @@ import type { CustomServe } from '../state/customServes'
 import { TERMINAL, type ModelRow, type Sort } from './models/rows'
 import { useModelList, type HubSource } from './models/useModelList'
 import { isListView, type ListView } from './models/views'
-import { filterMenu, parseHfLink } from './models/query'
+import { filterMenu } from './models/query'
 import { ModelToolbar } from './models/ModelToolbar'
 import { DownloadsPanel, useDownloadsBadge } from './models/DownloadsPanel'
 import { ModelRows, ListCaption, emptyNote } from './models/ModelRows'
@@ -161,8 +161,7 @@ export function ModelsTab() {
     setPendingRequest(null)
     navigate({ dest: 'models', model: modelId })
     if (fromLink) {
-      const link = parseHfLink(query)
-      const repo = link?.repo ?? modelId
+      const repo = list.parsed.link?.repo ?? modelId
       const known = list.rows.some((r) => r.model_id === repo)
       setLinkNote(
         known

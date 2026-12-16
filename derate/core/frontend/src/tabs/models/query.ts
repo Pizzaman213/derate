@@ -80,8 +80,13 @@ function valueKey(token: string): { key: ValueKey; value: string } | null {
   return { key: key as ValueKey, value: token.slice(i + 1) }
 }
 
+/** The pasted link in the box, if there is one. Looked for word by word, so a
+ *  link still opens with a filter already in the bar. */
+const linkIn = (text: string) =>
+  text.split(/\s+/).reduce<HfLink | null>((found, word) => found ?? parseHfLink(word), null)
+
 export function parseQuery(text: string): ParsedQuery {
-  const link = parseHfLink(text)
+  const link = linkIn(text)
   if (link) return { words: '', filters: [], filterTokens: [], link }
   const words: string[] = []
   const filters: QueryFilter[] = []
@@ -154,7 +159,8 @@ export function passes(row: ModelRow, filters: QueryFilter[], fctx: FilterContex
 }
 
 export interface Suggestion {
-  kind: 'filter' | 'model' | 'link'
+  /** `offer` is a filter the words might mean, so nothing but picking it takes it. */
+  kind: 'filter' | 'offer' | 'model' | 'link'
   text: string
   note: string
   hits: [number, number][]
@@ -211,6 +217,75 @@ function quantValues(rows: ModelRow[]): [string, number][] {
 
 const modelCount = (n: number) => `${n} ${n === 1 ? 'model' : 'models'}`
 
+/** A filter in the words the menu and the chips use. */
+function filterLabel(f: QueryFilter): string {
+  switch (f.key) {
+    case 'fits':
+      return 'Fits'
+    case 'pinned':
+      return 'Pinned'
+    case 'on':
+      return f.value
+    case 'quant':
+      return f.value.toUpperCase()
+    case 'task':
+      return KINDS.find((k) => k.id === f.value)?.label ?? f.value
+    case 'engine':
+      return ENGINE_LABEL[f.value] ?? f.value
+  }
+}
+
+export interface FilterChip {
+  key: QueryFilter['key']
+  label: string
+}
+
+/** The query as the bar draws it: finished filters as chips, one per key, and
+ *  the rest as the text still being typed. A filter is finished once a space
+ *  follows it. `chips` then `text` is the query again, so the query string
+ *  stays the one place a filter lives. */
+export function splitBar(query: string): { tokens: string[]; chips: FilterChip[]; text: string } {
+  const tokens: string[] = []
+  const text = query.replace(/(\S+)\s+/g, (chunk, word: string) => {
+    if (!parseQuery(word).filters.length) return chunk
+    tokens.push(word)
+    return ''
+  })
+  const labels = new Map<QueryFilter['key'], string[]>()
+  for (const f of parseQuery(tokens.join(' ')).filters) {
+    const said = labels.get(f.key) ?? []
+    const label = filterLabel(f)
+    labels.set(f.key, said.includes(label) ? said : [...said, label])
+  }
+  return {
+    tokens,
+    chips: [...labels].map(([key, said]) => ({ key, label: said.join(' or ') })),
+    text: text.trimStart(),
+  }
+}
+
+/** Chips and box text back into one query. */
+export function joinBar(tokens: string[], text: string): string {
+  return [...tokens, text].join(' ')
+}
+
+/** Ticks a filter, or unticks it however it was typed. */
+export function toggleFilter(query: string, token: string): string {
+  const same = (word: string) => word.toLowerCase() === token.toLowerCase()
+  const words = query.split(/\s+/).filter(Boolean)
+  const { tokens, text } = splitBar(words.filter((w) => !same(w)).join(' ') + ' ')
+  return joinBar(words.some(same) ? tokens : [...tokens, token], text.trimEnd())
+}
+
+/** The query without one chip. */
+export function withoutChip(query: string, key: QueryFilter['key']): string {
+  const { tokens, text } = splitBar(query)
+  return joinBar(
+    tokens.filter((t) => parseQuery(t).filters[0]?.key !== key),
+    text,
+  )
+}
+
 /** One pickable filter in the Filters menu. */
 export interface FilterChoice {
   token: string
@@ -243,12 +318,12 @@ export function filterMenu(
   ctx: { nodes: { id: string }[]; rows: ModelRow[]; filters: QueryFilter[] },
   count: (filters: QueryFilter[]) => number,
 ): FilterMenuSection[] {
-  const choice = (token: string, label: string): FilterChoice => {
+  const choice = (token: string): FilterChoice => {
     const mine = parseQuery(token).filters[0]!
     const others = ctx.filters.filter((f) => f.key !== mine.key)
     return {
       token,
-      label,
+      label: filterLabel(mine),
       count: count([...others, mine]),
       on: ctx.filters.some((f) => sameFilter(f, mine)),
     }
@@ -258,29 +333,29 @@ export function filterMenu(
     {
       title: 'Status',
       note: 'right now',
-      choices: live([choice('fits', 'Fits'), choice('pinned', 'Pinned')]),
+      choices: live([choice('fits'), choice('pinned')]),
     },
     {
       title: 'On a machine',
       note: 'running or downloaded',
-      choices: live(ctx.nodes.map((n) => choice(`on:${n.id}`, n.id))),
+      choices: live(ctx.nodes.map((n) => choice(`on:${n.id}`))),
     },
     {
       title: 'Kind',
       note: 'what it’s for',
-      choices: live(KINDS.map((k) => choice(`task:${k.id}`, k.label))),
+      choices: live(KINDS.map((k) => choice(`task:${k.id}`))),
     },
     {
       title: 'Quant',
       note: 'weight format',
-      choices: live(quantValues(ctx.rows).map(([q]) => choice(`quant:${q}`, q.toUpperCase())))
+      choices: live(quantValues(ctx.rows).map(([q]) => choice(`quant:${q}`)))
         .sort((a, b) => Number(b.on) - Number(a.on) || b.count - a.count)
         .slice(0, MENU_QUANTS),
     },
     {
       title: 'Running on',
       note: 'engine in use',
-      choices: live(ENGINES.map((e) => choice(`engine:${e}`, ENGINE_LABEL[e] ?? e))),
+      choices: live(ENGINES.map((e) => choice(`engine:${e}`))),
     },
   ].filter((s) => s.choices.length > 0)
 }
@@ -316,7 +391,7 @@ function filterOffers(text: string, ctx: { nodes: SuggestNode[]; rows: ModelRow[
       const n = ctx.rows.filter((r) => passes(r, token)).length
       if (!n) continue
       out.push({
-        kind: 'filter',
+        kind: 'offer',
         text: p.label,
         note: modelCount(n),
         hits: [],
@@ -331,7 +406,7 @@ export function suggest(
   text: string,
   ctx: { nodes: SuggestNode[]; rows: ModelRow[]; pins?: ReadonlySet<string> },
 ): SuggestionSection[] {
-  const link = parseHfLink(text)
+  const link = linkIn(text)
   if (link) {
     const known = ctx.rows.some((r) => r.model_id === link.repo)
     return [

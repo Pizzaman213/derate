@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Icon } from '../../components/Icon'
 import { Lamp } from '../../components/Lamp'
@@ -6,8 +6,9 @@ import { Select } from '../../components/Select'
 import type { SelectOption } from '../../components/Select'
 import { SORTS } from './rows'
 import type { ModelRow, Sort } from './rows'
-import { parseHfLink, suggest } from './query'
+import { joinBar, parseQuery, splitBar, suggest, withoutChip } from './query'
 import type { FilterMenuSection, SuggestNode, Suggestion } from './query'
+import { FilterMenu } from './FilterMenu'
 import { Hits } from './Hits'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf } from './owner'
@@ -41,118 +42,8 @@ export interface ModelToolbarProps {
   onAddProvider(): void
 }
 
-/** The query with one filter token taken out. The first exact occurrence
- *  only: two identical tokens are one filter, and the chip names one. */
-function withoutToken(query: string, token: string): string {
-  const parts = query.split(/\s+/).filter(Boolean)
-  const at = parts.findIndex((p) => p.toLowerCase() === token.toLowerCase())
-  if (at >= 0) parts.splice(at, 1)
-  return parts.join(' ')
-}
-
-/** Appended, never replacing: a help button adds to what was typed. */
-function appended(query: string, token: string): string {
-  const q = query.trimEnd()
-  return q ? `${q} ${token}` : token
-}
-
-/** The filter dropdown: every category with the values this cluster has.
- *  Each choice toggles its token in the box -- the box stays the one place a
- *  filter lives, so the chips, the box and this menu cannot disagree. It
- *  stays open across picks, because filters combine. */
-function FilterMenu({
-  query,
-  onQuery,
-  active,
-  menu,
-}: {
-  query: string
-  onQuery(q: string): void
-  active: string[]
-  menu(): FilterMenuSection[]
-}) {
-  const [open, setOpen] = useState(false)
-  const wrap = useRef<HTMLDivElement>(null)
-  const button = useRef<HTMLButtonElement>(null)
-  const items = () => [
-    ...(wrap.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]') ?? []),
-  ]
-
-  useEffect(() => {
-    if (!open) return
-    items()[0]?.focus()
-    const outside = (e: PointerEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('pointerdown', outside)
-    return () => document.removeEventListener('pointerdown', outside)
-  }, [open])
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!open) return
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      setOpen(false)
-      button.current?.focus()
-      return
-    }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-    e.preventDefault()
-    const list = items()
-    const at = list.indexOf(document.activeElement as HTMLButtonElement)
-    const next = e.key === 'ArrowDown' ? (at + 1) % list.length : at <= 0 ? list.length - 1 : at - 1
-    list[next]?.focus()
-  }
-
-  return (
-    <div ref={wrap} className="mdl-fmenu" onKeyDown={onKeyDown}>
-      <button
-        ref={button}
-        type="button"
-        className="mdl-search-btn mono"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        fits: on: quant:
-        {active.length ? <span className="mdl-badge">{active.length}</span> : null}
-        <Icon name="chevron-down" size={12} decorative />
-      </button>
-      {open ? (
-        <div role="menu" aria-label="Filters" className="mdl-fmenu-panel">
-          <div className="mdl-fmenu-groups">
-            {menu().map((s) => (
-              <div key={s.title} role="group" aria-label={s.title} className="mdl-fmenu-group">
-                <div className="mdl-suggest-title">{s.title}</div>
-                {s.choices.map((c) => {
-                  return (
-                    <button
-                      key={c.token}
-                      type="button"
-                      role="menuitemcheckbox"
-                      aria-checked={c.on}
-                      className="mdl-fmenu-item"
-                      onClick={() => onQuery(c.on ? withoutToken(query, c.token) : appended(query, c.token))}
-                    >
-                      <span className="mdl-fmenu-check" aria-hidden="true">
-                        {c.on ? <Icon name="check" size={12} decorative /> : null}
-                      </span>
-                      <span className="mdl-fmenu-token">{c.label}</span>
-                      <span className="unit mdl-num">{c.count.toLocaleString()}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            ))}
-          </div>
-          <div className="ddfoot">Or type them in the box. Paste a huggingface.co link there to open any model.</div>
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-/** The search bar: view, box, sort, and the two doors out of the list.
+/** One bar: view, filters and words in one box, the Filters menu, sort, and the
+ *  two doors out of the list.
  *
  *  The suggestion list is data from `query.ts::suggest`; this component only
  *  moves an active index across it and applies what was chosen. Choosing a
@@ -189,6 +80,7 @@ export function ModelToolbar({
   const sections = useMemo(() => suggest(query, { nodes, rows, pins }), [query, nodes, rows, pins])
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections])
   const shown = open && sections.length > 0
+  const bar = useMemo(() => splitBar(query), [query])
 
   const apply = (item: Suggestion) => {
     if (item.action.type === 'query') {
@@ -229,13 +121,21 @@ export function ModelToolbar({
       }
       // A pasted link is a whole request on its own: Enter opens it whether
       // or not the list was showing it.
-      if (parseHfLink(query.trim())) {
+      if (parseQuery(query).link) {
         const link = flat.find((s) => s.kind === 'link')
         if (link) {
           e.preventDefault()
           apply(link)
         }
+        return
       }
+      // A filter typed to the end is finished by Enter as it is by a space.
+      if (!/\s$/.test(bar.text)) onQuery(`${query} `)
+      return
+    }
+    if (e.key === 'Backspace' && !bar.text && bar.tokens.length) {
+      e.preventDefault()
+      onQuery(joinBar(bar.tokens.slice(0, -1), ''))
       return
     }
     if (e.key === 'Tab' && shown) {
@@ -262,6 +162,22 @@ export function ModelToolbar({
           <span className="mdl-search-icon">
             <Icon name="search" size={14} decorative />
           </span>
+          {bar.chips.map((c) => (
+            <span key={c.key} className="mdl-filter-chip">
+              {c.label}
+              <button
+                type="button"
+                className="mdl-filter-remove"
+                aria-label={`Remove filter ${c.label}`}
+                onClick={() => {
+                  onQuery(withoutChip(query, c.key))
+                  inputRef.current?.focus()
+                }}
+              >
+                <Icon name="close" size={12} decorative />
+              </button>
+            </span>
+          ))}
           <input
             ref={inputRef}
             className="mdl-search-input"
@@ -275,14 +191,16 @@ export function ModelToolbar({
             // The browser's own remembered-entries list opened over the
             // suggestions and filled the box with an old query.
             autoComplete="off"
-            value={query}
+            value={bar.text}
             placeholder={
-              view === 'hub'
-                ? 'Search Hugging Face, paste a link, or type task:vision'
-                : 'Search, paste a huggingface.co link, or type  fits  on:<node>  quant:q4'
+              bar.chips.length
+                ? ''
+                : view === 'hub'
+                  ? 'Search Hugging Face, or paste a link'
+                  : 'Search models, or paste a huggingface.co link'
             }
             onChange={(e) => {
-              onQuery(e.target.value)
+              onQuery(joinBar(bar.tokens, e.target.value))
               setOpen(true)
               setActive(-1)
             }}
@@ -314,7 +232,7 @@ export function ModelToolbar({
           ) : null}
 
           {shown ? (
-            <div id="mdl-suggest" role="listbox" aria-label="Suggestions" className="mdl-suggest">
+            <div id="mdl-suggest" role="listbox" aria-label="Suggestions" className="mdl-bar-panel mdl-suggest">
               {sections.map((s) => (
                 <div key={s.title} role="group" aria-label={s.title} className="mdl-suggest-section">
                   <div className="mdl-suggest-title">{s.title}</div>
@@ -361,7 +279,13 @@ export function ModelToolbar({
           ) : null}
         </div>
 
-        <FilterMenu query={query} onQuery={onQuery} active={filterTokens} menu={menu} />
+        <FilterMenu
+          query={query}
+          onQuery={onQuery}
+          active={filterTokens.length}
+          menu={menu}
+          shownCount={shownCount}
+        />
 
         <Select aria-label="Sort models" value={sort} options={sortOptions} onChange={onSort} />
 
@@ -384,26 +308,6 @@ export function ModelToolbar({
           Provider
         </button>
       </div>
-
-      {filterTokens.length ? (
-        <div className="mdl-filters">
-          <span className="unit">Filtered by</span>
-          {filterTokens.map((t) => (
-            <span key={t} className="mdl-filter-chip mono">
-              {t}
-              <button
-                type="button"
-                className="mdl-filter-remove"
-                aria-label={`Remove filter ${t}`}
-                onClick={() => onQuery(withoutToken(query, t))}
-              >
-                <Icon name="close" size={12} decorative />
-              </button>
-            </span>
-          ))}
-          <span className="unit">{shownCount.toLocaleString()} shown</span>
-        </div>
-      ) : null}
 
       {linkNote ? (
         <div className="mdl-linknote" role="status">

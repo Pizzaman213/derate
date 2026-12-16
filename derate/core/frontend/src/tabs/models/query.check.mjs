@@ -103,6 +103,24 @@ check(offers('4d38')[0]?.action.query === 'on:spark-4d38 ', 'a machine by part o
 check(offers('vision').length === 0, 'nothing is offered that would show nothing')
 check(M.parseQuery('vision').filters.length === 0, 'the word alone is still a word')
 
+// The bar: finished filters are chips, the rest is the box, and together they
+// are the query again.
+const bar = (q) => { const b = M.splitBar(q); return [b.chips.map((c) => c.label), b.text] }
+check(eq(bar('task:text task:embedding qwen 8b'), [['Text or Embedding'], 'qwen 8b']), 'one chip per group, words stay in the box')
+check(eq(bar('quant:q4'), [[], 'quant:q4']) && eq(bar('quant:q4 '), [['Q4'], '']), 'a space finishes a typed filter')
+check(eq(bar('on: '), [[], 'on: ']), 'a key with no value is not a filter yet')
+check(eq(bar('qwen  8b '), [[], 'qwen  8b ']), 'typing spaces in the words is left alone')
+check(eq(bar('fits fits '), [['Fits'], '']), 'a filter typed twice is said once')
+for (const q of ['task:text qwen 8b', 'fits on:a ', 'qwen', '', 'qwen fits 8b']) {
+  const b = M.splitBar(q)
+  check(eq(M.parseQuery(M.joinBar(b.tokens, b.text)), { ...M.parseQuery(q) }), `the bar loses nothing: ${JSON.stringify(q)}`)
+}
+check(eq(bar(M.toggleFilter('qwen', 'task:text')), [['Text'], 'qwen']), 'a tick adds its filter and keeps the words')
+check(M.toggleFilter('TASK:text qwen', 'task:text').trim() === 'qwen', 'a second tick takes it out, however it was typed')
+check(M.toggleFilter('quant:q4', 'quant:q4').trim() === '', 'also when it was typed and not yet finished')
+check(eq(bar(M.withoutChip('task:text fits task:vision qwen', 'task')), [['Fits'], 'qwen']), 'removing a chip removes its whole group')
+check(M.parseQuery('fits https://huggingface.co/Qwen/Qwen3-8B').link?.repo === 'Qwen/Qwen3-8B', 'a link pasted beside a filter is still a link')
+
 // Two ticks in one column widen; ticks in two columns narrow.
 const f = (text) => M.parseQuery(text).filters
 const embed = row({ model_id: 'Qwen/Qwen3-Embedding-0.6B', where: ['ondisk'], cachedOn: ['spark-26af'], dtype: 'bf16', kind: 'embedding', verdict: 'fits' })
