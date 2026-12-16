@@ -23,6 +23,7 @@ import {
   cacheIndex,
   capacityIndex,
   decorate,
+  fitsNow,
   groupRows,
   registryRows,
   withHubHits,
@@ -317,10 +318,13 @@ export function useModelList(
     }
   }, [rows, parsed.filters, scope, view, words, sort, pins, hubSort])
 
+  // "Fits here" counts what would run now, not every row the view lists: the
+  // unchecked ones are in it, and nobody has said they fit.
   const counts = useMemo(() => {
     const out = { fits: 0, cluster: 0, hub: 0, providers: 0, profiles: 0 } as Record<ListView, number>
     for (const v of LIST_VIEWS)
       out[v.id] = countShown(rows, [], { ...scope, view: v.id, words: '', showWont: false })
+    out.fits = visibleRows(rows, [], { ...scope, view: 'fits', words: '' }).here.filter(fitsNow).length
     out.hub = hubIds.size
     out.profiles = profiles.data?.length ?? 0
     return out

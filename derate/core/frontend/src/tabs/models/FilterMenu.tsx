@@ -99,7 +99,7 @@ export function FilterMenu({
             ))}
           </div>
           <div className="mdl-fmenu-foot">
-            <span role="status">{shownCount.toLocaleString()} shown</span>
+            <span role="status">{shownCount.toLocaleString()} {shownCount === 1 ? 'model' : 'models'}</span>
             <span>You can also type filters in the bar, like quant:bf16</span>
             {active ? (
               <button

@@ -72,6 +72,7 @@ export function planWord(i: {
  *  name people search for. */
 export function formatParams(n: number | null): string {
   if (n == null) return ''
+  if (n < 1e6) return `${(n / 1e3).toFixed(0)}K`
   if (n < 1e8) return `${(n / 1e6).toFixed(0)}M`
   if (n < 1e12) {
     const b = n / 1e9

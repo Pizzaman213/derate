@@ -271,6 +271,7 @@ export function ModelsTab() {
                 onTogglePin={togglePin}
                 view={view}
                 words={list.parsed.words}
+                narrowed={list.parsed.words !== '' || list.parsed.filters.length > 0}
                 selectedId={selected}
                 onOpen={open}
                 loading={list.loading}

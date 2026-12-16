@@ -1925,12 +1925,26 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 .mdl-list {
   display: grid;
   gap: var(--space-8);
+  container-type: inline-size;
 }
 .mdl-row-grid {
   display: grid;
-  grid-template-columns: 108px minmax(0, 1fr) 64px 84px 104px 84px;
+  grid-template-columns: minmax(0, 1fr) 104px 112px 148px;
   align-items: center;
-  column-gap: var(--space-8);
+  column-gap: var(--space-16);
+}
+/* No room for four columns: the name takes a line, the facts the next. */
+@container (max-width: 620px) {
+  .mdl-row-grid {
+    grid-template-columns: 96px minmax(0, 1fr) 132px;
+    row-gap: var(--space-4);
+  }
+  .mdl-row-grid > :first-child {
+    grid-column: 1 / -1;
+  }
+  .mdl-thead {
+    display: none;
+  }
 }
 .mdl-thead {
   position: sticky;
@@ -1965,6 +1979,9 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   background: transparent;
   text-align: left;
   cursor: pointer;
+}
+.mdl-group-lamp {
+  display: inline-flex;
 }
 .mdl-group-title {
   display: inline-flex;
@@ -2028,6 +2045,16 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   overflow-wrap: anywhere;
 }
 .mdl-facts {
+  display: flex;
+  gap: var(--space-8);
+  min-width: 0;
+  color: var(--ink-muted);
+}
+.mdl-cell-mem {
+  display: grid;
+  gap: var(--space-3);
+}
+.mdl-unknown {
   color: var(--ink-muted);
 }
 .mdl-hubgroup {

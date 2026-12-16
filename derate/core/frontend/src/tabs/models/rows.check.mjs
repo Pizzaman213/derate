@@ -31,6 +31,7 @@ const bundle = async (name) => {
   return import(out)
 }
 const R = await bundle('rows')
+const V = await bundle('rowView')
 const S = await bundle('support')
 const O = await bundle('owner')
 const B = await bundle('board')
@@ -499,7 +500,7 @@ check(R.deploymentSignal('launching') === 'warn', 'launching is warn')
     { deployment_id: 'd1', model_id: 'x/y', served_name: 'y', state: 'stopped', runtime: 'vllm', node_ids: [] },
   ] })])
   check(R.band(stoppedOnly[0]) !== 'running', 'a finished deployment does not claim the running band')
-  check(!R.rowFacts(stoppedOnly[0]).includes('vllm'),
+  check(!V.rowFacts(stoppedOnly[0]).includes('vllm'),
         'and it contributes no runtime label, because nothing is running')
 }
 
@@ -516,7 +517,7 @@ console.log('\n--- the row subtitle: distinct live runtimes, never one per recor
   const crashLooped = R.mergeRows([R.runningRows({
     deployments: Array.from({ length: 200 }, (_, i) => dep(i, 'failed')),
   })])
-  const facts = R.rowFacts(crashLooped[0])
+  const facts = V.rowFacts(crashLooped[0])
   console.log(`  200 failed records -> ${facts.filter((f) => f === 'vllm').length} runtime labels`)
   check(facts.filter((f) => f === 'vllm').length === 0,
         '200 finished deployments contribute no runtime labels at all')
@@ -525,7 +526,7 @@ console.log('\n--- the row subtitle: distinct live runtimes, never one per recor
   const busy = R.mergeRows([R.runningRows({
     deployments: [...Array.from({ length: 200 }, (_, i) => dep(i, 'failed')), dep(200, 'ready')],
   })])
-  const busyFacts = R.rowFacts(busy[0])
+  const busyFacts = V.rowFacts(busy[0])
   check(busyFacts.filter((f) => f === 'vllm').length === 1,
         'a live deployment among two hundred dead ones names its runtime exactly once')
 
@@ -535,7 +536,7 @@ console.log('\n--- the row subtitle: distinct live runtimes, never one per recor
     { deployment_id: 'b', model_id: 'x/y', served_name: 'y2', state: 'ready', runtime: 'sglang', node_ids: [] },
     { deployment_id: 'c', model_id: 'x/y', served_name: 'y3', state: 'ready', runtime: 'vllm', node_ids: [] },
   ] })])
-  const names = R.rowFacts(mixed[0]).filter((f) => f === 'vllm' || f === 'sglang')
+  const names = V.rowFacts(mixed[0]).filter((f) => f === 'vllm' || f === 'sglang')
   check(names.length === 2 && names.includes('vllm') && names.includes('sglang'),
         'two distinct runtimes are two labels, deduped but not collapsed to a count')
 }
@@ -924,9 +925,9 @@ const bandOrder = R.groupRows(
 ).map((g) => g.band)
 check(bandOrder[bandOrder.length - 1] === 'unserved',
   'the not-served band sorts below every band that says something about this hardware')
-check(R.isCollapsibleBand('unserved') &&
-  ['running', 'fits', 'degraded', 'notnow', 'unchecked', 'wont', 'elsewhere'].every((b) => !R.isCollapsibleBand(b)),
-  'exactly one band hides itself, and it is the one with no local verdict in it')
+check(['unserved', 'unchecked'].every(R.isCollapsibleBand) &&
+  ['running', 'fits', 'degraded', 'notnow', 'wont', 'elsewhere'].every((b) => !R.isCollapsibleBand(b)),
+  'the bands with no local verdict in them fold, and only those')
 check(R.bandSubtitle({ title: 'Not served', band: 'unserved', rows: [soloRow] }) === 'from OpenRouter',
   'the band names who publishes them rather than counting them')
 check(R.bandSubtitle({ title: 'Fits here', band: 'fits', rows: [] }) === null,

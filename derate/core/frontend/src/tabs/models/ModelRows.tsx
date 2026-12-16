@@ -2,17 +2,20 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { CapacityReport, MetricsDeploymentFrame, ModelSearchResponse } from '../../api/types'
 import { Icon } from '../../components/Icon'
+import { ProportionBar } from '../../components/Bars'
 import { Lamp } from '../../components/Lamp'
 import type { Resource } from '../../state/backend'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf, repoOf } from './owner'
-import { BAND_TITLE, TERMINAL, band, bandSubtitle, hitRanges, isCollapsibleBand, rowFacts } from './rows'
+import { TERMINAL, band, bandSubtitle, hitRanges, isCollapsibleBand } from './rows'
+import { kindLabel } from './kinds'
+import { memoryUse, rowFacts, speedText } from './rowView'
 import { Hits } from './Hits'
 import type { Band, CapacityIndex, Group, ModelRow } from './rows'
 import { budgetClause } from './ladder'
 import { AUTO_CHECK, machinesPhrase } from './useModelList'
 import type { ListView } from './views'
-import { bandWord, formatParams, gib } from './verdictView'
+import { bandWord, formatParams } from './verdictView'
 
 export interface ModelRowsProps {
   groups: Group[]
@@ -23,6 +26,8 @@ export interface ModelRowsProps {
   onTogglePin?(modelId: string): void
   view: ListView
   words: string
+  /** A search or a filter is on, so every match has to show. */
+  narrowed: boolean
   selectedId: string | null
   onOpen(row: ModelRow): void
   loading: boolean
@@ -133,13 +138,13 @@ export function ListCaption({ capacity, cap, problems, hits }: ListCaptionProps)
   )
 }
 
-/** The list: fit-banded sections, one row per model, six columns.
+/** The list: fit-banded sections, one row per model, four columns.
  *
  *  Rows are real `<button type="button">`s, so Enter, Space and the focus
  *  ring come from the platform rather than from per-row key handling.
  *
  *  Every fact on a row is read, not derived: the word is the fit gate's
- *  verdict, the size is what the gate sized, and a row with no verdict draws
+ *  verdict, the memory is what the gate sized, and a row with no verdict draws
  *  a hollow lamp and says so rather than guessing from the model's name. */
 export function ModelRows({
   groups,
@@ -149,6 +154,7 @@ export function ModelRows({
   onTogglePin,
   view,
   words,
+  narrowed,
   selectedId,
   onOpen,
   loading,
@@ -161,12 +167,14 @@ export function ModelRows({
   live,
 }: ModelRowsProps) {
   useAvatars()
-  // Which collapsible bands somebody opened. A search forces them open
+  // Which collapsible bands somebody opened. A search or a filter forces them open
   // without touching this, so clearing it puts the band back as it was --
   // a needle that matched inside a collapsed band has to show what it found.
   const [opened, setOpened] = useState<ReadonlySet<Band>>(() => new Set<Band>())
-  const searching = words !== ''
-  const isOpen = (b: Band) => !isCollapsibleBand(b) || searching || opened.has(b)
+  // The only group there is stays open too: one closed heading is an empty page.
+  // Not the price sheet, which is several hundred rows nobody asked for.
+  const alone = groups.length === 1 && !pinnedGroup && !hubOnlyGroup && groups[0]?.band !== 'unserved'
+  const folds = (b: Band) => isCollapsibleBand(b) && !narrowed && !alone
   const toggle = (b: Band) =>
     setOpened((prev) => {
       const next = new Set(prev)
@@ -190,12 +198,10 @@ export function ModelRows({
       ) : (
         <div className="mdl-table">
           <div className="mdl-row-grid mdl-thead" aria-hidden="true">
-            <span>verdict</span>
-            <span>model</span>
-            <span className="mdl-num">size</span>
-            <span className="mdl-num">decode / seq</span>
-            <span>layout</span>
-            <span className="mdl-num">per node</span>
+            <span>Model</span>
+            <span>What it’s for</span>
+            <span className="mdl-num">Speed</span>
+            <span className="mdl-num">Memory per machine</span>
           </div>
 
           {pinnedGroup ? (
@@ -210,6 +216,7 @@ export function ModelRows({
                   row={row}
                   live={live}
                   words={words}
+                  sayVerdict
                   selected={row.model_id === selectedId}
                   onOpen={onOpen}
                   {...pinProps(row.model_id)}
@@ -219,8 +226,8 @@ export function ModelRows({
           ) : null}
 
           {groups.map((g) => {
-            const collapsible = isCollapsibleBand(g.band) && !searching
-            const open = isOpen(g.band)
+            const collapsible = folds(g.band)
+            const open = !collapsible || opened.has(g.band)
             return (
               <section key={`${g.band}::${g.title}`}>
                 <GroupHead
@@ -261,6 +268,7 @@ export function ModelRows({
                   row={row}
                   live={live}
                   words={words}
+                  sayVerdict
                   selected={row.model_id === selectedId}
                   onOpen={onOpen}
                   {...pinProps(row.model_id)}
@@ -298,7 +306,7 @@ function GroupHead({
   onToggle: () => void
 }) {
   const subtitle = bandSubtitle(group)
-  const title = BAND_TITLE[group.band] ?? group.title
+  const word = bandWord(group.band, false)
   const count = group.rows.length.toLocaleString()
   const body = (
     <>
@@ -306,7 +314,10 @@ function GroupHead({
         {collapsible ? (
           <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} decorative />
         ) : null}
-        {title}
+        <span aria-hidden="true" className="mdl-group-lamp">
+          <Lamp signal={word.signal} hollow={word.signal === 'idle'} label={word.label} />
+        </span>
+        {group.title}
         {subtitle ? <span className="unit"> · {subtitle}</span> : null}
       </span>
       <span className="unit">{count}</span>
@@ -323,6 +334,7 @@ function GroupHead({
 function Row({
   row,
   words,
+  sayVerdict = false,
   selected,
   onOpen,
   pinned,
@@ -332,6 +344,8 @@ function Row({
   row: ModelRow
   live?: ReadonlyMap<string, MetricsDeploymentFrame>
   words: string
+  /** The heading above does not say it, so the row does. */
+  sayVerdict?: boolean
   selected: boolean
   onOpen: (row: ModelRow) => void
   pinned?: boolean
@@ -339,19 +353,18 @@ function Row({
 }) {
   const b = band(row)
   const word = bandWord(b, row.checking)
-  const running = b === 'running'
-  const layout = running
-    ? [...new Set(row.deployments.flatMap((d) => d.node_ids))].join(', ')
-    : (row.dtype ?? row.nativeDtype ?? '')
+  const frame = liveFrame(row, live)
+  const speed = speedText(row, frame)
+  const memory = memoryUse(row)
   // The publisher moves to the muted line: the mark beside the name already
   // says who, and at the split's default width the full id leaves the repo
   // name -- the part that tells two Qwen rows apart -- three characters.
   const owner = ownerOf(row.model_id)
   const name = repoOf(row.model_id) || row.model_id
-  const facts = [owner, ...rowFacts(row)].filter(Boolean).join(' · ')
+  const facts = [owner, formatParams(row.total_params), ...rowFacts(row)].filter(Boolean).join(' · ')
   // Its own line: appended to the facts above, the ellipsis ate every live
   // figure at the split's default width.
-  const liveLine = liveFacts(row, live).join(' · ')
+  const liveLine = liveFacts(frame).join(' · ')
   const button = (
     <button
       type="button"
@@ -359,10 +372,6 @@ function Row({
       aria-current={selected ? 'true' : undefined}
       onClick={() => onOpen(row)}
     >
-      <span className="mdl-cell-verdict">
-        <Lamp signal={word.signal} hollow={word.signal === 'idle'} label={word.label} />
-        <span className="unit">{word.label}</span>
-      </span>
       <span className="mdl-cell-model">
         <span className="mdl-cell-name">
           <OwnerMark owner={owner} variant="inline" reserve />
@@ -370,17 +379,25 @@ function Row({
             <Hits text={name} hits={hitRanges(name, words)} />
           </span>
         </span>
-        {facts ? <span className="unit mdl-ellipsis mdl-facts">{facts}</span> : null}
+        <span className="unit mdl-facts">
+          {sayVerdict || row.checking ? (
+            <span className="mdl-cell-verdict">
+              <Lamp signal={word.signal} hollow={word.signal === 'idle'} label={word.label} />
+              {word.label}
+            </span>
+          ) : null}
+          <span className="mdl-ellipsis">{facts}</span>
+        </span>
         {liveLine ? <span className="unit mdl-ellipsis mdl-facts">{liveLine}</span> : null}
       </span>
-      <span className="unit mdl-num">{formatParams(row.total_params)}</span>
-      <span className="unit mdl-num">
-        {row.predicted_decode_tps == null
-          ? '—'
-          : row.predicted_decode_tps.toFixed(row.predicted_decode_tps < 10 ? 1 : 0)}
+      <span className={row.kind ? 'unit' : 'unit mdl-unknown'}>{kindLabel(row.kind)}</span>
+      <span className="unit mdl-num">{speed ?? '—'}</span>
+      <span className="unit mdl-num mdl-cell-mem" title={memory?.title}>
+        {memory?.text ?? '—'}
+        {memory?.share != null ? (
+          <ProportionBar value={memory.share} tone={memory.over ? 'warn' : 'ink'} label={memory.title} />
+        ) : null}
       </span>
-      <span className="unit mono mdl-ellipsis">{layout}</span>
-      <span className="unit mdl-num">{running ? '—' : gib(row.needBytes)}</span>
     </button>
   )
   if (!onTogglePin) return button
@@ -401,17 +418,21 @@ function Row({
   )
 }
 
+function liveFrame(
+  row: ModelRow,
+  live: ReadonlyMap<string, MetricsDeploymentFrame> | undefined,
+): MetricsDeploymentFrame | undefined {
+  const d = row.deployments.find((x) => !TERMINAL.has(x.state) && live?.has(x.deployment_id))
+  return d && live?.get(d.deployment_id)
+}
+
 /** What a running row's engine is doing now, from the metrics frame: kv cache
  *  in use, recent first token, requests running. A part with no reading is
  *  left out rather than drawn as a zero. */
-function liveFacts(row: ModelRow, live: ReadonlyMap<string, MetricsDeploymentFrame> | undefined): string[] {
-  if (!live) return []
-  const d = row.deployments.find((x) => !TERMINAL.has(x.state) && live.has(x.deployment_id))
-  const m = d ? live.get(d.deployment_id) : undefined
-  if (!m) return []
+function liveFacts(m: MetricsDeploymentFrame | undefined): string[] {
   const parts: string[] = []
-  if (m.load?.kv_cache_usage != null) parts.push(`kv ${Math.round(m.load.kv_cache_usage * 100)}%`)
-  if (m.ttft_ms != null) parts.push(`first token ${Math.round(m.ttft_ms)} ms`)
-  if (m.load?.requests_running != null) parts.push(`${m.load.requests_running} running`)
+  if (m?.load?.kv_cache_usage != null) parts.push(`kv ${Math.round(m.load.kv_cache_usage * 100)}%`)
+  if (m?.ttft_ms != null) parts.push(`first token ${Math.round(m.ttft_ms)} ms`)
+  if (m?.load?.requests_running != null) parts.push(`${m.load.requests_running} running`)
   return parts
 }

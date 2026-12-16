@@ -3,8 +3,9 @@
 | File | Lines | What it owns |
 |---|---|---|
 | `rows.ts` | 1034 | the row model: facets, bands, the joins, sorting, search |
-| `useModelList.ts` | 469 | the list's data: registry, capacity, hub search, auto-check |
+| `useModelList.ts` | 470 | the list's data: registry, capacity, hub search, auto-check |
 | `views.ts` | 128 | which rows a view, its words and its filters draw, for the list and every count |
+| `rowView.ts` | 108 | what one row says: the muted facts, its speed, its memory |
 | `kinds.ts` | 17 | the words for what a model is for, and the hub tag each is searched by |
 | `query.ts` | 379 | the search box: Hugging Face links, typed filters, the Filters menu, suggestions |
 | `ModelToolbar.tsx` | 355 | view select, search combobox, filter chips, sort, Downloads, Provider |
@@ -49,7 +50,8 @@
 | `rows.check.mjs` | 947 | the browser-side fold against the live coordinator's real payloads |
 | `registry.check.mjs` | 215 | `GET /api/models`, the fold that moved to the server, and the boundary |
 | `serve.check.mjs` | 123 | launch permissions from `gates.ts`, including branches a live cluster cannot reach |
-| `query.check.mjs` | 119 | link parsing, typed filters, menu counts against the rows drawn, suggestion sections |
+| `rowView.check.mjs` | 73 | a row's speed, memory and facts, and which headings fold |
+| `query.check.mjs` | 157 | link parsing, typed filters, menu counts against the rows drawn, suggestion sections |
 | `quantPicks.check.mjs` | 310 | tiers, picks and the default variant against a trimmed live ladder |
 | `verdictView.check.mjs` | 35 | every `planWord` rule, every band, `formatParams` |
 | `speculative.check.mjs` | 205 | the speculative field's decisions |
@@ -115,8 +117,8 @@ exported for the same reason `TERMINAL` is — `ModelRows` must not disagree wit
 band's heading text is written.
 
 `isCollapsibleBand` is pure and lives here rather than in a component so the
-verifier can hold it to the rule: exactly one band hides itself, and it is
-`unserved`, the one with no local verdict in it. `bandSubtitle` names the
+verifier can hold it to the rule: only the bands with no local verdict in them
+fold. `bandSubtitle` names the
 publishers rather than counting them — "428 from OpenRouter" is checkable and
 "428 from your providers" is not. `compare()` sorts inside a band and never
 across one; on `size` it never compares a parameter count against a byte count,
@@ -204,12 +206,25 @@ since Enter and Space were reimplemented per call site and the focus ring
 `base.css` gives every native control never reached them. Every fact on a row is
 read, not derived: the lamp is the fit gate's verdict and a row with no verdict
 draws a hollow lamp. A `checking` row keeps the shape "unchecked" draws and
-changes only the word — it is a state, not a fourth verdict. `rowFacts` prints an
-offer's price as "not priced" when either side is null, never as `$0`. Exactly
-one band collapses (`isCollapsibleBand`: `unserved`), and a query forces it open
-without touching what the person clicked — a needle that matched inside a
-collapsed band has to show what it matched. The count is on the heading, because
-a band that does not say its size reads as a short one. `ListCaption` and
+changes only the word — it is a state, not a fourth verdict. The verdict is the
+heading's to say, with its lamp; a row repeats it only where no heading does
+(`sayVerdict`: pinned rows and Hugging Face finds).
+
+The two bands with no local verdict fold (`isCollapsibleBand`: `unchecked`,
+`unserved`), so 400 downloaded models nobody has checked are one line and not a
+claim that they fit. A search or a filter opens them without touching what the
+person clicked, because a match inside a closed band has to show, and the only
+group on the page stays open. The count is on the heading, because a band that
+does not say its size reads as a short one. "Fits here · N" counts `fitsNow`,
+not every row the view lists.
+
+`rowView.ts` is what a row says, as data. Speed is the measured rate, or the
+gate's prediction marked "est."; a speech or embedding model shows none, because
+a tok/s beside either is a number about nothing. Memory is the need against the
+budget that same verdict used (`needBytes + headroom`), called "free" only when
+the basis is live. No verdict, no bar: the row says what it takes on disk.
+`rowFacts` says each fact once, and an offer's price as "not priced" when either
+side is null, never as `$0`. `ListCaption` and
 `emptyNote` live here too.
 
 `ModelRows`, `HubCards` and `WorthTrying` each call `useAvatars()` **once for the
