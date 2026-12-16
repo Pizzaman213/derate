@@ -45,6 +45,7 @@ class RowDeployment:
     runtime: str
     node_ids: list[str] = field(default_factory=list)
     last_error: str | None = None
+    modality: str | None = None
 
 
 @dataclass
@@ -87,6 +88,8 @@ class RowCache:
     folder: str
     bytes: int
     blob_count: int | None = None
+    #: What the files on that node say this model is for, or None.
+    kind: str | None = None
 
 
 @dataclass
@@ -127,6 +130,20 @@ class ModelRecord:
         if not self.cached:
             return None
         return max(c.bytes for c in self.cached)
+
+    @property
+    def kind(self) -> str | None:
+        """What this model is for, or None when nothing here says.
+
+        A deployment or provider naming something other than text is believed
+        first. Text comes last, because it is what both record when nothing
+        told them otherwise: the files on disk are the better witness to a
+        vision or embedding model that was launched as plain text.
+        """
+        stated = [m.modality for m in (*self.deployments, *self.providers) if m.modality]
+        on_disk = [c.kind for c in self.cached if c.kind]
+        specific = [m for m in stated if m != "text"]
+        return next(iter((*specific, *on_disk, *stated)), None)
 
     @property
     def cached_on(self) -> list[str]:

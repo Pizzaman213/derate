@@ -33,6 +33,7 @@ full  = resolver.resolve_full("openai/gpt-oss-120b")  # + warnings, support, rea
 | `params.py` | 277 | parameter accounting by bucket, reconciled against the weight index |
 | `speculators.py` | 227 | which speculative-decoding methods a checkpoint declares, and what each costs |
 | `cache.py` | 325 | the disk cache: sha-pinned entries never expire, floating refs get a TTL |
+| `kind.py` | 78 | what a model is for, from its files and the hub's tag, never its name |
 | `imageprobe.py` | 491 | asks the runtime image what it can load, instead of keeping a list |
 | `types.py` | 258 | `Resolution`, `RuntimeSupport`, `QuantVariant` — the provenance `ModelShape` has no room for |
 | `gguf_names.py` | 167 | what a `.gguf` filename tells you, and that a projector is not a model |
@@ -266,6 +267,16 @@ client to stop asking, which is the entire failure this path was built to end.
 a lookup already in flight so the next batch pays for it again. Stragglers keep
 running behind the answer, held in `_running` because a bare task is
 collectable and a collected task is a fetch that silently never happened.
+
+## `kind.py`
+
+`kind_for(architectures, pipeline_tag=, pools=, vision=)` answers text, vision,
+speech, transcription, embedding or `None`. It is not `Modality`: that is the
+endpoint family, which has no vision and must always have an answer. A hub tag
+with no kind (`translation`, `text-to-image`) ends the search as unknown rather
+than falling through to the class name, because the publisher already said what
+the model is. `KIND_OF_TAG` is the only tag table; hub search hits carry the
+`kind` it gives them, so the browser holds no second one.
 
 ## `quant_detect.py`
 

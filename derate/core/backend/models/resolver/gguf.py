@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import struct
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any, BinaryIO
 
@@ -318,7 +318,8 @@ class _ArrayStub:
         return self.length
 
 
-def read_header(reader: _Reader, *, max_tensors: int = 2_000_000) -> GGUFHeader:
+def _read_counts(reader: _Reader) -> tuple[int, int, int]:
+    """(version, tensor count, metadata count), each checked for sanity."""
     magic = reader.read(4)
     if magic != GGUF_MAGIC:
         raise MetadataUnavailable(f"not a GGUF file (magic {magic!r})")
@@ -326,16 +327,38 @@ def read_header(reader: _Reader, *, max_tensors: int = 2_000_000) -> GGUFHeader:
     if version not in (2, 3):
         raise MetadataUnavailable(f"unsupported GGUF version {version}")
     tensor_count, kv_count = struct.unpack("<QQ", reader.read(16))
-    if tensor_count > max_tensors:
-        raise MetadataUnavailable(f"implausible GGUF tensor count {tensor_count}")
     if kv_count > MAX_KV_COUNT:
         raise MetadataUnavailable(f"implausible GGUF metadata count {kv_count}")
+    return version, tensor_count, kv_count
 
-    metadata: dict[str, Any] = {}
+
+def _read_metadata(reader: _Reader, kv_count: int) -> Iterator[tuple[str, Any]]:
     for _ in range(kv_count):
         key = _read_string(reader)
         (value_type,) = struct.unpack("<I", reader.read(4))
-        metadata[key] = _read_value(reader, value_type)
+        yield key, _read_value(reader, value_type)
+
+
+def read_opening(handle: BinaryIO) -> dict[str, Any]:
+    """The metadata before the tokenizer: what the model is, not its
+    vocabulary, which is megabytes. Empty for a file that is not a GGUF."""
+    out: dict[str, Any] = {}
+    reader = FileReader(handle)
+    try:
+        for key, value in _read_metadata(reader, _read_counts(reader)[2]):
+            if key.startswith("tokenizer."):
+                break
+            out[key] = value
+    except (MetadataUnavailable, struct.error, OSError):
+        pass
+    return out
+
+
+def read_header(reader: _Reader, *, max_tensors: int = 2_000_000) -> GGUFHeader:
+    version, tensor_count, kv_count = _read_counts(reader)
+    if tensor_count > max_tensors:
+        raise MetadataUnavailable(f"implausible GGUF tensor count {tensor_count}")
+    metadata = dict(_read_metadata(reader, kv_count))
 
     tensors: list[GGUFTensor] = []
     for _ in range(tensor_count):

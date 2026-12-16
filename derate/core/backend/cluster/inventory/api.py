@@ -106,6 +106,7 @@ def record_payload(record: ModelRecord) -> dict[str, Any]:
         "model_id": record.model_id,
         "label": record.label,
         "detail": record.detail,
+        "kind": record.kind,
         "default_context": record.default_context,
         "default_concurrency": record.default_concurrency,
         "where": record.facets,

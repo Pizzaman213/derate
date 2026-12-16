@@ -44,6 +44,7 @@ from .hf import (
     read_local_header,
 )
 from . import weight_index
+from .kind import kind_for_tag
 from .params import ParamBreakdown, analytic_breakdown, reconcile
 from .types import (
     QuantVariant,
@@ -945,6 +946,7 @@ class ModelResolver:
                     "downloads": hit.get("downloads"),
                     "likes": hit.get("likes"),
                     "pipeline_tag": hit.get("pipeline_tag"),
+                    "kind": kind_for_tag(hit.get("pipeline_tag")),
                     "last_modified": hit.get("lastModified"),
                     "trending_score": hit.get("trendingScore"),
                     "gated": hit.get("gated"),

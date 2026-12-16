@@ -36,7 +36,9 @@ delete of a directory tree gets all three.
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -131,6 +133,87 @@ def _revisions(repo: Path) -> list[str]:
         return []
 
 
+#: The most of any one metadata file that is read. A config is a few KiB, and
+#: a card's front matter sits at its top.
+_METADATA_BYTES = 1 << 20
+
+_CARD_TAG = re.compile(r"^pipeline_tag:[ \t]*[\"']?([\w-]+)", re.M)
+
+
+def _read_text(path: Path) -> str:
+    try:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            return handle.read(_METADATA_BYTES)
+    except OSError:
+        return ""
+
+
+def _evidence(repo: Path, revisions: list[str]) -> dict | None:
+    """What the downloaded files say this model is, unjudged.
+
+    Facts rather than a verdict, so the rule that turns them into a kind
+    (``models/resolver/kind.py``) can change without every node being updated.
+    None when no revision is present to read.
+    """
+    from backend.models.resolver.config_map import vision_config
+    from backend.models.resolver.gguf import read_opening
+
+    if not revisions:
+        return None
+    main = _read_text(repo / "refs" / "main").strip()
+    snapshot = repo / "snapshots" / (main if main in revisions else revisions[-1])
+    try:
+        names = set(os.listdir(snapshot))
+    except OSError:
+        return None
+
+    config: dict = {}
+    if "config.json" in names:
+        try:
+            loaded = json.loads(_read_text(snapshot / "config.json"))
+        except (ValueError, RecursionError):
+            loaded = None
+        if isinstance(loaded, dict):
+            config = loaded
+    architectures = config.get("architectures")
+    # sentence-transformers' own file, or a GGUF's pooling key below.
+    pools = "modules.json" in names
+
+    ggufs = sorted(n for n in names if n.lower().endswith(".gguf"))
+    projectors = [n for n in ggufs if "mmproj" in n.lower()]
+    backbone = next((n for n in ggufs if n not in projectors), None)
+    if not architectures and backbone is not None:
+        try:
+            with (snapshot / backbone).open("rb") as handle:
+                opening = read_opening(handle)
+        except OSError:
+            opening = {}
+        name = opening.get("general.architecture")
+        if isinstance(name, str):
+            architectures = [name]
+            pools = pools or bool(opening.get(f"{name}.pooling_type"))
+
+    # The card's YAML front matter only: the same words in its prose are not
+    # the publisher's tag.
+    tag = None
+    if "README.md" in names:
+        card = _read_text(snapshot / "README.md")
+        if card.startswith("---"):
+            found = _CARD_TAG.search(card[3:].split("\n---", 1)[0])
+            tag = found.group(1) if found else None
+
+    return {
+        "architectures": (
+            [str(a)[:120] for a in architectures[:8]]
+            if isinstance(architectures, list)
+            else []
+        ),
+        "pipeline_tag": tag,
+        "pools": pools,
+        "vision": vision_config(config) is not None or bool(projectors),
+    }
+
+
 def scan(directory: Path | str | None = None) -> dict:
     """Every cached repository on this node, largest first.
 
@@ -181,13 +264,15 @@ def scan(directory: Path | str | None = None) -> dict:
         if entry.is_symlink():
             continue
         size, blob_count, newest = _blob_bytes(entry)
+        revisions = _revisions(entry)
         repos.append(
             {
                 "folder": entry.name,
                 "repo_id": repo_from_folder(entry.name),
                 "bytes": size,
                 "blob_count": blob_count,
-                "revisions": _revisions(entry),
+                "revisions": revisions,
+                "evidence": _evidence(entry, revisions),
                 "last_modified": newest,
             }
         )

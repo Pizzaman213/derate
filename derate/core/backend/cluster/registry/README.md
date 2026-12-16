@@ -497,6 +497,13 @@ caller can reach `rmtree` without passing them. `delete` measures before and
 confirms the directory's absence after, because "the call did not raise" and "the
 bytes came back" are different claims.
 
+`scan` also reports `evidence` per repository: the architectures in its
+`config.json` (or a GGUF's own header), the card's `pipeline_tag`, whether its
+output is pooled into one vector, whether it has a vision tower. Facts and no
+verdict, so the rule that names a kind can change on the coordinator without
+every node being updated. Measured at 42 ms for 412 repositories, against 6 ms
+for 51 when only `blobs/` was read.
+
 ## `storage.py`
 
 Read on demand, never sampled. Disk moves hourly and a 1 Hz trace would cost the
