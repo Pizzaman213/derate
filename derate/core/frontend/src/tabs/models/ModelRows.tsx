@@ -6,7 +6,8 @@ import { Lamp } from '../../components/Lamp'
 import type { Resource } from '../../state/backend'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf, repoOf } from './owner'
-import { BAND_TITLE, TERMINAL, band, bandSubtitle, isCollapsibleBand, rowFacts } from './rows'
+import { BAND_TITLE, TERMINAL, band, bandSubtitle, hitRanges, isCollapsibleBand, rowFacts } from './rows'
+import { Hits } from './Hits'
 import type { Band, CapacityIndex, Group, ModelRow } from './rows'
 import { budgetClause } from './ladder'
 import { AUTO_CHECK, machinesPhrase } from './useModelList'
@@ -319,20 +320,6 @@ function GroupHead({
   )
 }
 
-/** The id with the first occurrence of the words marked. */
-function Marked({ text, words }: { text: string; words: string }) {
-  if (!words) return <>{text}</>
-  const at = text.toLowerCase().indexOf(words.toLowerCase())
-  if (at < 0) return <>{text}</>
-  return (
-    <>
-      {text.slice(0, at)}
-      <mark>{text.slice(at, at + words.length)}</mark>
-      {text.slice(at + words.length)}
-    </>
-  )
-}
-
 function Row({
   row,
   words,
@@ -360,6 +347,7 @@ function Row({
   // says who, and at the split's default width the full id leaves the repo
   // name -- the part that tells two Qwen rows apart -- three characters.
   const owner = ownerOf(row.model_id)
+  const name = repoOf(row.model_id) || row.model_id
   const facts = [owner, ...rowFacts(row)].filter(Boolean).join(' · ')
   // Its own line: appended to the facts above, the ellipsis ate every live
   // figure at the split's default width.
@@ -379,7 +367,7 @@ function Row({
         <span className="mdl-cell-name">
           <OwnerMark owner={owner} variant="inline" reserve />
           <span className="mono mdl-id" title={row.model_id}>
-            <Marked text={repoOf(row.model_id) || row.model_id} words={words} />
+            <Hits text={name} hits={hitRanges(name, words)} />
           </span>
         </span>
         {facts ? <span className="unit mdl-ellipsis mdl-facts">{facts}</span> : null}

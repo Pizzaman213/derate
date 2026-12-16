@@ -309,13 +309,13 @@ export function useModelList(
     return {
       // On the hub view "Best fit" still groups by verdict, but inside a group
       // it is the listing the hub was asked for, not the alphabet.
-      groups: groupRows(rest, view === 'hub' && sort === 'fit' ? (hubSort ?? 'downloads') : sort),
+      groups: groupRows(rest, view === 'hub' && sort === 'fit' ? (hubSort ?? 'downloads') : sort, words),
       pinnedGroup: pinned,
       hubOnlyGroup: hubGroup,
       wontCount: wont,
       shownCount: viewRows.length + found.length,
     }
-  }, [rows, parsed.filters, scope, view, sort, pins, hubSort])
+  }, [rows, parsed.filters, scope, view, words, sort, pins, hubSort])
 
   const counts = useMemo(() => {
     const out = { fits: 0, cluster: 0, hub: 0, providers: 0, profiles: 0 } as Record<ListView, number>

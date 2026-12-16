@@ -1000,12 +1000,14 @@ export interface Group {
   rows: ModelRow[]
 }
 
-/** Rows into the sections the list draws.
+/** Rows into the sections the list draws. Under a search, the rows whose name
+ *  matched lead their section.
  *
  *  Bands first, then the source's own grouping inside a band that has no fit
  *  meaning (running, providers), so a deployment list still reads by publisher
  *  rather than as one undifferentiated block. */
-export function groupRows(rows: ModelRow[], sort: Sort): Group[] {
+export function groupRows(rows: ModelRow[], sort: Sort, words = ''): Group[] {
+  const named = (r: ModelRow) => (words && !nameMatches(r, words) ? 1 : 0)
   const byBand = new Map<Band, ModelRow[]>()
   for (const r of rows) {
     const b = band(r)
@@ -1021,43 +1023,59 @@ export function groupRows(rows: ModelRow[], sort: Sort): Group[] {
     out.push({
       title: BAND_TITLE[b],
       band: b,
-      rows: [...bucket].sort((x, y) => compare(x, y, sort)),
+      rows: [...bucket].sort((x, y) => named(x) - named(y) || compare(x, y, sort)),
     })
   }
   return out
 }
 
-/** Substring match over everything the row actually knows.
+const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean)
+
+/** Every word, in any order, somewhere in what the row knows.
  *
- *  The old filter read `model_id` and `label` only, so typing "MoE" or "mxfp4"
- *  -- both of which are printed on the row -- matched nothing. */
+ *  The phrase used to be one needle, so `qwen 8b` missed Qwen3-8B. Each field
+ *  is tested on its own: joined, a word could match across the seam of two. */
 export function matches(row: ModelRow, needle: string): boolean {
-  if (!needle) return true
-  const n = needle.toLowerCase()
-  return (
-    row.model_id.toLowerCase().includes(n) ||
-    row.label.toLowerCase().includes(n) ||
-    row.detail.toLowerCase().includes(n) ||
-    (row.dtype?.toLowerCase().includes(n) ?? false) ||
-    (row.quantHint?.toLowerCase().includes(n) ?? false) ||
-    (row.pipelineTag?.toLowerCase().includes(n) ?? false) ||
-    row.tags.some((t) => t.toLowerCase().includes(n)) ||
+  const fields = [
+    row.model_id,
+    row.label,
+    row.detail,
+    row.dtype,
+    row.quantHint,
+    row.pipelineTag,
+    ...row.tags,
     // The name you would actually send as `model` at /v1. Typing
     // "gpt-oss-120b" must find the repo it is served from.
-    row.servedNames.some((s) => s.toLowerCase().includes(n)) ||
-    // "openrouter" should find everything OpenRouter serves.
-    row.providers.some(
-      (p) =>
-        p.display_name.toLowerCase().includes(n) ||
-        p.provider_id.toLowerCase().includes(n),
-    ) ||
+    ...row.servedNames,
+    // "openrouter" should find everything OpenRouter serves...
+    ...row.providers.flatMap((p) => [p.display_name, p.provider_id]),
     // ...including the ones it publishes and does not serve, which is how a
     // search reaches inside the collapsed band without expanding it.
-    row.offers.some(
-      (o) =>
-        o.display_name.toLowerCase().includes(n) ||
-        o.provider_id.toLowerCase().includes(n) ||
-        o.served_name.toLowerCase().includes(n),
-    )
-  )
+    ...row.offers.flatMap((o) => [o.display_name, o.provider_id, o.served_name]),
+  ].flatMap((f) => (f ? [f.toLowerCase()] : []))
+  return wordsOf(needle).every((w) => fields.some((f) => f.includes(w)))
+}
+
+/** Whether the name alone answers the words. Those rows come first: somebody
+ *  typing `qwen 8b` wants the model called that, not one tagged with it. */
+export function nameMatches(row: ModelRow, needle: string): boolean {
+  const id = row.model_id.toLowerCase()
+  return wordsOf(needle).every((w) => id.includes(w))
+}
+
+/** Where each word lands in a text, in order and never overlapping, so the
+ *  list and the suggestions can mark why a row matched. */
+export function hitRanges(text: string, needle: string): [number, number][] {
+  const low = text.toLowerCase()
+  const found = wordsOf(needle)
+    .map((w): [number, number] => [low.indexOf(w), low.indexOf(w) + w.length])
+    .filter(([at]) => at >= 0)
+    .sort((a, b) => a[0] - b[0])
+  const out: [number, number][] = []
+  for (const [from, to] of found) {
+    const last = out[out.length - 1]
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to)
+    else out.push([from, to])
+  }
+  return out
 }

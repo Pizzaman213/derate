@@ -75,13 +75,33 @@ const eng = M.suggest('engine:vl', ctx).find((s) => s.title === 'Finish the filt
 check(eq(eng?.items.map((i) => i.text), ['engine:vllm']), 'engine:vl completes to engine:vllm')
 const models = M.suggest('qw', ctx).find((s) => s.title.startsWith('Models matching'))
 check(eq(models?.items.map((i) => i.text), ['Qwen/Qwen3-8B', 'Qwen/Qwen3-30B-A3B']), 'local rows come before hub-only rows')
-check(eq(models?.items[0].hit, [0, 2]), 'the hit range marks the words')
+check(eq(models?.items[0].hits, [[0, 2]]), 'the hit range marks the words')
+const R = await load(import.meta.url, './rows.ts')
+check(R.matches(disk, 'qwen 8b') && R.matches(disk, '8B qwen'), 'every word, in any order')
+check(!R.matches(disk, 'qwen llama'), 'and every one of them')
+check(!R.matches({ ...disk, tags: ['ab'], detail: 'cd' }, 'bcd'), 'a word never matches across two fields')
+check(eq(R.hitRanges('Qwen/Qwen3-8B', '8b qwen'), [[0, 4], [11, 13]]), 'each word is marked, in text order')
+check(eq(R.hitRanges('abcd', 'abc bcd'), [[0, 4]]), 'overlapping words are one mark')
+const tagged = row({ model_id: 'a/other', where: ['ondisk'], tags: ['qwen', '8b'], cachedOn: ['spark-26af'], verdict: 'fits' })
+check(M.suggest('qwen 8b', { nodes: [], rows: [tagged, disk] }).at(-1).items[0].text === disk.model_id, 'a model called that comes before one tagged with it')
+check(eq(R.groupRows([tagged, disk], 'fit', 'qwen 8b')[0].rows.map((x) => x.model_id), [disk.model_id, 'a/other']), 'in the list too')
 check(models?.items[0].band === 'fits' && models?.items[1].band === 'wont', 'model suggestions carry their band for the lamp')
 check(M.suggest('fi', ctx).some((s) => s.title === 'Filters' && s.items.some((i) => i.text === 'fits')), 'fi offers the fits keyword')
 const link = M.suggest('hf.co/Qwen/Qwen3-8B', ctx)
 check(link.length === 1 && link[0].items[0].note === 'already known to this cluster', 'a link is the only section and knows the row')
 const fresh = M.suggest('hf.co/org/New-Model', ctx)
 check(fresh[0].items[0].note === 'Added org/New-Model from the link. derate reads its config next, then checks the fit.', 'an unknown repo says what happens next')
+
+// A plain word offers the filter it could mean, and never applies it.
+const offers = (text, extra = []) =>
+  M.suggest(text, { ...ctx, rows: [...rows, ...extra] }).find((s) => s.title === 'Show only')?.items ?? []
+const pic = row({ model_id: 'a/v', kind: 'vision' })
+check(eq(offers('vision', [pic]).map((i) => [i.text, i.note, i.action.query]), [['Vision models', '1 model', 'task:vision ']]), 'vision offers the kind, with its count')
+check(offers('qwen image', [pic])[0]?.action.query === 'qwen task:vision ', 'taking an offer swaps the word and keeps the rest')
+check(offers('q4')[0]?.action.query === 'quant:q4_k_m ', 'a quant')
+check(offers('4d38')[0]?.action.query === 'on:spark-4d38 ', 'a machine by part of its name')
+check(offers('vision').length === 0, 'nothing is offered that would show nothing')
+check(M.parseQuery('vision').filters.length === 0, 'the word alone is still a word')
 
 // Two ticks in one column widen; ticks in two columns narrow.
 const f = (text) => M.parseQuery(text).filters

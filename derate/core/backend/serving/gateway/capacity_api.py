@@ -645,11 +645,15 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             )
 
         if query:
-            needle = query.lower()
+            # Every word, in any order: the hub answers "qwen 8b" with
+            # Qwen3-8B, and asking for the phrase threw its whole answer away.
+            words = query.lower().split()
             results = [
                 r for r in results
-                if needle in str(r.get("model_id", "")).lower()
-                or needle in str(r.get("served_name") or "").lower()
+                if all(
+                    w in f"{r.get('model_id', '')} {r.get('served_name') or ''}".lower()
+                    for w in words
+                )
             ]
 
         return JSONResponse(

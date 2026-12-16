@@ -171,8 +171,15 @@ second pick in a group empty the list, because no model is two quants.
 it draws; `query.check.mjs` picks every choice for real and compares. A choice
 worth nothing is left out unless it is ticked.
 
+**Every word has to match, in any order**, each inside one field (`matches` in
+`rows.ts`); rows whose name has them all come first (`nameMatches`). The phrase
+used to be one needle, so `qwen 8b` missed Qwen3-8B, and the gateway's own
+filter on hub hits did the same. "Show only" offers the filter a plain word
+could mean ("vision", "q4", "4d38") and never applies it by itself, because the
+word may be the model's name. `Hits.tsx` marks the matched words.
+
 `suggest` returns sections and no closures — "From this link", "Finish
-the filter", "Filters", "Models matching" — so the toolbar renders and applies
+the filter", "Filters", "Show only", "Models matching" — so the toolbar renders and applies
 them and `query.check.mjs` asserts them without a DOM.
 
 ## `ModelToolbar.tsx`, `ModelRows.tsx`, `HubCards.tsx`, `WorthTrying.tsx`

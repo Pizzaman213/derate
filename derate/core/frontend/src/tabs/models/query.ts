@@ -3,7 +3,16 @@
 // never closures) so `query.check.mjs` can drive it without a browser.
 
 import { KINDS } from './kinds'
-import { band, fitsNow, matches, TERMINAL, type Band, type ModelRow } from './rows'
+import {
+  band,
+  fitsNow,
+  hitRanges,
+  matches,
+  nameMatches,
+  TERMINAL,
+  type Band,
+  type ModelRow,
+} from './rows'
 import { bandWord, gib } from './verdictView'
 
 export interface HfLink {
@@ -148,7 +157,7 @@ export interface Suggestion {
   kind: 'filter' | 'model' | 'link'
   text: string
   note: string
-  hit: [number, number] | null
+  hits: [number, number][]
   /** A model suggestion's band, for its verdict lamp. */
   band?: Band
   action: { type: 'query'; query: string } | { type: 'open'; modelId: string; quant: string | null }
@@ -276,6 +285,48 @@ export function filterMenu(
   ].filter((s) => s.choices.length > 0)
 }
 
+/** Filters a plain word could mean: "vision" is a kind, "bf16" a quant, a
+ *  machine's name that machine. Offered and never applied, because the same
+ *  word may be the model's name; taking one swaps the word for the filter. */
+function filterOffers(text: string, ctx: { nodes: SuggestNode[]; rows: ModelRow[] }): Suggestion[] {
+  const pool: { token: string; label: string; says: string[] }[] = [
+    ...KINDS.map((k) => ({
+      token: `task:${k.id}`,
+      label: `${k.label} models`,
+      says: [k.id, ...k.label.toLowerCase().split(' '), ...k.words],
+    })),
+    ...ctx.nodes.map((n) => ({
+      token: `on:${n.id}`,
+      label: `On ${n.id}`,
+      says: [n.id.toLowerCase(), ...n.id.toLowerCase().split('-')],
+    })),
+    ...ENGINES.map((e) => ({ token: `engine:${e}`, label: `Running on ${ENGINE_LABEL[e] ?? e}`, says: [e] })),
+    ...quantValues(ctx.rows).map(([q]) => ({ token: `quant:${q}`, label: `${q.toUpperCase()} weights`, says: [q] })),
+  ]
+  const parts = text.split(/\s+/).filter(Boolean)
+  const out: Suggestion[] = []
+  parts.forEach((part, i) => {
+    const word = part.toLowerCase()
+    if (parseQuery(part).filterTokens.length) return
+    for (const p of pool) {
+      // Two letters name a quant (q4) and nothing else: "to" is in two labels.
+      if (word.length < (p.token.startsWith('quant:') ? 2 : 3)) continue
+      if (!p.says.some((s) => s.startsWith(word))) continue
+      const token = parseQuery(p.token).filters
+      const n = ctx.rows.filter((r) => passes(r, token)).length
+      if (!n) continue
+      out.push({
+        kind: 'filter',
+        text: p.label,
+        note: modelCount(n),
+        hits: [],
+        action: { type: 'query', query: [...parts.slice(0, i), p.token, ...parts.slice(i + 1)].join(' ') + ' ' },
+      })
+    }
+  })
+  return out.slice(0, 4)
+}
+
 export function suggest(
   text: string,
   ctx: { nodes: SuggestNode[]; rows: ModelRow[]; pins?: ReadonlySet<string> },
@@ -293,7 +344,7 @@ export function suggest(
             note: known
               ? 'already known to this cluster'
               : `Added ${link.repo} from the link. derate reads its config next, then checks the fit.`,
-            hit: null,
+            hits: [],
             action: { type: 'open', modelId: link.repo, quant: link.quant },
           },
         ],
@@ -326,7 +377,7 @@ export function suggest(
         kind: 'filter',
         text: `${kv.key}:${c.value}`,
         note: c.note,
-        hit: null,
+        hits: [],
         action: { type: 'query', query: `${head}${kv.key}:${c.value} ` },
       }))
     if (items.length) sections.push({ title: 'Finish the filter', items })
@@ -339,12 +390,15 @@ export function suggest(
         kind: 'filter',
         text: k.word,
         note: k.note,
-        hit: null,
+        hits: [],
         action: { type: 'query', query: head + k.word + (k.word.endsWith(':') ? '' : ' ') },
       }),
     )
     if (items.length) sections.push({ title: 'Filters', items })
   }
+
+  const offered = filterOffers(text, ctx)
+  if (offered.length) sections.push({ title: 'Show only', items: offered })
 
   const q = parseQuery(text)
   if (q.words) {
@@ -352,7 +406,9 @@ export function suggest(
       (r) => matches(r, q.words) && passes(r, q.filters, { pins: ctx.pins }),
     )
     const local = (r: ModelRow) => r.where.includes('running') || r.where.includes('ondisk')
-    const ordered = [...hits.filter(local), ...hits.filter((r) => !local(r))].slice(0, 6)
+    // What is called that first, then what is already here.
+    const rank = (r: ModelRow) => (nameMatches(r, q.words) ? 0 : 2) + (local(r) ? 0 : 1)
+    const ordered = [...hits].sort((a, b) => rank(a) - rank(b)).slice(0, 6)
     const items = ordered.map<Suggestion>((r) => {
       const b = band(r)
       const nodes =
@@ -363,12 +419,11 @@ export function suggest(
               ),
             ].join(', ')
           : ''
-      const i = r.model_id.toLowerCase().indexOf(q.words)
       return {
         kind: 'model',
         text: r.model_id,
         note: bandWord(b, r.checking).label + (nodes ? ' · ' + nodes : ''),
-        hit: i < 0 ? null : [i, i + q.words.length],
+        hits: hitRanges(r.model_id, q.words),
         band: b,
         action: { type: 'open', modelId: r.model_id, quant: null },
       }

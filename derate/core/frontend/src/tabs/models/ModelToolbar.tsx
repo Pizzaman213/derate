@@ -8,6 +8,7 @@ import { SORTS } from './rows'
 import type { ModelRow, Sort } from './rows'
 import { parseHfLink, suggest } from './query'
 import type { FilterMenuSection, SuggestNode, Suggestion } from './query'
+import { Hits } from './Hits'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf } from './owner'
 import { bandWord } from './verdictView'
@@ -53,20 +54,6 @@ function withoutToken(query: string, token: string): string {
 function appended(query: string, token: string): string {
   const q = query.trimEnd()
   return q ? `${q} ${token}` : token
-}
-
-/** The text with the matched range marked, so a suggestion shows WHY it
- *  matched rather than asking you to find the needle yourself. */
-function Hit({ text, hit }: { text: string; hit: [number, number] | null }) {
-  if (!hit) return <>{text}</>
-  const [a, b] = hit
-  return (
-    <>
-      {text.slice(0, a)}
-      <mark>{text.slice(a, b)}</mark>
-      {text.slice(b)}
-    </>
-  )
 }
 
 /** The filter dropdown: every category with the values this cluster has.
@@ -358,7 +345,7 @@ export function ModelToolbar({
                           />
                         ) : null}
                         <span className="mdl-suggest-text">
-                          <Hit text={item.text} hit={item.hit} />
+                          <Hits text={item.text} hits={item.hits} />
                         </span>
                         <span className="mdl-suggest-note">{item.note}</span>
                       </div>

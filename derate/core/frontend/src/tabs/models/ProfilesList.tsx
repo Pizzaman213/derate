@@ -21,7 +21,7 @@ export function ProfilesList({
   const needle = words.trim().toLowerCase()
   const shown = needle
     ? all.filter(
-        (p) => p.name.toLowerCase().includes(needle) || p.model_id.toLowerCase().includes(needle),
+        (p) => needle.split(/\s+/).every((w) => `${p.name} ${p.model_id}`.toLowerCase().includes(w)),
       )
     : all
 
