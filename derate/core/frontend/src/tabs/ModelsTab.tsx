@@ -280,7 +280,13 @@ export function ModelsTab() {
           {pinError ? <p className="label mdl-fatal">{pinError}</p> : null}
 
           {view === 'profiles' ? (
-            <ProfilesList profiles={list.profiles} shown={list.shownProfiles} query={query} onLoad={loadProfile} />
+            <ProfilesList
+              profiles={list.profiles}
+              shown={list.shownProfiles}
+              query={query}
+              ways={<WaysOut ways={ways} onPick={takeWayOut} />}
+              onLoad={loadProfile}
+            />
           ) : view === 'hub' ? (
             <HubCards
               rows={list.groups.flatMap((g) => g.rows)}
@@ -313,7 +319,7 @@ export function ModelsTab() {
                 onOpen={open}
                 loading={list.loading}
                 fatal={list.fatal}
-                emptyNote={emptyNote(query, list.searching)}
+                emptyNote={emptyNote(query, list.searching, view)}
                 waysOut={ways}
                 onWayOut={takeWayOut}
                 wontCount={list.wontCount}

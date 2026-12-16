@@ -3,9 +3,10 @@
 // count cannot promise models the list then does not show. Pure, so
 // `query.check.mjs` can hold it to that.
 
-import type { ModelKind } from '../../api/types'
+import type { ModelKind, Profile } from '../../api/types'
+import { profilesShown } from './profiles'
 import { joinBar, modelCount, parseQuery, passes, splitBar, withoutChip, type FilterContext, type QueryFilter } from './query'
-import { band, fitsNow, matches, type Band, type ModelRow } from './rows'
+import { band, fitsNow, machines, matches, type Band, type ModelRow } from './rows'
 
 /** The ways to look at one list. Views, not sources: every row is still
  *  the one merged row `GET /api/models` folded, and a view only decides which
@@ -53,6 +54,8 @@ export interface ListScope extends Required<FilterContext> {
   /** Widens `fits` to what this cluster cannot hold. */
   showWont: boolean
   hub: HubScope
+  /** Every saved setup. The profiles view lists these and not the rows. */
+  profiles: Profile[]
 }
 
 const FITS_BANDS: Partial<Record<Band, true>> = { running: true, fits: true, degraded: true, smaller: true, notnow: true }
@@ -75,7 +78,8 @@ function inView(row: ModelRow, s: ListScope): boolean {
       return row.checking || row.where.includes('catalog') || row.where.includes('ondisk')
     }
     case 'cluster':
-      return row.where.includes('running') || row.where.includes('ondisk')
+      // A folder can hold a config and no model, and that is not a model here.
+      return machines(row).length > 0
     case 'hub':
       return (
         s.hub.ids.has(row.model_id) &&
@@ -136,6 +140,7 @@ export function visibleRows(
 }
 
 export function countShown(rows: ModelRow[], filters: QueryFilter[], s: ListScope): number {
+  if (s.view === 'profiles') return profilesShown(s.profiles, rows, s.words, filters, s).length
   const { here, found } = visibleRows(rows, filters, s)
   return here.length + found.length
 }
@@ -143,7 +148,7 @@ export function countShown(rows: ModelRow[], filters: QueryFilter[], s: ListScop
 /** How many models the list would show for a whole query, in this view or
  *  another. Null when the answer is the hub's: other words, or going to or from
  *  its own view, sends it a new question, and what it found for the last one is
- *  no count of that. */
+ *  no count of that. Null for a link too, which opens one model. */
 export function countQuery(
   rows: ModelRow[],
   query: string,
@@ -151,8 +156,9 @@ export function countQuery(
   view: ListView = s.view,
 ): number | null {
   const p = parseQuery(query)
-  const asksHub = p.words !== '' || view === 'hub'
-  if (view === 'profiles' || p.link) return null
+  if (p.link) return null
+  // Saved setups are all here, whatever the words.
+  const asksHub = view !== 'profiles' && (p.words !== '' || view === 'hub')
   if (asksHub && (p.words !== s.words || (view === 'hub') !== (s.view === 'hub'))) return null
   return countShown(asksHub ? rows : withoutHits(rows), p.filters, { ...s, view, words: p.words })
 }
@@ -167,7 +173,8 @@ export type WayOut =
  *  then the other views that do have it, each with what it would show. Where
  *  only the hub can say what that is, the step has no number. */
 export function waysOut(rows: ModelRow[], query: string, s: ListScope): WayOut[] {
-  if (s.view === 'profiles') return []
+  const see = (n: number, view: ListView) =>
+    `see ${view === 'profiles' ? `${n} saved ${n === 1 ? 'profile' : 'profiles'}` : modelCount(n)}`
   const { tokens, chips, text } = splitBar(`${query} `)
   const words = text.trim()
   const tries = [
@@ -177,23 +184,25 @@ export function waysOut(rows: ModelRow[], query: string, s: ListScope): WayOut[]
   const out: WayOut[] = []
   for (const t of tries) {
     const n = countQuery(rows, t.query, s)
-    if (n) out.push({ label: `Remove ${t.off} to see ${modelCount(n)}`, query: t.query })
+    if (n) out.push({ label: `Remove ${t.off} to ${see(n, s.view)}`, query: t.query })
   }
   if (s.view === 'hub') {
     const { filters } = parseQuery(query)
     const n = s.hub.onlyFits && countShown(rows, filters, { ...s, hub: { ...s.hub, onlyFits: false } })
     if (n) out.push({ label: `Include what doesn’t fit to see ${modelCount(n)}`, hub: { onlyFits: false } })
-    if (s.hub.kind !== 'all') out.push({ label: 'Look at every kind of model', hub: { kind: 'all' } })
+    // A new question for the hub, so a try, and only when nothing here is surer.
+    if (s.hub.kind !== 'all' && !out.length)
+      out.push({ label: 'Look at every kind of model', hub: { kind: 'all' } })
   }
   const all = out.length || !tries.length ? null : countQuery(rows, '', s)
-  if (all) out.push({ label: `Clear everything to see ${modelCount(all)}`, query: '' })
+  if (all) out.push({ label: `Clear everything to ${see(all, s.view)}`, query: '' })
   // Models this cluster knows, whatever the hub would add to them.
   const p = parseQuery(query)
   const known = withoutHits(rows).filter((r) => !p.words || matches(r, p.words))
   for (const v of LIST_VIEWS) {
-    if (v.id === s.view || v.id === 'hub' || v.id === 'profiles') continue
+    if (v.id === s.view || v.id === 'hub') continue
     const n = countQuery(rows, query, s, v.id)
-    if (n) out.push({ label: `See ${modelCount(n)} in ${v.label}`, view: v.id })
+    if (n) out.push({ label: `S${see(n, v.id).slice(1)} in ${v.label}`, view: v.id })
     else if (n == null && countShown(known, p.filters, { ...s, view: v.id, words: p.words }))
       out.push({ label: `Look in ${v.label}`, view: v.id })
   }

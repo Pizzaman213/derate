@@ -40,7 +40,7 @@ const row = (o) => ({
 // What the page hands over besides the words: the list's own scope and counts.
 const scopeOf = (list, o = {}) => ({
   view: 'cluster', words: '', showWont: false, pins: new Set(), whole: M.wholeNames(list, ['spark-26af', 'spark-4d38', 'pi']),
-  hub: { ids: new Set(), kind: 'all', onlyFits: false }, ...o,
+  hub: { ids: new Set(), kind: 'all', onlyFits: false }, profiles: [], ...o,
 })
 const given = (list, o = {}, s = scopeOf(list, o.scope)) => ({ nodes: [], rows: list, count: (q) => V.countQuery(list, q, s), ...o })
 const hub = row({ model_id: 'Qwen/Qwen3-30B-A3B', dtype: 'bf16', verdict: 'wont_fit', pipelineTag: 'text-generation', kind: 'text' })
@@ -104,7 +104,7 @@ check(fresh[0].items[0].note === 'Added org/New-Model from the link. derate read
 // A plain word offers the filter it could mean, and never applies it.
 const offers = (text, extra = []) =>
   U.suggest(text, { ...given([...rows, ...extra]), nodes: ctx.nodes }).find((s) => s.title === 'Show only')?.items ?? []
-const pic = row({ model_id: 'a/v', kind: 'vision', where: ['ondisk'] })
+const pic = row({ model_id: 'a/v', kind: 'vision', where: ['ondisk'], cachedOn: ['spark-26af'] })
 check(eq(offers('vision', [pic]).map((i) => [i.text, i.note, i.action.query]), [['Vision models', '1 model', 'task:vision ']]), 'vision offers the kind, with its count')
 check(offers('qwen image', [pic])[0]?.action.query === 'qwen task:vision ', 'taking an offer swaps the word and keeps the rest')
 check(offers('q4')[0]?.action.query === 'quant:q4_k_m ', 'a quant')
@@ -189,6 +189,7 @@ const odd = [shell, crashed, ten, shrunk]
 const whole = M.wholeNames(odd, ['spark-1', 'spark-10'])
 const kept = (text) => odd.filter((r) => M.passes(r, f(text), { whole })).map((r) => r.model_id.slice(2)).join()
 check(kept('on:spark-1') === 'shrunk', 'on a machine is running or downloaded there, and spark-1 is not spark-10')
+check(V.countShown(odd, [], { ...scopeOf(odd), whole }) === 2, 'nor is a folder holding only a config a model on this cluster')
 check(kept('on:spark') === 'ten,shrunk' && kept('on:park-1') === 'ten,shrunk', 'part of a name still matches')
 check(kept('quant:fp4') === 'ten' && M.passes(ten, f('quant:nvfp4'), { whole }), 'and so does part of a format')
 check(kept('quant:q6_k') === '' && kept('quant:bf16') === 'shrunk', 'a format the gate worked out is not one the model is in')
@@ -205,16 +206,21 @@ const hubbed = [...all, ...found]
 const hubScope = (o = {}, s = {}) => scopeOf(hubbed, { view: 'hub', ...s, hub: { ids: new Set(found.map((r) => r.model_id)), kind: 'all', onlyFits: false, ...o } })
 const ways = (q, s) => V.waysOut(hubbed, q, s)
 check(ways('task:text quant:nope', hubScope())[0].label === 'Remove NOPE to see 2 models', 'a filter comes off the page the hub sent')
-check(eq(ways('quant:q8', hubScope({ onlyFits: true, kind: 'text' })).slice(0, 3).map((w) => w.label), ['Remove Q8 to see 1 model', 'Include what doesn’t fit to see 1 model', 'Look at every kind of model']), 'its own two controls come off too')
+check(eq(ways('quant:q8', hubScope({ onlyFits: true, kind: 'text' })).slice(0, 2).map((w) => w.label), ['Remove Q8 to see 1 model', 'Include what doesn’t fit to see 1 model']), 'what only fits comes off too')
+check(ways('', hubScope({ ids: new Set(), kind: 'speech' }))[0].label === 'Look at every kind of model', 'and the kind does, when nothing surer is left to try')
 check(ways('qwen quant:nope', hubScope({}, { words: 'qwen' })).every((w) => !('view' in w)), 'a view that would show nothing is not a way out')
 check(ways('qwen', hubScope({ kind: 'speech' }, { words: 'qwen' })).some((w) => w.label === 'Look in On this cluster'), 'a view the hub answers again has no number on it')
 check(V.countQuery(hubbed, 'other words', scope) === null && V.countQuery(hubbed, 'fits', scope) > 0, 'nor does a search not made yet')
 check(eq(ways('zzz', hubScope({}, { words: 'zzz' })), [{ label: 'Clear the search', query: '' }]), 'there is always one way out')
 
-const P = await load(import.meta.url, './profiles.ts')
+// Saved setups are all here, so that view has numbers, offers and ways out too.
 const saved = [{ name: 'fast', model_id: embed.model_id }, { name: 'fast', model_id: disk.model_id }]
-const setups = (text) => P.profilesShown(saved, all, M.parseQuery(text).words, f(text), scope).map((x) => x.model_id)
-check(eq(setups('task:embedding'), [embed.model_id]) && setups('fast').length === 2 && eq(setups('fast 8b'), [disk.model_id]), 'profiles answer to the bar, filters and all')
+const inProfiles = { ...scope, view: 'profiles', profiles: saved }
+check(V.countQuery(all, 'task:embedding', inProfiles) === 1 && V.countQuery(all, 'fast 8b', inProfiles) === 1, 'profiles are counted by what they are for and by name')
+check(eq(V.waysOut(all, 'task:vision', inProfiles).map((w) => w.label)[0], 'Remove Vision to see 2 saved profiles'), 'and their empty list says what to take off')
+const offeredThere = U.suggest('vision', given(all, {}, inProfiles)).find((s) => s.title === 'Show only')
+check(!offeredThere, 'nothing is offered that would show no profile')
+check(V.waysOut(all, 'quant:nope', inProfiles).every((w) => !w.label.includes('undefined')) && V.waysOut(all, 'fast', { ...inProfiles, view: 'cluster', words: 'fast' }).some((w) => w.label === 'See 2 saved profiles in Profiles'), 'and the other views point at it')
 
 const elsewhere = out('qwen', { ...scope, view: 'providers', words: 'qwen' })
 check(eq(elsewhere.filter((w) => 'view' in w).map((w) => w.view), ['fits', 'cluster']), `other views that have it: ${JSON.stringify(elsewhere)}`)

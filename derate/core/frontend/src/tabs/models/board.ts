@@ -290,7 +290,7 @@ export function buildBoard(input: BoardInput): Board {
     }
   }
 
-  const cachedOn = new Set(cache.nodes(repoId))
+  const cachedOn = new Set(cache.whole(repoId))
   const cachedBytes = cache.bytes(repoId)
 
   const inPlan = new Set(input.plannerChose ?? [])

@@ -2,38 +2,38 @@
 
 | File | Lines | What it owns |
 |---|---|---|
-| `rows.ts` | 980 | the row model: facets, bands, the joins, search |
-| `SearchBox.tsx` | 267 | the box in the bar: chips, words, keyboard, the suggestion list |
-| `suggest.ts` | 246 | what the box offers: recent searches, filters a word could mean, models |
-| `useModelSearch.ts` | 70 | the query, kept in `?q=` and in recent searches |
-| `useModelList.ts` | 472 | the list's data: registry, capacity, hub search, auto-check |
-| `views.ts` | 202 | which rows a view, its words and its filters draw, for the list and every count |
-| `sorts.ts` | 226 | the seven sorts and their headings, and the hub's own orders |
+| `rows.ts` | 988 | the row model: facets, bands, the joins, search |
+| `SearchBox.tsx` | 297 | the box in the bar: chips, words, keyboard, the suggestion list |
+| `suggest.ts` | 236 | what the box offers: recent searches, filters a word could mean, models |
+| `useModelSearch.ts` | 71 | the query, kept in `?q=` and in recent searches |
+| `useModelList.ts` | 471 | the list's data: registry, capacity, hub search, auto-check |
+| `views.ts` | 211 | which rows a view, its words and its filters draw, for the list and every count |
+| `sorts.ts` | 228 | the seven sorts and their headings, and the hub's own orders |
 | `rowView.ts` | 120 | what one row says: the muted facts, its speed, its memory |
 | `kinds.ts` | 18 | the words for what a model is for, and the hub tag each is searched by |
-| `query.ts` | 332 | the search box as data: Hugging Face links, typed filters, chips, the Filters menu |
+| `query.ts` | 334 | the search box as data: Hugging Face links, typed filters, chips, the Filters menu |
 | `ModelToolbar.tsx` | 128 | the bar: view select, the search box, Filters, sort, Downloads, Provider |
 | `FilterMenu.tsx` | 118 | the Filters menu: one aligned column per question |
-| `ModelRows.tsx` | 446 | the row list (fits, cluster and providers views), caption, empty note |
+| `ModelRows.tsx` | 448 | the row list (fits, cluster and providers views), caption, empty note |
 | `HubCards.tsx` | 157 | the Hugging Face view: task chips and cards |
 | `WorthTrying.tsx` | 57 | undownloaded models that fit now, above the fits view |
-| `DownloadsPanel.tsx` | 103 | launches and pulls in flight, read-only, plus the pull form |
-| `SplitHandle.tsx` | 94 | the resizable split between list and detail |
-| `useModelSession.ts` | 815 | the ONE owner of everything the plan request and the launch request share |
-| `ModelPane.tsx` | 300 | one model: header, Serve / Advanced / History / Hugging Face, sticky footer |
-| `VerdictBox.tsx` | 328 | the verdict word, where, per-node GiB, the primary button, both budgets |
-| `NodeBars.tsx` | 254 | "Where it runs": one row per machine (tick, name, free/left/short), the split select, Why X? |
-| `QuantSection.tsx` | 244 | Recommended picks, precision tiers, format filter; selecting re-plans |
-| `LivePanel.tsx` | 143 | a running deployment's engine metrics and log tail |
-| `AdvancedTab.tsx` | 527 | engine, speed, memory, context, parallelism, API name, custom flags |
-| `HistoryTab.tsx` | 130 | this model's deployments, their events, "Serve again with these settings" |
-| `HubTab.tsx` | 223 | hub stats, the repos on the hub, About, the quantization table |
-| `gates.ts` | 118 | launch permissions: `gatesOf`, `canServeWith`, `claimFor`, `refusalCode` |
+| `DownloadsPanel.tsx` | 169 | launches and pulls in flight, read-only, plus the pull form |
+| `SplitHandle.tsx` | 107 | the resizable split between list and detail |
+| `useModelSession.ts` | 1037 | the ONE owner of everything the plan request and the launch request share |
+| `ModelPane.tsx` | 354 | one model: header, Serve / Advanced / History / Hugging Face, sticky footer |
+| `VerdictBox.tsx` | 351 | the verdict word, where, per-node GiB, the primary button, both budgets |
+| `NodeBars.tsx` | 321 | "Where it runs": one row per machine (tick, name, free/left/short), the split select, Why X? |
+| `QuantSection.tsx` | 282 | Recommended picks, precision tiers, format filter; selecting re-plans |
+| `LivePanel.tsx` | 147 | a running deployment's engine metrics and log tail |
+| `AdvancedTab.tsx` | 486 | engine, speed, memory, context, parallelism, API name, custom flags |
+| `HistoryTab.tsx` | 142 | this model's deployments, their events, "Serve again with these settings" |
+| `HubTab.tsx` | 234 | hub stats, the repos on the hub, About, the quantization table |
+| `gates.ts` | 110 | launch permissions: `gatesOf`, `canServeWith`, `claimFor`, `refusalCode` |
 | `verdictView.ts` | 92 | the words a verdict is drawn with: `bandWord`, `planWord`, `formatParams`, `gib` |
-| `quantPicks.ts` | 180 | tiers, formats and picks over server-judged ladder rows |
-| `ladder.ts` | 81 | the ladder's two pure derivations, out where a verifier can reach them |
-| `board.ts` | 331 | the machine board's arithmetic, with no DOM in it |
-| `owner.ts` | 230 | publisher accent, initials, and the avatar lookup through the coordinator |
+| `quantPicks.ts` | 207 | tiers, formats and picks over server-judged ladder rows |
+| `ladder.ts` | 161 | the ladder's two pure derivations, out where a verifier can reach them |
+| `board.ts` | 481 | the machine board's arithmetic, with no DOM in it |
+| `owner.ts` | 218 | publisher accent, initials, and the avatar lookup through the coordinator |
 | `OwnerMark.tsx` | 70 | the publisher mark, drawn from `owner.ts` |
 | `dominant.ts` | 103 | the accent taken from the avatar's own pixels |
 | `support.ts` | 125 | the red dot: whether any runtime here loads the format at all |
@@ -42,27 +42,27 @@
 | `PullCard.tsx` | 204 | putting a model on a server derate does not launch |
 | `pullTargets.ts` | 42 | which providers can be told to fetch weights, from the server's kind table |
 | `ProviderPicker.tsx` | 94 | which machine a pull lands on |
-| `ollamaTarget.ts` | 129 | `hf.co/<repo>:<tag>`, and the ladder partition that goes with it |
+| `ollamaTarget.ts` | 136 | `hf.co/<repo>:<tag>`, and the ladder partition that goes with it |
 | `UnchosenBanner.tsx` | 105 | a provider serving its whole catalogue, and the one click that ends it |
 | `CapabilityChips.tsx` | 104 | MoE, MLA, GQA, sliding window, vision, MTP, context — as tags |
-| `ParamBreakdownTable.tsx` | 82 | where the parameters are, and why two totals differ |
+| `ParamBreakdownTable.tsx` | 85 | where the parameters are, and why two totals differ |
 | `QuantTableCard.tsx` | 86 | the quantization table exactly as the gateway reports it |
-| `DegreeFields.tsx` | 78 | TP and PP, owned as a pair; `null` means the planner picks |
-| `MachinesSplit.tsx` | 120 | Advanced → Machines & split: the plan's reason, TP/PP, links the plan crosses |
-| `speculative.ts` | 180 | the speculative field's pure decisions |
-| `SpeculativeField.tsx` | 697 | which speculative method to serve with; `null` means one token per step |
+| `DegreeFields.tsx` | 79 | TP and PP, owned as a pair; `null` means the planner picks |
+| `MachinesSplit.tsx` | 149 | Advanced → Machines & split: the plan's reason, TP/PP, links the plan crosses |
+| `speculative.ts` | 330 | the speculative field's pure decisions |
+| `SpeculativeField.tsx` | 780 | which speculative method to serve with; `null` means one token per step |
 | `CustomServes.tsx` | 59 | replaying a hand-written launch command |
 | `rows.check.mjs` | 937 | the browser-side fold against the live coordinator's real payloads |
 | `registry.check.mjs` | 218 | `GET /api/models`, the fold that moved to the server, and the boundary |
 | `serve.check.mjs` | 123 | launch permissions from `gates.ts`, including branches a live cluster cannot reach |
-| `sorts.check.mjs` | 93 | one heading per model in every sort, what each heading claims, what folds |
-| `rowView.check.mjs` | 59 | a row's speed, memory and facts, and which headings fold |
-| `bar.check.mjs` | 153 | in a browser: chips, keyboard, the address, every count against the rows drawn |
-| `query.check.mjs` | 230 | link parsing, typed filters, menu counts against the rows drawn, suggestion sections |
-| `quantPicks.check.mjs` | 310 | tiers, picks and the default variant against a trimmed live ladder |
+| `sorts.check.mjs` | 95 | one heading per model in every sort, what each heading claims, what folds |
+| `rowView.check.mjs` | 62 | a row's speed, memory and facts, and which headings fold |
+| `bar.check.mjs` | 182 | in a browser: chips, keyboard, the address, every count against the rows drawn |
+| `query.check.mjs` | 236 | link parsing, typed filters, the kind tags, suggestions, ways out and profiles, every count against the rows drawn |
+| `quantPicks.check.mjs` | 405 | tiers, picks and the default variant against a trimmed live ladder |
 | `verdictView.check.mjs` | 35 | every `planWord` rule, every band, `formatParams` |
-| `speculative.check.mjs` | 205 | the speculative field's decisions |
-| `ollamaTarget.check.mjs` | 150 | the target string and the ladder partition |
+| `speculative.check.mjs` | 294 | the speculative field's decisions |
+| `ollamaTarget.check.mjs` | 174 | the target string and the ladder partition |
 
 ## `rows.ts`
 
@@ -87,13 +87,16 @@ and `fitSeqs` off the same capacity row `withFit` picks.
 
 `smaller` is a fit the gate reached by stepping down to a format the model is not
 published in (`requantized`). That is arithmetic, and maybe no such file exists,
-so it is neither counted as fitting (`fitsNow`) nor matched by `fits` or
-`quant:`; `formats(row)` is what the model comes in.
+so it is not counted as fitting (`fitsNow`), and neither `fits` nor `quant:` with
+the smaller format finds it; `formats(row)` is what the model comes in. One that
+an idle machine holds as published is `notnow`: the remedy is memory, not another
+file.
 
-`cachedOn` is where a folder exists and `weightsOn` is where the weights do. A
-fifth of one real cache was folders holding a config and nothing else, and
+`cachedOn` is where a folder exists and `weightsOn` is where the weights do, or
+where the node could not tell. A sixth of one real cache was folders holding a config and nothing else, and
 "Downloaded" over those was false, so headings and `on:` read `weightsOn`
-(`machines(row)`). Sizes come from the node's `model_bytes`, because the hub
+(`machines(row)`), as does the "On this cluster" view. Until the disks answer, the
+registry's own list stands (`CacheIndex.known`). Sizes come from the node's `model_bytes`, because the hub
 library can keep the weights outside the model's folder.
 
 `capacityIndex(...reports)` is variadic because verdicts arrive from two places
@@ -226,8 +229,8 @@ filter on hub hits did the same. `Hits.tsx` marks the matched words.
 "Show only" offers the filter a plain word
 could mean ("vision", "q4", "4d38") and never applies it by itself, because the
 word may be the model's name. Its number is `countQuery`'s, so it is what picking
-it shows in the open view, and there is no number when only Hugging Face can
-answer the words that are left.
+it shows in the open view, saved profiles included. There is no number when only
+Hugging Face can answer the words that are left.
 
 `suggest` returns sections and no closures — "Recent searches", "From this link",
 "Finish the filter", "Filters", "Show only", "Models matching" — so `SearchBox`
@@ -240,7 +243,8 @@ combobox (`#mdl-suggest` listbox, ↑↓/Enter/Tab/Esc) with the filter chips in
 Clear, Filters, Sort, Downloads with its badge, Provider. The query string is the
 one place a filter lives: `splitBar` reads it as chips plus the text still being
 typed, and `joinBar` is its inverse. A space or Enter finishes a typed filter
-into its chip, and Backspace in an empty box takes the last filter off. There is
+into its chip (not while the caret is still on it, or `on:s` typed in front of
+other words was already one), and Backspace in an empty box takes the last filter off. There is
 one chip per key ("Text or Embedding"), because filters of one key widen.
 
 `FilterMenu.tsx` draws `filterMenu` as one grid. Each column takes the grid's own
@@ -257,9 +261,9 @@ bar from anywhere on the page except a field, a menu or a dialog.
 
 An empty list says what to change. `waysOut` (`views.ts`) tries taking off each
 chip, the words, the Hugging Face view's own two controls, then everything, then
-the other views, and offers only what shows something, with the count it will
-show. `countQuery` is null where only Hugging Face can say, and that step has no
-number. Taking one moves the focus to the list, because the button is gone.
+the other views, and offers what shows something, with the count it will show.
+`countQuery` is null where only Hugging Face can say. A step like that has no
+number and is a try: it asks the hub something new. Taking one moves the focus to the list, because the button is gone.
 
 `ModelRows` is the row list. Rows are real `<button>`s rather than
 `role="button"` divs with hand-rolled key handling — that was two bugs waiting,

@@ -93,7 +93,7 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
 
   const cached = variant
     ? s.cache.complete(variant.repo_id, variant.file_bytes) === true
-    : s.cache.nodes(s.subjectId).length > 0
+    : s.cache.whole(s.subjectId).length > 0
 
   let button: JSX.Element | null = null
   if (s.routing) {

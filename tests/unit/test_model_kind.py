@@ -124,6 +124,7 @@ def snapshot(tmp_path, folder, files, *, revision="abc123", ref=True):
         (root / "refs").mkdir(exist_ok=True)
         (root / "refs" / "main").write_text(revision)
     for name, body in files.items():
+        (snap / name).parent.mkdir(exist_ok=True)
         (snap / name).write_text(body)
     return snap
 
@@ -263,12 +264,54 @@ def test_a_poll_reads_the_start_of_a_header_and_no_more(tmp_path):
         (["Q8-00001-of-00002.gguf", "Q4.gguf"], True),
         (["mmproj-F16.gguf", "imatrix.gguf"], False),
         (["optimizer.pt", "training_args.bin"], False),
+        # DeepSeek-V3 and Kimi-K2 number their parts like this.
+        (["model-00001-of-000163.safetensors"], False),
+        (["model-1-of-61.safetensors"], False),
+        (["model-1-of-2.safetensors", "model-2-of-2.safetensors"], True),
+        (["2_Dense/model.safetensors"], False),
+        # Half of each format is not one whole model.
+        (["m-00001-of-00002.safetensors", "m-00001-of-00002.gguf"], False),
     ],
 )
 def test_a_folder_is_a_download_when_its_weights_are_in_it(tmp_path, files, whole):
     """76 of the 412 folders on one real machine held no model."""
     snapshot(tmp_path, "models--a--b", dict.fromkeys(files, "x"))
     assert evidence(tmp_path)["weights"] is whole
+
+
+def test_a_format_nobody_here_can_judge_is_not_called_missing(tmp_path, monkeypatch):
+    """A complete 2.3 GiB .nemo model read as not downloaded."""
+    from backend.cluster.registry import evidence as module
+
+    monkeypatch.setattr(module, "_SURELY_A_MODEL", 10)
+    snapshot(tmp_path, "models--a--b", {"config.json": "{}", "weights.newformat": "x" * 20})
+    assert evidence(tmp_path)["weights"] is None
+
+
+def test_weights_under_the_revision_before_are_still_on_the_disk(tmp_path):
+    """A new commit moves ``main`` to a revision holding only what was read."""
+    snapshot(tmp_path, "models--a--b", {"model.safetensors": "x"})
+    repo_dir = tmp_path / "models--a--b"
+    newer = repo_dir / "snapshots" / "newer"
+    newer.mkdir()
+    (newer / "config.json").write_text("{}")
+    (repo_dir / "refs").mkdir(exist_ok=True)
+    (repo_dir / "refs" / "main").write_text("newer")
+    assert evidence(tmp_path)["weights"] is True
+
+
+def test_a_folder_that_cannot_be_read_costs_only_itself(tmp_path):
+    snapshot(tmp_path, "models--a--b", {"model.safetensors": "x"})
+    os.mkdir(os.fsencode(tmp_path) + b"/models--a--\xff")
+    shut = tmp_path / "models--a--shut"
+    shut.mkdir()
+    shut.chmod(0)
+    try:
+        found = modelcache.scan(tmp_path)
+    finally:
+        shut.chmod(0o700)
+    assert "a/b" in [r["repo_id"] for r in found["repos"]]
+    json.dumps(found, ensure_ascii=False).encode()
 
 
 def test_a_model_in_the_shared_store_is_its_own_size(tmp_path):
@@ -365,6 +408,8 @@ def test_text_is_not_claimed_because_a_launch_recorded_nothing_better(inv):
     dep = FakeDeployment("d-1", "m", FakeShape("org/e"))
     dep.modality = "text"
     inv.refresh_fast(deployments=[dep])
+    depth = {**EMBEDDING_REPO, "architectures": [], "pools": False, "pipeline_tag": "depth-estimation"}
+    inv.refresh_cache(cache_report([node_ok("a", [{**repo("org/e"), "evidence": depth}])]))
     assert kinds(inv) == {"org/e": None}
 
 

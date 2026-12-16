@@ -160,12 +160,12 @@ export const ENGINES = RUNTIME_OPTIONS.map((o) => o.value).filter((v) => v !== '
 
 /** Quant spellings across the list, most common first, so the completion
  *  offers what this cluster actually has rather than a fixed table. */
-export function quantValues(rows: ModelRow[]): [string, number][] {
+export function quantValues(rows: ModelRow[]): string[] {
   const count = new Map<string, number>()
   for (const r of rows) {
     for (const q of formats(r)) count.set(q, (count.get(q) ?? 0) + 1)
   }
-  return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([q]) => q)
 }
 
 export const modelCount = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'model' : 'models'}`
@@ -195,12 +195,14 @@ export interface FilterChip {
 
 /** The query as the bar draws it: finished filters as chips, one per key, and
  *  the rest as the text still being typed. A filter is finished once a space
- *  follows it. `chips` then `text` is the query again, so the query string
- *  stays the one place a filter lives. */
-export function splitBar(query: string): { tokens: string[]; chips: FilterChip[]; text: string } {
+ *  follows it, unless the caret (`at`) is still on it: typed in front of other
+ *  words, `on:` and then `on:s` already have one. `chips` then `text` is the
+ *  query again, so the query string stays the one place a filter lives. */
+export function splitBar(query: string, at: number | null = null): { tokens: string[]; chips: FilterChip[]; text: string } {
   const tokens: string[] = []
-  const text = query.replace(/(\S+)\s+/g, (chunk, word: string) => {
-    if (!parseQuery(word).filters.length) return chunk
+  const text = query.replace(/(\S+)\s+/g, (chunk, word: string, start: number) => {
+    const typing = at != null && at >= start && at <= start + word.length
+    if (typing || !parseQuery(word).filters.length) return chunk
     tokens.push(word)
     return ''
   })
@@ -313,7 +315,7 @@ export function filterMenu(
     {
       title: 'Quant',
       note: 'weight format',
-      choices: live(quantValues(ctx.rows).map(([q]) => choice(`quant:${q}`)))
+      choices: live(quantValues(ctx.rows).map((q) => choice(`quant:${q}`)))
         .sort((a, b) => Number(b.on) - Number(a.on) || b.count - a.count)
         .slice(0, MENU_QUANTS),
     },

@@ -15,8 +15,11 @@ import {
   sameFilter,
   valueKey,
   type FilterContext,
+  type HfLink,
+  type ParsedQuery,
+  type QueryFilter,
 } from './query'
-import { hitRanges, matches, nameMatches, TERMINAL, type ModelRow } from './rows'
+import { hitRanges, machines, matches, nameMatches, runners, type ModelRow } from './rows'
 import { rowWord } from './rowView'
 import { runtimeName } from '../../state/runtime'
 import { gib, type Word } from './verdictView'
@@ -79,7 +82,7 @@ function filterOffers(text: string, ctx: SuggestContext): Suggestion[] {
       says: [n.id.toLowerCase(), ...n.id.toLowerCase().split('-')],
     })),
     ...ENGINES.map((e) => ({ token: `engine:${e}`, label: `Running on ${runtimeName(e)}`, says: [e] })),
-    ...quantValues(ctx.rows).map(([q]) => ({ token: `quant:${q}`, label: `${q.toUpperCase()} weights`, says: [q] })),
+    ...quantValues(ctx.rows).map((q) => ({ token: `quant:${q}`, label: `${q.toUpperCase()} weights`, says: [q] })),
   ]
   const parts = text.split(/\s+/).filter(Boolean)
   const on = parseQuery(text).filters
@@ -121,116 +124,77 @@ export function withRecent(recent: string[], query: string): string[] {
   return [q, ...recent.filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, RECENTS)
 }
 
-export function suggest(
-  text: string,
-  ctx: SuggestContext,
-): SuggestionSection[] {
-  if (!text.trim())
-    return ctx.recent?.length
-      ? [
-          {
-            title: 'Recent searches',
-            items: ctx.recent.map((q) => ({
-              kind: 'recent',
-              text: describeQuery(q),
-              note: '',
-              hits: [],
-              action: { type: 'query', query: asBar(q) },
-            })),
-          },
-        ]
-      : []
-  const link = linkIn(text)
-  if (link) {
-    const known = ctx.rows.some((r) => r.model_id === link.repo)
-    return [
-      {
-        title: 'From this link',
-        items: [
-          {
-            kind: 'link',
-            text: link.repo + (link.quant ? ' · ' + link.quant : ''),
-            note: known
-              ? 'already known to this cluster'
-              : `Added ${link.repo} from the link. derate reads its config next, then checks the fit.`,
-            hits: [],
-            action: { type: 'open', modelId: link.repo, quant: link.quant },
-          },
-        ],
-      },
-    ]
-  }
-
-  const sections: SuggestionSection[] = []
-  const last = /\s$/.test(text) ? '' : (text.split(/\s+/).pop() ?? '')
-  const head = text.slice(0, text.length - last.length)
-
-  const kv = valueKey(last)
-  if (kv) {
-    const prefix = kv.value.toLowerCase()
-    const pool: { value: string; note: string }[] =
-      kv.key === 'on'
-        ? ctx.nodes.map((n) => ({
-            value: n.id,
-            note: `${gib(n.freeBytes)} free · ${n.running} running`,
-          }))
-        : kv.key === 'quant'
-          ? quantValues(ctx.rows).map(([q]) => {
-              const n = ctx.count(`${head}quant:${q} `)
-              return { value: q, note: n == null ? '' : modelCount(n) }
-            })
-          : kv.key === 'engine'
-            ? ENGINES.map((v) => ({ value: v, note: runtimeName(v) }))
-            : KINDS.map((k) => ({ value: k.id, note: k.label }))
-    const items = pool
-      .filter((c) => c.value.toLowerCase().startsWith(prefix) && c.value.toLowerCase() !== prefix)
-      .slice(0, 6)
-      .map<Suggestion>((c) => ({
-        kind: 'filter',
-        text: `${kv.key}:${c.value}`,
-        note: c.note,
-        hits: [],
-        action: { type: 'query', query: `${head}${kv.key}:${c.value} ` },
+/** What finishes a half-typed filter, and what is worth saying beside each. */
+function valuesFor(key: QueryFilter['key'], head: string, ctx: SuggestContext): { value: string; note: string }[] {
+  switch (key) {
+    case 'on':
+      return ctx.nodes.map((n) => ({
+        value: n.id,
+        note: `${gib(n.freeBytes)} free · ${n.running} running`,
       }))
-    if (items.length) sections.push({ title: 'Finish the filter', items })
+    case 'quant':
+      return quantValues(ctx.rows).map((q) => {
+        const n = ctx.count(`${head}quant:${q} `)
+        return { value: q, note: n == null ? '' : modelCount(n) }
+      })
+    case 'engine':
+      return ENGINES.map((v) => ({ value: v, note: runtimeName(v) }))
+    default:
+      return KINDS.map((k) => ({ value: k.id, note: k.label }))
   }
+}
 
-  if (last.length >= 2) {
-    const low = last.toLowerCase()
-    const items = KEYWORDS.filter((k) => k.word.startsWith(low) && k.word !== low).map<Suggestion>(
-      (k) => ({
-        kind: 'filter',
-        text: k.word,
-        note: k.note,
-        hits: [],
-        action: { type: 'query', query: head + k.word + (k.word.endsWith(':') ? '' : ' ') },
-      }),
-    )
-    if (items.length) sections.push({ title: 'Filters', items })
+function filterValues(last: string, head: string, ctx: SuggestContext): Suggestion[] {
+  const kv = valueKey(last)
+  if (!kv) return []
+  const prefix = kv.value.toLowerCase()
+  return valuesFor(kv.key, head, ctx)
+    .filter((c) => c.value.toLowerCase().startsWith(prefix) && c.value.toLowerCase() !== prefix)
+    .slice(0, 6)
+    .map((c) => ({
+      kind: 'filter',
+      text: `${kv.key}:${c.value}`,
+      note: c.note,
+      hits: [],
+      action: { type: 'query', query: `${head}${kv.key}:${c.value} ` },
+    }))
+}
+
+function filterWords(last: string, head: string): Suggestion[] {
+  if (last.length < 2) return []
+  const low = last.toLowerCase()
+  return KEYWORDS.filter((k) => k.word.startsWith(low) && k.word !== low).map((k) => ({
+    kind: 'filter',
+    text: k.word,
+    note: k.note,
+    hits: [],
+    action: { type: 'query', query: head + k.word + (k.word.endsWith(':') ? '' : ' ') },
+  }))
+}
+
+function fromLink(link: HfLink, ctx: SuggestContext): Suggestion {
+  return {
+    kind: 'link',
+    text: link.repo + (link.quant ? ' · ' + link.quant : ''),
+    note: ctx.rows.some((r) => r.model_id === link.repo)
+      ? 'already known to this cluster'
+      : `Added ${link.repo} from the link. derate reads its config next, then checks the fit.`,
+    hits: [],
+    action: { type: 'open', modelId: link.repo, quant: link.quant },
   }
+}
 
-  const offered = filterOffers(text, ctx)
-  if (offered.length) sections.push({ title: 'Show only', items: offered })
-
-  const q = parseQuery(text)
-  if (q.words) {
-    const hits = ctx.rows.filter(
-      (r) => matches(r, q.words) && passes(r, q.filters, ctx),
-    )
-    const local = (r: ModelRow) => r.where.includes('running') || r.where.includes('ondisk')
-    // What is called that first, then what is already here.
-    const rank = (r: ModelRow) => (nameMatches(r, q.words) ? 0 : 2) + (local(r) ? 0 : 1)
-    const ordered = [...hits].sort((a, b) => rank(a) - rank(b)).slice(0, 6)
-    const items = ordered.map<Suggestion>((r) => {
+function modelsMatching(q: ParsedQuery, ctx: SuggestContext): Suggestion[] {
+  if (!q.words) return []
+  // What is called that first, then what is already here.
+  const rank = (r: ModelRow) => (nameMatches(r, q.words) ? 0 : 2) + (machines(r).length ? 0 : 1)
+  return ctx.rows
+    .filter((r) => matches(r, q.words) && passes(r, q.filters, ctx))
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, 6)
+    .map((r) => {
       const word = rowWord(r)
-      const nodes =
-        r.deployments.length
-          ? [
-              ...new Set(
-                r.deployments.filter((d) => !TERMINAL.has(d.state)).flatMap((d) => d.node_ids),
-              ),
-            ].join(', ')
-          : ''
+      const nodes = [...new Set(runners(r.deployments).flatMap((d) => d.node_ids))].join(', ')
       return {
         kind: 'model',
         text: r.model_id,
@@ -240,7 +204,33 @@ export function suggest(
         action: { type: 'open', modelId: r.model_id, quant: null },
       }
     })
-    if (items.length) sections.push({ title: `Models matching “${q.words}”`, items })
-  }
-  return sections
+}
+
+export function suggest(text: string, ctx: SuggestContext): SuggestionSection[] {
+  const filled = (sections: SuggestionSection[]) => sections.filter((s) => s.items.length)
+  if (!text.trim())
+    return filled([
+      {
+        title: 'Recent searches',
+        items: (ctx.recent ?? []).map((q) => ({
+          kind: 'recent',
+          text: describeQuery(q),
+          note: '',
+          hits: [],
+          action: { type: 'query', query: asBar(q) },
+        })),
+      },
+    ])
+  const link = linkIn(text)
+  if (link) return [{ title: 'From this link', items: [fromLink(link, ctx)] }]
+
+  const last = /\s$/.test(text) ? '' : (text.split(/\s+/).pop() ?? '')
+  const head = text.slice(0, text.length - last.length)
+  const q = parseQuery(text)
+  return filled([
+    { title: 'Finish the filter', items: filterValues(last, head, ctx) },
+    { title: 'Filters', items: filterWords(last, head) },
+    { title: 'Show only', items: filterOffers(text, ctx) },
+    { title: `Models matching “${q.words}”`, items: modelsMatching(q, ctx) },
+  ])
 }

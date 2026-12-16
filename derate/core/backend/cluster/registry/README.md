@@ -512,7 +512,11 @@ whole set of weights is there. Facts and no verdict, so the rule that names a
 kind can change on the coordinator without every node being updated.
 
 `weights` exists because resolving a model caches its config and nothing else,
-and that folder looked like a download: 76 of 412 on one machine.
+and that folder looked like a download: 72 of 412 on one machine. It is null when
+something as big as a model is there in a format nobody here can judge, and the
+page then believes the folder. Parts are counted whatever their digits
+(DeepSeek-V3 is `-00001-of-000163`), and every revision is asked, because a new
+commit moves `main` to one that may hold only a config.
 
 **A stranger's file costs only its own repository.** Every file here was written
 by whoever published the model, and the scan runs on every poll. One 36 KB GGUF

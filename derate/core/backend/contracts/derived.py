@@ -92,6 +92,17 @@ FACTS: tuple[DerivedFact, ...] = (
         compare="members",
     ),
     DerivedFact(
+        name="kind_of_hub_tag",
+        canonical="backend.models.resolver.kind:KIND_OF_TAG",
+        why=(
+            "the resolver decides what a model is for, and the page asks "
+            "Hugging Face for each kind by one of its tags; query.check.mjs "
+            "compares the two"
+        ),
+        copies=(),
+        restated_at=("derate/core/frontend/src/tabs/models/kinds.ts",),
+    ),
+    DerivedFact(
         name="slow_decode_line",
         canonical="backend.contracts.constants:DEGRADED_TPS_THRESHOLD",
         why=(

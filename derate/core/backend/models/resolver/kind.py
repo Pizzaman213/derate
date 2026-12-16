@@ -85,7 +85,7 @@ def kind_on_record(cached) -> str | None:
 
 def kind_from_evidence(evidence: Mapping[str, Any] | None) -> str | None:
     """:func:`kind_for`, off what a node read from its own disk
-    (``cluster/registry/modelcache.py``). None from a node too old to say."""
+    (``cluster/registry/evidence.py``). None from a node too old to say."""
     if not isinstance(evidence, Mapping):
         return None
     return kind_for(

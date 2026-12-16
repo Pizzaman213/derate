@@ -639,9 +639,9 @@ on a 120B model, which is the difference between fitting and not.
 into the cache.** `_architectures_for` looks the shape's own model id up in the
 resolution cache under both `None` and its dtype. A shape that was never
 resolved here — a fixture — reports no architecture and the support check says
-unverified rather than inventing a verdict. Same limitation on `modality_of`,
-where the fallback is "text", which means the model stays on the routes it
-always had.
+unverified rather than inventing a verdict. Same limitation on `known_kind`,
+which answers None, and a launch then records "text", which means the model
+stays on the routes it always had.
 
 **The probe result is recorded in a module-level dict and preferred over the
 static tables for every question `support.py` answers.** `record_probe` is

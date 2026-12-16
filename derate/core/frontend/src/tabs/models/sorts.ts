@@ -131,7 +131,8 @@ function headingFor(row: ModelRow, sort: Sort): Heading {
       if (!row.verdict || row.needBytes == null)
         return said(9, 'Not worked out yet', { note: 'the size on disk is shown', folds: true })
       if (b === 'smaller') return said(7, 'Only in a smaller format', SMALLER)
-      if (row.headroom != null && row.headroom < 0)
+      // A need worked out for a smaller format is not how big this one is.
+      if (b === 'notnow' || (row.headroom != null && row.headroom < 0))
         return row.basis === 'live'
           ? said(8, 'Bigger than what’s free')
           : said(8, 'Bigger than an idle machine can hold')
@@ -143,7 +144,8 @@ function headingFor(row: ModelRow, sort: Sort): Heading {
       // Its own figure is live and moves with every poll. A heading taken from
       // it would be false a second later.
       if (b === 'running') return said(0, 'Running or starting', { note: 'measured while it writes' })
-      if (b === 'smaller') return said(3, 'Only in a smaller format', SMALLER)
+      if (row.requantized)
+        return said(3, 'Speed of a smaller format', { note: 'too big right now as published' })
       if (row.predicted_decode_tps == null) return said(5, 'No speed yet', { folds: true })
       return row.predicted_decode_tps < SLOW_BELOW_TPS
         ? said(2, 'Slow', { note: `estimated under ${SLOW_BELOW_TPS} tok/s` })

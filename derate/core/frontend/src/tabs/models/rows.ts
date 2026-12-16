@@ -58,6 +58,9 @@ export const TERMINAL: ReadonlySet<DeploymentState> = new Set<DeploymentState>([
   'stopped',
 ])
 
+/** Deployments that answer requests: `backend.models.deploy.fsm.SERVING`. */
+export const SERVING: ReadonlySet<DeploymentState> = new Set<DeploymentState>(['degraded', 'ready'])
+
 /** The deployments still holding a machine.
  *
  *  `/api/deployments` is a ledger, not a roster -- it keeps every attempt,
@@ -73,7 +76,7 @@ export const TERMINAL: ReadonlySet<DeploymentState> = new Set<DeploymentState>([
  *  Live duplicates are NOT collapsed. Two deployments of one served name that
  *  are both up are two runners -- the ledger was the duplication, not the
  *  cluster. */
-export function runners(deployments: readonly DeploymentDTO[]): DeploymentDTO[] {
+export function runners<D extends Pick<DeploymentDTO, 'state'>>(deployments: readonly D[]): D[] {
   return deployments.filter((d) => !TERMINAL.has(d.state))
 }
 
@@ -338,6 +341,8 @@ export function capacityIndex(
 }
 
 export interface CacheIndex {
+  /** False until the disks have answered, which is not an answer of nothing. */
+  known: boolean
   nodes(repoId: string): string[]
   /** Of those, the ones holding whole weights. A node too old to say counts. */
   whole(repoId: string): string[]
@@ -390,6 +395,7 @@ export function cacheIndex(report: StorageReport | null | undefined): CacheIndex
     }
   }
   return {
+    known: report != null,
     nodes: (id) => nodes.get(id) ?? [],
     whole: (id) => whole.get(id) ?? [],
     bytes: (id) => bytes.get(id) ?? null,
@@ -409,12 +415,16 @@ export function cacheIndex(report: StorageReport | null | undefined): CacheIndex
 function withFit(row: ModelRow, cap: CapacityIndex, cache: CacheIndex): ModelRow {
   const c = cap.row(row.model_id)
   const s = cap.staticRow(row.model_id)
-  const cachedOn = cache.nodes(row.model_id)
   return {
     ...row,
-    cachedOn,
-    weightsOn: cache.whole(row.model_id),
-    bytesOnDisk: cache.bytes(row.model_id),
+    // Until the disks answer, what the registry already said about them stands.
+    ...(cache.known
+      ? {
+          cachedOn: cache.nodes(row.model_id),
+          weightsOn: cache.whole(row.model_id),
+          bytesOnDisk: cache.bytes(row.model_id),
+        }
+      : {}),
     ...(c
       ? {
           // `'error'` is a walk failure, not a verdict; it must not draw as one.
@@ -803,14 +813,12 @@ export function band(row: ModelRow): Band {
   // after, so a stray answer from a batch cannot lift a price-sheet row up
   // among the models this cluster actually runs.
   if (row.unservedOnly) return 'unserved'
-  // Refused against what is free now, held by the hardware when idle: the
-  // remedy is to free a node, not to buy one, so it is not "Needs more memory".
-  if (
-    row.verdict === 'wont_fit' &&
-    !row.staticRequantized &&
-    (row.staticVerdict === 'fits' || row.staticVerdict === 'fits_degraded')
-  )
-    return 'notnow'
+  // Refused against what is free now, or let in only smaller than published,
+  // and held as it is by the hardware when idle: the remedy is to free a node,
+  // not to buy one or to find another file.
+  const idleFits =
+    !row.staticRequantized && (row.staticVerdict === 'fits' || row.staticVerdict === 'fits_degraded')
+  if (idleFits && (row.verdict === 'wont_fit' || row.requantized)) return 'notnow'
   if (row.requantized && (row.verdict === 'fits' || row.verdict === 'fits_degraded')) return 'smaller'
   switch (row.verdict) {
     case 'fits':
@@ -836,7 +844,7 @@ export function fitsNow(row: ModelRow): boolean {
 /** A deployment that answers requests. Starting and stopping ones hold a
  *  machine and do not. */
 export function serving(row: ModelRow): boolean {
-  return row.deployments.some((d) => d.state === 'ready' || d.state === 'degraded')
+  return row.deployments.some((d) => SERVING.has(d.state))
 }
 
 /** Every machine it is running on or downloaded to. A launch that failed holds
@@ -845,7 +853,7 @@ export function machines(row: ModelRow): string[] {
   return [
     ...new Set([
       ...row.weightsOn,
-      ...row.deployments.filter((d) => !TERMINAL.has(d.state)).flatMap((d) => d.node_ids),
+      ...runners(row.deployments).flatMap((d) => d.node_ids),
     ]),
   ].sort()
 }

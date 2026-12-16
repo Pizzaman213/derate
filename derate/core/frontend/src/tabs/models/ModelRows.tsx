@@ -58,9 +58,11 @@ export interface ListCaptionProps {
   hits: ModelSearchResponse | null
 }
 
-export function emptyNote(query: string, searching: boolean): string {
+export function emptyNote(query: string, searching: boolean, view: ListView): string {
   const q = describeQuery(query)
   if (q) return `Nothing here matches ${q}.${searching ? ' Asking Hugging Face…' : ''}`
+  if (view === 'cluster') return 'No model is running or downloaded on this cluster yet.'
+  if (view === 'providers') return 'No provider has published a model yet.'
   return 'Nothing is running, cached, curated, or published by a provider yet.'
 }
 

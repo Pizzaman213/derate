@@ -110,7 +110,7 @@ export function ModelPane({
     ownerOf(modelId),
     params ? formatParams(params) : null,
     row?.downloads != null ? `${row.downloads.toLocaleString()} downloads` : null,
-    s.cache.nodes(modelId).length ? 'on disk' : 'not downloaded',
+    s.cache.whole(modelId).length ? 'on disk' : 'not downloaded',
   ]
     .filter(Boolean)
     .join(' · ')

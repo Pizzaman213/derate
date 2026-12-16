@@ -648,7 +648,7 @@ const NODE = (id, mem = 1) => ({
 const EDGE = (src, dst, gbps) => gbps == null
   ? { src, dst, measured: false, stale: false }
   : { src, dst, measured: true, stale: false, all_reduce_gbps: gbps, sendrecv_gbps: gbps }
-const NOCACHE = { nodes: () => [], bytes: () => null, complete: () => null, all: () => [] }
+const NOCACHE = { nodes: () => [], whole: () => [], bytes: () => null, complete: () => null, all: () => [] }
 // `runtime` is explicit here and has no default in `buildBoard`, deliberately:
 // which machines can carry a rank now DEPENDS on it, and a helper that quietly
 // supplied one would test the GPU answer while claiming to test the board.

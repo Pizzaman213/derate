@@ -2944,6 +2944,25 @@
         "derate/core/frontend/src/shell/screens.check.mjs"
       ]
     },
+    "kind_of_hub_tag": {
+      "canonical": "backend.models.resolver.kind:KIND_OF_TAG",
+      "value": {
+        "text-generation": "text",
+        "image-text-to-text": "vision",
+        "image-to-text": "vision",
+        "any-to-any": "vision",
+        "text-to-speech": "speech",
+        "automatic-speech-recognition": "transcription",
+        "feature-extraction": "embedding",
+        "sentence-similarity": "embedding",
+        "text-ranking": "embedding"
+      },
+      "why": "the resolver decides what a model is for, and the page asks Hugging Face for each kind by one of its tags; query.check.mjs compares the two",
+      "copies": [],
+      "restated_at": [
+        "derate/core/frontend/src/tabs/models/kinds.ts"
+      ]
+    },
     "login_lock_username_cap": {
       "canonical": "backend.contracts.auth:LOGIN_LOCK_USERNAME_MAX_S",
       "value": 300,

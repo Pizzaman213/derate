@@ -32,8 +32,18 @@ _METADATA_BYTES = 1 << 20
 #: The most files looked at in one repository.
 _MAX_FILES = 4000
 
-_WEIGHTS = (".safetensors", ".gguf", ".bin", ".pt", ".pth")
-_SHARD = re.compile(r"-(\d{5})-of-(\d{5})(?=\.)")
+_WEIGHTS = (".safetensors", ".gguf", ".bin", ".pt", ".pth", ".ckpt", ".nemo", ".onnx")
+#: One part of a split set. Looser than ``gguf_names``' rule, which is the five
+#: digits llama.cpp writes: DeepSeek-V3 is ``-00001-of-000163`` and Kimi-K2 is
+#: ``-1-of-61``, and a part nobody recognised read as a whole model.
+_PART = re.compile(r"-(\d{1,9})-of-(\d{1,9})(?=\.\w+$)")
+#: A sentence-transformers module beside the model ("2_Dense/model.safetensors").
+_MODULE = re.compile(r"^\d+_[^/]*/")
+#: Bigger than any tokenizer, so whatever it is, it is most likely the model.
+_SURELY_A_MODEL = 64 << 20
+
+#: The most revisions asked whether the weights are in them.
+_MAX_REVISIONS = 8
 
 _CARD_TAG = re.compile(r"^pipeline_tag:[ \t]*[\"']?([\w-]{1,64})", re.M)
 
@@ -50,8 +60,11 @@ def read(repo: Path, revisions: list[str]) -> dict | None:
 
 
 def _open(path: Path) -> BinaryIO:
-    """An ordinary file, or OSError. Opening a named pipe waits for a writer,
-    and every container that mounts the cache can leave one in it."""
+    """An ordinary file, or OSError. Opening a named pipe waits for a writer and
+    opening a device can do anything, and every container that mounts the cache
+    can leave one in it. Asked again once open, in case it was swapped."""
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise OSError(f"{path} is not an ordinary file")
     fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
@@ -70,7 +83,7 @@ def _text(path: Path) -> str:
 def _config(snapshot: Path) -> dict:
     try:
         loaded = json.loads(_text(snapshot / "config.json"))
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     return loaded if isinstance(loaded, dict) else {}
 
@@ -103,41 +116,63 @@ def _files(snapshot: Path) -> list[str]:
     return sorted(islice(walk, _MAX_FILES))
 
 
-def _whole_weights(snapshot: Path, names: list[str]) -> bool:
-    """Whether one complete set of weights is here.
+def _whole_weights(snapshot: Path, names: list[str]) -> bool | None:
+    """Whether one complete set of weights is here. None when something as big
+    as a model is, in a format this cannot judge.
 
     Resolving a model caches its config and nothing else, and that folder looks
     like a download to anything counting folders. A split set counts when every
-    part is there, so an interrupted download does not.
+    part is there, so one still arriving does not.
     """
-    parts: dict[tuple[str, int], int] = {}
+    unknown = False
+    parts: dict[tuple[str, str, int], int] = {}
     for name in names:
-        if not name.lower().endswith(_WEIGHTS):
-            continue
-        if name.lower().endswith(".gguf") and not gguf_names.is_weight_file(name):
-            continue
+        low = name.lower()
         try:
             size = (snapshot / name).stat().st_size
         except OSError:  # a link to a blob that never finished
             continue
-        # Trainers leave small pickles with the same endings (optimizer.pt).
-        if size < (1 << 20) and not name.lower().endswith((".safetensors", ".gguf")):
+        if not low.endswith(_WEIGHTS):
+            unknown = unknown or size >= _SURELY_A_MODEL
             continue
-        shard = _SHARD.search(name)
-        if shard is None:
+        if not size or _MODULE.match(name):
+            continue
+        if low.endswith(".gguf") and not gguf_names.is_weight_file(name):
+            continue
+        # Trainers leave small pickles with the same endings (optimizer.pt).
+        if size < (1 << 20) and not low.endswith((".safetensors", ".gguf")):
+            continue
+        part = _PART.search(name)
+        if part is None:
             return True
-        key = (name[: shard.start()], int(shard.group(2)))
+        # The ending too, or half of each of two formats makes one whole model.
+        key = (name[: part.start()], low[part.end() :], int(part.group(2)))
         parts[key] = parts.get(key, 0) + 1
-        if parts[key] >= key[1]:
+        if parts[key] >= key[2]:
             return True
-    return False
+    return None if unknown else False
+
+
+def _weights(repo: Path, revisions: list[str]) -> bool | None:
+    """Over every revision: a publisher's new commit moves ``main`` to one that
+    holds a config, and the weights are still on the disk under the last."""
+    found: bool | None = False
+    for revision in revisions[:_MAX_REVISIONS]:
+        snapshot = repo / "snapshots" / revision
+        here = _whole_weights(snapshot, _files(snapshot))
+        if here:
+            return True
+        found = None if here is None else found
+    return found
 
 
 def _read(repo: Path, revisions: list[str]) -> dict | None:
     if not revisions:
         return None
     main = _text(repo / "refs" / "main").strip()
-    snapshot = repo / "snapshots" / (main if main in revisions else revisions[-1])
+    if main not in revisions:
+        main = revisions[-1]
+    snapshot = repo / "snapshots" / main
     names = _files(snapshot)
 
     config = _config(snapshot)
@@ -164,5 +199,5 @@ def _read(repo: Path, revisions: list[str]) -> dict | None:
         "pipeline_tag": _card_tag(snapshot),
         "pools": pools,
         "vision": vision_config(config) is not None or any(map(gguf_names.is_mmproj, ggufs)),
-        "weights": _whole_weights(snapshot, names),
+        "weights": _weights(repo, [main, *(r for r in revisions if r != main)]),
     }

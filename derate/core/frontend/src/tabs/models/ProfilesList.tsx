@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Profile } from '../../api/types'
 import type { Resource } from '../../state/backend'
 import { OwnerMark, useAvatars } from './OwnerMark'
@@ -12,12 +13,15 @@ export function ProfilesList({
   profiles,
   shown,
   query,
+  ways,
   onLoad,
 }: {
   profiles: Resource<Profile[]>
   /** The ones the bar keeps. */
   shown: Profile[]
   query: string
+  /** What to press when the bar keeps none of them. */
+  ways: ReactNode
   onLoad(profile: Profile): void
 }) {
   useAvatars()
@@ -25,13 +29,16 @@ export function ProfilesList({
   if (profiles.error) return <p className="label mdl-fatal">{profiles.error.message}</p>
   if (!shown.length)
     return (
-      <p className="unit">
-        {profiles.loading && !profiles.data
-          ? 'Loading…'
-          : query.trim()
-            ? `No saved profile matches ${describeQuery(query)}.`
-            : 'No saved profiles yet. Open a model, tune it on the Advanced tab, and save it as a profile.'}
-      </p>
+      <div>
+        <p className="unit">
+          {profiles.loading && !profiles.data
+            ? 'Loading…'
+            : query.trim()
+              ? `No saved profile matches ${describeQuery(query)}.`
+              : 'No saved profiles yet. Open a model, tune it on the Advanced tab, and save it as a profile.'}
+        </p>
+        {profiles.loading && !profiles.data ? null : ways}
+      </div>
     )
 
   return (

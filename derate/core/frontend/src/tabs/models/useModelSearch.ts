@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from '../../state/router'
-import { asBar } from './query'
+import { asBar, linkIn } from './query'
 import { RECENTS, withRecent } from './suggest'
 
 const RECENT_KEY = 'derate.models.recent'
@@ -33,7 +33,8 @@ export function useModelSearch() {
 
   const keep = useCallback(
     (text: string) => {
-      const q = text.trim() || null
+      // A link opens one model; it is not a search to come back to.
+      const q = (linkIn(text) ? '' : text.trim()) || null
       if (q === agreed.current) return
       agreed.current = q
       navigate({ q }, { replace: true })

@@ -59,7 +59,7 @@ export function rowFacts(row: ModelRow): string[] {
     )
   }
   // Only for a model that is not here yet, where it helps choose.
-  if (row.downloads != null && !row.cachedOn.length && !row.deployments.length)
+  if (row.downloads != null && !row.weightsOn.length && !row.deployments.length)
     parts.push(`${row.downloads.toLocaleString()} downloads`)
   return parts
 }

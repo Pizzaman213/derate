@@ -66,6 +66,16 @@ await box.fill('qwen 8b')
 await box.press('Home')
 await box.pressSequentially('fits x')
 check((await box.inputValue()) === 'xqwen 8b', 'finishing a filter in front of words leaves the caret where it was')
+for (const token of ['on:spark', 'quant:bf16', 'task:text']) {
+  await page.locator('.mdl-search-clear').click()
+  await box.fill('qwen 8b')
+  await box.press('Home')
+  await box.pressSequentially(`${token} `)
+  check(
+    (await box.inputValue()) === 'qwen 8b' && (await page.locator('.mdl-filter-chip').count()) === 1,
+    `${token} typed in front of words is one filter, and the words are whole`,
+  )
+}
 // Opened right after the last key: the search has to be on the list's own entry.
 await page.locator('.mdl-search-clear').click()
 await box.pressSequentially('qwen')
@@ -148,6 +158,25 @@ check(
   }),
   'the clear button stays on the first line',
 )
+// `main` is shorter than the open menu when the list is short, and clipped it.
+for (const width of [480, 380]) {
+  await page.setViewportSize({ width, height: 900 })
+  await open('/models?q=task:text quant:bf16')
+  await filters.click()
+  const clear = page.getByRole('button', { name: 'Clear all' })
+  await clear.click({ timeout: 3000 }).catch(() => {})
+  check((await page.locator('.mdl-filter-chip').count()) === 0, `Clear all can be pressed at ${width} wide`)
+  check(
+    await page.evaluate(() =>
+      [...document.querySelectorAll('.mdl-row')].every((row) => {
+        const on = [...row.querySelectorAll('.mdl-num > span:last-child, .mdl-num')].filter((e) => e.matches('.mdl-num') && getComputedStyle(e).visibility !== 'hidden')
+        const text = on.map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect() })
+        return text.length < 2 || text[0].right <= text[1].left + 1 || text[0].bottom <= text[1].top + 1
+      }),
+    ),
+    `speed and memory do not print over each other at ${width} wide`,
+  )
+}
 check(errors.length === 0, `no error on the page ${errors.join('; ')}`)
 await browser.close()
 done()

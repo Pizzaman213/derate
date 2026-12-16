@@ -268,20 +268,19 @@ export function useModelList(
       pins,
       whole,
       hub: { ids: hubIds, kind: hub.kind, onlyFits: hub.onlyFits },
+      profiles: profiles.data ?? [],
     }),
-    [view, words, showWont, pins, whole, hubIds, hub.kind, hub.onlyFits],
+    [view, words, showWont, pins, whole, hubIds, hub.kind, hub.onlyFits, profiles.data],
   )
   // How many models the list would show under other filters, for the menu.
-  const keptProfiles = useCallback(
-    (filters: QueryFilter[]) => profilesShown(profiles.data ?? [], rows, words, filters, scope),
-    [profiles.data, rows, words, scope],
-  )
   const countWith = useCallback(
-    (filters: QueryFilter[]) =>
-      view === 'profiles' ? keptProfiles(filters).length : countShown(rows, filters, scope),
-    [rows, scope, view, keptProfiles],
+    (filters: QueryFilter[]) => countShown(rows, filters, scope),
+    [rows, scope],
   )
-  const shownProfiles = useMemo(() => keptProfiles(parsed.filters), [keptProfiles, parsed.filters])
+  const shownProfiles = useMemo(
+    () => profilesShown(scope.profiles, rows, words, parsed.filters, scope),
+    [rows, words, parsed.filters, scope],
+  )
 
   const { groups, pinnedGroup, hubOnlyGroup, wontCount, shownCount } = useMemo(() => {
     const { here: viewRows, found } = visibleRows(rows, parsed.filters, scope)

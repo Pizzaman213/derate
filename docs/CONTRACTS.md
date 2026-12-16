@@ -686,6 +686,12 @@ the canonical value.
 - **Checked copies**: `backend.core.redaction:KEY_PATTERN`
 - **Restated (not checkable)**: `derate/core/frontend/src/api/redact.ts`, `derate/core/frontend/src/shell/screens.check.mjs`
 
+### `kind_of_hub_tag`
+
+- **Canonical**: `backend.models.resolver.kind:KIND_OF_TAG` = `{'text-generation': 'text', 'image-text-to-text': 'vision', 'image-to-text': 'vision', 'any-to-any': 'vision', 'text-to-speech': 'speech', 'automatic-speech-recognition': 'transcription', 'feature-extraction': 'embedding', 'sentence-similarity': 'embedding', 'text-ranking': 'embedding'}`
+- **Why not in `contracts/`**: the resolver decides what a model is for, and the page asks Hugging Face for each kind by one of its tags; query.check.mjs compares the two
+- **Restated (not checkable)**: `derate/core/frontend/src/tabs/models/kinds.ts`
+
 ### `login_lock_username_cap`
 
 - **Canonical**: `backend.contracts.auth:LOGIN_LOCK_USERNAME_MAX_S` = `300`

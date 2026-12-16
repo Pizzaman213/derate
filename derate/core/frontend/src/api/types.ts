@@ -2488,7 +2488,8 @@ export interface CachedModel {
    *  shared by every folder, and `bytes` is then a few links. Absent from a
    *  node that predates it, as is `evidence`. */
   model_bytes?: number
-  evidence?: { weights?: boolean } | null
+  /** `weights` is null when a node cannot judge the format. */
+  evidence?: { weights?: boolean | null } | null
   blob_count: number
   revisions: string[]
   last_modified: number | null

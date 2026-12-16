@@ -37,11 +37,14 @@ check(V.memoryUse(row({ bytesOnDisk: 4000 })).text === '4 KiB on disk', 'a small
 check(V.memoryUse(row({})) === null, 'nothing known is nothing said')
 check(V.memoryUse(row({ deployments: [dep], verdict: 'wont_fit', needBytes: 5, headroom: -1 })) === null, 'a running model is not judged against memory it already holds')
 
+const early = R.decorate([row({ bytesOnDisk: 7 })], R.capacityIndex(null), R.cacheIndex(null), new Set())[0]
+check(early.weightsOn.join() === 'n1' && early.bytesOnDisk === 7, 'a disk report still on its way does not empty the list')
+
 console.log('--- facts ---')
 const facts = (o) => V.rowFacts(row(o)).join(' | ')
 check(facts({ detail: 'dense · bf16 · 8.2B', nativeDtype: 'bf16', dtype: 'bf16', quantHint: 'bf16', pipelineTag: 'text-generation' }) === 'BF16', 'the quant once, and nothing a column already says')
 check(facts({ nativeDtype: 'bf16', dtype: 'q4_k_m', requantized: true }) === 'BF16 | would fit at Q4_K_M', 'a smaller quant is offered as arithmetic, not as the file')
-check(facts({ downloads: 1200, where: ['hub'], cachedOn: [] }) === '1,200 downloads', 'downloads on a model that is not here')
+check(facts({ downloads: 1200, where: ['hub'], cachedOn: [], weightsOn: [] }) === '1,200 downloads', 'downloads on a model that is not here')
 check(facts({ downloads: 1200 }) === '', 'and not on one that is')
 
 console.log('--- the word ---')

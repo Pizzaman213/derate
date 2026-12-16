@@ -26,6 +26,7 @@ const rows = [
   row('google/slow', { kind: 'text', cachedOn: ['n2'], ...fit(8, 10), verdict: 'fits_degraded', predicted_decode_tps: 9.9 }),
   // Verdicts at a format nobody is known to have made.
   row('a/shrunk', { kind: 'text', cachedOn: ['n1'], ...fit(26, 1), nativeDtype: 'bf16', dtype: 'q6_k', requantized: true, predicted_decode_tps: 40 }),
+  row('a/busy', { kind: 'text', cachedOn: ['n1'], ...fit(15, 1), nativeDtype: 'bf16', dtype: 'q8_0', requantized: true, staticVerdict: 'fits', predicted_decode_tps: 40 }),
   row('a/config', { kind: 'text', cachedOn: ['n1'], weightsOn: [], ...fit(3, 10), predicted_decode_tps: 40 }),
   row('google/later', { kind: null, cachedOn: ['n1'], ...fit(90, -50), staticVerdict: 'fits', predicted_decode_tps: 12 }),
   row('google/never', { kind: 'text', ...fit(700, -600), staticVerdict: 'wont_fit', predicted_decode_tps: 2 }),
@@ -59,6 +60,7 @@ check(under('do', 'Qwen/failed') === 'Downloaded, and it fits', 'a failed launch
 check(under('do', 'a/config') === 'Download first' && under('where', 'a/config') === 'Not downloaded', 'a folder with only a config in it is not a download')
 check(['fits', 'do', 'size', 'speed'].every((s) => /smaller/.test(under(s, 'a/shrunk'))), 'a model that fits only in a smaller format never reads as fitting')
 check(!R.fitsNow(rows.find((r) => r.model_id === 'a/shrunk')), 'nor counts as it')
+check(under('do', 'a/busy') === 'Free some memory first' && under('size', 'a/busy') === 'Bigger than what’s free' && under('speed', 'a/busy') === 'Speed of a smaller format', 'one that fits as published on an idle machine is not told to shrink')
 check(titles('kind') === 'Text | Vision | Text to speech | Speech to text | Embedding | Kind unknown | On a provider | Not served', 'What is it for?')
 check(titles('where') === 'On several machines | Only on n1 | Only on n2 | Not downloaded | On a provider | Not served', 'Where is it?')
 check(under('where', 'Qwen/live') === 'Only on n1' && under('where', 'Qwen/starting') === 'On several machines', 'a running model is where it runs')
@@ -67,7 +69,7 @@ check(titles('size') === 'Running or starting | Up to 8 GiB | 8 to 32 GiB | 32 t
 check(under('size', 'google/slow') === 'Up to 8 GiB', 'a bound belongs to the smaller heading')
 check(under('size', 'Qwen/live') === 'Running or starting', 'a running model is not called too big for what is free')
 check(by('size', [row('x/y', { ...fit(630, -522), basis: 'static' })])[0].title === 'Bigger than an idle machine can hold', 'nothing is said about free memory nobody read')
-check(titles('speed') === 'Running or starting | Fast | Slow | Only in a smaller format | Doesn’t write text | No speed yet | On a provider | Not served', 'How fast is it?')
+check(titles('speed') === 'Running or starting | Fast | Slow | Speed of a smaller format | Doesn’t write text | No speed yet | On a provider | Not served', 'How fast is it?')
 check(under('speed', 'qwen/disk') === 'Fast' && under('speed', 'google/slow') === 'Slow', 'the line is where the fit gate draws it')
 check(under('speed', 'a/embed') === 'Doesn’t write text', 'an embedding model has no speed, whatever was predicted')
 check(titles('maker') === 'a | google | Qwen | No publisher named | On a provider | Not served', 'Who made it? A to Z, whatever the case')
