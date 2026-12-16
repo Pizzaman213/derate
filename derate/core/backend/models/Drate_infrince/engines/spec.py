@@ -88,6 +88,50 @@ class ContainerDefaults:
     path_env: str | None = None
 
 @dataclass(frozen=True)
+class ProvedRun:
+    """What one launch took from the machine at its highest: the prompt as long
+    as the window, and *sessions* of them at once."""
+
+    context: int
+    sessions: int
+    peak_bytes: int
+
+
+@dataclass(frozen=True)
+class ProvedModel:
+    """One file somebody launched on this engine here, and what it did.
+
+    For an engine that publishes neither what it loads nor what that costs.
+    The gate charges these peaks in place of its own arithmetic, so a file with
+    no row cannot be served on the engine and a context past the last run cannot
+    be approved.
+    """
+
+    model_id: str  # `owner/repo/file.gguf`, as `ModelShape.model_id` carries it
+    #: The commit of the repository it was launched from, and what a launch
+    #: fetches: the same name may hold another file tomorrow.
+    revision: str
+    file_bytes: int
+    gpu_name: str
+    runs: tuple[ProvedRun, ...]
+    decode_tps: float
+    measured_on: str
+    #: Bytes of the file the engine reads from disk while it answers. 0 when
+    #: the model is wholly in memory.
+    disk_bytes: int = 0
+    #: What everybody else's answers slow to while one user's long prompt is
+    #: read. 0 where nobody measured it with two users.
+    others_tps: float = 0
+    #: Flags every one of these runs had and a launch repeats: without them the
+    #: peaks above are of another launch.
+    args: tuple[str, ...] = ()
+
+    def charge(self, context: int, sessions: int) -> int | None:
+        """The peak of the smallest run that covers this one; None when no run does."""
+        return min((r.peak_bytes for r in self.runs if r.context >= context and r.sessions >= sessions), default=None)
+
+
+@dataclass(frozen=True)
 class EngineSpec:
     """How one inference engine differs from the others.
 
@@ -296,3 +340,12 @@ class EngineSpec:
     version_probe: str | None = None
     #: Where Prometheus text is served, or None for an engine that has none.
     metrics_path: str | None = None
+    #: The files this engine is known to load, where launching them is the only
+    #: way to know. None for an engine whose image can be asked.
+    proved: tuple[ProvedModel, ...] | None = None
+    #: Sessions a launch gets when nobody named a number; None fits as many as
+    #: the memory holds.
+    default_max_seqs: int | None = None
+
+    def proved_model(self, model_id: str) -> ProvedModel | None:
+        return next((m for m in self.proved or () if m.model_id == model_id), None)

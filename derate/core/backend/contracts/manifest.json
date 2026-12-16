@@ -3199,7 +3199,8 @@
         "vllm",
         "sglang",
         "tts",
-        "llamacpp"
+        "llamacpp",
+        "ds4"
       ],
       "why": "the engine table owns which runtimes exist, because a runtime without an EngineSpec cannot be launched whatever else claims to know it",
       "copies": [
@@ -3323,6 +3324,11 @@
       "default": null,
       "owner": "derate/core/backend/core/paths.py",
       "note": "unset: /data when writable, else the platform application-state dir"
+    },
+    "DERATE_DS4_IMAGE": {
+      "default": null,
+      "owner": "derate/core/backend/models/Drate_infrince/images.py",
+      "note": "bypasses the release catalog and the pin"
     },
     "DERATE_E2E_ORIGIN": {
       "default": "http://localhost:8088",

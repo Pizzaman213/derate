@@ -145,6 +145,8 @@ check('the plugin does not make an unlaunchable GGUF servable',
   partitionForRuntime(ladder, 'vllm', PLUGIN).servable.map((v) => v.label).join(','), 'bf16')
 check('sglang is not vllm: no GGUF even when vllm has the plugin',
   partitionForRuntime(both, 'sglang', PLUGIN).servable.map((v) => v.label).join(','), 'bf16')
+check('ds4 offers only the files it was proved with',
+  partitionForRuntime([...both, gguf({ label: 'Q2', gguf_runtimes: ['ds4'] })], 'ds4', PLUGIN).servable.map((v) => v.label).join(','), 'Q2')
 check('llamacpp is unchanged by vllm having the plugin',
   partitionForRuntime(both, 'llamacpp', PLUGIN).servable.map((v) => v.label).join(','), 'Q4_K_M')
 

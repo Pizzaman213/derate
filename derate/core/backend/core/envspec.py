@@ -119,6 +119,8 @@ _DECLARED = (
     _v("DERATE_LLAMACPP_IMAGE", None, "derate/core/backend/models/Drate_infrince/images.py",
        "bypasses the release catalog and the pin; the catalog's default is a "
        "CPU build, so a CUDA llama.cpp tag has to be named here (or pinned) to be used"),
+    _v("DERATE_DS4_IMAGE", None, "derate/core/backend/models/Drate_infrince/images.py",
+       "bypasses the release catalog and the pin"),
     _v("DERATE_TTS_VOICE_DIR", None, "derate/core/backend/models/runtimes/tts.py",
        "read inside the model container, not on the node"),
     _v("DERATE_IMAGE", "ghcr.io/pizzaman213/derate/node:latest", "install.sh",

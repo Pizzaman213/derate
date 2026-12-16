@@ -48,7 +48,7 @@ from backend.models.Drate_infrince.command import (
 from backend.models.Drate_infrince.engines import SUPPORTED, spec_for
 from backend.models.deploy import progress
 import tests.fixtures as fx
-from tests.unit.fakes import GGUF_CONTAINER_PATH, GGUF_HOST_PATH, GGUF_MODEL_ID  # noqa: F401 -- one GGUF fixture, shared with test_launcher
+from tests.unit.fakes import GGUF_BY_PATH, GGUF_CONTAINER_PATH, GGUF_HOST_PATH, GGUF_MODEL_ID  # noqa: F401 -- one GGUF fixture, shared with test_launcher
 
 #: ``render`` warns once per unpinned revision, and this table renders dozens
 #: of contexts with none on purpose. The warning is for a launch, not a table.
@@ -62,7 +62,7 @@ ENGINE_LOGS = DATA / "engine_logs"
 
 #: Row order of every table. A name here that is not in ``engines.SUPPORTED``
 #: is a FAIL in its own row rather than a silent omission.
-ENGINES: tuple[str, ...] = ("vllm", "sglang", "llamacpp", "tts")
+ENGINES: tuple[str, ...] = ("vllm", "sglang", "llamacpp", "tts", "ds4")
 
 HOSTS = ("192.168.11.13", "192.168.11.14", "192.168.11.15", "192.168.11.16")
 NODE_IDS = ("spark-01", "spark-02", "spark-03", "spark-04")
@@ -170,7 +170,7 @@ def _engine_options(raw: dict | None) -> EngineOptions:
 def build_context(engine: str, variant: dict, defaults: dict) -> LaunchContext:
     """A ``LaunchContext`` for *engine* from one variant over the defaults.
 
-    The llamacpp row reads a GGUF (``model_path_in_container`` set, the
+    A `GGUF_BY_PATH` row reads a GGUF (``model_path_in_container`` set, the
     resolved scheme-less id as ``model_id``); every other row serves the
     70B dense fixture, which is what ``tests/unit/test_engine_commands.py``
     renders too, so the two cannot disagree about a baseline.
@@ -180,7 +180,7 @@ def build_context(engine: str, variant: dict, defaults: dict) -> LaunchContext:
     kw.pop("rank", None)
     shape = fx.LLAMA_3_3_70B
     model_path = None
-    if engine == "llamacpp":
+    if engine in GGUF_BY_PATH:
         shape = dataclasses.replace(shape, model_id=GGUF_MODEL_ID)
         model_path = GGUF_CONTAINER_PATH
     plan = _plan(kw.pop("plan", {}) or {}, nodes)
@@ -407,7 +407,7 @@ def _compiles(source: str, label: str) -> str | None:
 def _version_probe(engine: str, rendered: list[Outcome]) -> Cell:
     probe = spec_for(engine).version_probe
     if probe is None:
-        if engine == "llamacpp":
+        if len(spec_for(engine).binary) == 1:  # `<binary> --version`
             return Cell(PASS)
         return Cell(FAIL, "no version_probe and the version is not read another way")
     reason = _compiles(probe, "version_probe")
@@ -518,11 +518,11 @@ def _model_arg(engine: str, defaults: dict) -> Cell:
         return Cell(FAIL, f"the baseline was refused: {out.refusal}", out.as_dict())
     spec = ctx.engine
     head = out.argv[len(spec.binary):]
-    model = GGUF_CONTAINER_PATH if engine == "llamacpp" else ctx.shape.model_id
+    model = GGUF_CONTAINER_PATH if engine in GGUF_BY_PATH else ctx.shape.model_id
     want = [model] if spec.model_arg is None else [spec.model_arg, model]
     if head[: len(want)] != want:
         return Cell(FAIL, f"model tokens {head[:2]} != {want}", out.as_dict())
-    if engine == "llamacpp" and not model.startswith(container.HF_CACHE_MOUNT + "/"):
+    if engine in GGUF_BY_PATH and not model.startswith(container.HF_CACHE_MOUNT + "/"):
         return Cell(FAIL, f"GGUF path {model} is outside the cache mount", out.as_dict())
     return Cell(PASS, record={"argv": want, "env_names": [], "refusal": None})
 

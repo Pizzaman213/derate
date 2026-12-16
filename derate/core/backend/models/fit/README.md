@@ -55,7 +55,7 @@ request's default width.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `calculator.py` | 1776 | `FitCalculator.check()`, the six memory terms, and every refusal string |
+| `calculator.py` | 1782 | `FitCalculator.check()`, the six memory terms, and every refusal string |
 | `capacity.py` | 615 | the inverse question: what runs here, at which rung of the quantization ladder, at what context |
 | `kv.py` | 371 | KV cache sizing — `num_kv_heads`, sliding windows, MLA, uneven pipeline stages |
 | `qwen4_cache.py` | — | Physical pages/states/rings and the verified single-rank FP8 recipe; preview/start reserve identical bytes and admission holds full-context slots |
@@ -65,6 +65,7 @@ request's default width.
 | `engine_room.py` | 181 | what vLLM takes beyond the files and the cache: padded experts, their setup, position tables, one attention kernel's workspace, room to unpack an IQ GGUF, a shared pool's host side |
 | `speed.py` | 342 | how fast a model decodes, fitted to the models measured on each GPU |
 | `offload.py` | 215 | weights and KV cache kept in host memory: what leaves the card, and whether the host has room |
+| `proved.py` | 159 | the gate for an engine that loads only files launched here (ds4): the measured peak, never a formula |
 | `charges.py` | 65 | `GateCharges`: everything charged beyond the shape, one object for the gate and every search |
 | `constants.py` | 96 | tuning constants; `contracts/constants.py` wins where it defines one |
 | `__init__.py` | 54 | the package's export surface, and the only import path other packages use |

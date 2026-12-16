@@ -46,7 +46,10 @@ const TERMS: { key: keyof FitResult['breakdown']; label: string }[] = [
 export function NodeBars({ s }: { s: ModelSession }) {
   const [why, setWhy] = useState(false)
   const { board, result } = s
-  const shown = result ? (result.fit_live ?? result.fit) : null
+  const judged = result ? (result.fit_live ?? result.fit) : null
+  // A refusal about a file nobody measured charges nothing, because nothing is
+  // known: no bar then, rather than one that says the model is free.
+  const shown = judged && judged.breakdown.total > 0 ? judged : null
   const perNode = shown?.breakdown.total ?? null
   // One array for every card's bar and the key under them, so they agree.
   const terms = shown ? rankSegments(shown) : null

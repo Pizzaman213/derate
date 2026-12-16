@@ -1,0 +1,24 @@
+ds4: Linux cuda backend set oom_score_adj=1000
+ds4: CUDA backend initialized on NVIDIA GB10 (sm_121) dev=0
+ds4: direct I/O enabled for /cache/huggingface/hub/models--antirez--deepseek-v4-gguf/snapshots/f71f23d/DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf align=4096
+ds4: built 124 F16 pair chunk copies (0.57 GiB) in 0.2s
+ds4: direct I/O enabled for /cache/huggingface/hub/models--antirez--deepseek-v4-gguf/snapshots/f71f23d/DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf align=4096
+ds4: q2k aligned repack base: 43 tensors 28.22 GiB in 4.8s (threads=6)
+ds4: direct I/O enabled for /cache/huggingface/hub/models--antirez--deepseek-v4-gguf/snapshots/f71f23d/DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf align=4096
+ds4: iq2 aligned repack base: 86 tensors 44.34 GiB in 7.5s (threads=6)
+ds4: direct I/O enabled for /cache/huggingface/hub/models--antirez--deepseek-v4-gguf/snapshots/f71f23d/DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf align=4096
+ds4: q8 aligned repack base: 345 tensors 6.15 GiB in 1.8s (threads=6)
+ds4: built 474 aligned CUDA artifacts (78.71 GiB) in 14.2s; expert raw residency replaced
+ds4: CUDA aligned artifacts replace expert residency; leaving the 80.76 GiB model mmap unpinned
+ds4: CUDA preparing model tensor mappings
+ds4: CUDA loading model tensors into device cache
+ds4: CUDA startup model preparation covered 8.20 GiB of tensor spans in 1.119s
+ds4: cuda backend initialized for graph diagnostics
+ds4: memory: KV 1.20 GiB (raw 0.36 + compressed 0.84) + buffers 0.50 GiB + resident model 80.76 GiB = 82.46 GiB planned
+ds4: memory detail: ctx=65536 prefill_cap=4096 raw_kv_rows=4352 compressed_kv_rows=16386 backend=cuda
+1216 02:49:24 ds4-server: context buffers 1739.75 MiB (ctx=65536, backend=cuda, prefill_chunk=4096, raw_kv_rows=4352, compressed_kv_rows=16386)
+ds4: shared session prefill workspace enabled: cap=4096, 3.95 GiB total GPU memory; each additional session aliases this allocation
+1216 02:49:24 ds4-server: batched mode enabled resident_sessions=1 prefill_quantum=2048 mixed_prefill_quantum=128 decode_coalesce_us=2000
+1216 02:49:24 ds4-server: listening on http://0.0.0.0:18912
+1216 02:49:24 ds4-server: chat ctx=0..8:8 prompt start
+ds4: routed MoE using aligned CUDA artifacts

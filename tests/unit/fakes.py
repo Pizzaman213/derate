@@ -38,6 +38,10 @@ GGUF_CONTAINER_PATH = (
 GGUF_MODEL_ID = "Qwen/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf"
 
 
+#: Engines given the file's path in the container rather than a repository.
+GGUF_BY_PATH = ("llamacpp", "ds4")
+
+
 def launch_ctx(engine: str = "vllm", **over) -> LaunchContext:
     base = dict(
         shape=fx.LLAMA_3_3_70B,
@@ -54,7 +58,7 @@ def launch_ctx(engine: str = "vllm", **over) -> LaunchContext:
         deployment_id="dep-1",
         workload_id="dw-0123456789ab",
     )
-    if engine == "llamacpp":
+    if engine in GGUF_BY_PATH:
         base["model_path_in_container"] = GGUF_CONTAINER_PATH
         base["shape"] = dataclasses.replace(fx.LLAMA_3_3_70B, model_id=GGUF_MODEL_ID)
     base.update(over)

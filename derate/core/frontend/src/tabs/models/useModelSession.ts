@@ -400,7 +400,7 @@ export function useModelSession(p: {
           // GPU every CUDA runtime is refused on every machine -- so the
           // default is picked on arrival, with its reason, and never re-picked
           // by a poll: choosing vllm to read its refusal is legitimate.
-          const pick = runtimeFor(d.modality, cluster?.nodes)
+          const pick = runtimeFor(d.modality, cluster?.nodes, d.support?.runtimes)
           setRuntimeState(pick.runtime)
           setRuntimeBecause(pick.because)
         }

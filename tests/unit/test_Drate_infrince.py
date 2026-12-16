@@ -26,9 +26,9 @@ def table():
     return rows, case_list, found
 
 
-def test_the_matrix_is_four_engines_by_thirty_one_cases(table):
+def test_the_matrix_is_five_engines_by_thirty_one_cases(table):
     rows, case_list, _ = table
-    assert tuple(rows) == cases.ENGINES == ("vllm", "sglang", "llamacpp", "tts")
+    assert tuple(rows) == cases.ENGINES == ("vllm", "sglang", "llamacpp", "tts", "ds4")
     assert [c.id for c in case_list] == [f"F{i}" for i in range(1, 32)]
     assert harness.columns(rows) == [c.id for c in case_list]
 

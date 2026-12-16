@@ -37,12 +37,15 @@ MODELS: dict[str, str] = {
     "sglang": "Qwen/Qwen2.5-0.5B-Instruct",
     "llamacpp": "hf://Qwen/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf",
     "tts": "Audio8/Audio8-TTS-Preview-0.6b",
+    # The smallest file ds4 is proved on: 138 GiB to fetch, 54 GiB to serve.
+    "ds4": "hf://antirez/qwen3.8-flash-next-gguf/Qwen3.8-Flash-Next-Q2.gguf",
 }
 GGUF_REPO, GGUF_FILE = "Qwen/Qwen2.5-0.5B-Instruct-GGUF", "qwen2.5-0.5b-instruct-q4_k_m.gguf"
 READY_TIMEOUT_S = 1800.0
 LIVE_CASES: tuple[str, ...] = tuple(f"L{i}" for i in range(1, 14))
 _PHASES_WANTED = ("preparing", "loading", "starting")
-_TTS_IMAGE_MISSING = "image missing: build docker/tts.Dockerfile and tag it"
+#: Engines whose image is in no registry, only a tag on the machine it was built on.
+_BUILT_HERE = ("tts", "ds4")
 _UNIT = {"k": 1024, "m": 1024**2, "g": 1024**3}
 
 
@@ -101,7 +104,16 @@ class Live:
 
     def launch(self, **over) -> str:
         self.clear()
-        row = spec_sweep._call(self.origin, "/api/deployments", body=self.body(**over), method="POST")
+        # The last case's memory takes a few seconds to come back, and the gate
+        # is right to refuse until it has. Anything else it says is the answer.
+        for patience in range(12, -1, -1):
+            try:
+                row = spec_sweep._call(self.origin, "/api/deployments", body=self.body(**over), method="POST")
+                break
+            except spec_sweep.SweepError as exc:
+                if not patience or "It would fit on an idle machine" not in str(exc):
+                    raise
+                time.sleep(5.0)
         dep_id = row.get("deployment_id") or (row.get("deployment") or {}).get("deployment_id")
         if not dep_id:
             raise spec_sweep.SweepError(f"POST /api/deployments answered without a deployment_id: {row}")
@@ -222,7 +234,9 @@ def l4_completion(live: Live, base: str, served: str, headers: dict) -> Cell:
     status, parsed, text = _post_json(base + "/v1/chat/completions", _chat_body(served), headers)
     if status != 200 or not parsed:
         return Cell(FAIL, f"chat answered {status}: {text[:120]!r}")
-    content = ((parsed.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    message = (parsed.get("choices") or [{}])[0].get("message") or {}
+    # A model that thinks first can spend all 32 tokens before it answers.
+    content = message.get("content") or message.get("reasoning_content") or ""
     prompt_tokens = (parsed.get("usage") or {}).get("prompt_tokens") or 0
     if not content.strip():
         return Cell(FAIL, "empty content")
@@ -323,17 +337,18 @@ def _failed_cells(ids: tuple[str, ...], reason: str) -> dict[str, Cell]:
     return {i: Cell(FAIL, reason) for i in ids}
 
 
-def _tts_image_present(live: Live) -> bool:
-    image = image_for(live.spec, live.arch)
-    rc, _ = docker("image", "inspect", image)
-    return rc == 0
+def _unbuilt_image(live: Live) -> str | None:
+    """What to build when this engine's image is made here and is not there."""
+    if live.engine not in _BUILT_HERE or docker("image", "inspect", image_for(live.spec, live.arch))[0] == 0:
+        return None
+    return f"image missing: build docker/{live.engine}.Dockerfile and tag it"
 
 
 def run_group_one(live: Live) -> dict[str, Cell]:
     """L1-L8 and L11 on one deployment."""
     ids = ("L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L11")
-    if live.engine == "tts" and not _tts_image_present(live):
-        return {i: Cell(SKIP, _TTS_IMAGE_MISSING) for i in ids}
+    if (missing := _unbuilt_image(live)):
+        return {i: Cell(SKIP, missing) for i in ids}
     phases: set[str] = set()
     try:
         dep_id = live.launch()
@@ -344,6 +359,7 @@ def run_group_one(live: Live) -> dict[str, Cell]:
     try:
         try:
             row = live.wait_ready(dep_id, phases)
+            time.sleep(2.0)  # the gateway's list of what is serving is up to a second old
         except spec_sweep.SweepError as exc:
             return _failed_cells(ids, f"L1: {exc}")
         found = live.container_of(dep_id)
@@ -397,6 +413,7 @@ OPTION_LAUNCHES: dict[str, list[tuple[str, dict, list[str]]]] = {
     "sglang": [("max_concurrent_seqs=4", {"concurrency": 4}, ["--max-running-requests", "4"])],
     "llamacpp": [("context 2048 x seqs 2", {"context": 2048, "concurrency": 2}, ["--ctx-size", "4096"])],
     "tts": [("max_concurrent_seqs=1", {"concurrency": 1}, ["--max-num-seqs", "1"])],
+    "ds4": [("max_concurrent_seqs=2", {"concurrency": 2}, ["--batched-session", "2"])],
 }
 _TOOLS = [{"type": "function", "function": {"name": "get_weather", "description": "Weather for a city",
            "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}]
@@ -415,8 +432,8 @@ def _tool_call_works(live: Live, served: str) -> str | None:
 
 def run_option_launches(live: Live) -> dict[str, Cell]:
     cells: dict[str, Cell] = {}
-    if live.engine == "tts" and not _tts_image_present(live):
-        return {"L9": Cell(SKIP, _TTS_IMAGE_MISSING)}
+    if (missing := _unbuilt_image(live)):
+        return {"L9": Cell(SKIP, missing)}
     for label, over, want in OPTION_LAUNCHES[live.engine]:
         key = f"L9/{label}"
         try:
@@ -465,8 +482,8 @@ def _engine_pid(live: Live, name: str, workload_id: str | None) -> int | None:
 
 
 def run_kill(live: Live) -> dict[str, Cell]:
-    if live.engine == "tts" and not _tts_image_present(live):
-        return {"L10": Cell(SKIP, _TTS_IMAGE_MISSING)}
+    if (missing := _unbuilt_image(live)):
+        return {"L10": Cell(SKIP, missing)}
     try:
         dep_id = live.launch()
     except spec_sweep.SweepError as exc:
@@ -532,8 +549,8 @@ def _profile_body(row: dict) -> dict:
 
 
 def run_relaunch(live: Live) -> dict[str, Cell]:
-    if live.engine == "tts" and not _tts_image_present(live):
-        return {"L12": Cell(SKIP, _TTS_IMAGE_MISSING)}
+    if (missing := _unbuilt_image(live)):
+        return {"L12": Cell(SKIP, missing)}
     try:
         first = live.launch()
     except spec_sweep.SweepError as exc:

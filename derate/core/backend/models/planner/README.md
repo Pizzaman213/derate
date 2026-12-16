@@ -62,6 +62,7 @@ gate's refusal says what to change.
 
 - **A new engine:** add it to `Drate_infrince/engines/` with `shards` set.
   `pick_engine` and `place` read that; nothing here changes.
+  What the planner needs from it is the next section.
 - **A new kind of machine:** if fit's `ranks_per_node` and the node's
   `rank_memory()` describe it, the planner already handles it.
 - **A different default split:** change the `default` line in
@@ -72,6 +73,25 @@ sentence. `rejected` lists the smaller shapes that did not fit.
 
 Prove a change with the `derate-planner` skill (`.omp/skills/derate-planner/`):
 a launch on the Sparks and on the 3090, and a picture of each state it changes.
+
+## What the planner needs from an engine
+
+| The planner asks | Where the answer comes from | Without it |
+|---|---|---|
+| does it load this model? | `supported_by`: the image's own registry, or the engine's proved list | it is never picked, and the refusal says why |
+| which machines can run it? | its release catalog, and `memory_pool` | it is refused on the rest by name |
+| which splits are legal? | `shards`, and the model's own heads and layers | one GPU only |
+| what will it hold in memory? | the fit gate, with the engine's own charges (`GateCharges`), or its measured peaks (`fit/proved.py`) | vLLM's overheads would be charged to it, so this is not optional |
+| how many requests at once, when nobody says? | `default_max_seqs`, else as many as fit | a number the engine serves badly |
+
+When part of the model is read from disk while it answers (`disk_bytes`), the
+reason says how much. "The fewest GPUs that hold this model" is otherwise not
+true of a file three times the machine's memory.
+
+What an engine gets back: one placement path, sized on the budgets the gate
+judges with; one true sentence saying where it runs and why; and its place in
+`ENGINES`, which is the order engines are tried in when the operator names none.
+A new one goes last, so no model that worked before moves to it.
 
 ## Open work
 

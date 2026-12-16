@@ -1,0 +1,2 @@
+ds4: Linux cuda backend set oom_score_adj=1000
+ds4: cannot open model '/nope/missing.gguf': No such file or directory

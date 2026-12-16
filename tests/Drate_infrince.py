@@ -6,7 +6,7 @@
     python3 -m tests.Drate_infrince --image REF --engine vllm [--origin URL] [--node N]
     python3 -m tests.Drate_infrince --live [--origin http://localhost:18090] [--engine X] [--direct] [--nodes a,b]
 
-One table per mode: rows are the engines (``vllm``, ``sglang``, ``llamacpp``,
+One table per mode: rows are the engines (``vllm``, ``sglang``, ``llamacpp``, ``ds4``,
 ``tts``), columns are the function ids, cells are ``PASS``, ``FAIL(reason)``,
 ``REFUSED(sentence)`` or ``SKIP(why)``. The exit code is 1 on any FAIL. A SKIP
 and a REFUSED are each counted on their own summary line and never folded into
@@ -297,7 +297,7 @@ def _engines(arg: str | None) -> tuple[str, ...]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--engine", help="comma-separated rows (default: all four)")
+    parser.add_argument("--engine", help="comma-separated rows (default: all of them)")
     parser.add_argument("--json", help="write the table to this file")
     parser.add_argument("--verbose", "-v", action="store_true", help="print every cell, PASS included")
     parser.add_argument("--regenerate", action="store_true",

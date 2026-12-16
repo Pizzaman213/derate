@@ -703,7 +703,9 @@ def placement_refusal(
     if spec.memory_pool == "host":
         if addressable_memory > 0:
             others = ", ".join(
-                name for name, other in ENGINES.items() if other.memory_pool == "gpu"
+                name for name, other in ENGINES.items()
+                # One with a proved list is no general answer to "use another".
+                if other.memory_pool == "gpu" and other.proved is None
             )
             return (
                 f"the {runtime} runtime serves from host RAM, and derate only "
@@ -765,6 +767,18 @@ def is_hub_gguf_blob(model_id: str) -> bool:
     return _is_hub_gguf_blob(model_id)
 
 
+def own_flags_refusal(runtime: str, extra_args: Sequence[str], custom_command: Sequence[str]) -> str | None:
+    """An engine with a proved list is charged what one launch took, so a launch
+    with any other flag is one nobody measured. ds4's also open a second port
+    with no login (`--role coordinator --listen`)."""
+    spec = ENGINES.get(runtime)
+    if spec is None or spec.proved is None or not (extra_args or custom_command):
+        return None
+    field = "custom_command" if custom_command else "extra_args"
+    return (f"{runtime} takes no flags of your own: what it needs was measured with derate's, and nothing says what "
+            f"a launch with others takes. Leave {field} empty, or choose another engine.")
+
+
 def llamacpp_model_refusal(runtime: str, model_id: str) -> str | None:
     """Refuse a model id that names a file on THIS machine, for a CPU launch.
 
@@ -776,7 +790,7 @@ def llamacpp_model_refusal(runtime: str, model_id: str) -> str | None:
     the whole point of a CPU runtime (that node is a Pi, and this one is not).
     A path that resolves here names nothing there.
 
-    The other three runtimes do not need this said. They launch onto machines
+    The other runtimes do not need this said. They launch onto machines
     that are the same kind of machine as the coordinator, and every node
     downloads the repository itself before its container starts -- but
     nothing distributes a loose file the operator happens to have in a home
@@ -848,9 +862,13 @@ def sharding_refusal(
     return (
         "the %s runtime is one process holding one checkpoint and cannot "
         "shard a model, so %s is not a plan it can run. Serve this on a "
-        "single node, or on a runtime that shards -- and note that the "
-        "architectures %s loads are the ones no other runtime here can load "
-        "at all." % (spec.name, " and ".join(named), spec.name)
+        "single node, or on a runtime that shards%s"
+        % (
+            spec.name, " and ".join(named),
+            ", if one loads this file." if spec.proved is not None else
+            " -- and note that the architectures %s loads are the ones no other "
+            "runtime here can load at all." % spec.name,
+        )
     )
 
 

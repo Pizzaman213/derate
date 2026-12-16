@@ -28,7 +28,8 @@ from fastapi import APIRouter
 from starlette.responses import JSONResponse, Response
 
 from backend.contracts import DEFAULT_GUARDRAIL
-from backend.models.fit.capacity import MIN_USEFUL_CONTEXT
+from backend.models.fit import proved
+from backend.models.fit.capacity import MIN_USEFUL_CONTEXT, context_for
 from backend.models.fit.constants import KV_ELEM_BYTES
 from backend.models.planner import Ask, Refused, place
 
@@ -1180,6 +1181,7 @@ async def _hub_stats(ctx: GatewayContext, model_id: str) -> dict | None:
 
 RUNTIME_DISPLAY = {
     "vllm": "vLLM", "sglang": "SGLang", "tts": "TTS server", "llamacpp": "llama.cpp",
+    "ds4": "DwarfStar 4",
 }
 
 
@@ -1221,7 +1223,7 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
             "name": name,
             "display_name": RUNTIME_DISPLAY.get(name, name),
             "memory_pool": spec.memory_pool,
-            "formats": ["gguf"] if spec.memory_pool == "host"
+            "formats": ["gguf"] if spec.memory_pool == "host" or spec.proved is not None
             else ["safetensors"] + (["gguf"] if name in gguf else []),
             "image": image,
             "image_present": _image_present(image),
@@ -1440,6 +1442,7 @@ def _variant_verdicts(
     # live budget (the one walk already IS the static one), or `host_basis`.
     static_verdicts: dict[str, Any] = {}
     if base_shape is not None and base_shape.qwen4_cache is None and profiles:
+        runtime = _ENGINE[host_basis]
         # One placement for the whole ladder, so the rows can be read against
         # each other: the one `place()` makes for the model as it ships. A
         # smaller variant may need fewer machines; the caption names these.
@@ -1448,7 +1451,10 @@ def _variant_verdicts(
             kv_dtype=ctx.settings.default_kv_dtype, allocatable=allocatable, runtime=_ENGINE[host_basis],
         )
         placement = placer(base_shape)
-        plan_for = lambda _shape: placement  # noqa: E731 -- every row, one placement
+
+        def plan_for(shape):  # every row, one placement, but for a file another engine serves
+            return placer(shape) if proved.proved_engine(proved.serving(runtime, shape.model_id)) else placement
+
         # The placement, not the candidate set. Somebody who ticks three
         # machines for a model that only splits two ways has two machines under
         # it, and reporting all three would restate the mismatch this parameter
@@ -1479,9 +1485,12 @@ def _variant_verdicts(
             if _unsized(variant):
                 # Never judged, so never judged wrongly. See _unsized.
                 continue
+            row_shape = at_dtype(base_shape, variant.dtype)
+            if variant.gguf_file:  # its own id, or every row is the file the page is for
+                row_shape = dataclasses.replace(row_shape, model_id=f"{variant.repo_id}/{variant.gguf_file}")
             shapes.append(
                 (
-                    at_dtype(base_shape, variant.dtype),
+                    row_shape,
                     str(index),
                     variant.file_bytes,
                 )
@@ -1498,11 +1507,23 @@ def _variant_verdicts(
         # Derive once, over the same variants in quality order, and hold it
         # fixed down the list, which is what makes the column comparable.
         row_context = context
+        own_context: dict[str, int] = {}
         if row_context is None:
+            # But a file measured on its own engine is judged where `/api/plan`
+            # would serve it: nobody measured it at the others' context.
+            for shape, label, _ in shapes:
+                engine = proved.serving(runtime, shape.model_id)
+                if proved.proved_engine(engine):
+                    own_context[label] = context_for(
+                        ctx.deps.fit, shape, plan_for(shape), profiles, max_seqs=concurrency,
+                        kv_dtype=ctx.settings.default_kv_dtype, allocatable=allocatable,
+                        native_window=proved.window(engine, shape, base_window, concurrency),
+                        charges={"runtime": engine},
+                    )
             rungs = sorted(
                 (
                     (shape, label, weight_bytes)
-                    for shape, label, weight_bytes in shapes
+                    for shape, label, weight_bytes in shapes if label not in own_context
                 ),
                 key=lambda rung: -_quality(rung[0].dtype),
             )
@@ -1527,18 +1548,21 @@ def _variant_verdicts(
             columns could not be read against each other -- the same failure
             `ladder_context` exists to prevent within a single side.
             """
-            rows, _ = largest_runnable(
-                shapes,
-                profiles,
-                context=row_context,
-                max_seqs=concurrency,
-                kv_dtype=ctx.settings.default_kv_dtype,
-                allocatable=budget,
-                ladder=(),
-                plan_for=plan_for,
-                load_files=load_files, runtime=_ENGINE[host_basis],
-            )
-            return {row.label: row for row in rows}
+            rows = {}
+            for at in {row_context, *own_context.values()}:
+                judged, _ = largest_runnable(
+                    [s for s in shapes if own_context.get(s[1], row_context) == at],
+                    profiles,
+                    context=at,
+                    max_seqs=concurrency,
+                    kv_dtype=ctx.settings.default_kv_dtype,
+                    allocatable=budget,
+                    ladder=(),
+                    plan_for=plan_for,
+                    load_files=load_files, runtime=_ENGINE[host_basis],
+                )
+                rows.update((row.label, row) for row in judged)
+            return rows
 
         try:
             verdicts = _side(allocatable)
@@ -1607,7 +1631,8 @@ def _variant_verdicts(
                 # per response, as that is.
                 "gguf_architecture": getattr(variant, "gguf_architecture", None),
                 "gguf_runtimes": support.gguf_readers(
-                    variant.gguf_architecture, row_base, variant.gguf_projector
+                    variant.gguf_architecture, row_base, variant.gguf_projector,
+                    f"{variant.repo_id}/{variant.gguf_file}",
                 ) if variant.gguf_file else None,
                 # The gate's own sentence when vLLM will not load this file.
                 "vllm_refusal": support.vllm_gguf_refusal(
@@ -1814,7 +1839,7 @@ def _placer(
 
     def build(shape):
         ask = Ask(
-            shape=shape, nodes=list(profiles), runtime=runtime,
+            shape=shape, nodes=list(profiles), runtime=proved.serving(runtime, shape.model_id),
             kv_dtype=kv_dtype, context=context or MIN_USEFUL_CONTEXT,
             concurrency=max(1, concurrency or 1), pinned=pinned,
             allocatable=allocatable or None,

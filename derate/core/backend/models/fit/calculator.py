@@ -57,7 +57,7 @@ from .kv import (
     measured_seq_bytes,
     stage_fraction,
 )
-from . import offload
+from . import offload, proved
 from .engine_room import engine_bytes, engine_notes, prefill_chunk, shared_chunk
 from .decode import (
     DecodeFacts,
@@ -709,6 +709,10 @@ class FitCalculator:
         says so in ``warnings`` -- an unpolled node must not read as having no
         capacity, or a cold coordinator would refuse every launch.
         """
+        if (engine := proved.proved_engine(req.runtime)) is not None:
+            used, warnings = self._participating(req.plan, nodes)
+            node, usable, basis, notes = self._budget(used, allocatable)
+            return proved.check(engine, req, node, usable, basis, warnings + notes)
         shape, plan = req.shape, req.plan
         used, warnings = self._participating(plan, nodes)
         # The rank with least to spare decides. That need not be the smallest
@@ -1191,6 +1195,8 @@ class FitCalculator:
         different one (test_fit_agreement holds them to check()).
         """
         used, _ = self._participating(plan, nodes)
+        if (engine := proved.proved_engine(charges.get("runtime", "vllm"))) is not None:
+            return proved.largest_context(engine, shape, max_seqs, self._budget(used, allocatable)[1])
         req = self._one_chunk(FitRequest(
             shape, CONTEXT_ROUNDING, max_seqs, kv_dtype, plan, weight_bytes=weight_bytes, **charges), used)
         return min(self._largest_context(self._charged(req, node), usable)
@@ -1224,6 +1230,8 @@ class FitCalculator:
         phrase, not a concurrency to launch at.
         """
         used, _ = self._participating(plan, nodes)
+        if (engine := proved.proved_engine(charges.get("runtime", "vllm"))) is not None:
+            return min(ceiling, proved.largest_sessions(engine, shape, context, self._budget(used, allocatable)[1]))
         req = self._one_chunk(FitRequest(shape, context, 1, kv_dtype, plan, weight_bytes=weight_bytes, **charges), used)
         return min(self._largest_max_seqs(self._charged(req, node), usable, ceiling)
                    for node, usable in self._tightest(used, allocatable))

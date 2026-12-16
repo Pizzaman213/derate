@@ -735,7 +735,7 @@ the canonical value.
 
 ### `runtime_names`
 
-- **Canonical**: `backend.models.Drate_infrince.engines:SUPPORTED` = `vllm`, `sglang`, `tts`, `llamacpp`
+- **Canonical**: `backend.models.Drate_infrince.engines:SUPPORTED` = `vllm`, `sglang`, `tts`, `llamacpp`, `ds4`
 - **Why not in `contracts/`**: the engine table owns which runtimes exist, because a runtime without an EngineSpec cannot be launched whatever else claims to know it
 - **Checked copies**: `backend.models.resolver.support:RUNTIMES`
 
@@ -1001,6 +1001,7 @@ default. A blank default means absence is itself the answer.
 | `DERATE_CLUSTER_ID` |  | `derate/core/backend/cluster/registry/config.py` |
 | `DERATE_DATA` | `/data` | `docker/entrypoint.sh` — SHELL ONLY. The entrypoint bridges it onto DERATE_DATA_DIR; no Python reads it. Overriding this alone moves nothing (audit defect M-17) |
 | `DERATE_DATA_DIR` |  | `derate/core/backend/core/paths.py` — unset: /data when writable, else the platform application-state dir |
+| `DERATE_DS4_IMAGE` |  | `derate/core/backend/models/Drate_infrince/images.py` — bypasses the release catalog and the pin |
 | `DERATE_E2E_ORIGIN` | `http://localhost:8088` | `tests/unit/test_gateway.py` — which coordinator the audio round trip launches real models on |
 | `DERATE_EDGE_CLIENT_HEADER` | `cf-connecting-ip` | `derate/core/backend/serving/gateway/settings.py` — header naming the real client on an edge connection; a request without a valid IP in it is refused 400 |
 | `DERATE_EDGE_HOST` | `127.0.0.1` | `derate/core/backend/serving/gateway/settings.py` — address the edge socket binds; loopback when cloudflared runs on this host, the docker bridge address when it is a container |

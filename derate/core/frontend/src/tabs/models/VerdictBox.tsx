@@ -87,7 +87,7 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
       ? runningBytes != null
         ? `${gib(runningBytes)} per node`
         : ''
-      : shown
+      : shown && shown.breakdown.total > 0
         ? `${gib(shown.breakdown.total)} per node`
         : ''
 

@@ -133,6 +133,16 @@ def test_a_llamacpp_command_with_the_container_path_form_parses():
     assert spec.max_concurrent_seqs == 2
 
 
+def test_a_file_in_the_hub_cache_is_named_as_the_resolver_reads_it():
+    """What derate renders is the container's own path, which resolves nowhere
+    else, so every llama.cpp and ds4 container was left unadopted."""
+    path = "/cache/huggingface/hub/models--antirez--deepseek-v4-gguf/snapshots/" + "a" * 40 + "/q2/x-IQ2.gguf"
+    tail = "--host 0.0.0.0 --port 8101"
+    for command in (f"ds4-server --model {path} --served-model-name m --ctx 8192 --batched-session 1 {tail}",
+                    f"llama-server -m {path} --alias m --ctx-size 8192 --parallel 1 {tail}"):
+        assert parse_serve_command(command).model_id == "antirez/deepseek-v4-gguf/q2/x-IQ2.gguf"
+
+
 def test_a_non_head_rank_parses_to_the_same_shape_as_its_head():
     """The multi-node block is read past by name: every rank of a plan is
     the same deployment, and adopting from rank 1's command line must not

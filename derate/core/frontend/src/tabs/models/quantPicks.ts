@@ -4,7 +4,7 @@
 
 import type { QuantVariant, VariantLadder } from '../../api/types'
 import type { Runtime } from '../../state/runtime'
-import { memoryPool, servesOnCluster } from '../../state/runtime'
+import { loadsOnlyGguf, servesOnCluster } from '../../state/runtime'
 import { partitionForRuntime, variantKey } from './ollamaTarget'
 
 export type Tier = '16' | '8' | '6' | '5' | '4' | '3' | '2' | '1' | 'other'
@@ -73,10 +73,10 @@ const ROOMY: ReadonlySet<Tier> = new Set<Tier>(['16', '8', '6', '5', '4'])
  *  offered -- selectable in the list, launchable from a pasted link -- but
  *  never picked for the operator: it serves on one rank only, through a
  *  plugin, and as the smallest file that fits it would win every ranking.
- *  llamacpp and ollama load GGUF and nothing else, so nothing is held back
+ *  llamacpp, ds4 and ollama load GGUF and nothing else, so nothing is held back
  *  there; nor anywhere the repository offers this runtime nothing else. */
 function recommendable(servable: QuantVariant[], runtime: Runtime): QuantVariant[] {
-  if (!servesOnCluster(runtime) || memoryPool(runtime) === 'host') return servable
+  if (!servesOnCluster(runtime) || loadsOnlyGguf(runtime)) return servable
   const rest = servable.filter((v) => !v.gguf_file)
   return rest.length ? rest : servable
 }

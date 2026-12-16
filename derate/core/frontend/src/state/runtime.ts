@@ -1,7 +1,7 @@
 // Which runtime a model is being served on, and the one thing every screen
 // needs to know about that choice: whether it goes through the launcher.
 //
-// `vllm`, `sglang`, `tts` and `llamacpp` mean plan -> fit gate -> the launcher,
+// `vllm`, `sglang`, `tts`, `llamacpp` and `ds4` mean plan -> fit gate -> the launcher,
 // onto machines this cluster owns and measures. `ollama` means telling a
 // provider -- a box on the LAN that derate does not orchestrate -- to fetch a
 // GGUF onto itself. Two different verbs behind one control, and almost every
@@ -29,7 +29,7 @@
 
 import type { Modality } from '../api/types'
 
-export type Runtime = 'vllm' | 'sglang' | 'tts' | 'llamacpp' | 'ollama'
+export type Runtime = 'vllm' | 'sglang' | 'tts' | 'llamacpp' | 'ds4' | 'ollama'
 
 export interface RuntimeOption {
   value: Runtime
@@ -42,16 +42,26 @@ export interface RuntimeOption {
    *  machine that has GPU memory, and refuses a GPU runtime on one that has
    *  none (`Drate_infrince/flags.py::placement_refusal`). */
   label: string
+  /** Which pool of memory it places a model in (`EngineSpec.memory_pool`). */
+  pool: 'gpu' | 'host'
+  /** It loads GGUF files and nothing else. */
+  ggufOnly?: true
+  /** It splits a model across ranks (`EngineSpec.shards`). Absent means no, so
+   *  an engine nobody asked about is not offered a split it refuses. */
+  shards?: true
 }
 
 /** One list, so the model inspector and the dashboard cannot drift. */
 export const RUNTIME_OPTIONS: RuntimeOption[] = [
-  { value: 'vllm', label: 'vllm' },
-  { value: 'sglang', label: 'sglang' },
-  { value: 'tts', label: 'tts (speech)' },
-  { value: 'llamacpp', label: 'llamacpp (CPU)' },
-  { value: 'ollama', label: 'ollama (CPU)' },
+  { value: 'vllm', label: 'vllm', pool: 'gpu', shards: true },
+  { value: 'sglang', label: 'sglang', pool: 'gpu', shards: true },
+  { value: 'tts', label: 'tts (speech)', pool: 'gpu' },
+  { value: 'llamacpp', label: 'llamacpp (CPU)', pool: 'host', ggufOnly: true },
+  { value: 'ds4', label: 'ds4 (DwarfStar 4)', pool: 'gpu', ggufOnly: true },
+  { value: 'ollama', label: 'ollama (CPU)', pool: 'gpu' },
 ]
+
+const option = (runtime: Runtime) => RUNTIME_OPTIONS.find((o) => o.value === runtime)
 
 /** Which pool of memory this runtime places a model in.
  *
@@ -61,7 +71,12 @@ export const RUNTIME_OPTIONS: RuntimeOption[] = [
  *  has to ask this instead, or the board offers ticks the launch refuses.
  */
 export function memoryPool(runtime: Runtime): 'gpu' | 'host' {
-  return runtime === 'llamacpp' ? 'host' : 'gpu'
+  return option(runtime)?.pool ?? 'gpu'
+}
+
+/** Whether this runtime loads GGUF files and nothing else. */
+export function loadsOnlyGguf(runtime: Runtime): boolean {
+  return option(runtime)?.ggufOnly === true
 }
 
 /** Whether a machine of this shape can carry a rank of this runtime.
@@ -106,7 +121,13 @@ export function canCarryRank(
  *  That was the argument for picking `tts` on a speech model and it is the
  *  same argument.
  *
- *  Both are defaults rather than locks. The picker still lists every runtime,
+ *  The model itself is the third: where `vllm` cannot load it and another
+ *  engine that runs on a GPU can, that one is picked. A ds4 file opened on a
+ *  vllm refusal otherwise. Narrower than `/api/plan`'s own pick, which also
+ *  asks which machines have an image: on a cluster where this one has none,
+ *  the verdict says which machine it needs.
+ *
+ *  All are defaults rather than locks. The picker still lists every runtime,
  *  because the refusal is worth being able to read, and the caller sets this
  *  on arrival rather than deriving it at render so that choosing `vllm` to
  *  read its refusal is not undone by the next poll.
@@ -119,6 +140,7 @@ export function canCarryRank(
 export function runtimeFor(
   modality: Modality | undefined,
   nodes?: readonly { profile: { addressable_memory: number } }[],
+  support?: readonly { runtime: string; level: string }[],
 ): { runtime: Runtime; because: string | null } {
   if (modality === 'speech') return { runtime: 'tts', because: null }
   if (nodes && nodes.length > 0 && !nodes.some((n) => n.profile.addressable_memory > 0)) {
@@ -127,6 +149,21 @@ export function runtimeFor(
       because:
         'No machine here has GPU memory, so vllm and sglang have nowhere to ' +
         'run. llamacpp serves GGUF builds on the CPU.',
+    }
+  }
+  const vllm = support?.find((r) => r.runtime === 'vllm')?.level
+  if (support && (vllm === 'unsupported' || vllm === 'unverified')) {
+    const other = RUNTIME_OPTIONS.find(
+      (o) =>
+        servesOnCluster(o.value) && o.pool === 'gpu' &&
+        // Where vllm's image has not been read, only an engine measured on this
+        // very file knows better than the default.
+        (vllm === 'unsupported' || o.ggufOnly) &&
+        support.some((r) => r.runtime === o.value && r.level === 'supported'),
+    )
+    if (other) {
+      const not = vllm === 'unsupported' ? 'does not load this model' : 'is not known to load this model'
+      return { runtime: other.value, because: `vllm ${not}, and ${other.value} does.` }
     }
   }
   return { runtime: 'vllm', because: null }
@@ -152,9 +189,10 @@ export function servesOnCluster(runtime: Runtime): boolean {
  *  `llamacpp` is the same answer for a weaker reason, and the difference is
  *  worth keeping: llama.cpp DOES have a mode that spans machines (RPC), and
  *  nothing in this build has run it, so `shards=False` on the server is a
- *  statement about what has been verified rather than about what exists. */
+ *  statement about what has been verified rather than about what exists.
+ *  `ds4` is the same: it has a two-machine mode nothing here has run. */
 export function shardsAcrossNodes(runtime: Runtime): boolean {
-  return runtime !== 'tts' && runtime !== 'llamacpp' && servesOnCluster(runtime)
+  return option(runtime)?.shards === true
 }
 
 /** Narrow an arbitrary string to a Runtime, falling back to the default.

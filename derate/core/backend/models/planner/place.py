@@ -22,6 +22,7 @@ from backend.contracts import (
     ParallelismPlan,
     Verdict,
 )
+from backend.core.humanize import binary_bytes
 from backend.models.Drate_infrince.engines import spec_for
 from backend.models.fit.charges import GateCharges
 
@@ -92,12 +93,13 @@ def place(ask: Ask, fit: Any) -> Placement:
     tried: list[str] = []
     for s in shapes:
         plan = _plan(s, machines, ask, tried)
-        if _fits(fit, ask, plan, machines):
+        result = _ask_gate(fit, ask, plan, machines)
+        if result is None or result.verdict is not Verdict.WONT_FIT:
             return Placement(plan, notes)
         tried.append(f"{s.label()} on {_where(s, machines)}: does not fit")
     widest = shapes[-1]
     tried.pop()
-    plan = _plan(widest, machines, ask, tried, fits=False)
+    plan = _plan(widest, machines, ask, tried, fits=False, unmeasured=result.limiting_term == "context")
     return Placement(plan, notes)
 
 
@@ -135,11 +137,6 @@ def _host_refuses(fit: Any, ask: Ask, node: NodeProfile) -> bool:
     return result is not None and result.limiting_term == "host_memory"
 
 
-def _fits(fit: Any, ask: Ask, plan: ParallelismPlan, machines: list[NodeProfile]) -> bool:
-    result = _ask_gate(fit, ask, plan, machines)
-    return result is None or result.verdict is not Verdict.WONT_FIT
-
-
 def _ask_gate(fit: Any, ask: Ask, plan: ParallelismPlan, machines: list[NodeProfile]) -> FitResult | None:
     """The gate's verdict on *plan*; None when there is none to act on."""
     check = getattr(fit, "check", None)
@@ -175,10 +172,14 @@ def _where(s: Shape, machines: list[NodeProfile]) -> str:
     return ids[0] if len(ids) == 1 else f"{len(ids)} machines ({', '.join(ids)})"
 
 
-def _plan(s: Shape, machines: list[NodeProfile], ask: Ask, tried: list[str], *, fits: bool = True) -> ParallelismPlan:
+def _plan(s: Shape, machines: list[NodeProfile], ask: Ask, tried: list[str], *, fits: bool = True,
+          unmeasured: bool = False) -> ParallelismPlan:
     where = _where(s, machines)
     gpus = f"{s.gpus} GPU{'s' if s.gpus != 1 else ''}"
-    if not fits and ask.degrees is not None:
+    if unmeasured:
+        reason = (f"{s.label()} on {where}. Nobody has measured this model at the context and users asked for; "
+                  "the fit check says what to change.")
+    elif not fits and ask.degrees is not None:
         reason = (f"{s.label()} on {where}: the degrees you set, which these machines cannot hold "
                   "right now; the fit check says what to change.")
     elif not fits:
@@ -195,6 +196,10 @@ def _plan(s: Shape, machines: list[NodeProfile], ask: Ask, tried: list[str], *, 
     else:
         reason = (f"{s.label()} on {where}: the fewest GPUs ({gpus}) that hold this model, "
                   "tensor parallel inside each machine and pipeline across them (the default split).")
+    measured = spec_for(ask.runtime).proved_model(ask.shape.model_id)
+    if fits and measured is not None and measured.disk_bytes:
+        reason += (f" {binary_bytes(measured.disk_bytes)} of it stays on that machine's disk and is read "
+                   "while it answers, which is slower than memory.")
     return ParallelismPlan(
         kind=_kind(s),
         tensor_parallel=s.tp,

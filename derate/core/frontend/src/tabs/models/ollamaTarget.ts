@@ -1,6 +1,6 @@
 import type { QuantVariant } from '../../api/types'
 import type { Runtime } from '../../state/runtime'
-import { memoryPool, servesOnCluster } from '../../state/runtime'
+import { loadsOnlyGguf, servesOnCluster } from '../../state/runtime'
 
 /** Addressing a ladder row as something Ollama can fetch.
  *
@@ -100,7 +100,7 @@ export function launchId(variant: QuantVariant): string {
  *  this runtime loads. `launchable` stopped meaning "vllm can load it" when
  *  the llamacpp runtime arrived: a GGUF row is launchable now, by llamacpp,
  *  and the gateway's ladder says so without saying by which runtime.
- *  llamacpp loads GGUF and nothing else. Every other runtime loads the rest,
+ *  llamacpp and ds4 load GGUF and nothing else. Every other runtime loads the rest,
  *  plus GGUF when the row's own `gguf_runtimes` (else the ladder's,
  *  `ggufRuntimes`) names it: vllm from an image carrying vllm-gguf-plugin,
  *  and only for a model type the plugin maps (the gateway decides, per row).
@@ -120,10 +120,10 @@ export function partitionForRuntime(
   runtime: Runtime,
   ggufRuntimes: readonly string[] | undefined,
 ): { servable: QuantVariant[]; reference: QuantVariant[] } {
-  const ggufOnly = memoryPool(runtime) === 'host'
+  const ggufOnly = loadsOnlyGguf(runtime)
   // The row's own readers first: vllm reads a GGUF only where the plugin maps
   // its architecture, which the ladder-wide list cannot say.
-  const loadsGguf = (v: QuantVariant) => (v.gguf_runtimes ?? (ggufOnly ? [runtime] : ggufRuntimes) ?? []).includes(runtime)
+  const loadsGguf = (v: QuantVariant) => (v.gguf_runtimes ?? (runtime === 'llamacpp' ? [runtime] : ggufRuntimes) ?? []).includes(runtime)
   const canServe = servesOnCluster(runtime)
     ? (v: QuantVariant) => v.launchable && (v.gguf_file ? loadsGguf(v) : !ggufOnly)
     : runnableOnOllama

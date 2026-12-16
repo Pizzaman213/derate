@@ -445,9 +445,7 @@ class ModelResolver:
                     "that overstates the footprint"
                 )
         verdict = support.build_verdict(mapped.architectures, dtype)
-        for entry in verdict.runtimes:
-            if not entry.ok:
-                warnings.append(f"{entry.runtime}: {entry.reason}")
+        warnings.extend(support.why_not(verdict))
 
         # After the weight-byte adjustment above, never before: the MTP option's
         # cost is the exact inverse of the subtraction on line 299, so it has to
@@ -748,7 +746,7 @@ class ModelResolver:
         """
         architectures = self._architectures_for(shape)
         return support.evaluate_runtime(
-            runtime, architectures, shape.dtype, getattr(shape, "base_model_type", None)
+            runtime, architectures, shape.dtype, getattr(shape, "base_model_type", None), shape.model_id
         ).as_tuple()
 
     def supported_on(
@@ -778,7 +776,7 @@ class ModelResolver:
 
     def support_verdict(self, shape: ModelShape) -> SupportVerdict:
         return support.build_verdict(
-            self._architectures_for(shape), shape.dtype, getattr(shape, "base_model_type", None)
+            self._architectures_for(shape), shape.dtype, getattr(shape, "base_model_type", None), shape.model_id
         )
 
     def _architectures_for(self, shape: ModelShape) -> tuple[str, ...]:
@@ -1242,7 +1240,8 @@ class ModelResolver:
             reader = gguf_mod.RangeReader(
                 lambda start, length: self.client.read_range(repo_id, filename, start, length)
             )
-            return gguf_mod.dominant_file_type(gguf_mod.read_header(reader))
+            header = gguf_mod.read_header(reader)
+            return gguf_mod.dominant_file_type(header) or gguf_mod.dominant_tensor_type(header)
         except Exception:
             return None
 
@@ -1570,6 +1569,9 @@ def _resolution_from_gguf(
             dtype = quant_detect.from_name(name)
             quant_source = QuantSource.REPO_NAME
         if dtype is None:
+            dtype = gguf_mod.dominant_tensor_type(header)
+            quant_source = QuantSource.GGUF_FILE_TYPE
+        if dtype is None:
             dtype, source, extra = quant_detect.detect({}, name)
             quant_source = source
             warnings.extend(extra)
@@ -1614,12 +1616,13 @@ def _resolution_from_gguf(
     )
 
     architecture = header.architecture
-    verdict = support.build_verdict((architecture,) if architecture else (), dtype)
-    warnings.append(
-        "GGUF is llama.cpp's format. vLLM loads it only from an image carrying "
-        "vllm-gguf-plugin (docker/vllm-gguf.Dockerfile), and only for an "
-        "architecture the plugin maps; SGLang not at all"
-    )
+    verdict = support.build_verdict((architecture,) if architecture else (), dtype, model_id=shape.model_id)
+    if support.proved_by(shape.model_id) is None:
+        warnings.append(
+            "GGUF is llama.cpp's format. vLLM loads it only from an image carrying "
+            "vllm-gguf-plugin (docker/vllm-gguf.Dockerfile), and only for an "
+            "architecture the plugin maps; SGLang not at all"
+        )
 
     return Resolution(
         shape=shape,
