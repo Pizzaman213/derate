@@ -119,20 +119,21 @@ RUN : "apt refresh ${APT_REFRESH}" \
 # Debian's docker.io is the wrong package for that: 32 MB down, 128 MB
 # installed, and most of it is the daemon and containerd, which this image must
 # never start. The upstream static bundle is one binary, extracted alone --
-# 40 MB on disk, ~18 MB in the layer.
+# ~35 MB on disk, ~11 MB in the layer.
 #
 # Pinned, and pinned for its Go toolchain rather than to the fleet's daemons.
 # The binary statically links Go's stdlib, so its crypto/tls, net/http and
 # x509 are whatever Go it was built with: 29.2.1 (go1.25.6) carried 43
 # stdlib CVEs, one critical, into this image. 29.10.0 (go1.27.4)
-# carried five more by 2026-12-16. 29.10.2 is built with go1.27.5.
+# had five HIGH ones by 2026-12-16. 29.10.2 is built with go1.27.5.
 # The CLI negotiates the API version down to whatever daemon answers, so the
 # fleet's 29.2.1 daemons are unaffected. Re-scan the image when bumping.
 #
 # Checksummed, because the image runs this binary against the host's docker
-# socket. Docker publishes no checksum file for the static bundles; these were
-# taken 2026-12-16 from both docker-29.10.2.tgz downloads. Bump all three
-# together.
+# socket. Docker publishes `docker-<version>.tgz.sha256` beside each bundle;
+# these two match it and our own downloads (2026-12-16). Keep them here: a sum
+# fetched at build time from the same host would not catch a swapped bundle.
+# Bump all three together.
 ARG DOCKER_CLI_VERSION=29.10.2
 ARG DOCKER_CLI_SHA256_AMD64=6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9
 ARG DOCKER_CLI_SHA256_ARM64=99b00c61e432feedd1c723fb95c9d8b639e7d46948d527346764f467611d205f
