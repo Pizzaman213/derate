@@ -4,8 +4,9 @@ import { Icon } from '../../components/Icon'
 import { Lamp } from '../../components/Lamp'
 import { Select } from '../../components/Select'
 import type { SelectOption } from '../../components/Select'
-import { SORTS } from './rows'
-import type { ModelRow, Sort } from './rows'
+import type { ModelRow } from './rows'
+import { HUB_SORTS, SORTS } from './sorts'
+import type { HubSort, Sort } from './sorts'
 import { joinBar, parseQuery, splitBar, suggest, withoutChip } from './query'
 import type { FilterMenuSection, SuggestNode, Suggestion } from './query'
 import { FilterMenu } from './FilterMenu'
@@ -24,6 +25,9 @@ export interface ModelToolbarProps {
   counts: Record<ListView, number>
   sort: Sort
   onSort(s: Sort): void
+  /** The Hugging Face view's own order, which the hub does. */
+  hubSort: HubSort
+  onHubSort(s: HubSort): void
   nodes: SuggestNode[]
   rows: ModelRow[]
   filterTokens: string[]
@@ -57,6 +61,8 @@ export function ModelToolbar({
   counts,
   sort,
   onSort,
+  hubSort,
+  onHubSort,
   nodes,
   rows,
   filterTokens,
@@ -151,6 +157,7 @@ export function ModelToolbar({
     (v): SelectOption<ListView> => ({ value: v.id, label: `${v.label} · ${counts[v.id]}` }),
   )
   const sortOptions = SORTS.map((s): SelectOption<Sort> => ({ value: s.id, label: s.label }))
+  const hubSortOptions = HUB_SORTS.map((s): SelectOption<HubSort> => ({ value: s.id, label: s.label }))
 
   let index = -1
   return (
@@ -287,7 +294,11 @@ export function ModelToolbar({
           shownCount={shownCount}
         />
 
-        <Select aria-label="Sort models" value={sort} options={sortOptions} onChange={onSort} />
+        {view === 'hub' ? (
+          <Select aria-label="Sort models" value={hubSort} options={hubSortOptions} onChange={onHubSort} />
+        ) : (
+          <Select aria-label="Sort models" value={sort} options={sortOptions} onChange={onSort} />
+        )}
 
         <button
           type="button"

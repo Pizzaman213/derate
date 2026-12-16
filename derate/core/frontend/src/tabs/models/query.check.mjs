@@ -84,7 +84,7 @@ check(eq(R.hitRanges('Qwen/Qwen3-8B', '8b qwen'), [[0, 4], [11, 13]]), 'each wor
 check(eq(R.hitRanges('abcd', 'abc bcd'), [[0, 4]]), 'overlapping words are one mark')
 const tagged = row({ model_id: 'a/other', where: ['ondisk'], tags: ['qwen', '8b'], cachedOn: ['spark-26af'], verdict: 'fits' })
 check(M.suggest('qwen 8b', { nodes: [], rows: [tagged, disk] }).at(-1).items[0].text === disk.model_id, 'a model called that comes before one tagged with it')
-check(eq(R.groupRows([tagged, disk], 'fit', 'qwen 8b')[0].rows.map((x) => x.model_id), [disk.model_id, 'a/other']), 'in the list too')
+check(eq((await load(import.meta.url, './sorts.ts')).groupRows([tagged, disk], 'fits', 'qwen 8b')[0].rows.map((x) => x.model_id), [disk.model_id, 'a/other']), 'in the list too')
 check(models?.items[0].band === 'fits' && models?.items[1].band === 'wont', 'model suggestions carry their band for the lamp')
 check(M.suggest('fi', ctx).some((s) => s.title === 'Filters' && s.items.some((i) => i.text === 'fits')), 'fi offers the fits keyword')
 const link = M.suggest('hf.co/Qwen/Qwen3-8B', ctx)

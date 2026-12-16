@@ -839,7 +839,7 @@ export const BAND_TITLE: Record<Band, string> = {
  *  a statement about THIS hardware and a provider model was never a candidate
  *  for it. Keeping the top of the list local is what makes one flat list
  *  readable when a provider publishes several hundred models. */
-const BAND_ORDER: Band[] = [
+export const BAND_ORDER: Band[] = [
   'running',
   'fits',
   'degraded',
@@ -873,105 +873,13 @@ export function isCollapsibleBand(band: Band): boolean {
  *  Named rather than counted, the way the capacity caption names machines:
  *  "428 from OpenRouter" is something somebody can check, and "428 from your
  *  providers" is not. Null for every band that is not about offers. */
-export function bandSubtitle(group: Group): string | null {
-  if (group.band !== 'unserved') return null
+export function bandSubtitle(rows: ModelRow[]): string | null {
   const names = [
-    ...new Set(group.rows.flatMap((r) => r.offers.map((o) => o.display_name))),
+    ...new Set(rows.flatMap((r) => r.offers.map((o) => o.display_name))),
   ].sort()
   if (!names.length) return null
   if (names.length === 1) return `from ${names[0]}`
   return `from ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-}
-
-export type Sort = 'fit' | 'trending' | 'downloads' | 'fastest' | 'smallest' | 'updated'
-
-export const SORTS: { id: Sort; label: string }[] = [
-  { id: 'fit', label: 'Best fit' },
-  { id: 'trending', label: 'Trending' },
-  { id: 'downloads', label: 'Most downloads' },
-  { id: 'fastest', label: 'Fastest' },
-  { id: 'smallest', label: 'Smallest' },
-  { id: 'updated', label: 'Recently updated' },
-]
-
-/** Nulls last; otherwise descending (or ascending when `asc`). */
-function byKey(a: number | null, b: number | null, asc = false): number {
-  if (a == null && b == null) return 0
-  if (a == null) return 1
-  if (b == null) return -1
-  return asc ? a - b : b - a
-}
-
-function time(iso: string | null): number | null {
-  if (!iso) return null
-  const t = Date.parse(iso)
-  return Number.isNaN(t) ? null : t
-}
-
-/** Sort within a band. Never across one -- the band is the answer, and a sort
- *  that reorders a "will not fit" above a "fits" would be a second opinion on
- *  the question the fit gate already settled. */
-function compare(a: ModelRow, b: ModelRow, sort: Sort): number {
-  let c = 0
-  switch (sort) {
-    case 'fastest':
-      c = byKey(a.predicted_decode_tps, b.predicted_decode_tps)
-      break
-    case 'smallest':
-      // Parameters against parameters only; never a byte count.
-      c = byKey(a.total_params, b.total_params, true)
-      break
-    case 'trending':
-      c = byKey(a.trendingScore, b.trendingScore)
-      break
-    case 'updated':
-      c = byKey(time(a.lastModified), time(b.lastModified))
-      break
-    case 'downloads':
-      c = byKey(a.downloads, b.downloads)
-      break
-    case 'fit':
-      // Already banded; inside a band, something on disk beats something that
-      // has to be pulled first.
-      c = (a.cachedOn.length ? 0 : 1) - (b.cachedOn.length ? 0 : 1)
-      break
-  }
-  return c || a.label.localeCompare(b.label)
-}
-
-export interface Group {
-  title: string
-  band: Band
-  rows: ModelRow[]
-}
-
-/** Rows into the sections the list draws. Under a search, the rows whose name
- *  matched lead their section.
- *
- *  Bands first, then the source's own grouping inside a band that has no fit
- *  meaning (running, providers), so a deployment list still reads by publisher
- *  rather than as one undifferentiated block. */
-export function groupRows(rows: ModelRow[], sort: Sort, words = ''): Group[] {
-  const named = (r: ModelRow) => (words && !nameMatches(r, words) ? 1 : 0)
-  const byBand = new Map<Band, ModelRow[]>()
-  for (const r of rows) {
-    const b = band(r)
-    const bucket = byBand.get(b)
-    if (bucket) bucket.push(r)
-    else byBand.set(b, [r])
-  }
-
-  const out: Group[] = []
-  for (const b of BAND_ORDER) {
-    const bucket = byBand.get(b)
-    if (!bucket?.length) continue
-    out.push({
-      title: b === 'unchecked' && bucket.some((x) => !x.cachedOn.length) ? 'Not checked' : BAND_TITLE[b],
-      band: b,
-      rows: [...bucket].sort((x, y) => named(x) - named(y) || compare(x, y, sort)),
-    })
-  }
-  return out
 }
 
 const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean)

@@ -17,6 +17,7 @@ import { namedPlacement } from './ladder'
 import { pullableProviders } from './pullTargets'
 import { KINDS } from './kinds'
 import { parseQuery, type QueryFilter } from './query'
+import { groupRows, type Group, type HubSort, type Sort } from './sorts'
 import { countShown, LIST_VIEWS, queriedRows, visibleRows, type ListScope, type ListView } from './views'
 import {
   band,
@@ -24,13 +25,10 @@ import {
   capacityIndex,
   decorate,
   fitsNow,
-  groupRows,
   registryRows,
   withHubHits,
   type Band,
-  type Group,
   type ModelRow,
-  type Sort,
 } from './rows'
 
 /** How many verdict-less rows one settled question is allowed to resolve.
@@ -57,6 +55,7 @@ export interface HubControls {
   source: HubSource
   kind: ModelKind | 'all'
   onlyFits: boolean
+  sort: HubSort
 }
 
 /** Where hub results come from: original publishers, or Unsloth's quants. */
@@ -198,17 +197,7 @@ export function useModelList(
   // view, its source, task and sort. That view searches even with an empty
   // box: it is a browse of the hub's own top models, not of this cluster.
   const { author, task } = view === 'hub' ? hubFilters(hub) : ({} as HubFilters)
-  // An empty box under "Best fit" opens on what is NEW: the hub's trending
-  // list, which is recent releases people are actually pulling. Its raw
-  // newest-created list is not that -- minutes-old uploads with 0 downloads.
-  const hubSort =
-    view !== 'hub'
-      ? undefined
-      : sort === 'trending' || (sort === 'fit' && !words)
-        ? 'trending'
-        : sort === 'updated'
-          ? 'updated'
-          : 'downloads'
+  const hubSort = view === 'hub' ? hub.sort : undefined
   // The whole question a hub answer belongs to: the same words under another
   // source or sort is a different listing.
   const searchKey = `${words}\u0000${author ?? ''}\u0000${task ?? ''}\u0000${hubSort ?? ''}`
@@ -287,8 +276,11 @@ export function useModelList(
     const { here: viewRows, found } = visibleRows(rows, parsed.filters, scope)
     const hubGroup: Group | null = found.length
       ? {
+          key: 'hub',
           title: 'On Hugging Face',
-          band: 'unchecked',
+          note: 'not downloaded yet, checked against your nodes',
+          band: null,
+          folds: false,
           rows: found
             .map((r, i) => {
               const rank = HUB_ORDER.indexOf(band(r))
@@ -304,13 +296,11 @@ export function useModelList(
     // Pinned rows lead, in their own group, and leave their band's group.
     const pinnedRows = view === 'hub' ? [] : viewRows.filter((r) => pins.has(r.model_id))
     const rest = pinnedRows.length ? viewRows.filter((r) => !pins.has(r.model_id)) : viewRows
-    const pinned: Group | null = pinnedRows[0]
-      ? { title: 'Pinned', band: band(pinnedRows[0]), rows: pinnedRows }
+    const pinned: Group | null = pinnedRows.length
+      ? { key: 'pinned', title: 'Pinned', note: null, band: null, folds: false, rows: pinnedRows }
       : null
     return {
-      // On the hub view "Best fit" still groups by verdict, but inside a group
-      // it is the listing the hub was asked for, not the alphabet.
-      groups: groupRows(rest, view === 'hub' && sort === 'fit' ? (hubSort ?? 'downloads') : sort, words),
+      groups: groupRows(rest, hubSort ?? sort, words),
       pinnedGroup: pinned,
       hubOnlyGroup: hubGroup,
       wontCount: wont,

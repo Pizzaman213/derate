@@ -7,11 +7,12 @@ import { Lamp } from '../../components/Lamp'
 import type { Resource } from '../../state/backend'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf, repoOf } from './owner'
-import { TERMINAL, band, bandSubtitle, hitRanges, isCollapsibleBand } from './rows'
+import { TERMINAL, band, hitRanges } from './rows'
 import { kindLabel } from './kinds'
 import { memoryUse, rowFacts, speedText } from './rowView'
 import { Hits } from './Hits'
-import type { Band, CapacityIndex, Group, ModelRow } from './rows'
+import type { CapacityIndex, ModelRow } from './rows'
+import type { Group } from './sorts'
 import { budgetClause } from './ladder'
 import { AUTO_CHECK, machinesPhrase } from './useModelList'
 import type { ListView } from './views'
@@ -41,6 +42,10 @@ export interface ModelRowsProps {
    *  row can state what its engine is doing without subscribing itself. */
   live?: ReadonlyMap<string, MetricsDeploymentFrame>
 }
+
+/** Rows a heading shows before "Show all", so the next answer is on the page
+ *  too. Not under a verdict heading: there the fold does that job. */
+const FIRST_ROWS = 8
 
 export interface ListCaptionProps {
   capacity: Resource<CapacityReport>
@@ -138,7 +143,8 @@ export function ListCaption({ capacity, cap, problems, hits }: ListCaptionProps)
   )
 }
 
-/** The list: fit-banded sections, one row per model, four columns.
+/** The list: one section per answer to the sort's question, one row per model,
+ *  four columns.
  *
  *  Rows are real `<button type="button">`s, so Enter, Space and the focus
  *  ring come from the platform rather than from per-row key handling.
@@ -167,19 +173,18 @@ export function ModelRows({
   live,
 }: ModelRowsProps) {
   useAvatars()
-  // Which collapsible bands somebody opened. A search or a filter forces them open
-  // without touching this, so clearing it puts the band back as it was --
-  // a needle that matched inside a collapsed band has to show what it found.
-  const [opened, setOpened] = useState<ReadonlySet<Band>>(() => new Set<Band>())
-  // The only group there is stays open too: one closed heading is an empty page.
+  // Which folding headings somebody opened. A search or a filter forces them
+  // open without touching this, so clearing it puts each back as it was -- a
+  // match inside a closed heading has to show.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set<string>())
+  // The only heading there is stays open too: one closed line is an empty page.
   // Not the price sheet, which is several hundred rows nobody asked for.
   const alone = groups.length === 1 && !pinnedGroup && !hubOnlyGroup && groups[0]?.band !== 'unserved'
-  const folds = (b: Band) => isCollapsibleBand(b) && !narrowed && !alone
-  const toggle = (b: Band) =>
+  const toggle = (key: string) =>
     setOpened((prev) => {
       const next = new Set(prev)
-      if (next.has(b)) next.delete(b)
-      else next.add(b)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
       return next
     })
 
@@ -204,78 +209,38 @@ export function ModelRows({
             <span className="mdl-num">Memory per machine</span>
           </div>
 
-          {pinnedGroup ? (
-            <section>
-              <div className="mdl-group-head">
-                <span className="mdl-group-title">Pinned</span>
-                <span className="unit">{pinnedGroup.rows.length.toLocaleString()}</span>
-              </div>
-              {pinnedGroup.rows.map((row) => (
-                <Row
-                  key={row.key}
-                  row={row}
-                  live={live}
-                  words={words}
-                  sayVerdict
-                  selected={row.model_id === selectedId}
-                  onOpen={onOpen}
-                  {...pinProps(row.model_id)}
-                />
-              ))}
-            </section>
-          ) : null}
-
-          {groups.map((g) => {
-            const collapsible = folds(g.band)
-            const open = !collapsible || opened.has(g.band)
+          {[...(pinnedGroup ? [pinnedGroup] : []), ...groups, ...(hubOnlyGroup ? [hubOnlyGroup] : [])].map((g) => {
+            const collapsible = g.folds && !narrowed && !alone
+            const open = !collapsible || opened.has(g.key)
+            const short =
+              groups.includes(g) && groups.length > 1 && g.band === null && !g.folds &&
+              !narrowed && !opened.has(g.key) && g.rows.length > FIRST_ROWS
             return (
-              <section key={`${g.band}::${g.title}`}>
-                <GroupHead
-                  group={g}
-                  collapsible={collapsible}
-                  open={open}
-                  onToggle={() => toggle(g.band)}
-                />
+              <section key={g.key} className={g === hubOnlyGroup ? 'mdl-hubgroup' : undefined}>
+                <GroupHead group={g} collapsible={collapsible} open={open} onToggle={() => toggle(g.key)} />
                 {open
-                  ? g.rows.map((row) => (
+                  ? (short ? g.rows.slice(0, FIRST_ROWS) : g.rows).map((row) => (
                       <Row
                         key={row.key}
                         row={row}
                         live={live}
                         words={words}
+                        sayVerdict={g.band === null}
                         selected={row.model_id === selectedId}
                         onOpen={onOpen}
                         {...pinProps(row.model_id)}
                       />
                     ))
                   : null}
+                {short ? (
+                  <button type="button" className="mdl-textbtn mdl-more" onClick={() => toggle(g.key)}>
+                    Show all {g.rows.length.toLocaleString()}
+                    <span className="sr-only"> under {g.title}</span>
+                  </button>
+                ) : null}
               </section>
             )
           })}
-
-          {hubOnlyGroup ? (
-            <section className="mdl-hubgroup">
-              <div className="mdl-group-head">
-                <span className="mdl-group-title">
-                  On Hugging Face
-                  <span className="unit"> · not downloaded yet, checked against your nodes</span>
-                </span>
-                <span className="unit">{hubOnlyGroup.rows.length.toLocaleString()}</span>
-              </div>
-              {hubOnlyGroup.rows.map((row) => (
-                <Row
-                  key={row.key}
-                  row={row}
-                  live={live}
-                  words={words}
-                  sayVerdict
-                  selected={row.model_id === selectedId}
-                  onOpen={onOpen}
-                  {...pinProps(row.model_id)}
-                />
-              ))}
-            </section>
-          ) : null}
         </div>
       )}
 
@@ -291,9 +256,8 @@ export function ModelRows({
   )
 }
 
-/** A band's heading: a plain line, or a disclosure when the band collapses.
- *  The count is on the heading because a band that does not say its size
- *  reads as a short one. */
+/** A heading: a plain line, or a disclosure when it folds. The count is on it
+ *  because a heading that does not say its size reads as a short one. */
 function GroupHead({
   group,
   collapsible,
@@ -305,8 +269,7 @@ function GroupHead({
   open: boolean
   onToggle: () => void
 }) {
-  const subtitle = bandSubtitle(group)
-  const word = bandWord(group.band, false)
+  const word = group.band && bandWord(group.band, false)
   const count = group.rows.length.toLocaleString()
   const body = (
     <>
@@ -314,11 +277,13 @@ function GroupHead({
         {collapsible ? (
           <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} decorative />
         ) : null}
-        <span aria-hidden="true" className="mdl-group-lamp">
-          <Lamp signal={word.signal} hollow={word.signal === 'idle'} label={word.label} />
-        </span>
+        {word ? (
+          <span aria-hidden="true" className="mdl-group-lamp">
+            <Lamp signal={word.signal} hollow={word.signal === 'idle'} label={word.label} />
+          </span>
+        ) : null}
         {group.title}
-        {subtitle ? <span className="unit"> · {subtitle}</span> : null}
+        {group.note ? <span className="unit"> · {group.note}</span> : null}
       </span>
       <span className="unit">{count}</span>
     </>

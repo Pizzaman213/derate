@@ -5,7 +5,8 @@ import { useBackend } from '../state/backend'
 import { useCluster, useMemoryReport } from '../state/resources'
 import { useMetrics } from '../state/metrics'
 import type { CustomServe } from '../state/customServes'
-import { TERMINAL, type ModelRow, type Sort } from './models/rows'
+import { TERMINAL, type ModelRow } from './models/rows'
+import type { HubSort, Sort } from './models/sorts'
 import { useModelList, type HubSource } from './models/useModelList'
 import { isListView, type ListView } from './models/views'
 import { filterMenu } from './models/query'
@@ -55,7 +56,8 @@ export function ModelsTab() {
     setViewState(v)
     window.localStorage.setItem(VIEW_KEY, v)
   }
-  const [sort, setSort] = useState<Sort>('fit')
+  const [sort, setSort] = useState<Sort>('fits')
+  const [hubSort, setHubSort] = useState<HubSort>('trending')
   const [showWont, setShowWont] = useState(false)
   const [showDownloads, setShowDownloads] = useState(false)
   const [onlyFits, setOnlyFits] = useState(false)
@@ -84,6 +86,7 @@ export function ModelsTab() {
     source: hubSource,
     kind: hubKind,
     onlyFits,
+    sort: hubSort,
   })
 
   const togglePin = (modelId: string) => {
@@ -202,6 +205,8 @@ export function ModelsTab() {
         counts={list.counts}
         sort={sort}
         onSort={setSort}
+        hubSort={hubSort}
+        onHubSort={setHubSort}
         nodes={suggestNodes}
         rows={list.rows}
         filterTokens={list.parsed.filterTokens}

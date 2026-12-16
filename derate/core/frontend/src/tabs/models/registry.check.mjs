@@ -17,6 +17,7 @@
 import '../../check/auth.mjs'
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
+import { load } from '../../check/harness.mjs'
 
 const ORIGIN = process.env.DERATE_CHECK_ORIGIN || 'http://localhost:8088'
 const entry = fileURLToPath(new URL('./rows.ts', import.meta.url))
@@ -33,6 +34,8 @@ const R = await import(
   'data:text/javascript;base64,' +
     Buffer.from(out.outputFiles[0].text).toString('base64')
 )
+
+const G = await load(import.meta.url, './sorts.ts')
 
 const get = async (p) => {
   const r = await fetch(ORIGIN + p)
@@ -173,13 +176,13 @@ check(
 
 console.log('\n--- rows, and the banding that survives ---')
 const decorated = R.decorate(rows, R.capacityIndex(null), R.cacheIndex(null), new Set())
-for (const { id } of R.SORTS) {
-  const groups = R.groupRows(decorated, id)
+for (const { id } of G.SORTS) {
+  const groups = G.groupRows(decorated, id)
   check(
     groups.reduce((n, g) => n + g.rows.length, 0) === decorated.length,
     `banding loses no row under sort=${id}`,
   )
-  check(groups.every((g) => R.BAND_TITLE[g.band]), `every band has a title under sort=${id}`)
+  check(groups.every((g) => g.title), `every band has a title under sort=${id}`)
 }
 check(
   decorated.every((r) => r.remoteOnly === (r.where.length === 1 && r.where[0] === 'provider')),

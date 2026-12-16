@@ -45,8 +45,9 @@ check(facts({ downloads: 1200, where: ['hub'], cachedOn: [] }) === '1,200 downlo
 check(facts({ downloads: 1200 }) === '', 'and not on one that is')
 
 console.log('--- folding ---')
-const groups = R.groupRows([row({ key: 'a' }), row({ key: 'b', verdict: 'fits' })], 'fit')
+const G = await load(import.meta.url, './sorts.ts')
+const groups = G.groupRows([row({ key: 'a' }), row({ key: 'b', verdict: 'fits' })], 'fits')
 check(groups.map((g) => g.title).join() === 'Fits here,On disk, not checked', 'unchecked models have their own heading')
-check(R.groupRows([row({ cachedOn: [] })], 'fit')[0].title === 'Not checked', 'which says "on disk" only when they all are')
+check(G.groupRows([row({ cachedOn: [] })], 'fits')[0].title === 'Not checked', 'which says "on disk" only when they all are')
 check(R.isCollapsibleBand('unchecked') && !R.isCollapsibleBand('fits'), 'and it folds')
 done()

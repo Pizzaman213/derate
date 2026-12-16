@@ -2,15 +2,17 @@
 
 | File | Lines | What it owns |
 |---|---|---|
-| `rows.ts` | 1034 | the row model: facets, bands, the joins, sorting, search |
-| `useModelList.ts` | 470 | the list's data: registry, capacity, hub search, auto-check |
+| `rows.ts` | 934 | the row model: facets, bands, the joins, search |
+| `useModelList.ts` | 463 | the list's data: registry, capacity, hub search, auto-check |
 | `views.ts` | 128 | which rows a view, its words and its filters draw, for the list and every count |
-| `rowView.ts` | 108 | what one row says: the muted facts, its speed, its memory |
-| `kinds.ts` | 17 | the words for what a model is for, and the hub tag each is searched by |
-| `query.ts` | 379 | the search box: Hugging Face links, typed filters, the Filters menu, suggestions |
-| `ModelToolbar.tsx` | 355 | view select, search combobox, filter chips, sort, Downloads, Provider |
-| `ModelRows.tsx` | 352 | the fit-banded row list (fits, cluster and providers views), caption, empty note |
-| `HubCards.tsx` | 133 | the Hugging Face view: task chips and cards |
+| `sorts.ts` | 220 | the seven sorts and their headings, and the hub's own orders |
+| `rowView.ts` | 111 | what one row says: the muted facts, its speed, its memory |
+| `kinds.ts` | 18 | the words for what a model is for, and the hub tag each is searched by |
+| `query.ts` | 509 | the search box: Hugging Face links, typed filters, the Filters menu, suggestions |
+| `ModelToolbar.tsx` | 339 | view select, search combobox, filter chips, sort, Downloads, Provider |
+| `FilterMenu.tsx` | 118 | the Filters menu: one aligned column per question |
+| `ModelRows.tsx` | 403 | the row list (fits, cluster and providers views), caption, empty note |
+| `HubCards.tsx` | 136 | the Hugging Face view: task chips and cards |
 | `WorthTrying.tsx` | 57 | undownloaded models that fit now, above the fits view |
 | `DownloadsPanel.tsx` | 103 | launches and pulls in flight, read-only, plus the pull form |
 | `SplitHandle.tsx` | 94 | the resizable split between list and detail |
@@ -47,10 +49,11 @@
 | `speculative.ts` | 180 | the speculative field's pure decisions |
 | `SpeculativeField.tsx` | 697 | which speculative method to serve with; `null` means one token per step |
 | `CustomServes.tsx` | 59 | replaying a hand-written launch command |
-| `rows.check.mjs` | 947 | the browser-side fold against the live coordinator's real payloads |
-| `registry.check.mjs` | 215 | `GET /api/models`, the fold that moved to the server, and the boundary |
+| `rows.check.mjs` | 937 | the browser-side fold against the live coordinator's real payloads |
+| `registry.check.mjs` | 218 | `GET /api/models`, the fold that moved to the server, and the boundary |
 | `serve.check.mjs` | 123 | launch permissions from `gates.ts`, including branches a live cluster cannot reach |
-| `rowView.check.mjs` | 73 | a row's speed, memory and facts, and which headings fold |
+| `sorts.check.mjs` | 86 | one heading per model in every sort, what each heading claims, what folds |
+| `rowView.check.mjs` | 53 | a row's speed, memory and facts, and which headings fold |
 | `query.check.mjs` | 157 | link parsing, typed filters, menu counts against the rows drawn, suggestion sections |
 | `quantPicks.check.mjs` | 310 | tiers, picks and the default variant against a trimmed live ladder |
 | `verdictView.check.mjs` | 35 | every `planWord` rule, every band, `formatParams` |
@@ -120,12 +123,32 @@ band's heading text is written.
 verifier can hold it to the rule: only the bands with no local verdict in them
 fold. `bandSubtitle` names the
 publishers rather than counting them — "428 from OpenRouter" is checkable and
-"428 from your providers" is not. `compare()` sorts inside a band and never
-across one; on `size` it never compares a parameter count against a byte count,
-because falling back to `bytesOnDisk` put a 120e9 parameter count and a 195e9
-byte count in one comparison as though they were one quantity. `bytesOnDisk`
-survives only as the tie-break among rows that have no measured parameter count
-at all.
+"428 from your providers" is not.
+
+## `sorts.ts`
+
+The list sorts by seven plain questions, and the headings are the answers. It
+opens on "Does it fit?", whose headings are the bands. `headingFor(row, sort)`
+puts a model under exactly one heading, which `sorts.check.mjs` holds for every
+row shape, and a model only a provider has keeps its own heading at the end of
+every sort. Where the heading is not the verdict (`band: null`), each row says
+its own.
+
+A heading must be true of every row under it, so a running model is never
+"Bigger than what's free" (its own memory is already out of that figure), a
+failed launch does not put a model under "Use now", and a model that would fit
+once a machine is freed is "Free some memory first" and not "Won't run here".
+"Slow" is the fit gate's own line: `SLOW_BELOW_TPS` copies
+`DEGRADED_TPS_THRESHOLD` and the check compares the two. Memory is ordered
+against memory only; a size on disk orders just the models with nothing else.
+
+`HUB_SORTS` are Hugging Face's own orders, offered on that view because it shows
+one page of the hub's listing and only the hub knows what comes first in all of
+it.
+
+Headings with no answer yet fold. A long answer shows its first 8 rows and "Show
+all", so the next answer is on the page too; a search or a filter shows
+everything.
 
 ## `useModelList.ts`
 
@@ -805,8 +828,8 @@ What it holds: no row without a verdict carries an invented number; every verdic
 on the list is one the capacity report contains; a hub hit the walk never resolved
 bands as `unchecked`; a serving model bands as `running` whatever the walk says at
 those numbers; a finished deployment does not claim that band; `checking` and a
-verdict are never both set; banding loses no row and no sort crosses a band under
-any of the four sorts; an empty cache directory is not a cached model; the board
+verdict are never both set; banding loses no row and no hub order crosses a
+band; an empty cache directory is not a cached model; the board
 withholds the tick from a machine with no addressable memory and says why; an
 unpolled machine has `allocatable === null` and not a zero; two tick orders
 produce one node list; an unmeasured pair among the ticked machines is reported.

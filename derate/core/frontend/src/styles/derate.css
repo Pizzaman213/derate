@@ -1926,6 +1926,8 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   display: grid;
   gap: var(--space-8);
   container-type: inline-size;
+  /* The pin sits beside the last column, never over its figure. */
+  --mdl-pin-gutter: calc(var(--space-16) * 2);
 }
 .mdl-row-grid {
   display: grid;
@@ -1950,7 +1952,7 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   position: sticky;
   top: 0;
   z-index: var(--z-sticky);
-  padding: var(--space-6);
+  padding: var(--space-6) var(--mdl-pin-gutter) var(--space-6) var(--space-6);
   background: var(--panel-recessed);
   border-bottom: 1px solid var(--rule-strong);
   font-size: var(--size-micro);
@@ -1967,7 +1969,7 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
-  padding: var(--space-12) var(--space-6) var(--space-6);
+  padding: var(--space-12) var(--mdl-pin-gutter) var(--space-6) var(--space-6);
   font-size: var(--size-micro);
   font-weight: 500;
   color: var(--ink-muted);
@@ -1995,7 +1997,7 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   width: 100%;
   min-height: 0;
   height: auto;
-  padding: var(--space-8) var(--space-6);
+  padding: var(--space-8) var(--mdl-pin-gutter) var(--space-8) var(--space-6);
   border: 0;
   border-bottom: 1px solid var(--rule);
   border-radius: 0;
@@ -2077,6 +2079,10 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   font-size: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+.mdl-more {
+  padding: var(--space-8) var(--space-6);
+  font-size: var(--size-unit);
 }
 .mdl-fatal {
   font-weight: 400;
