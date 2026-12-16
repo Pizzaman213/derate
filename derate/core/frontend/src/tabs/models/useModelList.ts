@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   useCapacity,
   useModelRegistry,
@@ -12,17 +12,18 @@ import {
 import { useBackend } from '../../state/backend'
 import { useRouter } from '../../state/router'
 import { usePlacement } from '../../state/placement'
-import type { CapacityReport, ModelSearchResponse } from '../../api/types'
+import type { CapacityReport, ModelKind, ModelSearchResponse } from '../../api/types'
 import { namedPlacement } from './ladder'
 import { pullableProviders } from './pullTargets'
-import { parseQuery, rowPasses } from './query'
+import { KINDS } from './kinds'
+import { parseQuery, type QueryFilter } from './query'
+import { countShown, LIST_VIEWS, queriedRows, visibleRows, type ListScope, type ListView } from './views'
 import {
   band,
   cacheIndex,
   capacityIndex,
   decorate,
   groupRows,
-  matches,
   registryRows,
   withHubHits,
   type Band,
@@ -42,24 +43,6 @@ export const AUTO_CHECK = 10
 
 const EMPTY_SET: ReadonlySet<string> = new Set()
 
-/** The ways to look at one list. Views, not sources: every row is still
- *  the one merged row `GET /api/models` folded, and a view only decides which
- *  of them this screen is about right now. `profiles` is the exception: it
- *  lists saved launch setups across every model, from `GET /api/profiles`. */
-export type ListView = 'fits' | 'cluster' | 'hub' | 'providers' | 'profiles'
-
-export const LIST_VIEWS: { id: ListView; label: string }[] = [
-  { id: 'fits', label: 'Fits here' },
-  { id: 'cluster', label: 'On this cluster' },
-  { id: 'hub', label: 'Hugging Face' },
-  { id: 'providers', label: 'Providers' },
-  { id: 'profiles', label: 'Profiles' },
-]
-
-export function isListView(value: string | null): value is ListView {
-  return LIST_VIEWS.some((v) => v.id === value)
-}
-
 /** The Hugging Face view's own narrowing, sent to the hub search. */
 export interface HubFilters {
   /** `unsloth` for the Unsloth quants source; absent for original repos. */
@@ -68,44 +51,21 @@ export interface HubFilters {
   task?: string
 }
 
-const FITS_BANDS: Partial<Record<Band, true>> = { running: true, fits: true, degraded: true, notnow: true }
-
-/** Not running, not on disk, not curated: the row exists because a search
- *  found it, so nothing on this cluster has touched it yet. */
-function hubOnly(row: ModelRow): boolean {
-  return !row.where.some((w) => w === 'running' || w === 'ondisk' || w === 'catalog')
+/** The Hugging Face view's controls. */
+export interface HubControls {
+  source: HubSource
+  kind: ModelKind | 'all'
+  onlyFits: boolean
 }
 
-/** Whether a row belongs to a view. `showWont` only widens `fits`: the other
- *  views are about where a model is, not whether it fits. */
-function inView(row: ModelRow, view: ListView, showWont: boolean): boolean {
-  switch (view) {
-    case 'fits': {
-      if (row.remoteOnly || row.unservedOnly) return false
-      const b = band(row)
-      if (FITS_BANDS[b]) return true
-      if (b === 'wont') return showWont
-      // An unchecked row is worth a place only while somebody is asking about
-      // it, or when it is a model this cluster already chose to keep.
-      if (b === 'unchecked')
-        return row.checking || row.where.includes('catalog') || row.where.includes('ondisk')
-      return false
-    }
-    case 'cluster':
-      return row.where.includes('running') || row.where.includes('ondisk')
-    case 'hub':
-      return row.where.includes('hub') || row.where.includes('catalog')
-    case 'providers': {
-      const b = band(row)
-      return (
-        b === 'elsewhere' ||
-        b === 'unserved' ||
-        row.where.includes('provider') ||
-        row.where.includes('offered')
-      )
-    }
-    case 'profiles':
-      return false
+/** Where hub results come from: original publishers, or Unsloth's quants. */
+export type HubSource = 'original' | 'unsloth'
+
+function hubFilters({ source, kind }: HubControls): HubFilters {
+  const task = KINDS.find((k) => k.id === kind)?.task
+  return {
+    ...(source === 'unsloth' ? { author: 'unsloth' } : {}),
+    ...(task ? { task } : {}),
   }
 }
 
@@ -146,7 +106,7 @@ export function useModelList(
   sort: Sort,
   view: ListView,
   showWont: boolean,
-  hubFilters: HubFilters = {},
+  hub: HubControls,
 ) {
   const pinsRes = usePins()
   const pins = useMemo<ReadonlySet<string>>(() => new Set(pinsRes.data ?? []), [pinsRes.data])
@@ -236,8 +196,7 @@ export function useModelList(
   // One search, always live, on the words alone -- plus, on the Hugging Face
   // view, its source, task and sort. That view searches even with an empty
   // box: it is a browse of the hub's own top models, not of this cluster.
-  const author = view === 'hub' ? hubFilters.author : undefined
-  const task = view === 'hub' ? hubFilters.task : undefined
+  const { author, task } = view === 'hub' ? hubFilters(hub) : ({} as HubFilters)
   // An empty box under "Best fit" opens on what is NEW: the hub's trending
   // list, which is recent releases people are actually pulling. Its raw
   // newest-created list is not that -- minutes-old uploads with 0 downloads.
@@ -307,37 +266,26 @@ export function useModelList(
     [merged, cap, cache, inflight],
   )
 
-  // The query applied, before any view. A row the hub returned is kept
-  // whatever the box now says: the gateway already narrowed those hits to the
-  // words IT was given, and while the next search is in flight the answer on
-  // screen belongs to the previous words. Re-filtering would blank the hub's
-  // whole contribution for 450ms on every keystroke.
-  const queried = useMemo(() => {
-    let kept = words ? rows.filter((r) => r.where.includes('hub') || matches(r, words)) : rows
-    for (const f of parsed.filters) kept = kept.filter((r) => rowPasses(r, f, { pins }))
-    return kept
-  }, [rows, words, parsed.filters, pins])
+  const scope = useMemo<ListScope>(
+    () => ({
+      view,
+      words,
+      showWont,
+      pins,
+      hub: { ids: hubIds, kind: hub.kind, onlyFits: hub.onlyFits },
+    }),
+    [view, words, showWont, pins, hubIds, hub.kind, hub.onlyFits],
+  )
+  // How many models the list would show under other filters, for the menu.
+  const countWith = useCallback(
+    (filters: QueryFilter[]) => countShown(rows, filters, scope),
+    [rows, scope],
+  )
 
-  const { groups, pinnedGroup, hubOnlyGroup, wontCount } = useMemo(() => {
-    let viewRows: ModelRow[]
-    let hubGroup: Group | null = null
-    if (view === 'fits' && words) {
-      // A search on the fits view reaches past this cluster, so what it found
-      // there is drawn apart rather than mixed into the bands above it: those
-      // rows say what fits, these say what the hub has that might.
-      const local: ModelRow[] = []
-      const found: ModelRow[] = []
-      for (const r of queried) {
-        if (r.remoteOnly || r.unservedOnly) continue
-        if (hubOnly(r)) {
-          if (band(r) !== 'wont' || showWont) found.push(r)
-        } else if (inView(r, view, showWont)) {
-          local.push(r)
-        }
-      }
-      viewRows = local
-      if (found.length) {
-        hubGroup = {
+  const { groups, pinnedGroup, hubOnlyGroup, wontCount, shownCount } = useMemo(() => {
+    const { here: viewRows, found } = visibleRows(rows, parsed.filters, scope)
+    const hubGroup: Group | null = found.length
+      ? {
           title: 'On Hugging Face',
           band: 'unchecked',
           rows: found
@@ -348,14 +296,8 @@ export function useModelList(
             .sort((a, b) => a.rank - b.rank || a.i - b.i)
             .map((x) => x.r),
         }
-      }
-    } else {
-      viewRows =
-        view === 'hub'
-          ? queried.filter((r) => hubIds.has(r.model_id))
-          : queried.filter((r) => inView(r, view, showWont))
-    }
-    const wont = queried.filter(
+      : null
+    const wont = queriedRows(rows, parsed.filters, scope).filter(
       (r) => !r.remoteOnly && !r.unservedOnly && band(r) === 'wont',
     ).length
     // Pinned rows lead, in their own group, and leave their band's group.
@@ -371,16 +313,18 @@ export function useModelList(
       pinnedGroup: pinned,
       hubOnlyGroup: hubGroup,
       wontCount: wont,
+      shownCount: viewRows.length + found.length,
     }
-  }, [queried, view, words, showWont, sort, pins, hubIds, hubSort])
+  }, [rows, parsed.filters, scope, view, sort, pins, hubSort])
 
   const counts = useMemo(() => {
     const out = { fits: 0, cluster: 0, hub: 0, providers: 0, profiles: 0 } as Record<ListView, number>
-    for (const r of rows) for (const v of LIST_VIEWS) if (inView(r, v.id, false)) out[v.id] += 1
+    for (const v of LIST_VIEWS)
+      out[v.id] = countShown(rows, [], { ...scope, view: v.id, words: '', showWont: false })
     out.hub = hubIds.size
     out.profiles = profiles.data?.length ?? 0
     return out
-  }, [rows, profiles.data, hubIds])
+  }, [rows, profiles.data, hubIds, scope])
 
   // Models nothing here has touched that the gate says would run now, by how
   // many people pulled them. A suggestion, ordered by a fact on the wire.
@@ -499,6 +443,8 @@ export function useModelList(
     groups,
     pinnedGroup,
     hubOnlyGroup,
+    countWith,
+    shownCount,
     pins,
     pinsRes,
     profiles,

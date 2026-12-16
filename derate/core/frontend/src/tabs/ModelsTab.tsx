@@ -1,17 +1,18 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import type { LaunchRequest, Profile } from '../api/types'
+import type { LaunchRequest, ModelKind, Profile } from '../api/types'
 import { useRouter } from '../state/router'
 import { useBackend } from '../state/backend'
 import { useCluster, useMemoryReport } from '../state/resources'
 import { useMetrics } from '../state/metrics'
 import type { CustomServe } from '../state/customServes'
-import { band, TERMINAL, type ModelRow, type Sort } from './models/rows'
-import { isListView, useModelList, type ListView } from './models/useModelList'
-import { parseHfLink } from './models/query'
+import { TERMINAL, type ModelRow, type Sort } from './models/rows'
+import { useModelList, type HubSource } from './models/useModelList'
+import { isListView, type ListView } from './models/views'
+import { filterMenu, parseHfLink } from './models/query'
 import { ModelToolbar } from './models/ModelToolbar'
 import { DownloadsPanel, useDownloadsBadge } from './models/DownloadsPanel'
 import { ModelRows, ListCaption, emptyNote } from './models/ModelRows'
-import { HubCards, hubFilters, type HubSource } from './models/HubCards'
+import { HubCards } from './models/HubCards'
 import { ProfilesList } from './models/ProfilesList'
 import { ProviderAddDialog } from '../components/ProviderAddDialog'
 import { WorthTrying } from './models/WorthTrying'
@@ -59,7 +60,7 @@ export function ModelsTab() {
   const [showDownloads, setShowDownloads] = useState(false)
   const [onlyFits, setOnlyFits] = useState(false)
   const [hubSource, setHubSource] = useState<HubSource>('original')
-  const [hubKind, setHubKind] = useState('all')
+  const [hubKind, setHubKind] = useState<ModelKind | 'all'>('all')
   const [addingProvider, setAddingProvider] = useState(false)
   const closeAddProvider = useCallback(() => setAddingProvider(false), [])
   // A saved setup the Profiles view's Load handed over, applied by the pane's
@@ -79,7 +80,11 @@ export function ModelsTab() {
   const [pendingQuant, setPendingQuant] = useState<string | null>(null)
   const [linkNote, setLinkNote] = useState('')
 
-  const list = useModelList(query, sort, view, showWont, hubFilters(hubSource, hubKind))
+  const list = useModelList(query, sort, view, showWont, {
+    source: hubSource,
+    kind: hubKind,
+    onlyFits,
+  })
 
   const togglePin = (modelId: string) => {
     const current = [...list.pins]
@@ -177,14 +182,6 @@ export function ModelsTab() {
     navigate({ dest: 'models', model: serve.modelId })
   }
 
-  const visible = list.groups.flatMap((g) => g.rows)
-  const hubRows = onlyFits
-    ? visible.filter((r) => {
-        const b = band(r)
-        return b === 'running' || b === 'fits' || b === 'degraded'
-      })
-    : visible
-  const shownCount = view === 'hub' ? hubRows.length : visible.length + (list.hubOnlyGroup?.rows.length ?? 0)
   const suggestNodes = useMemo(() => {
     const free = new Map((memory.data?.nodes ?? []).map((m) => [m.node_id, m.allocatable ?? null]))
     return (cluster.data?.nodes ?? []).map((n) => {
@@ -209,7 +206,8 @@ export function ModelsTab() {
         nodes={suggestNodes}
         rows={list.rows}
         filterTokens={list.parsed.filterTokens}
-        shownCount={shownCount}
+        menu={() => filterMenu({ nodes: suggestNodes, rows: list.rows, filters: list.parsed.filters }, list.countWith)}
+        shownCount={list.shownCount}
         showDownloads={showDownloads}
         onShowDownloads={setShowDownloads}
         downloadsBadge={badge}
@@ -251,7 +249,7 @@ export function ModelsTab() {
             <ProfilesList profiles={list.profiles} words={list.parsed.words} onLoad={loadProfile} />
           ) : view === 'hub' ? (
             <HubCards
-              rows={hubRows}
+              rows={list.groups.flatMap((g) => g.rows)}
               query={list.parsed.words}
               selectedId={selected}
               onOpen={open}

@@ -1,5 +1,7 @@
-import type { HubFilters } from './useModelList'
+import type { ModelKind } from '../../api/types'
+import type { HubSource } from './useModelList'
 import { Lamp } from '../../components/Lamp'
+import { KINDS, kindLabel } from './kinds'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf, repoOf } from './owner'
 import { band } from './rows'
@@ -16,46 +18,8 @@ export interface HubCardsProps {
   onOnlyFits(v: boolean): void
   source: HubSource
   onSource(v: HubSource): void
-  kind: string
-  onKind(v: string): void
-}
-
-/** Where hub results come from: original publishers, or Unsloth's quants. */
-export type HubSource = 'original' | 'unsloth'
-
-/** The hub's own pipeline tags, matched exactly. A kind is a set of tags
- *  because the hub files one kind of model under several names; `task` is the
- *  one the hub search is asked for. */
-export const KINDS: { id: string; label: string; task?: string; tags: string[] }[] = [
-  { id: 'all', label: 'All', tags: [] },
-  { id: 'text', label: 'Text', task: 'text-generation', tags: ['text-generation'] },
-  {
-    id: 'vision',
-    label: 'Vision',
-    task: 'image-text-to-text',
-    tags: ['image-text-to-text', 'image-to-text'],
-  },
-  {
-    id: 'speech',
-    label: 'Speech',
-    task: 'text-to-speech',
-    tags: ['text-to-speech', 'automatic-speech-recognition'],
-  },
-  {
-    id: 'embedding',
-    label: 'Embedding',
-    task: 'feature-extraction',
-    tags: ['feature-extraction', 'sentence-similarity', 'text-ranking'],
-  },
-]
-
-/** What the hub search is asked for, from the view's controls. */
-export function hubFilters(source: HubSource, kind: string): HubFilters {
-  const task = KINDS.find((k) => k.id === kind)?.task
-  return {
-    ...(source === 'unsloth' ? { author: 'unsloth' } : {}),
-    ...(task ? { task } : {}),
-  }
+  kind: ModelKind | 'all'
+  onKind(v: ModelKind | 'all'): void
 }
 
 /** The hub view: cards to browse, because a search across the hub is
@@ -76,15 +40,6 @@ export function HubCards({
   onKind,
 }: HubCardsProps) {
   useAvatars()
-  const tags = KINDS.find((k) => k.id === kind)?.tags ?? []
-  const shown = rows.filter((r) => {
-    if (tags.length && !(r.pipelineTag && tags.includes(r.pipelineTag))) return false
-    if (onlyFits) {
-      const b = band(r)
-      if (b !== 'running' && b !== 'fits' && b !== 'degraded') return false
-    }
-    return true
-  })
   const q = query.trim()
 
   return (
@@ -109,7 +64,7 @@ export function HubCards({
             : 'Repos from the publishers themselves'}
         </span>
         <div className="chips mdl-chips" role="group" aria-label="Kind of model">
-          {KINDS.map((k) => (
+          {[{ id: 'all' as const, label: 'All' }, ...KINDS].map((k) => (
             <button
               key={k.id}
               type="button"
@@ -126,9 +81,9 @@ export function HubCards({
         </label>
       </div>
 
-      {shown.length ? (
+      {rows.length ? (
         <div className="mdl-hub-grid">
-          {shown.map((row) => {
+          {rows.map((row) => {
             const owner = ownerOf(row.model_id)
             const word = bandWord(band(row), row.checking)
             const params = formatParams(row.total_params)
@@ -147,12 +102,10 @@ export function HubCards({
                     {owner ? <span className="unit mdl-ellipsis">{owner}</span> : null}
                   </span>
                 </span>
-                {row.pipelineTag || params ? (
-                  <span className="mdl-pills">
-                    {row.pipelineTag ? <span className="mdl-pill">{row.pipelineTag}</span> : null}
-                    {params ? <span className="mdl-pill">{params}</span> : null}
-                  </span>
-                ) : null}
+                <span className="mdl-pills">
+                  <span className="mdl-pill">{kindLabel(row.kind)}</span>
+                  {params ? <span className="mdl-pill">{params}</span> : null}
+                </span>
                 <span className="unit mono">
                   {row.downloads?.toLocaleString() ?? '—'} dl · {row.likes?.toLocaleString() ?? '—'}{' '}
                   likes

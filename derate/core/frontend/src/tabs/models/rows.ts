@@ -5,6 +5,7 @@ import type {
   CuratedModel,
   DeploymentDTO,
   DeploymentState,
+  ModelKind,
   ModelRegistryResponse,
   ModelSearchResponse,
   Provider,
@@ -190,6 +191,8 @@ export interface ModelRow {
   gated: boolean | string | null
   tags: string[]
   pipelineTag: string | null
+  /** What the model is for, as the server judged it. Null is "unknown". */
+  kind: ModelKind | null
   quantHint: string | null
 
   /** The curated one-liner. Only a catalog contributor sets one. */
@@ -249,6 +252,7 @@ const EMPTY = {
   gated: null,
   tags: [] as string[],
   pipelineTag: null,
+  kind: null,
   quantHint: null,
   detail: '',
   remoteOnly: false,
@@ -474,6 +478,7 @@ export function hubRows(hits: ModelSearchResponse | null | undefined): ModelRow[
       gated: h.gated ?? null,
       tags: h.tags ?? [],
       pipelineTag: h.pipeline_tag ?? null,
+      kind: h.kind ?? null,
       quantHint: h.quant_hint ?? null,
     }))
 }
@@ -626,6 +631,7 @@ export function registryRows(
     where: m.where as Facet[],
     servedNames: m.served_names,
     detail: m.detail,
+    kind: m.kind ?? null,
     ...(m.default_context != null ? { default_context: m.default_context } : {}),
     ...(m.default_concurrency != null
       ? { default_concurrency: m.default_concurrency }
@@ -680,6 +686,7 @@ export function withHubHits(
       gated: prev.gated ?? h.gated,
       tags: prev.tags.length ? prev.tags : h.tags,
       pipelineTag: prev.pipelineTag ?? h.pipelineTag,
+      kind: prev.kind ?? h.kind,
       quantHint: prev.quantHint ?? h.quantHint,
     })
   }
@@ -719,6 +726,7 @@ export function mergeRows(lists: ModelRow[][]): ModelRow[] {
         gated: prev.gated ?? row.gated,
         tags: prev.tags.length ? prev.tags : row.tags,
         pipelineTag: prev.pipelineTag ?? row.pipelineTag,
+        kind: prev.kind ?? row.kind,
         quantHint: prev.quantHint ?? row.quantHint,
       })
     }
@@ -796,6 +804,13 @@ export function band(row: ModelRow): Band {
       // would promise a verdict that is never coming.
       return row.remoteOnly ? 'elsewhere' : 'unchecked'
   }
+}
+
+/** Whether it is running here or would launch now. One answer, because the
+ *  `fits` filter, the view's count and the hub view's box all ask it. */
+export function fitsNow(row: ModelRow): boolean {
+  const b = band(row)
+  return b === 'running' || b === 'fits' || b === 'degraded'
 }
 
 /** Deployment state as a lamp signal. Exported so the list, the history tab

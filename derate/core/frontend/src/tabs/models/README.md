@@ -3,8 +3,10 @@
 | File | Lines | What it owns |
 |---|---|---|
 | `rows.ts` | 1034 | the row model: facets, bands, the joins, sorting, search |
-| `useModelList.ts` | 446 | the list's data: registry, capacity, hub search, auto-check, the four views |
-| `query.ts` | 234 | the search box: Hugging Face links, typed filters, suggestions |
+| `useModelList.ts` | 469 | the list's data: registry, capacity, hub search, auto-check |
+| `views.ts` | 128 | which rows a view, its words and its filters draw, for the list and every count |
+| `kinds.ts` | 17 | the words for what a model is for, and the hub tag each is searched by |
+| `query.ts` | 379 | the search box: Hugging Face links, typed filters, the Filters menu, suggestions |
 | `ModelToolbar.tsx` | 355 | view select, search combobox, filter chips, sort, Downloads, Provider |
 | `ModelRows.tsx` | 352 | the fit-banded row list (fits, cluster and providers views), caption, empty note |
 | `HubCards.tsx` | 133 | the Hugging Face view: task chips and cards |
@@ -47,7 +49,7 @@
 | `rows.check.mjs` | 947 | the browser-side fold against the live coordinator's real payloads |
 | `registry.check.mjs` | 215 | `GET /api/models`, the fold that moved to the server, and the boundary |
 | `serve.check.mjs` | 123 | launch permissions from `gates.ts`, including branches a live cluster cannot reach |
-| `query.check.mjs` | 55 | link parsing, typed filters, suggestion sections |
+| `query.check.mjs` | 119 | link parsing, typed filters, menu counts against the rows drawn, suggestion sections |
 | `quantPicks.check.mjs` | 310 | tiers, picks and the default variant against a trimmed live ladder |
 | `verdictView.check.mjs` | 35 | every `planWord` rule, every band, `formatParams` |
 | `speculative.check.mjs` | 205 | the speculative field's decisions |
@@ -128,7 +130,7 @@ at all.
 The list's data, moved out of `ModelsTab.tsx` unchanged in behaviour: the
 registry, providers, kinds, catalogues and storage hooks; the debounced capacity
 numbers; the hub search; `decorate`; the auto-check batch; `problems` and
-`fatal`. `useModelList(query, sort, view, showWont, hubFilters?)` returns the
+`fatal`. `useModelList(query, sort, view, showWont, hub)` returns the
 decorated rows, the view's `groups`, `pinnedGroup`, `hubOnlyGroup`, per-view
 `counts`, `worthTrying`, `wontCount`, `pins` (a set, from `GET /api/pins`),
 `profiles` (every profile, `GET /api/profiles`) and the payloads the panes need.
@@ -136,7 +138,7 @@ decorated rows, the view's `groups`, `pinnedGroup`, `hubOnlyGroup`, per-view
 
 The query goes through `parseQuery` first. Only its `words` reach the hub search
 and `matches` — the hub never gets the raw text, so `fits` is not searched for on
-Hugging Face — and the typed filters are applied with `rowPasses`. `ListView` is
+Hugging Face — and the typed filters are applied with `passes`. `ListView` (`views.ts`) is
 `fits | cluster | hub | providers | profiles`; `derate.models.view` stores one, and an old
 `cards`/`rows` value falls back to `fits`. In the fits view a query pulls hub-only
 rows out into `hubOnlyGroup` ("On Hugging Face"), so a search never mixes
@@ -145,7 +147,7 @@ Pinned rows (every view but hub) leave their band for `pinnedGroup`, drawn first
 under "Pinned"; each row's pin toggle (`aria-pressed`, a sibling of the row
 button) `PUT`s the whole list. On the hub view, `HubCards`' Source (Original
 repos / Unsloth quants = `author=unsloth`) and task chips become the search's
-`author`/`task` (`hubFilters`), and search even with an empty box. The
+`author`/`task`, and search even with an empty box. The
 `profiles` view is `ProfilesList`: Load opens the model and hands the request to
 the pane as `initialRequest`, which the session applies once its ladder lands.
 The toolbar's Provider button opens `components/ProviderAddDialog`.
@@ -156,8 +158,19 @@ The toolbar's Provider button opens `components/ProviderAddDialog`.
 The search box, as data. `parseHfLink` accepts `huggingface.co/<owner>/<repo>`
 and `hf.co/<owner>/<repo>:<QUANT>` and rejects the `models`, `datasets` and
 `spaces` paths. `parseQuery` splits typed filters (`fits`, `pinned`, `on:`, `quant:`,
-`task:`) from words; an unknown `key:value` stays a word and an empty `key:` is
-dropped. `pinned` needs the pin set, passed as `rowPasses(row, f, { pins })`.
+`task:`, `engine:`) from words; an unknown `key:value` stays a word and an empty `key:` is
+dropped. `pinned` needs the pin set, passed as `passes(row, filters, { pins })`.
+
+**Two filters of one key widen, two keys narrow.** `task:text task:vision` is
+either kind; `task:text on:a` is text models on a. Requiring every filter made a
+second pick in a group empty the list, because no model is two quants.
+`task:text` is exactly the kind text: by prefix it took in text-to-speech.
+
+`filterMenu(ctx, count)` is the Filters menu as data. `count` is the list's own
+`countShown` (`views.ts`), so a number in the menu is the number of rows picking
+it draws; `query.check.mjs` picks every choice for real and compares. A choice
+worth nothing is left out unless it is ticked.
+
 `suggest` returns sections and no closures — "From this link", "Finish
 the filter", "Filters", "Models matching" — so the toolbar renders and applies
 them and `query.check.mjs` asserts them without a DOM.

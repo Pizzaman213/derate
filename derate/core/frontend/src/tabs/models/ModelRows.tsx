@@ -10,7 +10,7 @@ import { BAND_TITLE, TERMINAL, band, bandSubtitle, isCollapsibleBand, rowFacts }
 import type { Band, CapacityIndex, Group, ModelRow } from './rows'
 import { budgetClause } from './ladder'
 import { AUTO_CHECK, machinesPhrase } from './useModelList'
-import type { ListView } from './useModelList'
+import type { ListView } from './views'
 import { bandWord, formatParams, gib } from './verdictView'
 
 export interface ModelRowsProps {

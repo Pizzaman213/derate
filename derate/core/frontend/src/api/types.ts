@@ -2147,10 +2147,17 @@ export type ModelFacet = 'running' | 'ondisk' | 'catalog' | 'provider' | 'offere
  *  `headroom`, `total_params` and `dtype` are a function of (model, context,
  *  concurrency, node set) and stay on `/api/capacity`; a copy here would give
  *  the screen two sources of `verdict` that can disagree. */
+/** What a model is for, from its files and the hub's tag, never its name
+ *  (`derate/core/backend/models/resolver/kind.py`). Not `Modality`: that is the
+ *  endpoint family, which has no vision and never admits it does not know. */
+export type ModelKind = 'text' | 'vision' | 'speech' | 'transcription' | 'embedding'
+
 export interface RegistryModel {
   model_id: string
   label: string
   detail: string
+  /** Null when nothing says. Absent from a coordinator that predates it. */
+  kind?: ModelKind | null
   default_context: number | null
   default_concurrency: number | null
   /** Deduplicated, in canonical order, never empty. */
@@ -2407,6 +2414,7 @@ export interface ModelHit {
   downloads?: number | null
   likes?: number | null
   pipeline_tag?: string | null
+  kind?: ModelKind | null
   /** ISO-8601 as the hub sends it. */
   last_modified?: string | null
   /** The hub's own trending score; null when the listing omitted it. */

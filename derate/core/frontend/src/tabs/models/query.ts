@@ -2,7 +2,8 @@
 // Hugging Face link. Pure and data-only (suggestions carry actions as data,
 // never closures) so `query.check.mjs` can drive it without a browser.
 
-import { band, matches, TERMINAL, type Band, type ModelRow } from './rows'
+import { KINDS } from './kinds'
+import { band, fitsNow, matches, TERMINAL, type Band, type ModelRow } from './rows'
 import { bandWord, gib } from './verdictView'
 
 export interface HfLink {
@@ -105,10 +106,8 @@ export function parseQuery(text: string): ParsedQuery {
 
 export function rowPasses(row: ModelRow, f: QueryFilter, fctx: FilterContext = {}): boolean {
   switch (f.key) {
-    case 'fits': {
-      const b = band(row)
-      return b === 'running' || b === 'fits' || b === 'degraded'
-    }
+    case 'fits':
+      return fitsNow(row)
     case 'pinned':
       return fctx.pins?.has(row.model_id) === true
     case 'on':
@@ -121,12 +120,28 @@ export function rowPasses(row: ModelRow, f: QueryFilter, fctx: FilterContext = {
         (q) => q != null && q.toLowerCase().includes(f.value),
       )
     case 'task':
-      return row.pipelineTag?.toLowerCase().startsWith(f.value) === true
+      // A whole kind is that kind and nothing else: by prefix, `task:text` took
+      // in text-to-speech. Anything else is a kind half typed, or a hub tag.
+      if (KINDS.some((k) => k.id === f.value)) return row.kind === f.value
+      return (
+        row.kind?.startsWith(f.value) === true ||
+        row.pipelineTag?.toLowerCase().startsWith(f.value) === true
+      )
     case 'engine':
       return row.deployments.some(
         (d) => !TERMINAL.has(d.state) && (d.runtime ?? '').toLowerCase().startsWith(f.value),
       )
   }
+}
+
+/** Two values of one key widen, two keys narrow: `task:text task:vision` is
+ *  either kind, `task:text on:a` is text models on a. Requiring every filter
+ *  made a second pick in a group empty the list, because no model is two
+ *  quants. */
+export function passes(row: ModelRow, filters: QueryFilter[], fctx: FilterContext = {}): boolean {
+  return [...new Set(filters.map((f) => f.key))].every((key) =>
+    filters.some((f) => f.key === key && rowPasses(row, f, fctx)),
+  )
 }
 
 export interface Suggestion {
@@ -144,15 +159,13 @@ export interface SuggestionSection {
   items: Suggestion[]
 }
 
-const TASKS = [
-  'text-generation',
-  'image-text-to-text',
-  'text-to-speech',
-  'automatic-speech-recognition',
-  'feature-extraction',
-]
-
 const ENGINES = ['vllm', 'sglang', 'tts', 'llamacpp']
+const ENGINE_LABEL: Record<string, string> = {
+  vllm: 'vLLM',
+  sglang: 'SGLang',
+  tts: 'derate tts',
+  llamacpp: 'llama.cpp',
+}
 
 /** A node as the `on:` completion describes it. */
 export interface SuggestNode {
@@ -189,49 +202,78 @@ function quantValues(rows: ModelRow[]): [string, number][] {
 
 const modelCount = (n: number) => `${n} ${n === 1 ? 'model' : 'models'}`
 
-/** One pickable filter in the toolbar's filter dropdown. */
+/** One pickable filter in the Filters menu. */
 export interface FilterChoice {
   token: string
-  note: string
+  label: string
+  /** How many models the list would show with this picked. */
+  count: number
+  on: boolean
 }
 
 export interface FilterMenuSection {
   title: string
+  note: string
   choices: FilterChoice[]
 }
 
-/** Most quants the dropdown lists; the rest are a `quant:` away in the box. */
+/** Most quants the menu lists; the rest are a `quant:` away in the box. */
 const MENU_QUANTS = 8
 
-/** The filter dropdown's categories, each with the values this cluster
- *  actually has: the same pools the box's completion draws from, so the two
- *  never offer different things. Empty categories are left out. */
-export function filterMenu(ctx: { nodes: SuggestNode[]; rows: ModelRow[] }): FilterMenuSection[] {
-  const sections: FilterMenuSection[] = [
+const sameFilter = (a: QueryFilter, b: QueryFilter) =>
+  a.key === b.key && ('value' in a ? a.value : '') === ('value' in b ? b.value : '')
+
+/** The Filters menu: one column per question, each choice with the number of
+ *  models picking it would show. `count` is the list's own function, so the
+ *  menu cannot promise rows the list then hides. Within a column the counts
+ *  ignore that column's other ticks, because ticks there add up.
+ *
+ *  A choice that would show nothing is left out unless it is ticked, when it
+ *  has to stay to be unticked. */
+export function filterMenu(
+  ctx: { nodes: { id: string }[]; rows: ModelRow[]; filters: QueryFilter[] },
+  count: (filters: QueryFilter[]) => number,
+): FilterMenuSection[] {
+  const choice = (token: string, label: string): FilterChoice => {
+    const mine = parseQuery(token).filters[0]!
+    const others = ctx.filters.filter((f) => f.key !== mine.key)
+    return {
+      token,
+      label,
+      count: count([...others, mine]),
+      on: ctx.filters.some((f) => sameFilter(f, mine)),
+    }
+  }
+  const live = (choices: FilterChoice[]) => choices.filter((c) => c.count > 0 || c.on)
+  return [
     {
       title: 'Status',
-      choices: [
-        { token: 'fits', note: 'fits right now' },
-        { token: 'pinned', note: 'pinned by an admin' },
-      ],
+      note: 'right now',
+      choices: live([choice('fits', 'Fits'), choice('pinned', 'Pinned')]),
     },
     {
       title: 'On a machine',
-      choices: ctx.nodes.map((n) => ({
-        token: `on:${n.id}`,
-        note: `${gib(n.freeBytes)} free · ${n.running} running`,
-      })),
+      note: 'running or downloaded',
+      choices: live(ctx.nodes.map((n) => choice(`on:${n.id}`, n.id))),
+    },
+    {
+      title: 'Kind',
+      note: 'what it’s for',
+      choices: live(KINDS.map((k) => choice(`task:${k.id}`, k.label))),
     },
     {
       title: 'Quant',
-      choices: quantValues(ctx.rows)
-        .slice(0, MENU_QUANTS)
-        .map(([q, n]) => ({ token: `quant:${q}`, note: modelCount(n) })),
+      note: 'weight format',
+      choices: live(quantValues(ctx.rows).map(([q]) => choice(`quant:${q}`, q.toUpperCase())))
+        .sort((a, b) => Number(b.on) - Number(a.on) || b.count - a.count)
+        .slice(0, MENU_QUANTS),
     },
-    { title: 'Kind', choices: TASKS.map((t) => ({ token: `task:${t}`, note: '' })) },
-    { title: 'Engine', choices: ENGINES.map((e) => ({ token: `engine:${e}`, note: '' })) },
-  ]
-  return sections.filter((s) => s.choices.length > 0)
+    {
+      title: 'Running on',
+      note: 'engine in use',
+      choices: live(ENGINES.map((e) => choice(`engine:${e}`, ENGINE_LABEL[e] ?? e))),
+    },
+  ].filter((s) => s.choices.length > 0)
 }
 
 export function suggest(
@@ -274,7 +316,9 @@ export function suggest(
           }))
         : kv.key === 'quant'
           ? quantValues(ctx.rows).map(([q, n]) => ({ value: q, note: modelCount(n) }))
-          : (kv.key === 'engine' ? ENGINES : TASKS).map((v) => ({ value: v, note: '' }))
+          : kv.key === 'engine'
+            ? ENGINES.map((v) => ({ value: v, note: '' }))
+            : KINDS.map((k) => ({ value: k.id, note: k.label }))
     const items = pool
       .filter((c) => c.value.toLowerCase().startsWith(prefix) && c.value.toLowerCase() !== prefix)
       .slice(0, 6)
@@ -305,7 +349,7 @@ export function suggest(
   const q = parseQuery(text)
   if (q.words) {
     const hits = ctx.rows.filter(
-      (r) => matches(r, q.words) && q.filters.every((f) => rowPasses(r, f, { pins: ctx.pins })),
+      (r) => matches(r, q.words) && passes(r, q.filters, { pins: ctx.pins }),
     )
     const local = (r: ModelRow) => r.where.includes('running') || r.where.includes('ondisk')
     const ordered = [...hits.filter(local), ...hits.filter((r) => !local(r))].slice(0, 6)

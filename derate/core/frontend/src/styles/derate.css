@@ -1857,7 +1857,7 @@ main:has(> section:not([hidden]) > .mdl-tab) {
    share a line, so neither is cut off or runs into the next column. */
 .mdl-fmenu-item {
   display: grid;
-  grid-template-columns: var(--space-14) minmax(0, 1fr);
+  grid-template-columns: var(--space-14) minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--space-6);
   width: 100%;
@@ -1883,10 +1883,6 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 .mdl-fmenu-token {
   font-size: var(--size-mono-label);
   overflow-wrap: anywhere;
-}
-.mdl-fmenu-note {
-  grid-column: 2;
-  color: var(--ink-muted);
 }
 
 /* The row list. */

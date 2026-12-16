@@ -1,5 +1,6 @@
 import { load, report } from '../../check/harness.mjs'
 const M = await load(import.meta.url, './query.ts')
+const V = await load(import.meta.url, './views.ts')
 const { check, done } = report()
 
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -29,10 +30,10 @@ const row = (o) => ({
   verdict: null, reason: null, basis: null, predicted_decode_tps: null, headroom: null, total_params: null,
   dtype: null, nativeDtype: null, requantized: false, warnings: [], checking: false, cachedOn: [],
   bytesOnDisk: null, deployments: [], providers: [], offers: [], downloads: null, likes: null, gated: null,
-  tags: [], pipelineTag: null, quantHint: null, detail: '', remoteOnly: false, unservedOnly: false,
+  tags: [], pipelineTag: null, kind: null, quantHint: null, detail: '', remoteOnly: false, unservedOnly: false,
   staticVerdict: null, needBytes: null, fitContext: null, fitSeqs: null, ...o,
 })
-const hub = row({ model_id: 'Qwen/Qwen3-30B-A3B', dtype: 'bf16', verdict: 'wont_fit', pipelineTag: 'text-generation' })
+const hub = row({ model_id: 'Qwen/Qwen3-30B-A3B', dtype: 'bf16', verdict: 'wont_fit', pipelineTag: 'text-generation', kind: 'text' })
 const disk = row({ model_id: 'Qwen/Qwen3-8B', where: ['ondisk'], cachedOn: ['spark-26af'], dtype: 'q4_k_m', verdict: 'fits' })
 const live = row({
   model_id: 'meta/Llama-3', where: ['running'], quantHint: 'Q8_0',
@@ -43,7 +44,11 @@ const rows = [hub, disk, live]
 check(M.rowPasses(disk, { key: 'fits' }) && M.rowPasses(live, { key: 'fits' }) && !M.rowPasses(hub, { key: 'fits' }), 'fits: running and fitting rows only')
 check(M.rowPasses(disk, { key: 'on', value: '26af' }) && M.rowPasses(live, { key: 'on', value: '4d38' }) && !M.rowPasses(hub, { key: 'on', value: 'spark' }), 'on: cached or deployed nodes')
 check(M.rowPasses(disk, { key: 'quant', value: 'q4' }) && M.rowPasses(live, { key: 'quant', value: 'q8' }) && !M.rowPasses(hub, { key: 'quant', value: 'q4' }), 'quant: dtype or hint')
-check(M.rowPasses(hub, { key: 'task', value: 'text' }) && !M.rowPasses(disk, { key: 'task', value: 'text' }), 'task: pipeline tag prefix')
+check(M.rowPasses(hub, { key: 'task', value: 'text' }) && !M.rowPasses(disk, { key: 'task', value: 'text' }), 'task: a kind, and a row of unknown kind is not one')
+check(M.rowPasses(hub, { key: 'task', value: 'text-gen' }), 'task: a hub tag still works')
+const tts = row({ model_id: 'a/tts', kind: 'speech', pipelineTag: 'text-to-speech' })
+check(!M.rowPasses(tts, { key: 'task', value: 'text' }), 'task:text does not take in text-to-speech')
+check(M.rowPasses(row({ model_id: 'a/e', kind: 'embedding' }), { key: 'task', value: 'embed' }), 'task: a half-typed kind already narrows')
 check(M.rowPasses(live, { key: 'engine', value: 'vl' }) && !M.rowPasses(live, { key: 'engine', value: 'sglang' }) && !M.rowPasses(disk, { key: 'engine', value: 'vllm' }), 'engine: a live deployment runtime prefix')
 check(!M.rowPasses({ ...live, deployments: [{ state: 'failed', node_ids: [], runtime: 'vllm' }] }, { key: 'engine', value: 'vllm' }), 'engine: a failed deployment is not running on it')
 check(eq(M.parseQuery('qwen pinned').filters, [{ key: 'pinned' }]), 'pinned parses as a filter')
@@ -78,13 +83,37 @@ check(link.length === 1 && link[0].items[0].note === 'already known to this clus
 const fresh = M.suggest('hf.co/org/New-Model', ctx)
 check(fresh[0].items[0].note === 'Added org/New-Model from the link. derate reads its config next, then checks the fit.', 'an unknown repo says what happens next')
 
-// The filter dropdown toggles its tokens in the box, so each one must parse
-// back as exactly that filter -- a token the parser reads as a word would tick
-// in the menu and search for a model called "quant:q4" instead.
-const menu = M.filterMenu(ctx)
+// Two ticks in one column widen; ticks in two columns narrow.
+const f = (text) => M.parseQuery(text).filters
+const embed = row({ model_id: 'Qwen/Qwen3-Embedding-0.6B', where: ['ondisk'], cachedOn: ['spark-26af'], dtype: 'bf16', kind: 'embedding', verdict: 'fits' })
+check(M.passes(hub, f('task:text task:embedding')) && M.passes(embed, f('task:text task:embedding')), 'two kinds: either one')
+check(M.passes(disk, f('quant:q4 quant:q8')) && M.passes(live, f('quant:q4 quant:q8')), 'two quants: either one')
+check(!M.passes(embed, f('task:embedding on:spark-4d38')) && M.passes(embed, f('task:embedding on:spark-26af')), 'a kind and a machine: both')
+check(!M.passes(embed, f('fits pinned'), { pins: new Set() }), 'fits and pinned are two questions, so both')
+check(M.passes(hub, []), 'no filters keep everything')
+
+// The menu: every token parses back as itself, and every count is the number
+// of rows the list then draws -- counted here by picking the choice for real.
+const all = [...rows, embed, tts]
+const scope = { view: 'cluster', words: '', showWont: false, pins: new Set([disk.model_id]), hub: { ids: new Set(), kind: 'all', onlyFits: false } }
+const menuFor = (text, s = scope) =>
+  M.filterMenu({ nodes: ctx.nodes, rows: all, filters: f(text) }, (fs) => V.countShown(all, fs, s))
+const menu = menuFor('')
 const tokens = menu.flatMap((s) => s.choices.map((c) => c.token))
-check(tokens.every((t) => eq(M.parseQuery(t).filterTokens, [t])), 'every dropdown choice parses back as its own filter')
-check(eq(menu.map((s) => s.title), ['Status', 'On a machine', 'Quant', 'Kind', 'Engine']), 'the dropdown lists every category')
-check(menu.find((s) => s.title === 'On a machine').choices.map((c) => c.token).join() === 'on:spark-26af,on:spark-4d38,on:pi', 'one machine choice per node')
-check(!M.filterMenu({ nodes: [], rows: [] }).some((s) => s.title === 'On a machine' || s.title === 'Quant'), 'an empty category is left out')
+check(tokens.every((t) => eq(M.parseQuery(t).filterTokens, [t])), 'every choice parses back as its own filter')
+check(eq(menu.map((s) => s.title), ['Status', 'On a machine', 'Kind', 'Quant', 'Running on']), 'the five columns, in order')
+check(menu.every((s) => s.note), 'every column says what it is about')
+for (const [text, s] of [['', scope], ['task:embedding', scope], ['quant:q4', scope], ['fits on:spark-26af', scope], ['', { ...scope, view: 'fits' }], ['', { ...scope, words: 'qwen' }]]) {
+  const bad = menuFor(text, s).flatMap((sec) => sec.choices).filter((c) => {
+    const key = M.parseQuery(c.token).filters[0].key
+    const others = f(text).filter((x) => x.key !== key)
+    const { here, found } = V.visibleRows(all, [...others, ...f(c.token)], s)
+    return here.length + found.length !== c.count
+  })
+  check(bad.length === 0, `every count is what the list draws (${s.view}${s.words ? `, ${s.words}` : ''}${text ? `, ${text}` : ''})`)
+}
+check(menu.every((s) => s.choices.every((c) => c.count > 0)), 'a choice that would show nothing is left out')
+check(menuFor('task:vision').flatMap((s) => s.choices).some((c) => c.token === 'task:vision' && c.on && c.count === 0), 'unless it is ticked, so it can be unticked')
+check(menuFor('TASK:Embedding').flatMap((s) => s.choices).find((c) => c.token === 'task:embedding').on, 'a tick ignores the case it was typed in')
+check(!M.filterMenu({ nodes: [], rows: [], filters: [] }, () => 0).length, 'an empty column is left out')
 done()

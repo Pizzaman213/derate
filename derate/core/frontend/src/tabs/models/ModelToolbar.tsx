@@ -6,13 +6,13 @@ import { Select } from '../../components/Select'
 import type { SelectOption } from '../../components/Select'
 import { SORTS } from './rows'
 import type { ModelRow, Sort } from './rows'
-import { filterMenu, parseHfLink, suggest } from './query'
+import { parseHfLink, suggest } from './query'
 import type { FilterMenuSection, SuggestNode, Suggestion } from './query'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf } from './owner'
 import { bandWord } from './verdictView'
-import { LIST_VIEWS } from './useModelList'
-import type { ListView } from './useModelList'
+import { LIST_VIEWS } from './views'
+import type { ListView } from './views'
 
 export interface ModelToolbarProps {
   query: string
@@ -25,6 +25,8 @@ export interface ModelToolbarProps {
   nodes: SuggestNode[]
   rows: ModelRow[]
   filterTokens: string[]
+  /** The Filters menu, worked out only while it is open. */
+  menu(): FilterMenuSection[]
   shownCount: number
   showDownloads: boolean
   onShowDownloads(v: boolean): void
@@ -42,7 +44,7 @@ export interface ModelToolbarProps {
  *  only: two identical tokens are one filter, and the chip names one. */
 function withoutToken(query: string, token: string): string {
   const parts = query.split(/\s+/).filter(Boolean)
-  const at = parts.indexOf(token)
+  const at = parts.findIndex((p) => p.toLowerCase() === token.toLowerCase())
   if (at >= 0) parts.splice(at, 1)
   return parts.join(' ')
 }
@@ -75,12 +77,12 @@ function FilterMenu({
   query,
   onQuery,
   active,
-  sections,
+  menu,
 }: {
   query: string
   onQuery(q: string): void
   active: string[]
-  sections: FilterMenuSection[]
+  menu(): FilterMenuSection[]
 }) {
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
@@ -132,25 +134,24 @@ function FilterMenu({
       {open ? (
         <div role="menu" aria-label="Filters" className="mdl-fmenu-panel">
           <div className="mdl-fmenu-groups">
-            {sections.map((s) => (
+            {menu().map((s) => (
               <div key={s.title} role="group" aria-label={s.title} className="mdl-fmenu-group">
                 <div className="mdl-suggest-title">{s.title}</div>
                 {s.choices.map((c) => {
-                  const on = active.includes(c.token)
                   return (
                     <button
                       key={c.token}
                       type="button"
                       role="menuitemcheckbox"
-                      aria-checked={on}
+                      aria-checked={c.on}
                       className="mdl-fmenu-item"
-                      onClick={() => onQuery(on ? withoutToken(query, c.token) : appended(query, c.token))}
+                      onClick={() => onQuery(c.on ? withoutToken(query, c.token) : appended(query, c.token))}
                     >
                       <span className="mdl-fmenu-check" aria-hidden="true">
-                        {on ? <Icon name="check" size={12} decorative /> : null}
+                        {c.on ? <Icon name="check" size={12} decorative /> : null}
                       </span>
-                      <span className="mono mdl-fmenu-token">{c.token}</span>
-                      {c.note ? <span className="unit mdl-fmenu-note">{c.note}</span> : null}
+                      <span className="mdl-fmenu-token">{c.label}</span>
+                      <span className="unit mdl-num">{c.count.toLocaleString()}</span>
                     </button>
                   )
                 })}
@@ -181,6 +182,7 @@ export function ModelToolbar({
   nodes,
   rows,
   filterTokens,
+  menu,
   shownCount,
   showDownloads,
   onShowDownloads,
@@ -199,7 +201,6 @@ export function ModelToolbar({
   useAvatars()
   const sections = useMemo(() => suggest(query, { nodes, rows, pins }), [query, nodes, rows, pins])
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections])
-  const menu = useMemo(() => filterMenu({ nodes, rows }), [nodes, rows])
   const shown = open && sections.length > 0
 
   const apply = (item: Suggestion) => {
@@ -373,7 +374,7 @@ export function ModelToolbar({
           ) : null}
         </div>
 
-        <FilterMenu query={query} onQuery={onQuery} active={filterTokens} sections={menu} />
+        <FilterMenu query={query} onQuery={onQuery} active={filterTokens} menu={menu} />
 
         <Select aria-label="Sort models" value={sort} options={sortOptions} onChange={onSort} />
 
