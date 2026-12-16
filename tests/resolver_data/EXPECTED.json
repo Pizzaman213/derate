@@ -1,20 +1,81 @@
 {
+  "apertus-70b-instruct": {
+    "experts": 0,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          80,
+          8,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": false,
+      "head_dim": null,
+      "intermediate_size": 43008,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": null,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 0,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 0,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 16777216,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 0,
+      "sliding_window": null,
+      "tie_word_embeddings": false,
+      "v_head_dim": null,
+      "vocab_size": 131072
+    },
+    "shape": [
+      80,
+      8192,
+      64,
+      8
+    ]
+  },
   "audio8-tts-preview-0.6b": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          24,
+          2,
+          64,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 64,
       "intermediate_size": 4864,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 262144,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -33,19 +94,25 @@
   "deepseek-v3": {
     "experts": 256,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": null,
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 128,
       "intermediate_size": 18432,
       "kv_lora_rank": 512,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": 512,
       "moe_intermediate_size": 2048,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 8,
+      "num_loops": 1,
       "num_nextn_predict_layers": 1,
       "num_shared_experts": 1,
+      "position_table_bytes": 20971520,
       "qk_nope_head_dim": 128,
       "qk_rope_head_dim": 64,
       "shared_expert_intermediate_size": 0,
@@ -64,19 +131,44 @@
   "deepseek-v4-flash": {
     "experts": 256,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          4,
+          1,
+          512,
+          0,
+          0
+        ],
+        [
+          "window",
+          39,
+          1,
+          512,
+          128,
+          0
+        ]
+      ],
+      "cache_warnings": [
+        "DeepSeek V4 keeps a compressed copy of the whole context; charged as 4 of its 43 layers in full, an upper bound"
+      ],
       "gated_mlp": true,
       "head_dim": 512,
       "intermediate_size": 16384,
       "kv_lora_rank": null,
-      "layers_with_full_attention": 0,
+      "layers_with_full_attention": 4,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 2048,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 6,
+      "num_loops": 1,
       "num_nextn_predict_layers": 1,
       "num_shared_experts": 1,
+      "position_table_bytes": 536870912,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -95,19 +187,42 @@
   "diffusiongemma-26b": {
     "experts": 128,
     "fit": {
+      "bidirectional_images": true,
+      "cache_layout": [
+        [
+          "window",
+          25,
+          8,
+          256,
+          1024,
+          0
+        ],
+        [
+          "full",
+          5,
+          2,
+          512,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 256,
       "intermediate_size": 2112,
       "kv_lora_rank": null,
       "layers_with_full_attention": 5,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 2496,
       "mla_latent_dim": null,
       "moe_intermediate_size": 704,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 8,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 402653184,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -129,19 +244,42 @@
   "gemma-3-27b": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": true,
+      "cache_layout": [
+        [
+          "window",
+          52,
+          16,
+          128,
+          1024,
+          0
+        ],
+        [
+          "full",
+          10,
+          16,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 128,
       "intermediate_size": 21504,
       "kv_lora_rank": null,
       "layers_with_full_attention": 10,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 301989888,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -157,22 +295,157 @@
       16
     ]
   },
+  "gemma-4-31b-it": {
+    "experts": 0,
+    "fit": {
+      "bidirectional_images": true,
+      "cache_layout": [
+        [
+          "window",
+          50,
+          16,
+          256,
+          1024,
+          0
+        ],
+        [
+          "full",
+          10,
+          4,
+          512,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [
+        "attention_k_eq_v is set: the full-attention layers may cache one tensor for both K and V; charged as separate K and V, an upper bound, until a launch measures it"
+      ],
+      "gated_mlp": true,
+      "head_dim": 256,
+      "intermediate_size": 21504,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": 10,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 2496,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 0,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 0,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 402653184,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 0,
+      "sliding_window": 1024,
+      "tie_word_embeddings": true,
+      "v_head_dim": null,
+      "vocab_size": 262144
+    },
+    "shape": [
+      60,
+      5376,
+      32,
+      16
+    ]
+  },
+  "gemma-4-31b-it-awq": {
+    "experts": 0,
+    "fit": {
+      "bidirectional_images": true,
+      "cache_layout": [
+        [
+          "window",
+          50,
+          16,
+          256,
+          1024,
+          0
+        ],
+        [
+          "full",
+          10,
+          4,
+          512,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [
+        "attention_k_eq_v is set: the full-attention layers may cache one tensor for both K and V; charged as separate K and V, an upper bound, until a launch measures it"
+      ],
+      "gated_mlp": true,
+      "head_dim": 256,
+      "intermediate_size": 21504,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": 10,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 2496,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 0,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 0,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 402653184,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 0,
+      "sliding_window": 1024,
+      "tie_word_embeddings": true,
+      "v_head_dim": null,
+      "vocab_size": 262144
+    },
+    "shape": [
+      60,
+      5376,
+      32,
+      16
+    ]
+  },
   "gpt-oss-120b": {
     "experts": 128,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "window",
+          18,
+          8,
+          64,
+          128,
+          0
+        ],
+        [
+          "full",
+          18,
+          8,
+          64,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 64,
       "intermediate_size": 2880,
       "kv_lora_rank": null,
       "layers_with_full_attention": 18,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 2880,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 4,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 16777216,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -191,19 +464,42 @@
   "gpt-oss-20b": {
     "experts": 32,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "window",
+          12,
+          8,
+          64,
+          128,
+          0
+        ],
+        [
+          "full",
+          12,
+          8,
+          64,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 64,
       "intermediate_size": 2880,
       "kv_lora_rank": null,
       "layers_with_full_attention": 12,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 2880,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 4,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 16777216,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -222,19 +518,34 @@
   "gpt2": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          12,
+          12,
+          64,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": false,
       "head_dim": null,
       "intermediate_size": 3072,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 131072,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -253,19 +564,34 @@
   "kokoro-82m": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          12,
+          12,
+          64,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": null,
       "intermediate_size": 2048,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 65536,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -284,23 +610,46 @@
   "lfm2.5-350m": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "state",
+          10,
+          0,
+          0,
+          0,
+          6144
+        ],
+        [
+          "full",
+          6,
+          8,
+          64,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": null,
       "intermediate_size": 6656,
       "kv_lora_rank": null,
-      "layers_with_full_attention": 6,
+      "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 16384000,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
-      "sliding_window": 4096,
+      "sliding_window": null,
       "tie_word_embeddings": true,
       "v_head_dim": null,
       "vocab_size": 65536
@@ -312,22 +661,99 @@
       8
     ]
   },
+  "lfm3-1.7b": {
+    "experts": 0,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "state",
+          13,
+          0,
+          0,
+          0,
+          28672
+        ],
+        [
+          "full",
+          6,
+          4,
+          128,
+          0,
+          0
+        ],
+        [
+          "window",
+          5,
+          4,
+          128,
+          256,
+          0
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": true,
+      "head_dim": 128,
+      "intermediate_size": 7680,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": 6,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 0,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 0,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 100663296,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 0,
+      "sliding_window": 256,
+      "tie_word_embeddings": true,
+      "v_head_dim": null,
+      "vocab_size": 128000
+    },
+    "shape": [
+      24,
+      2048,
+      16,
+      4
+    ]
+  },
   "llama-3.1-8b-awq": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          32,
+          8,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": null,
       "intermediate_size": 14336,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 33554432,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -346,19 +772,34 @@
   "llama-3.1-8b-fp8-ct": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          32,
+          8,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": null,
       "intermediate_size": 14336,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 33554432,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -377,19 +818,34 @@
   "llama-3.3-70b": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          80,
+          8,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 128,
       "intermediate_size": 28672,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 33554432,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -405,22 +861,137 @@
       8
     ]
   },
+  "llama-4-scout-w4a16": {
+    "experts": 16,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "window",
+          36,
+          8,
+          128,
+          8192,
+          0
+        ],
+        [
+          "full",
+          12,
+          8,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": true,
+      "head_dim": 128,
+      "intermediate_size": 8192,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": 12,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 8192,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 1,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 2684354560,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 0,
+      "sliding_window": 8192,
+      "tie_word_embeddings": true,
+      "v_head_dim": null,
+      "vocab_size": 202048
+    },
+    "shape": [
+      48,
+      5120,
+      40,
+      8
+    ]
+  },
+  "minicpm5-2b": {
+    "experts": 0,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          42,
+          2,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": true,
+      "head_dim": 128,
+      "intermediate_size": 6144,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": null,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 0,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 0,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 33554432,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 0,
+      "sliding_window": null,
+      "tie_word_embeddings": false,
+      "v_head_dim": null,
+      "vocab_size": 130560
+    },
+    "shape": [
+      42,
+      2048,
+      16,
+      2
+    ]
+  },
   "mixtral-8x7b": {
     "experts": 8,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          32,
+          8,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": null,
       "intermediate_size": 14336,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 14336,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 2,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 8388608,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -436,22 +1007,207 @@
       8
     ]
   },
+  "nanbeige4.2-3b": {
+    "experts": 0,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          22,
+          8,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": true,
+      "head_dim": 128,
+      "intermediate_size": 10752,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": null,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 0,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 0,
+      "num_loops": 2,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 67108864,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 0,
+      "sliding_window": null,
+      "tie_word_embeddings": false,
+      "v_head_dim": null,
+      "vocab_size": 166144
+    },
+    "shape": [
+      22,
+      3072,
+      48,
+      8
+    ]
+  },
+  "nemotron-3-nano-30b-a3b-nvfp4": {
+    "experts": 128,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "state",
+          23,
+          0,
+          0,
+          0,
+          2134016
+        ],
+        [
+          "none",
+          23,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          "full",
+          6,
+          2,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": false,
+      "head_dim": 128,
+      "intermediate_size": 1856,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": null,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 1856,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 6,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 1,
+      "position_table_bytes": 0,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 3712,
+      "sliding_window": null,
+      "tie_word_embeddings": false,
+      "v_head_dim": null,
+      "vocab_size": 131072
+    },
+    "shape": [
+      52,
+      2688,
+      32,
+      2
+    ]
+  },
+  "nemotron-3-super-120b-nvfp4": {
+    "experts": 512,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "state",
+          40,
+          0,
+          0,
+          0,
+          4255744
+        ],
+        [
+          "none",
+          40,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          "full",
+          8,
+          2,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": false,
+      "head_dim": 128,
+      "intermediate_size": 2688,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": null,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 2688,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 22,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 1,
+      "num_shared_experts": 1,
+      "position_table_bytes": 0,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 5376,
+      "sliding_window": null,
+      "tie_word_embeddings": false,
+      "v_head_dim": null,
+      "vocab_size": 131072
+    },
+    "shape": [
+      88,
+      4096,
+      32,
+      2
+    ]
+  },
   "nvfp4-llama-70b": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          80,
+          8,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 128,
       "intermediate_size": 28672,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 33554432,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -467,22 +1223,82 @@
       8
     ]
   },
+  "olmo-3-7b-instruct": {
+    "experts": 0,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "window",
+          24,
+          32,
+          128,
+          4096,
+          0
+        ],
+        [
+          "full",
+          8,
+          32,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": true,
+      "head_dim": null,
+      "intermediate_size": 11008,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": 8,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 0,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 0,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 16777216,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 0,
+      "sliding_window": 4096,
+      "tie_word_embeddings": false,
+      "v_head_dim": null,
+      "vocab_size": 100278
+    },
+    "shape": [
+      32,
+      4096,
+      32,
+      32
+    ]
+  },
   "parakeet-tdt-0.6b": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": null,
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": null,
       "intermediate_size": 4096,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 0,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -498,25 +1314,86 @@
       8
     ]
   },
+  "phi-4-reasoning-vision-15b": {
+    "experts": 0,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          40,
+          10,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": true,
+      "head_dim": null,
+      "intermediate_size": 17920,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": null,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 0,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 0,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 8388608,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 0,
+      "sliding_window": null,
+      "tie_word_embeddings": false,
+      "v_head_dim": null,
+      "vocab_size": 100352
+    },
+    "shape": [
+      40,
+      5120,
+      40,
+      10
+    ]
+  },
   "potion-base-8m": {
     "refused": "no transformer stack"
   },
   "qwen2.5-7b-gptq": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          28,
+          4,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": null,
       "intermediate_size": 18944,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 8388608,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -535,19 +1412,34 @@
   "qwen2.5-vl-7b": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          28,
+          4,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": null,
       "intermediate_size": 18944,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 131072000,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -566,19 +1458,34 @@
   "qwen3-30b-a3b": {
     "experts": 128,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          48,
+          4,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 128,
       "intermediate_size": 6144,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 768,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 8,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 10485760,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -594,22 +1501,91 @@
       4
     ]
   },
+  "qwen3-coder-next-nvfp4": {
+    "experts": 512,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "state",
+          36,
+          0,
+          0,
+          0,
+          1097728
+        ],
+        [
+          "full",
+          12,
+          2,
+          256,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": true,
+      "head_dim": 256,
+      "intermediate_size": 5120,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": null,
+      "linear_attention_layers": 36,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 512,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 10,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 33554432,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 512,
+      "sliding_window": null,
+      "tie_word_embeddings": false,
+      "v_head_dim": null,
+      "vocab_size": 151936
+    },
+    "shape": [
+      48,
+      2048,
+      16,
+      2
+    ]
+  },
   "qwen3-embedding-0.6b": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          28,
+          8,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 128,
       "intermediate_size": 3072,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 8388608,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -628,23 +1604,46 @@
   "qwen3-next-80b-nvfp4": {
     "experts": 512,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "state",
+          36,
+          0,
+          0,
+          0,
+          1097728
+        ],
+        [
+          "full",
+          12,
+          2,
+          256,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 256,
       "intermediate_size": 5120,
       "kv_lora_rank": null,
-      "layers_with_full_attention": 12,
+      "layers_with_full_attention": null,
       "linear_attention_layers": 36,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 512,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 10,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 33554432,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 512,
-      "sliding_window": 4096,
+      "sliding_window": null,
       "tie_word_embeddings": false,
       "v_head_dim": null,
       "vocab_size": 151936
@@ -659,19 +1658,34 @@
   "qwen3-omni-30b-a3b": {
     "experts": 128,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          48,
+          4,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 128,
       "intermediate_size": 768,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 768,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 8,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 67108864,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -690,19 +1704,34 @@
   "qwen3-tts-custom-voice": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "full",
+          28,
+          8,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 128,
       "intermediate_size": 6144,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 33554432,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,
@@ -721,23 +1750,46 @@
   "qwen3.8-flash-next-nvfp4": {
     "experts": 512,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "state",
+          36,
+          0,
+          0,
+          0,
+          3207168
+        ],
+        [
+          "full",
+          12,
+          2,
+          256,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": 256,
       "intermediate_size": 10240,
       "kv_lora_rank": null,
-      "layers_with_full_attention": 12,
+      "layers_with_full_attention": null,
       "linear_attention_layers": 36,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 640,
       "mtp_dedicated_embeddings": false,
       "ngram_embedding_params": 51200000000,
       "num_experts_per_token": 10,
+      "num_loops": 1,
       "num_nextn_predict_layers": 1,
       "num_shared_experts": 0,
+      "position_table_bytes": 134217728,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 640,
-      "sliding_window": 4096,
+      "sliding_window": null,
       "tie_word_embeddings": false,
       "v_head_dim": null,
       "vocab_size": 248320
@@ -749,22 +1801,194 @@
       2
     ]
   },
+  "qwen4-35b-a3b": {
+    "experts": 256,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": null,
+      "cache_warnings": [],
+      "gated_mlp": true,
+      "head_dim": 256,
+      "intermediate_size": 8192,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": 10,
+      "linear_attention_layers": 30,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 512,
+      "mtp_dedicated_embeddings": false,
+      "ngram_embedding_params": 20480786432,
+      "num_experts_per_token": 8,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 1,
+      "num_shared_experts": 0,
+      "position_table_bytes": 536870912,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 512,
+      "sliding_window": 4096,
+      "tie_word_embeddings": false,
+      "v_head_dim": null,
+      "vocab_size": 248320
+    },
+    "shape": [
+      40,
+      2048,
+      16,
+      2
+    ]
+  },
+  "qwen4-35b-a3b-nvfp4": {
+    "experts": 256,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": null,
+      "cache_warnings": [],
+      "gated_mlp": true,
+      "head_dim": 256,
+      "intermediate_size": 8192,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": 10,
+      "linear_attention_layers": 30,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 512,
+      "mtp_dedicated_embeddings": false,
+      "ngram_embedding_params": 20480786432,
+      "num_experts_per_token": 8,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 1,
+      "num_shared_experts": 0,
+      "position_table_bytes": 536870912,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 512,
+      "sliding_window": 4096,
+      "tie_word_embeddings": false,
+      "v_head_dim": null,
+      "vocab_size": 248320
+    },
+    "shape": [
+      40,
+      2048,
+      16,
+      2
+    ]
+  },
+  "rwkv7-2.9b-world": {
+    "experts": 0,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "state",
+          32,
+          0,
+          0,
+          0,
+          665600
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": true,
+      "head_dim": 64,
+      "intermediate_size": 10240,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": null,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 0,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 0,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 0,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 0,
+      "sliding_window": null,
+      "tie_word_embeddings": false,
+      "v_head_dim": null,
+      "vocab_size": 65536
+    },
+    "shape": [
+      32,
+      2560,
+      40,
+      40
+    ]
+  },
+  "rwkv7-g1n-2.9b": {
+    "experts": 0,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "state",
+          32,
+          0,
+          0,
+          0,
+          665600
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": true,
+      "head_dim": null,
+      "intermediate_size": 10240,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": null,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 0,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 0,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 0,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 0,
+      "sliding_window": null,
+      "tie_word_embeddings": false,
+      "v_head_dim": null,
+      "vocab_size": 65536
+    },
+    "shape": [
+      32,
+      2560,
+      40,
+      40
+    ]
+  },
   "whisper-large-v3": {
     "experts": 0,
     "fit": {
+      "bidirectional_images": false,
+      "cache_layout": null,
+      "cache_warnings": [],
       "gated_mlp": true,
       "head_dim": null,
       "intermediate_size": 5120,
       "kv_lora_rank": null,
       "layers_with_full_attention": null,
       "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
       "mla_latent_dim": null,
       "moe_intermediate_size": 0,
       "mtp_dedicated_embeddings": true,
       "ngram_embedding_params": 0,
       "num_experts_per_token": 0,
+      "num_loops": 1,
       "num_nextn_predict_layers": 0,
       "num_shared_experts": 0,
+      "position_table_bytes": 0,
       "qk_nope_head_dim": null,
       "qk_rope_head_dim": null,
       "shared_expert_intermediate_size": 0,

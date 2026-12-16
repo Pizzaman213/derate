@@ -9,7 +9,7 @@ because the first one is the pipeline head.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from backend.contracts import NodeProfile
 from backend.models.fit.calculator import ranks_per_node
@@ -26,6 +26,7 @@ def order(
     pinned: bool,
     gpu_ids: tuple[int, ...] | None = None,
     allocatable: Mapping[str, int] | None = None,
+    last: Callable[[NodeProfile], bool] = lambda node: False,
 ) -> tuple[list[NodeProfile], list[str]]:
     """The machines in the order a plan fills them, and what was left out.
 
@@ -33,6 +34,7 @@ def order(
     and the ranks of a split run the same image. Unpinned, the machines that
     do not share the biggest machine's architecture are left out and named;
     pinned, that mix is the operator's request and is refused by `place`.
+    *last* picks out machines to fill only after every other, whatever their size.
     """
     if pinned or not nodes:
         return list(nodes), []
@@ -43,7 +45,7 @@ def order(
             per_slot = n.rank_memory()
         return per_slot * per_machine(n, gpu_ids)
 
-    ranked = sorted(nodes, key=lambda n: (-capacity(n), n.node_id))
+    ranked = sorted(nodes, key=lambda n: (last(n), -capacity(n), n.node_id))
     head_arch = ranked[0].arch
     kept = [n for n in ranked if n.arch == head_arch or not n.arch or not head_arch]
     left = [n.node_id for n in ranked if n not in kept]

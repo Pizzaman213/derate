@@ -30,6 +30,7 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from math import isfinite
 
 #: Every series this module reads. A shorter prefix than the metric names so a
 #: release that renames the tail is still found.
@@ -61,6 +62,7 @@ _PREEMPTIONS = "vllm:num_preemptions_total"
 _GENERATION_TOKENS = "vllm:generation_tokens_total"
 _PROMPT_TOKENS = "vllm:prompt_tokens_total"
 _DECODE_SUM = "vllm:request_decode_time_seconds_sum"
+_FINISHED_TOKENS = "vllm:request_generation_tokens_sum"
 _DECODE_COUNT = "vllm:request_decode_time_seconds_count"
 
 #: `name{label="value",...} 12.0` -- the Prometheus text exposition format,
@@ -211,7 +213,9 @@ def parse(text: str) -> list[Sample]:
         try:
             value = float(match.group("value"))
         except ValueError:
-            continue  # NaN, +Inf and anything else non-numeric are not counts
+            continue
+        if not isfinite(value):
+            continue  # NaN and +Inf are not counts, and float() reads both
         raw = match.group("labels") or ""
         labels = {m.group("key"): m.group("value") for m in _LABEL.finditer(raw)}
         out.append(Sample(match.group("name"), labels, value))
@@ -361,6 +365,15 @@ class EngineLoad:
     #: reads the cache for the tokens actually present, so the same engine is
     #: genuinely faster at 300 tokens of context than at 8192.
     prompt_tokens: float = 0.0
+    #: Cumulative tokens of requests that FINISHED, counted when they do, like
+    #: the two decode fields. Short of ``generation_tokens`` over a window, a
+    #: request was still running or was aborted inside it.
+    finished_tokens: float = 0.0
+
+    @property
+    def idle(self) -> bool:
+        """Nothing running and nothing waiting; False when either is unread."""
+        return self.requests_running == 0 and self.requests_waiting == 0
 
     @property
     def mean_sequence_tokens(self) -> float | None:
@@ -446,6 +459,8 @@ def engine_load(text: str) -> EngineLoad:
             found.decode_time_s += sample.value
         elif name == _DECODE_COUNT:
             found.decode_count += sample.value
+        elif name == _FINISHED_TOKENS:
+            found.finished_tokens += sample.value
     found.kv_cache_usage = max(usage) if usage else None
     found.requests_running = sum(running) if running else None
     found.requests_waiting = sum(waiting) if waiting else None
@@ -468,6 +483,7 @@ def load_delta(before: EngineLoad, after: EngineLoad) -> EngineLoad:
         decode_time_s=max(0.0, after.decode_time_s - before.decode_time_s),
         decode_count=max(0.0, after.decode_count - before.decode_count),
         prompt_tokens=max(0.0, after.prompt_tokens - before.prompt_tokens),
+        finished_tokens=max(0.0, after.finished_tokens - before.finished_tokens),
     )
 
 

@@ -125,6 +125,13 @@ def _mlp_params(hidden: int, intermediate: int, gated: bool) -> int:
     return (3 if gated else 2) * hidden * intermediate
 
 
+def _expert_params(m: Mapped) -> int:
+    """One routed expert: an MLP over the hidden width, or over the latent
+    width where the experts run in one (`moe_latent_size`)."""
+    width = m.moe_latent_size or m.hidden_size
+    return _mlp_params(width, m.moe_intermediate_size or m.intermediate_size, m.gated_mlp)
+
+
 def vision_tower_params(vision_cfg: dict[str, Any] | None, text_hidden: int) -> int:
     """Rough parameter count for a vision tower, from its own sub-config.
 
@@ -196,34 +203,42 @@ def analytic_breakdown(m: Mapped, vision_cfg: dict[str, Any] | None = None) -> P
         b.embedding = m.vocab_size * hidden
         b.lm_head = 0 if m.tie_word_embeddings else m.vocab_size * hidden
     linear = min(m.linear_attention_layers, layers)
-    b.attention = (layers - linear) * attention_params_per_layer(m)
-    if linear:
-        b.attention += linear * linear_attention_params_per_layer(m)
-    b.ngram_embedding = m.ngram_embedding_params
-    b.norms = layers * 2 * hidden + hidden
-
     moe_layers = set(m.moe_layer_indices) if m.is_moe else set()
-    dense_layers = layers - len(moe_layers)
+    if m.hybrid_blocks:
+        # One block per layer: attention, a Mamba2 mixer, a dense MLP or an
+        # MoE block, never two of them, so each is counted on its own layers.
+        attention, mamba, mlp, _ = m.hybrid_blocks
+        b.attention = attention * attention_params_per_layer(m) + mamba * m.mamba_params_per_layer
+        b.norms = layers * hidden + hidden
+        dense_layers = mlp
+    else:
+        b.attention = (layers - linear) * attention_params_per_layer(m)
+        if linear:
+            b.attention += linear * linear_attention_params_per_layer(m)
+        b.norms = layers * 2 * hidden + hidden
+        dense_layers = layers - len(moe_layers)
+    b.ngram_embedding = m.ngram_embedding_params
     b.dense_mlp = dense_layers * _mlp_params(hidden, m.intermediate_size, m.gated_mlp)
 
     if moe_layers:
         moe_inter = m.moe_intermediate_size or m.intermediate_size
-        b.routed_experts = len(moe_layers) * m.num_experts * _mlp_params(
-            hidden, moe_inter, m.gated_mlp
-        )
+        b.routed_experts = len(moe_layers) * m.num_experts * _expert_params(m)
         b.router = len(moe_layers) * hidden * m.num_experts
-        shared = 0
-        if m.num_shared_experts:
-            shared = m.num_shared_experts * _mlp_params(hidden, moe_inter, m.gated_mlp)
-        elif m.shared_expert_intermediate_size:
-            shared = _mlp_params(hidden, m.shared_expert_intermediate_size, m.gated_mlp)
+        shared = 2 * hidden * m.moe_latent_size  # into the latent and back out
+        if m.shared_expert_intermediate_size:
+            shared += m.num_shared_experts * _mlp_params(
+                hidden, m.shared_expert_intermediate_size, m.gated_mlp
+            ) if m.num_shared_experts else _mlp_params(
+                hidden, m.shared_expert_intermediate_size, m.gated_mlp
+            )
+        elif m.num_shared_experts:
+            shared += m.num_shared_experts * _mlp_params(hidden, moe_inter, m.gated_mlp)
         b.shared_experts = len(moe_layers) * shared
 
     if m.num_nextn_predict_layers:
         # One extra decoder layer plus its own embedding, head and projection.
         per_layer_mlp = (
-            _mlp_params(hidden, m.moe_intermediate_size or m.intermediate_size, m.gated_mlp)
-            * m.num_experts
+            _expert_params(m) * m.num_experts
             if m.is_moe
             else _mlp_params(hidden, m.intermediate_size, m.gated_mlp)
         )

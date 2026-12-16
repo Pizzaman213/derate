@@ -145,10 +145,31 @@ _BANNED_FLAGS = {
         "loads Python from a path; it is not taken as free text — set "
         "trust_remote_code if the repository's own code is wanted",
     ),
+    # The fit gate does not read free text, so it charged the card for weights
+    # the engine had moved to host memory, and never checked the host.
+    **dict.fromkeys(
+        ("--cpu-offload-gb", "--cpu-offload-params"),
+        "is not taken as free text, which the fit check does not read. On vLLM set "
+        "engine_options.cpu_offload_gb (and cpu_offload_experts); no other engine's "
+        "offloading can be priced yet",
+    ),
+    **dict.fromkeys(
+        # The last is how vLLM spells the first two underneath.
+        ("--kv-offloading-size", "--kv-offloading-backend", "--kv-transfer-config"),
+        "is not taken as free text; on vLLM set engine_options.kv_offload_gb, so the "
+        "fit check counts the machine's own memory it offloads to",
+    ),
+    **dict.fromkeys(
+        ("--offload-group-size", "--offload-num-in-group", "--offload-prefetch-step",
+         "--offload-params", "--offload-backend"),
+        "offloads layers in a way the fit check cannot price; on vLLM set "
+        "engine_options.cpu_offload_gb instead",
+    ),
+    "--config": "reads more flags from a file, past every check here; write them out",
 }
 #: A real flag that prefixes a banned one names itself: argparse prefers an
-#: exact match over an abbreviation.
-_REAL_PREFIXES = frozenset({"--reasoning-parser"})
+#: exact match over an abbreviation. The last two are llama.cpp's.
+_REAL_PREFIXES = frozenset({"--reasoning-parser", "--reasoning", "--kv-offload"})
 
 
 def _check_extra_arg_safe(token: str, index: int, field: str) -> None:
@@ -171,12 +192,14 @@ def check_extra_args_safe(extra_args: Sequence[str], field: str = "extra_args") 
     """
     for index, token in enumerate(extra_args):
         _check_extra_arg_safe(token, index, field)
-        name = token.split("=", 1)[0].replace("_", "-").lower()
+        # vLLM also reads ``--json-flag.key value``.
+        name = token.split("=", 1)[0].split(".", 1)[0].replace("_", "-").lower()
         if not name.startswith("--") or name == "--" or name in _REAL_PREFIXES:
             continue
         for flag, why in _BANNED_FLAGS.items():
             if flag.startswith(name):
-                raise ValueError(f"{field}[{index}]: {flag} {why}")
+                alone = "; a custom command cannot carry it" if field == "custom_command" else ""
+                raise ValueError(f"{field}[{index}]: {flag} {why}{alone}")
 
 
 #: A registry reference, which needs ``/`` for the path, one ``:`` for a tag,

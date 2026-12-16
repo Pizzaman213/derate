@@ -12,45 +12,37 @@ from backend.contracts import constants as _k
 # Chunked-prefill scratch width, in tokens.
 ACTIVATION_CHUNK_TOKENS: int = getattr(_k, "ACTIVATION_CHUNK_TOKENS", 2048)
 
-# Real runtimes land near half the pure memory-bandwidth ceiling.
-#
-# Kept at 0.55, and that is a decision rather than an oversight. Seven models
-# measured on a GB10 through `tests/decode_sweep.py` imply efficiencies from
-# 0.560 to 0.738 -- a 28% spread -- so no single constant describes them, and
-# the best one available (0.65) is still 16% wrong for somebody. This is the
-# CONSERVATIVE end: it is at or below every efficiency observed, so the figure
-# it produces never over-promises, which is the direction that matters for a
-# number `DEGRADED_TPS_THRESHOLD` judges and `gateway/strength.py` routes on.
-DECODE_EFFICIENCY: float = getattr(_k, "DECODE_EFFICIENCY", 0.55)
+# The tile vLLM pads each expert to, (intermediate, hidden), by weight format; 0
+# leaves that side alone. Read from its source (`mxfp4_round_up_hidden_size_...`,
+# `align_trtllm_fp4_moe_hidden_dim_for_fi`) and met on hardware: 5.1 and 0.85 GiB
+# for gpt-oss-120b and -20b against 5.4 and 1.0 measured, 0.73 for Nemotron 3
+# Nano against 0.66. Only Blackwell pads NVFP4; an older card is charged it too.
+EXPERT_TILE: dict[str, tuple[int, int]] = {"mxfp4": (128, 256), "nvfp4": (0, 256)}
 
-# ...and the other end of the same range: the best any real runtime managed.
-#
-# The measured corpus, per `measurements.DecodeRecord`:
-#
-#     LiquidAI/LFM2.5-350M       214.9 tok/s   0.560
-#     Qwen/Qwen2.5-0.5B-Instruct 159.0         0.577
-#     Qwen/Qwen3-0.6B            123.2         0.692
-#     Qwen/Qwen3-4B-AWQ           71.2         0.705
-#     Qwen/Qwen3-1.7B             49.2         0.738
-#     microsoft/Phi-3.5-mini      22.9         0.649
-#     Qwen/Qwen3-4B               21.7         0.642
-#
-# 0.75 is the highest of those rounded up -- the best observed, deliberately
-# NOT their average. Paired with an empty cache it makes the optimistic end of
-# the reported range an actual upper bound: every one of those seven measured
-# BELOW it, where at 0.70 Qwen3-1.7B escapes above. A range whose top end the
-# hardware beats is not a range.
-#
-# Why a second constant rather than a better single one: the spread is real
-# and per-model, so the only honest single answer is a wide one. The range
-# carries that uncertainty instead of hiding it in an average, and where a
-# measurement exists `measurements.matching_decode` cites it and neither end
-# has to be guessed at all.
-#
-# No MoE checkpoint is in that corpus -- nothing large enough fit on the box
-# while it was taken -- so the bound is claimed for dense and quantized
-# checkpoints and is untested for a model that reads a fraction of its weights.
-DECODE_EFFICIENCY_BEST: float = getattr(_k, "DECODE_EFFICIENCY_BEST", 0.75)
+#: FlashInfer's workspace in vLLM 0.35.0 (`VLLM_FLASHINFER_WORKSPACE_BUFFER_SIZE`,
+#: and the bytes per token and head element it grows to past that).
+FLASHINFER_WORKSPACE = 394 * 2**20
+FLASHINFER_ELEM_BYTES = 16
+
+# What vLLM holds for a mixture-of-experts model beyond its padded files, its
+# cache and FRAMEWORK_OVERHEAD: what repacking leaves reserved, and on a GB10
+# the workspace of the kernel autotune a first launch runs. Each is the worst
+# measured on that kind of GPU, rounded up (2026-12-15): gpt-oss-20b on a
+# 3090 Ti at 1.2 GiB, Llama 4 Scout on a GB10 at 4.4. Dense models held
+# 0.04 GiB over at most, and pay nothing.
+EXPERT_SETUP_DISCRETE: int = int(1.5 * 1024**3)
+EXPERT_SETUP_UNIFIED: int = int(4.5 * 1024**3)
+
+# What a served vLLM's own processes take of a machine's memory, per GPU: 3.0 GiB
+# on GB10 and 2.8 beside a 3090 Ti with nothing offloaded (2026-12-15).
+HOST_PROCESSES: int = 3 * 1024**3
+# What it takes from a GB10's shared pool beyond what nvidia-smi says it holds:
+# those processes and 1.9 GiB of the driver's, with gpt-oss-120b at rest
+# (2026-12-15, cgroup and /proc/meminfo at 1 Hz).
+HOST_SHARE_UNIFIED: int = HOST_PROCESSES + 2 * 1024**3
+# Most that pinning a tensor takes over its size: PyTorch rounds each block up to
+# a power of two. 6 GiB offloaded took 8.6 (Olmo 3 7B) and 11.3 (gpt-oss-20b).
+HOST_PIN_FACTOR: int = 2
 
 # Context suggestions are reported on this grain. Page sizes are powers of two
 # and a suggestion of 18944 is easier to act on than 18991.

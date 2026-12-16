@@ -1,7 +1,30 @@
 # bench/
 
-Measured records and what produces them: `measurements`, `metrics_scrape`,
-`head_scan`, `computeprobe`, and the prompt sets in `bench_data/`.
+Measured records and what produces them: `measurements`, `engine_records`,
+`metrics_scrape`, `kv_scrape`, `head_scan`, `computeprobe`, and the prompt sets in `bench_data/`.
+
+`kv_scrape` reads what vLLM says about the KV pool derate handed it ("GPU KV
+cache size: N tokens, Maximum concurrency for C tokens per request: Xx", or the
+"KV cache is needed" refusal). `deploy/manager.py::_note_kv` turns that into a
+`engine_records.KvRecord`: one sequence's bytes per rank, keyed by model, engine
+and version, GPU, KV dtype, context, split, and what `kv_scrape.launch_key` reads
+off the cards and the options: the prefill chunk the engine takes there, prefix
+caching, and whether images were left out. Without the GPU a GB10's 7.0 GiB was
+charged on an H100 that needs 11.5; a record from before it was kept matches nothing.
+`/api/plan` charges a matching record in place of the estimate at that context,
+and says so. At another context the estimate is raised by the share it fell short
+by there, and bounded by the measurement; any other key differing MISSES. A line is read only where it names the context that was
+launched, and only where a sequence comes to between 0.45 and eight times
+derate's own arithmetic (`kv_scrape.believable`, checked again on reading): a log
+also carries text the model's repository chose. It is never compared with what the
+last launch was charged, which a record may have set: each could be 0.45 of
+the one before. A launch that drafts is not recorded, nor
+one with `extra_args` or a custom command: those can size the pool, and dividing
+derate's intended pool by that engine's count filed a 1.3 GiB sequence as 30 MiB.
+The KV dtype in the key is `kv_scrape.kv_key`, the value the launcher renders
+as `--kv-cache-dtype` ("auto" for none): the plan carries the gateway's default
+"fp16" and the stored deployment None, and keyed on those the first record on
+the bed never matched the plan after it.
 
 ## Rules that used to live in `CLAUDE.md`
 
@@ -34,6 +57,15 @@ on screen; ngram stays in the picker and stays in the ranking table, because it
 is free and on repetitive input it is genuinely right. Test
 `draft_params == 0`, never falsy -- `None` there means the cost was NOT derived
 (checkpoint DSpark) and is a different thing entirely.
+
+**A decode rate is recorded only from a request that ran alone.** The metrics hub
+keeps each engine's counters from when it was last idle, and files the window
+between two idle readings when exactly one request finished in it and none was
+aborted (`gateway/metrics.py::_remember_decode`), while nothing else derate runs
+on that machine worked (`_alone`). Fixed windows cut requests at
+both edges and filed one model at 97 and 220 tok/s. A launch on an image whose
+version nobody probed (a worker of another GPU generation) is not filed at all:
+it used to be filed, KV records too, under the coordinator's version.
 
 **Acceptance is measured, not assumed, and the range stays.**
 `python3 -m tests.spec_sweep` launches, drives three prompt sets from

@@ -169,7 +169,7 @@ def price(resolver, base_shape, rows: list[dict], specs, *, workers: int = 8,
     return usable, rejected
 
 
-def rank(usable: list, base_shape, bandwidth: float) -> tuple:
+def rank(usable: list, base_shape, bandwidth: float, facts=None) -> tuple:
     """``(base tok/s or None, [(multiple, row, option), ...])``, best first.
 
     The MULTIPLE is the ceiling over the base rate -- every drafted token
@@ -183,14 +183,19 @@ def rank(usable: list, base_shape, bandwidth: float) -> tuple:
     The base is None when *bandwidth* is not positive. There is no stand-in
     figure: tok/s is ``base * multiple`` and exists only when base does. It is
     a bound, not a prediction, and `_print_scan` says so beside it.
+
+    *facts* is `FitCalculator.decode_facts` of the machine, so the base rate
+    comes from the measurements the verdict card read.
     """
-    from backend.models.fit.calculator import (
+    from backend.models.fit.decode import (
+        DecodeFacts,
         draft_ratio,
         predict_decode_tps,
         speculative_overhead,
     )
 
-    base = predict_decode_tps(base_shape, bandwidth, 0.0) if bandwidth > 0 else None
+    facts = facts or DecodeFacts()
+    base = predict_decode_tps(base_shape, bandwidth, 0.0, facts) if bandwidth > 0 else None
     scored = []
     for row, option in usable:
         ratio = draft_ratio(base_shape, option.draft_params or 0)

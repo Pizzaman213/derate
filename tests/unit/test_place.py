@@ -231,3 +231,26 @@ def test_qwen4_has_one_rank():
     q4 = dataclasses.replace(GPT_OSS_120B, qwen4_cache=(18, 18, 1, 1, 1, 2, 1, 1))
     plan = run(q4, [SPARK_01, SPARK_02], kv_dtype="fp8").plan
     assert (plan.tensor_parallel, plan.pipeline_parallel, len(plan.node_ids)) == (1, 1, 1)
+
+
+def test_a_ladder_on_a_cpu_box_is_priced_for_llama_cpp():
+    """Only llama.cpp serves there. Priced as vLLM, a GGUF the plan took was
+    listed as too big, for an attention workspace and tables only vLLM holds."""
+    from backend.contracts import FitRequest, ParallelismPlan
+    from backend.models.fit.capacity import ladder_context, largest_runnable
+
+    box = dataclasses.replace(
+        WS_3090, node_id="pi", device_class=DeviceClass.CPU, gpu_name="", gpu_count=0, gpus=(), total_memory=0,
+        addressable_memory=0, memory_bandwidth_gbps=0.0, compute_capability="")
+    model = dataclasses.replace(LLAMA_1B_GGUF, position_table_bytes=2 * GIB)
+    plan = ParallelismPlan(kind=ParallelismKind.SINGLE_NODE, tensor_parallel=1, pipeline_parallel=1,
+                           expert_parallel=1, data_parallel=1, node_ids=["pi"], reason="", measured_link_gbps=0.0,
+                           rejected=[])
+    asked = FitRequest(model, 4096, 1, "fp16", plan, runtime="llamacpp")
+    need = FIT.check(asked, [box], allocatable={"pi": 100 * GIB}).breakdown.total
+    budget = {"pi": need + 100 * 2**20}
+    rows, _ = largest_runnable([(model, "q", None)], [box], context=4096, max_seqs=1, kv_dtype="fp16",
+                               allocatable=budget, ladder=(), runtime="llamacpp")
+    assert rows[0].total == need and rows[0].fits
+    assert ladder_context([(model, "q", None)], [box], plan, max_seqs=1, kv_dtype="fp16",
+                          allocatable=budget, runtime="llamacpp")[0] >= 4096

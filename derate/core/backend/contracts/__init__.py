@@ -91,6 +91,7 @@ from .modality import ENDPOINT_FOR_MODALITY, Modality
 from .model import ModelShape
 from .plan import (
     FitRequest,
+    HostRoom,
     FitResult,
     MemoryBreakdown,
     ParallelismKind,
@@ -201,6 +202,7 @@ __all__ = [
     "ENDPOINT_FOR_MODALITY",
     "FitPort",
     "FitRequest",
+    "HostRoom",
     "FitResult",
     "GpuProcess",
     "LinkMeasurement",

@@ -103,7 +103,7 @@ class TestHybridQwen:
         res = offline(resolver, "qwen3.8-flash-next-nvfp4", "Qwen/Qwen3.8-Flash-Next")
         # 36 Gated DeltaNet blocks (2.09B measured) plus 12 full-attention ones.
         assert res.param_breakdown["attention"] == pytest.approx(2.6e9, rel=0.1)
-        assert any("linear attention" in w for w in res.warnings)
+        assert res.shape.cache_layout[0] == ("state", 36, 0, 0, 0, 3_207_168)
         assert not any("names no window size" in w for w in res.warnings)
 
     def test_mtp_is_detected_from_the_qwen_key_without_its_own_embeddings(

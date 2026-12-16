@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.contracts.deployment import EngineOptions, Lifecycle
+from backend.models.resolver.cache_layout import from_json as layout_from_json
 from backend.models.resolver.qwen4_layout import from_json
 from backend.contracts import (
     Deployment,
@@ -291,6 +292,7 @@ def decode(raw: dict[str, Any]) -> Deployment:
     breakdown_raw.pop("total", None)
     shape = dict(raw["shape"])
     shape["qwen4_cache"] = from_json(shape.get("qwen4_cache"), shape["num_layers"])
+    shape["cache_layout"] = layout_from_json(shape.get("cache_layout"), shape["num_layers"])
     if raw.get("qwen4_cache_required") and shape["qwen4_cache"] is None:
         raise ValueError("required Qwen4 cache profile is missing")
 

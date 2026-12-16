@@ -26,7 +26,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from backend.contracts import FitRequest, FitResult, NodeProfile, Verdict
+from backend.contracts import FitRequest, FitResult, HostRoom, NodeProfile, Verdict
 from backend.core.sigprobe import accepts_kwarg
 
 log = logging.getLogger("gateway.livefit")
@@ -117,6 +117,16 @@ def allocatable_map(
     if not budgets:
         return {}, excluded, "no node could report live allocatable memory"
     return budgets, excluded, None
+
+
+def host_free(registry: Any, node_ids: list[str]) -> tuple[HostRoom, ...]:
+    """Each machine's own memory a launch could offload to. One nobody read is
+    left out; the gate refuses it."""
+    read = getattr(registry, "host_allocatable_or_none", None)
+    if not callable(read):
+        return ()
+    found = ((n, read(n)) for n in node_ids)
+    return tuple(HostRoom(n, *v) for n, v in found if v is not None)
 
 
 def drop_unbudgetable(
@@ -240,10 +250,11 @@ def serve_decision(
         }
 
     refused = governing.verdict is Verdict.WONT_FIT
-    # An override only exists for a *live* refusal. A static WONT_FIT means the
-    # model does not fit this hardware at all, and no amount of waiting or
-    # operator insistence changes that.
-    overridable = refused and live is not None
+    # An override only exists for a refusal that is live ALONE. A static
+    # WONT_FIT means the model does not fit this hardware at all (or asks a
+    # machine for memory of its own that it lacks, which both budgets check),
+    # and no amount of waiting or operator insistence changes that.
+    overridable = refused and live is not None and (static is None or static.verdict is not Verdict.WONT_FIT)
 
     gates: list[dict[str, Any]] = []
     if overridable:

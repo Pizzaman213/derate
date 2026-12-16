@@ -10,7 +10,7 @@ const { check, done } = report()
 const resp = {
   bandwidth_gbps: 273,
   basis: 'live',
-  caveat: 'A ceiling from memory bandwidth alone.',
+  caveat: 'The low end of the estimate.',
   series: [
     { context: 8192, wall_users: 12, points: [
       { users: 1, ceiling_tps_each: 40, ceiling_tps_total: 40, queued: false },
@@ -50,7 +50,7 @@ check(M.ctxLabel(8192) === '8k' && M.ctxLabel(6656) === '6.5k', 'a context that 
 // know (an RTX 5090 is not in its table) gets ceiling_tps_each: null from the
 // server, and `.toFixed` on it was an uncaught TypeError that took the screen.
 check(
-  M.ceilingSentence(resp, 'BF16', 12) === 'At 8k, BF16 fits 12 users before the KV cache is full. Up to 30 tok/s each at your 12 sequences, by bandwidth.',
+  M.ceilingSentence(resp, 'BF16', 12) === 'At 8k, BF16 fits 12 users before the KV cache is full. About 30 tok/s each at your 12 sequences and a full context, if memory is the limit.',
   'the sentence quotes the ceiling at the chosen sequences',
 )
 const noBw = { ...resp, bandwidth_gbps: 0, series: [{ context: 8192, wall_users: 12, points: [
@@ -62,6 +62,13 @@ check(
   unknownSaid === "At 8k, BF16 fits 12 users before the KV cache is full. No tok/s estimate: this node's memory bandwidth is not known.",
   `an unknown bandwidth says so instead of throwing (got ${unknownSaid})`,
 )
+check(
+  M.ceilingSentence({ ...noBw, bandwidth_gbps: 1008 }, 'BF16', 1) === 'At 8k, BF16 fits 12 users before the KV cache is full.',
+  'offloaded weights have no rate, and the sentence does not blame the bandwidth',
+)
+check(M.sameOffload(undefined, {}) && M.sameOffload({ kv_offload_gb: 8 }, null), 'no offloaded weights on either side is the same launch')
+check(!M.sameOffload(null, { cpu_offload_gb: 6 }) && !M.sameOffload({ cpu_offload_gb: 6 }, { cpu_offload_gb: 6, cpu_offload_experts: true }),
+  'a benchmark with its weights elsewhere is not this launch measured')
 check(M.toChartRows(noBw, ['BF16'], null).rows.every((r) => r.y === null), 'an unknown ceiling stays null in the rows, never 0')
 
 const ttftResp = {

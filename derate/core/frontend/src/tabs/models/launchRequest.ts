@@ -157,8 +157,21 @@ export function engineOptionsOf(k: Pick<SessionKnobs, 'engineOptions' | 'envRows
   )
   const out: EngineOptions = { ...k.engineOptions }
   delete out.env
+  // Kept in the session while the amount is retyped; means nothing without one.
+  if (!out.cpu_offload_gb) delete out.cpu_offload_experts
   if (Object.keys(env).length) out.env = env
   return Object.keys(out).length ? out : null
+}
+
+/** The Memory section's heading: every choice in it that is not the default. */
+export function memorySummary(k: Pick<SessionKnobs, 'kvDtype' | 'forcedQuant' | 'engineOptions'>): string {
+  const { cpu_offload_gb: weights, cpu_offload_experts: experts, kv_offload_gb: kv } = k.engineOptions
+  return [
+    `Memory — kv ${k.kvDtype || 'default'}`,
+    k.forcedQuant ? `weights ${k.forcedQuant}` : '',
+    weights ? `${weights} GiB of ${experts ? 'experts' : 'weights'} off each GPU` : '',
+    kv ? `${kv} GiB extra KV cache` : '',
+  ].filter(Boolean).join(', ')
 }
 
 /** Drop default-valued knobs, except the explicit reasoning-parser None. */

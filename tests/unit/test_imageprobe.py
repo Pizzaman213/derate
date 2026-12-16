@@ -18,7 +18,7 @@ import stat
 import pytest
 
 from backend.models.resolver import imageprobe, support
-from backend.models.resolver.imageprobe import ImageProbe
+from backend.models.resolver.imageprobe import ImageProbe, remote_config_refusal
 
 IMAGE = "ghcr.io/example/vllm:latest"
 
@@ -212,9 +212,44 @@ class TestImageProbeRoundTrip:
             out_of_tree={"BartForConditionalGeneration": "https://example.com/bart-plugin"},
             gguf=True,
             gguf_model_types={"llama": "llama", "qwen3_moe": "qwen3moe"},
+            config_types=frozenset({"llama", "nemotron_h"}),
         )
         restored = ImageProbe.from_dict(original.as_dict())
         assert restored == original
+
+
+class TestRemoteConfig:
+    """A config type the image knows nowhere is read only through the
+    repository's own Python. Phi-4-reasoning-vision (`phi4-siglip`) planned
+    as servable on the sweep bed and died in vLLM's ModelConfig asking for
+    trust_remote_code."""
+
+    def _record(self, types):
+        support.clear_probes()
+        support.record_probe(ImageProbe(
+            runtime="vllm", image=IMAGE, image_id="sha256:aaa", version="0.28.0",
+            architectures=frozenset({"Phi4ForCausalLMV"}), config_types=types,
+        ))
+
+    def test_an_unknown_config_type_needs_trust_remote_code(self):
+        self._record(frozenset({"llama", "nemotron_h"}))
+        why = remote_config_refusal(support.probed("vllm"), "phi4-siglip", True, False)
+        assert why == (
+            f"Its config type `phi4-siglip` is defined only in the repository's own "
+            f"Python, which {IMAGE} (0.28.0) runs only with trust_remote_code. Turn "
+            "on trust remote code to launch it; that executes the repository's code "
+            "on the serving machine."
+        )
+        assert remote_config_refusal(support.probed("vllm"), "phi4-siglip", True, True) is None
+
+    def test_a_type_the_image_knows_loads_without_it(self):
+        """Nemotron-H ships an auto_map too, and transformers reads nemotron_h."""
+        self._record(frozenset({"llama", "nemotron_h"}))
+        assert remote_config_refusal(support.probed("vllm"), "nemotron_h", True, False) is None
+
+    def test_an_unread_list_refuses_nothing(self):
+        self._record(None)
+        assert remote_config_refusal(support.probed("vllm"), "phi4-siglip", True, False) is None
 
 
 class TestTheProbeWins:

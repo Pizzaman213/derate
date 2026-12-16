@@ -163,8 +163,12 @@ Every value that crosses the wire as a string.
 | `mm_processor_cache_gb` | `float | None` | yes |
 | `language_model_only` | `bool` | yes |
 | `rope_factor` | `float | None` | yes |
+| `rope_theta` | `float | None` | yes |
 | `generation_overrides` | `tuple[tuple[str, float], ...]` | yes |
 | `env` | `tuple[tuple[str, str], ...]` | yes |
+| `cpu_offload_gb` | `float | None` | yes |
+| `cpu_offload_experts` | `bool` | yes |
+| `kv_offload_gb` | `float | None` | yes |
 
 ### `FitRequest`
 
@@ -184,6 +188,16 @@ Every value that crosses the wire as a string.
 | `extra_replicated_bytes` | `int` | yes |
 | `outside_pool_bytes` | `int` | yes |
 | `outside_pool_bytes_per_token` | `int` | yes |
+| `measured_kv_seq_bytes` | `int` | yes |
+| `measured_kv_context` | `int` | yes |
+| `measured_kv_source` | `str` | yes |
+| `load_file_bytes` | `int` | yes |
+| `runtime` | `str` | yes |
+| `offload_weight_bytes` | `int` | yes |
+| `offload_experts_only` | `bool` | yes |
+| `offload_kv_bytes` | `int` | yes |
+| `host_free_bytes` | `tuple[HostRoom, ...]` | yes |
+| `quantized_online` | `bool` | yes |
 
 ### `FitResult`
 
@@ -205,6 +219,8 @@ Every value that crosses the wire as a string.
 | `speculative_decode_tps_ceiling` | `float | None` | yes |
 | `speculative_reason` | `str` | yes |
 | `predicted_decode_tps_empty` | `float | None` | yes |
+| `decode_basis` | `str` | yes |
+| `decode_measured` | `bool` | yes |
 
 ### `GpuDevice`
 
@@ -345,6 +361,14 @@ Every value that crosses the wire as a string.
 | `active_params` | `int | None` | yes |
 | `sliding_window` | `int | None` | yes |
 | `layers_with_full_attention` | `int | None` | yes |
+| `cache_layout` | `tuple[tuple[str, int, int, int, int, int], ...] | None` | yes |
+| `num_loops` | `int` | yes |
+| `kv_cache_dtype` | `str | None` | yes |
+| `min_chunk_tokens` | `int` | yes |
+| `position_table_bytes` | `int` | yes |
+| `intermediate_size` | `int` | yes |
+| `bidirectional_images` | `bool` | yes |
+| `moe_layers` | `int` | yes |
 | `mla_latent_dim` | `int | None` | yes |
 | `mla_rope_dim` | `int | None` | yes |
 | `vision_params` | `int` | yes |

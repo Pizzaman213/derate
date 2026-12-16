@@ -553,8 +553,12 @@
             "mm_processor_cache_gb": null,
             "language_model_only": false,
             "rope_factor": null,
+            "rope_theta": null,
             "generation_overrides": [],
-            "env": []
+            "env": [],
+            "cpu_offload_gb": null,
+            "cpu_offload_experts": false,
+            "kv_offload_gb": null
           }
         },
         {
@@ -679,6 +683,12 @@
           "default": null
         },
         {
+          "name": "rope_theta",
+          "type": "float | None",
+          "optional": true,
+          "default": null
+        },
+        {
           "name": "generation_overrides",
           "type": "tuple[tuple[str, float], ...]",
           "optional": true,
@@ -689,6 +699,24 @@
           "type": "tuple[tuple[str, str], ...]",
           "optional": true,
           "default": []
+        },
+        {
+          "name": "cpu_offload_gb",
+          "type": "float | None",
+          "optional": true,
+          "default": null
+        },
+        {
+          "name": "cpu_offload_experts",
+          "type": "bool",
+          "optional": true,
+          "default": false
+        },
+        {
+          "name": "kv_offload_gb",
+          "type": "float | None",
+          "optional": true,
+          "default": null
         }
       ]
     },
@@ -789,6 +817,66 @@
           "type": "int",
           "optional": true,
           "default": 0
+        },
+        {
+          "name": "measured_kv_seq_bytes",
+          "type": "int",
+          "optional": true,
+          "default": 0
+        },
+        {
+          "name": "measured_kv_context",
+          "type": "int",
+          "optional": true,
+          "default": 0
+        },
+        {
+          "name": "measured_kv_source",
+          "type": "str",
+          "optional": true,
+          "default": ""
+        },
+        {
+          "name": "load_file_bytes",
+          "type": "int",
+          "optional": true,
+          "default": 0
+        },
+        {
+          "name": "runtime",
+          "type": "str",
+          "optional": true,
+          "default": "vllm"
+        },
+        {
+          "name": "offload_weight_bytes",
+          "type": "int",
+          "optional": true,
+          "default": 0
+        },
+        {
+          "name": "offload_experts_only",
+          "type": "bool",
+          "optional": true,
+          "default": false
+        },
+        {
+          "name": "offload_kv_bytes",
+          "type": "int",
+          "optional": true,
+          "default": 0
+        },
+        {
+          "name": "host_free_bytes",
+          "type": "tuple[HostRoom, ...]",
+          "optional": true,
+          "default": []
+        },
+        {
+          "name": "quantized_online",
+          "type": "bool",
+          "optional": true,
+          "default": false
         }
       ]
     },
@@ -870,6 +958,18 @@
           "type": "float | None",
           "optional": true,
           "default": null
+        },
+        {
+          "name": "decode_basis",
+          "type": "str",
+          "optional": true,
+          "default": ""
+        },
+        {
+          "name": "decode_measured",
+          "type": "bool",
+          "optional": true,
+          "default": false
         }
       ]
     },
@@ -1376,6 +1476,54 @@
           "type": "int | None",
           "optional": true,
           "default": null
+        },
+        {
+          "name": "cache_layout",
+          "type": "tuple[tuple[str, int, int, int, int, int], ...] | None",
+          "optional": true,
+          "default": null
+        },
+        {
+          "name": "num_loops",
+          "type": "int",
+          "optional": true,
+          "default": 1
+        },
+        {
+          "name": "kv_cache_dtype",
+          "type": "str | None",
+          "optional": true,
+          "default": null
+        },
+        {
+          "name": "min_chunk_tokens",
+          "type": "int",
+          "optional": true,
+          "default": 0
+        },
+        {
+          "name": "position_table_bytes",
+          "type": "int",
+          "optional": true,
+          "default": 0
+        },
+        {
+          "name": "intermediate_size",
+          "type": "int",
+          "optional": true,
+          "default": 0
+        },
+        {
+          "name": "bidirectional_images",
+          "type": "bool",
+          "optional": true,
+          "default": false
+        },
+        {
+          "name": "moe_layers",
+          "type": "int",
+          "optional": true,
+          "default": 0
         },
         {
           "name": "mla_latent_dim",

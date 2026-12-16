@@ -9,7 +9,7 @@ import { servesOnCluster } from '../../state/runtime'
 import { launchId, variantKey } from './ollamaTarget'
 import { recommendedPicks } from './quantPicks'
 import type { ModelSession } from './useModelSession'
-import { MEASURED_SERIES, ceilingSentence, comparedContexts, contextChips, ctxLabel as k, toChartRows, toTtftRows } from './usersChart'
+import { MEASURED_SERIES, ceilingSentence, comparedContexts, contextChips, ctxLabel as k, sameOffload, toChartRows, toTtftRows } from './usersChart'
 
 type Mode = 'quant' | 'context' | 'ttft'
 
@@ -117,8 +117,13 @@ export function UsersChart({ s }: { s: ModelSession }) {
 
   const measured = useMemo(
     () =>
-      (bench.data ?? []).find((b) => b.state === 'done' && b.request.model_id === s.subjectId) ?? null,
-    [bench.data, s.subjectId],
+      (bench.data ?? []).find(
+        (b) =>
+          b.state === 'done' &&
+          b.request.model_id === s.subjectId &&
+          sameOffload(b.request.engine_options, base?.engine_options),
+      ) ?? null,
+    [bench.data, s.subjectId, base],
   )
 
   if (!servesOnCluster(runtime) || s.routing) return null

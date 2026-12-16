@@ -317,8 +317,12 @@ live in `AdvancedSections.tsx`). Engine rows come from `useRuntimes`
 runtime's `formats`; otherwise picking one shows that runtime's refusal in the
 verdict box. Typed knobs travel as `engine_options`: parsers, prefix caching,
 tokens per scheduler step, async scheduling, multimodal limits, text only,
-YaRN (offered when the context passes `original_window`), sampling defaults and
-NCCL env rows. The GPU share is read-only: the figure `/api/plan/command`
+YaRN (offered when the context passes `original_window`), sampling defaults,
+NCCL env rows, and what is kept off the GPU (`OffloadFields`, shown for an
+engine whose `engine_options` list it, and on any other while a value is set, so
+a refusal can be cleared). "Experts only" stays in the session while the amount
+is retyped and is sent only beside one; a benchmark's dots are drawn only when it
+kept its weights where this launch would (`sameOffload`). The GPU share is read-only: the figure `/api/plan/command`
 derives. The preview is fetched 600 ms after the plan settles and only while
 this tab is mounted (`wantPreview`). Lifecycle edits on a running deployment
 PATCH it at once; otherwise they ride the launch request. "Create a key for this

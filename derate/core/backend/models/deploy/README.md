@@ -188,6 +188,12 @@ server and sits in `LAUNCHING` until the health timeout), and
 `engine_options_supported` does not include rather than dropping it, because
 the verdict was computed with it.
 
+**Each step of a launch has its own clock.** `adapter.launch` bounds the image
+pull and the weights by `launch_timeout_s`; `_wait_for_ready` gives the engine
+`ready_timeout_s` from when its container exists, and the refusal says "of its
+container starting". One clock for both stopped Nemotron 3 Super on 2026-12-15:
+19 of its 30 minutes went to the download and it was still loading.
+
 ## `progress.py`
 
 `from_runtime_log(text, markers)` classifies container-log text into
@@ -318,6 +324,9 @@ built from the render alone: no `DERATE_TOKEN`, provider key or
   `Drate_infrince/weightjobs.py::WeightJobs`, which every node agent runs behind
   `/agent/weights` and which measures the cache it downloads into, so there is
   no cache-mismatch refusal any more. Process-local on the node, not persisted.
+  `DUPLICATE_WEIGHTS` names the folders never fetched, the same weights again
+  in a format no engine opens (`original/`, `metal/`); the progress total
+  leaves them out too.
 
 ## `stub.py`
 
@@ -653,6 +662,12 @@ weights on the storage screen.
   lock before it asks the launcher, and `_fail_launch` reads it, so the
   SIGTERM traceback the engine prints (a fatal marker) does not turn the
   operator's request into a crash the restart policy would relaunch.
+- **The stop arrives before there is a container.** Image and weights still
+  arriving, there is no workload to stop, and the engine used to start a minute
+  after its record said "torn down". `stop()` sets the flag under the lock that
+  reads `workload_id`, and `_launch_and_wait` reads it under the lock that
+  records one, so one of the two always stops it. If the node does not confirm,
+  `last_error` says the workload may still be running (`_stop_launching`).
 - **A node is missing from the registry during the watch.** Skipped, not flapped
   on: a node not yet enrolled must not degrade a healthy deployment at startup.
 - **A node is removed from the roster while a record still references it.**

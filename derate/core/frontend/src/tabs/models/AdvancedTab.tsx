@@ -9,6 +9,7 @@ import { MachinesSplit } from './MachinesSplit'
 import { ProviderPicker } from './ProviderPicker'
 import { SpeculativeField } from './SpeculativeField'
 import type { ModelSession } from './useModelSession'
+import { memorySummary } from './launchRequest'
 import llamacppLogo from '../../../../../../.omp/design/logos/llamacpp.png'
 import ollamaLogo from '../../../../../../.omp/design/logos/ollama.svg'
 import sglangLogo from '../../../../../../.omp/design/logos/sglang.png'
@@ -20,6 +21,7 @@ import {
   FlagHints,
   LifecycleFields,
   MultimodalFields,
+  OffloadFields,
   PrefixAndShare,
   ProfileBar,
   RuntimeFacts,
@@ -211,7 +213,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
 
       {onCluster ? (
         <Disclosure
-          summary={`Memory — kv ${s.kvDtype || 'default'}${s.forcedQuant ? `, weights ${s.forcedQuant}` : ''}`}
+          summary={memorySummary(s)}
           open={open.memory === true}
           onToggle={() => flip('memory')}
         >
@@ -242,6 +244,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
               </div>
               <p className="unit">The verdict above is already recomputed for this width.</p>
               <PrefixAndShare s={s} />
+              <OffloadFields s={s} info={info} />
               {s.forcedQuantApplies ? (
                 <>
                   <div className="fld">

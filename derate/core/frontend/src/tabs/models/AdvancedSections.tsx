@@ -6,7 +6,7 @@
  *  launch all see one copy. */
 
 import { useEffect, useId, useState } from 'react'
-import type { Lifecycle, LifecyclePriority, RuntimeInfo } from '../../api/types'
+import type { EngineOptions, Lifecycle, LifecyclePriority, RuntimeInfo } from '../../api/types'
 import { KEY_EXPIRY_DAYS } from '../../api/types'
 import { Copyable } from '../../components/Copyable'
 import { Lamp } from '../../components/Lamp'
@@ -242,6 +242,80 @@ export function PrefixAndShare({ s }: { s: ModelSession }) {
   )
 }
 
+/** One amount in GiB; empty means the engine is not told. */
+function GibField(props: {
+  label: string
+  value: number | null | undefined
+  onChange: (gib: number | null) => void
+  step: number
+  placeholder: string
+  max?: number
+}) {
+  const id = useId()
+  const { label, value, onChange, ...input } = props
+  return (
+    <div className="fld mdl-numfld">
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        className="mono"
+        type="number"
+        min={0}
+        {...input}
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
+      />
+    </div>
+  )
+}
+
+/** What the launch keeps in the machine's own memory. The verdict above is
+ *  re-planned with it, host memory included. Shown on any engine once a value
+ *  is set, so a refusal for that engine can be cleared here. */
+export function OffloadFields({ s, info }: { s: ModelSession; info: RuntimeInfo | null }) {
+  const o = s.engineOptions
+  const taken = info?.engine_options.includes('cpu_offload_gb')
+  if (!taken && !o.cpu_offload_gb && !o.kv_offload_gb) return null
+  const set = (patch: EngineOptions) => s.setEngineOptions(withOption(o, patch))
+  return (
+    <>
+      <GibField
+        label="Weights kept off each GPU (GiB)"
+        value={o.cpu_offload_gb}
+        step={1}
+        placeholder="none"
+        onChange={(gib) => set({ cpu_offload_gb: gib || null })}
+      />
+      <p className="unit">
+        <span className="mono">cpu_offload_gb</span>. These weights stay in the machine's own memory and the GPU reads
+        them from there for every token. Where the GPU has memory of its own, a model too big for it can load, and answers far
+        more slowly.
+      </p>
+      {s.detail?.capabilities.moe.routed_expert_params && o.cpu_offload_gb ? (
+        <label className="mdl-check label">
+          <input
+            type="checkbox"
+            checked={o.cpu_offload_experts === true}
+            onChange={(e) => set({ cpu_offload_experts: e.target.checked })}
+          />
+          Move only the experts; faster than moving whole layers <span className="mono unit">--cpu-offload-params experts</span>
+        </label>
+      ) : null}
+      <GibField
+        label="Extra KV cache in the machine's memory (GiB)"
+        value={o.kv_offload_gb}
+        step={1}
+        placeholder="none"
+        onChange={(gib) => set({ kv_offload_gb: gib || null })}
+      />
+      <p className="unit">
+        <span className="mono">kv_offload_gb</span>. Prompts seen before are kept there once the card's cache is full.
+        The card's share does not shrink.
+      </p>
+    </>
+  )
+}
+
 // ── Context: YaRN ───────────────────────────────────────────────────────────
 
 export function YarnField({ s }: { s: ModelSession }) {
@@ -304,24 +378,14 @@ export function MultimodalFields({ s }: { s: ModelSession }) {
           </button>
         ) : null}
       </div>
-      <div className="fld mdl-numfld">
-        <label htmlFor={`${uid}-mmcache`}>Image cache (GiB)</label>
-        <input
-          id={`${uid}-mmcache`}
-          className="mono"
-          type="number"
-          min={0}
-          max={64}
-          step={0.5}
-          placeholder="default"
-          value={o.mm_processor_cache_gb ?? ''}
-          onChange={(e) =>
-            s.setEngineOptions(
-              withOption(o, { mm_processor_cache_gb: e.target.value === '' ? null : Number(e.target.value) }),
-            )
-          }
-        />
-      </div>
+      <GibField
+        label="Image cache (GiB)"
+        value={o.mm_processor_cache_gb}
+        step={0.5}
+        max={64}
+        placeholder="default"
+        onChange={(gib) => s.setEngineOptions(withOption(o, { mm_processor_cache_gb: gib }))}
+      />
       <label className="mdl-check label">
         <input
           type="checkbox"

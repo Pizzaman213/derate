@@ -55,14 +55,19 @@ request's default width.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `calculator.py` | 1062 | `FitCalculator.check()`, the six memory terms, and every refusal string |
-| `capacity.py` | 505 | the inverse question: what runs here, at which rung of the quantization ladder, at what context |
-| `kv.py` | 137 | KV cache sizing — `num_kv_heads`, sliding windows, MLA, uneven pipeline stages |
+| `calculator.py` | 1776 | `FitCalculator.check()`, the six memory terms, and every refusal string |
+| `capacity.py` | 615 | the inverse question: what runs here, at which rung of the quantization ladder, at what context |
+| `kv.py` | 371 | KV cache sizing — `num_kv_heads`, sliding windows, MLA, uneven pipeline stages |
 | `qwen4_cache.py` | — | Physical pages/states/rings and the verified single-rank FP8 recipe; preview/start reserve identical bytes and admission holds full-context slots |
 | `stub.py` | 106 | the day-0 `FitPort` stub, still wired into the routes manifest |
 | `catalog.py` | 70 | the four curated shapes, moved server-side out of the browser |
-| `constants.py` | 67 | tuning constants; `contracts/constants.py` wins where it defines one |
-| `__init__.py` | 52 | the package's export surface, and the only import path other packages use |
+| `decode.py` | 243 | what a plan decodes at: bytes per token, the range, the ceiling per user, speculative k |
+| `engine_room.py` | 181 | what vLLM takes beyond the files and the cache: padded experts, their setup, position tables, one attention kernel's workspace, room to unpack an IQ GGUF, a shared pool's host side |
+| `speed.py` | 342 | how fast a model decodes, fitted to the models measured on each GPU |
+| `offload.py` | 215 | weights and KV cache kept in host memory: what leaves the card, and whether the host has room |
+| `charges.py` | 65 | `GateCharges`: everything charged beyond the shape, one object for the gate and every search |
+| `constants.py` | 96 | tuning constants; `contracts/constants.py` wins where it defines one |
+| `__init__.py` | 54 | the package's export surface, and the only import path other packages use |
 
 ## `calculator.py`
 
@@ -73,8 +78,10 @@ on `FitResult.ok`, never on `verdict is FITS`: `FITS_DEGRADED` means the model
 loads and decodes below `DEGRADED_TPS_THRESHOLD` (10.0 tok/s), which is
 sometimes exactly what somebody wants.
 
-Three refusals exist and they are ordered. A plan wanting more ranks than the
-supplied GPUs is refused first. Then negative headroom, diagnosed by
+Five refusals exist and they are ordered. A plan wanting more ranks than the
+supplied GPUs is refused first. Then an offload the machines' own memory cannot
+hold (`offload.host_refusal`). Then weights that fit and whose loading peaks
+past the budget (`load_peak`), which no context changes. Then negative headroom, diagnosed by
 `_diagnose` into `weights`, `kv_cache` or `combined`. Then a context past the
 model's own `native_window` — not a memory question at all, and the reason says
 so: vLLM's config validation refuses to start regardless of how much GPU is
@@ -108,9 +115,31 @@ between fitting and not. `None` or non-positive falls back to the formula
 unchanged, and the vision share is always priced from `vision_params *
 bytes_per_param()` and subtracted out, floored at zero.
 
+### Loading peaks above serving on a shared pool
+
+Copying a safetensors file to the GPU makes CUDA give the process its own
+pages of it, held until the file closes. On a machine whose GPU shares memory
+with the OS (`DeviceClass.unified_memory`) that comes out of the same budget,
+so a rank peaks at its weights and overhead **plus the largest file it reads**
+(`load_peak`, `FitRequest.load_file_bytes`), before the KV cache exists.
+
+- Measured on GB10, 2026-12-15, with the vLLM image. Reading a 4.64 GiB Olmo
+  file took the process from 0.30 to 4.94 GiB of anonymous memory, and closing
+  it gave all of it back.
+- Gemma 4 31B (58.3 GiB of weights, one file of 46.4) was approved at
+  95.1 GiB, used 105.7 while loading, and earlyoom killed it along with
+  another service on the machine. `load_peak` gives 105.6.
+- A GGUF is not charged: the same copy from a 3.99 GiB GGUF stayed file cache
+  the kernel can take back. Neither is a discrete card, whose budget is VRAM.
+- The gate, both searches, the node count and the capacity ladder all take it
+  (`test_load_peak.py`, `test_fit_agreement.py`). A peak that fits is a
+  warning beside the verdict. One that does not is refused ahead of the KV
+  cache, because no context fixes it.
+- Only vLLM was measured. SGLang is charged the same, unmeasured.
+
 ### The refusal strings are the product
 
-`_weights_reason`, `_kv_reason` and `_combined_reason` are the last 150 lines of
+`_weights_reason`, `_kv_reason` and `_combined_reason` are the last 190 lines of
 the file and the reason it is worth its length. Three details in them are
 load-bearing:
 
@@ -144,9 +173,10 @@ A node absent from the mapping falls back to its own static ceiling and says so
 in `warnings` — an unpolled node must not read as having no capacity, or a cold
 coordinator refuses every launch. If the *binding* node is one that could not be
 read, the basis stays `"static"` however many others were read. The binding node
-is the argmin over whichever budget is in force, not over the static ceiling,
-because the smallest ceiling and the smallest live figure need not be the same
-machine.
+is the one whose budget in force, less what the engine needs on that card, leaves
+least to spare (`_tightest`, `_charged`). It need not be the smallest ceiling, the
+smallest live figure or the smallest card: an sm90 card does without a workspace
+its neighbour must hold.
 
 `_budget_word` follows the basis into the prose: under a live budget the word
 is "allocatable right now", not "usable", because it is not what the hardware
@@ -219,6 +249,45 @@ is added to `replicated` inside `memory_breakdown`, so `total`, the verdict and
 same pool on GB10. `language_model_only` and YaRN's `rope_factor` act upstream
 in the gateway's `_plan_and_fit` (a shape without its vision tower; a window
 stretched by the factor), so the calculator only ever sees their result.
+
+### Offloading moves the charge to the host, it does not remove it
+
+`offload.py` prices `cpu_offload_gb`, `cpu_offload_experts` and
+`kv_offload_gb`. Before 2026-12-15 the flags only went through `extra_args`,
+which the gate does not read: it charged every weight to the card and turned
+down models offloading would let in. vLLM's flags are now refused as free text,
+`--kv-transfer-config` (the same host tier underneath) and `--config` (a file of
+flags nothing here reads) with them. SGLang's `--hicache-*` host cache is still
+taken and still not counted.
+
+- **Weights come off the card by what was asked, never more than can move.**
+  vLLM moves whole parameters of the decoder layers until it passes the limit.
+  Measured on a 3090 Ti: 6 GiB asked, 6.0 GiB freed (Olmo 3 7B, 18.12 to 12.11;
+  the experts of gpt-oss-20b, 16.31 to 10.28).
+- **What derate cannot see is charged to both sides.** `moved_weight_bytes`
+  answers the least and the most that can leave: the card is relieved of the
+  least, the host charged the most. One figure for both was safe for the card
+  only: 9 GiB of experts asked was priced at 7 on the host, and a mixture whose
+  other weights were over-priced read as moving nothing, with its full-card
+  speed and no look at the host.
+- **A quantization forced at launch moves nothing** (`quantized_online`):
+  vLLM's offloader skips the weights it creates while quantizing, so the two
+  together are refused and a refusal does not suggest it.
+- **KV offload frees nothing on the card.** It is a second tier for evicted
+  prefixes; the card's pool is the one the plan asked for. Measured: 8 GiB asked
+  took 8.2 of the host, and an evicted 4,200-token prompt answered in 0.05 s
+  instead of 0.49 (MiniCPM5 2B). vLLM maps it in `/dev/shm`, which is half
+  the machine's memory less the kernel's `Shmem`, so a second launch sees what
+  the first holds. Pinned weights count in `Shmem` too, which errs to refusing.
+- **The host is checked too,** against live free memory less the CPU-node
+  reserve and the engine's own processes (`HOST_PROCESSES`). Weights count
+  double there (`HOST_PIN_FACTOR`): PyTorch pins in power-of-two blocks. A machine nobody
+  has read is refused: there is no static figure to fall back on.
+- **One shared memory is refused** (GB10, CPU): the bytes would not leave it.
+  With no machine named, the planner leaves those out (`able`).
+- **No decode rate is stated** for offloaded weights (`NO_SPEED`), and such a
+  launch is never filed as the model's rate (`gateway/metrics.py`). Neither is an
+  adopted container's: nobody read its flags.
 
 ### `bandwidth_ceiling_tps` is `predict_decode_tps` with more caches
 
@@ -333,6 +402,56 @@ split by head at all, so every TP rank holds the whole cache. `stage_fraction`
 charges the *busiest* pipeline stage: 80 layers over 3 stages is 27/27/26, and
 the node that OOMs is the one holding 27.
 
+4. **Every layer is priced by what it keeps** when the shape carries a
+   `cache_layout` (`resolver/cache_layout.py`): `full` the context, `window`
+   the window, `state` a fixed size per sequence that no KV dtype shrinks,
+   `none` nothing, all times `num_loops`. Llama 4's global layers, Nanbeige's
+   second pass, Nemotron-H's Mamba state and Gemma 4's 4x512 global heads
+   were all mispriced before it. A shape without one is priced as before.
+   A windowed layer is charged what vLLM RESERVES for it, `window - 1` plus
+   the tokens in flight (one prefill chunk for each of PP + 1 concurrent
+   batches) rounded to a block, plus one block. Charged the window alone, Olmo
+   3 7B was planned for 16 sequences and vLLM admitted 12.3; with it the charge
+   is within 0.1% of two launches (Olmo 3 7B, gpt-oss-20b, 2026-12-15). The
+   decode prediction still reads the window: that is what a step touches.
+5. **A measurement beats the estimate.** `memory_breakdown` takes
+   `measured_kv_seq_bytes` from a `KvRecord` of the same launch shape, and the
+   context it was taken at. There it replaces the estimate; at a longer context
+   it is a floor and at a shorter one a ceiling, because a sequence never holds
+   less by growing. Ignored elsewhere, the gate refused its own default and
+   advised dropping to a larger context. Where the engine needed more than the
+   estimate, the estimate is raised by the same share at every other context,
+   still within that floor or ceiling, and a warning says so (from 1% up):
+   without that, a launch vLLM had refused for a short cache was
+   approved again one step down. `GateCharges` carries it to the gate and to
+   every search.
+6. **Layers are stored in equal-sized groups**, and vLLM pads the short ones
+   (`_group_size`). Most hybrids divide evenly and nothing changes. LFM3's 6
+   full, 5 windowed and 13 convolution layers make groups of 5, so its 6 full
+   layers are stored as 10: derate planned 16 sequences and vLLM admitted 9.7.
+7. **A hybrid is reserved in whole pages** (`_hybrid_block`). vLLM keeps one
+   pool of equal blocks, so a model with both attention and per-sequence state
+   gets an attention block grown to the size of a state, and every state layer
+   holds `STATE_BLOCKS` (3) of them plus one per drafted token. Nemotron 3
+   Nano's 2 MB Mamba state makes the block 4,224 tokens instead of 16: priced
+   as raw bytes at 17,408 tokens it was planned for 16 sequences and vLLM
+   admitted 11.5. `HYBRID_BLOCK_ALIGN` and `STATE_BLOCKS` are vLLM 0.35's; 0.28
+   takes slightly less, so the charge is up to 7% over there.
+8. **No flag is the checkpoint's word on vLLM** (`effective_kv_dtype`). A
+   ModelOpt checkpoint can declare an fp8 cache (`ModelShape.kv_cache_dtype`)
+   and vLLM uses it unless `--kv-cache-dtype` names another. derate passes that
+   flag for neither auto nor any two-byte name, its own default `fp16` among
+   them, so all of those are charged at the declared width. `check()` and both searches resolve it through the
+   request's `runtime`, and the verdict says so. On any other engine the
+   request stands, the larger charge.
+9. **Some models raise the prefill chunk** (`ModelShape.min_chunk_tokens`).
+   Gemma 4's image tokens attend both ways, so vLLM grows the chunk to hold a
+   whole video, 2,496 tokens, and every windowed layer reserves room for it.
+
+With these, the charge is between 2% under and 7% over what vLLM reserved on
+all 18 launches of the 2026-12-15 sweep, two builds and two kinds of GPU
+(`test_the_charge_covers_what_vllm_reserved` holds 14 of them).
+
 `kv_bytes_per_token` is the full-attention *rate* and `kv_cache_bytes` the real
 total: multiplying the rate by the context is right for a dense model and
 over-charges a windowed one by multiples, which is why every term in
@@ -373,26 +492,107 @@ come from the fit gate rather than the browser, so the list moved here and the
 UI fetches it from `GET /api/catalog`, which is `catalog_payload()` and nothing
 else. `gateway/capacity_api.py` and `inventory/api.py` both import it.
 
+## `speed.py`
+
+How fast a model decodes, learned from models that were measured. A step costs
+three things: its bytes over the bandwidth, a fixed time, and a fixed time per
+expert block. The three rates belong to a GPU, so they are fitted per GPU from
+every model measured on it (`MEASURED`, plus this cluster's `DecodeRecord`s),
+and **no model or family is named**: what a model brings is its bytes per token
+and its count of expert blocks, which every `ModelShape` has.
+
+- **Why not one efficiency constant.** 55-75% of the bandwidth held for dense
+  models on a GB10 and for nothing else: it promised gpt-oss-20b 78-106 tok/s
+  (it did 43), Qwen3-Coder-Next 76-104 (35) and Nemotron-3-Nano 81-110 (55).
+  Expert blocks cost about 0.4 ms each there and under 0.1 ms on a 3090 Ti,
+  however few bytes they hold.
+- **The width of the range is how wrong the fit has been.** Each model is
+  predicted from a fit that leaves it out, and the range spans the misses,
+  widened when few models were measured and by the 5% two runs of one model
+  differ. Do not narrow it by hand, and do not promise it narrows: Apertus and
+  Nemotron 3 Super each widened it.
+- **A measurement of this very model wins**, at the same weight bytes, under the
+  same engine build on the same GPU, unsplit: the record nearest the context
+  asked about. One repository serves several quantizations, and a split launch
+  is not what one GPU measured.
+- **A GPU or engine with too few measurements is given the span of the others**,
+  and `decode_basis` says so. It is rendered verbatim beside the range.
+
+`FitCalculator(speed_samples=...)` is handed the function that reads the
+records (`node.py`), so the plan, the ladder and the users chart all start from
+the same ones and this package does no file I/O.
+
 ## `constants.py`
 
-Nine names, four of them read through `getattr(_k, NAME, default)` against
-`contracts/constants.py`, which defines none of the four today — so all four
-run on the local default: `ACTIVATION_CHUNK_TOKENS` (2048),
-`DECODE_EFFICIENCY` (0.55), `DECODE_EFFICIENCY_BEST` (0.75) and
-`CONTEXT_ROUNDING` (512, because page sizes are powers of two and a suggestion
-of 18944 is easier to act on than 18991). Contracts win the moment they define
-one, without an edit here.
+Two names are read through `getattr(_k, NAME, default)` against
+`contracts/constants.py`, which defines neither today, so both run on the local
+default: `ACTIVATION_CHUNK_TOKENS` (2048) and `CONTEXT_ROUNDING` (512, because
+page sizes are powers of two and a suggestion of 18944 is easier to act on than
+18991). Contracts win the moment they define one, without an edit here.
 
-**The two efficiencies are the two ends of one range, and neither is an
-average.** Seven checkpoints measured on a GB10 through `tests/decode_sweep.py`
-imply efficiencies from 0.560 (LFM2.5-350M) to 0.738 (Qwen3-1.7B) — a 28%
-spread, so no single constant describes them and the best one available is
-still 16% wrong for somebody. 0.55 is at or below all of them, so the figure
-the degraded threshold judges and the router seeds from never over-promises;
-0.75 is the highest rounded up, so the empty-cache end is a real upper bound
-rather than a guess that the hardware sometimes beats. At 0.70 it would not be:
-Qwen3-1.7B decodes above it. No MoE is in that corpus — nothing large enough
-fit on the box while it was taken.
+**An expert model holds more than its files** (`engine_room.py`), and is charged for
+it in `outside_pool_bytes`, by the gate and by every search. Two parts:
+
+- **Padding**, worked out per rank. vLLM rounds each expert up to its kernel's
+  tile (`EXPERT_TILE`): gpt-oss's 2880 x 2880 becomes 2944 x 3072, 9% more.
+  That is 5.1 GiB on gpt-oss-120b, where the weights grew by 5.4, and nothing on
+  a model whose sizes are already multiples of the tile.
+- **Setup** (`EXPERT_SETUP_*`), the worst measured per kind of machine: 1.5 GiB
+  on a discrete card, 4.5 on a GB10, whose first launch also runs a kernel
+  autotune.
+
+Both came from launches that held more than they were charged (2026-12-15).
+gpt-oss-20b died allocating its cache on a 3090 Ti it had been planned to fill,
+and gpt-oss-120b served at 72.9 GiB against 70.9. Dense models held at most
+0.04 GiB over, and pay no setup. `test_engine_room.py` has a row per launch.
+
+**Three charges a dense model does pay** (2026-12-15, Gemma 4 31B on a 3090 Ti). At
+IQ4_XS it was approved at 18,944 tokens with 23 MiB to spare, and died on its first
+long prompt:
+
+- **Position tables** (`position_bytes`, sized by `resolver/rotary.py`): vLLM keeps
+  a row for every position of the model's own window, whatever context is served.
+  0.375 GiB here, 2.5 for Llama 4 Scout. An expert model on a GB10 is not charged:
+  Scout set that setup with its tables in it.
+- **The prefill step** (`prefill_chunk`) scales two of these charges. A launch that does
+  not state `max_num_batched_tokens` gets vLLM's own default for the card: 2,048
+  tokens, 8,192 from 70 GiB, 16,384 from 160 GiB; a GB10 and an A100 stay at 2,048.
+  vLLM picks one step for the whole deployment, so every rank is charged the largest
+  any of its cards would give.
+- **The attention workspace** (`workspace_bytes`): 394 MiB that FlashInfer keeps,
+  charged only where vLLM 0.35.0 runs on it: an sm10x card, a quantized cache, or a
+  model whose image tokens attend both ways. sm90 needs it for neither of the last two,
+  Gemma 4 never gets it (its layers' heads differ in width, and vLLM forces Triton),
+  and an expert model's setup already has room for it.
+- **Unpacking an IQ GGUF** (`unpack_bytes`): vllm-gguf-plugin has no batch kernel for
+  those formats, so a prompt of more than 8 tokens expands a layer's gate and up matrices to 16 bits,
+  441 MiB here. The Q formats have one. The file's own label decides, so IQ tensors
+  inside a file labelled Q are not seen.
+
+Reading a chunk of prompt is charged on the feed-forward width
+(`calculator.activation_bytes`). On the hidden width alone Gemma 3 27B was charged
+252 MiB for the 359 it used; with the workspace uncharged too, a plan of 4,096
+tokens x 2 filled the 3090 and died on its first full prompts. Both were found by
+building models from their configs with `--load-format dummy`: no download, and
+PyTorch's snapshot names the line that holds each block. One image needs less than a
+chunk of prompt does; eight 896-pixel ones in one step need 0.4 GiB more than is
+charged (Gemma 3).
+
+**On a GB10 serving takes memory the GPU does not count** (`HOST_SHARE_UNIFIED`,
+5 GiB). `nvidia-smi` reports what the engine allocated; vLLM's processes (3.0 GiB)
+and the driver (1.9) come out of the same pool. At rest, gpt-oss-120b held 72.9
+GiB and cost the machine 77.8, Qwen3-Coder-Next 51.3 and 56.1. The smallest share
+seen was MiniCPM5's 3.5, so a small model is charged a little more than it takes. The reserve does
+not cover it: a Spark keeps 10 GiB back and earlyoom acts at 6, so a plan to the
+last byte was 1 GiB past the kill line. vLLM only, because nothing else was
+measured, and never on a discrete card, whose budget is its VRAM.
+
+**A loading spike on a GB10 is not a charge.** While it repacks, gpt-oss-120b
+took the machine 12 GiB past what it ended up using. That is scratch vLLM
+keeps until less than 20% of the machine is free
+(`release_device_memory_under_pressure`) and then gives back, so it stops near
+24 GiB available on a Spark, whatever the model.
+
 `MAX_CONTEXT_SEARCH` (2^21), `MAX_SEARCH_NODES` (64), `KV_ELEM_BYTES`,
 `KV_FALLBACK_DTYPE` and `QUANT_SUGGESTION_ORDER` are local outright.
 
@@ -500,7 +700,7 @@ sentence that says what to change.
   warn. Never refuse for want of a live number.
 - **Unknown KV dtype.** Charge `KV_FALLBACK_DTYPE` (bf16) and warn, naming the
   byte count. Over-estimating is the safe direction.
-- **Nodes that are not identical.** Budget against the smallest and name it.
+- **Nodes that are not identical.** Budget against the one with least to spare and name it.
   More than one GPU on a node warns that the budget is per rank and assumes one
   rank per GPU with the full addressable pool each.
 - **PP exceeds the layer count, or does not divide it.** Warn, and budget
@@ -575,10 +775,12 @@ derived what that module weighs, and the gate does not launch what it cannot
 budget.
 
 **The users chart is a bandwidth ceiling, and `users=1` equals the card's
-number.** `fit/calculator.py::bandwidth_ceiling_tps` is `predict_decode_tps`
+number.** `fit/decode.py::bandwidth_ceiling_tps` is `predict_decode_tps`
 called with the per-sequence cache read times `users` -- not a parallel
 formula -- so at one user it is the Verdict card's tok/s exactly, and a test
-pins that. The wall is the KV budget over one sequence's cache. Past a few
+pins that. The wall is the KV budget over one sequence's cache, and for a shape
+with a `cache_layout`, whose layers reserve more than a step reads, the gate's
+own `max_seqs`. Past a few
 users decode is compute-bound and nothing here models that, which is why the
 response carries its own `caveat` and the chart is labelled an estimate. Do not
 multiply the ceiling into an aggregate throughput claim beyond the wall.

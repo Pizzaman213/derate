@@ -22,7 +22,8 @@ import pytest
 
 from backend.models.bench import head_scan, measurements, metrics_scrape
 from backend.contracts import ModelShape, SpeculativeMethod, SpeculativeSpec
-from backend.models.fit.calculator import (
+from backend.models.fit.decode import (
+    DecodeFacts,
     draft_ratio,
     speculative_best_k,
     speculative_decode_tps_range,
@@ -939,7 +940,7 @@ def test_a_batched_plan_says_the_range_is_for_one_sequence(seqs):
         draft_params=200_000_000, draft_bytes=400_000_000,
     )
     _, _, reason = FitCalculator()._speculative_range(
-        _fit_request(seqs, spec), _spec_shape(), 273.0, 1e9, 25.0
+        _fit_request(seqs, spec), _spec_shape(), 273.0, 1e9, 25.0, DecodeFacts()
     )
     assert "per sequence" in reason
     assert f"sized for {seqs}" in reason
@@ -955,7 +956,7 @@ def test_a_single_stream_plan_does_not_carry_the_batch_clause():
         draft_params=0, draft_bytes=0,
     )
     _, _, reason = FitCalculator()._speculative_range(
-        _fit_request(1, spec), _spec_shape(), 273.0, 1e9, 25.0
+        _fit_request(1, spec), _spec_shape(), 273.0, 1e9, 25.0, DecodeFacts()
     )
     assert "per sequence" in reason
     assert "sized for" not in reason
@@ -965,7 +966,7 @@ def test_asking_for_no_speculation_still_adds_nothing():
     from backend.models.fit.calculator import FitCalculator
 
     assert FitCalculator()._speculative_range(
-        _fit_request(16, None), _spec_shape(), 273.0, 1e9, 25.0
+        _fit_request(16, None), _spec_shape(), 273.0, 1e9, 25.0, DecodeFacts()
     ) == (None, None, "")
 
 
@@ -995,7 +996,7 @@ def test_rank_orders_heads_the_same_with_or_without_a_bandwidth():
 
 
 def test_rank_reproduces_the_old_ceiling_as_base_times_multiple():
-    from backend.models.fit.calculator import draft_ratio, speculative_overhead
+    from backend.models.fit.decode import draft_ratio, speculative_overhead
 
     base, scored = head_scan.rank(_three_heads(), SHAPE, 273.0)
     for multiple, _row, option in scored:

@@ -160,7 +160,7 @@ class TelemetrySample:
     utilization_pct: float
     gpu_memory_used: int = 0  # bytes attributable to GPU contexts
     gpu_process_count: int = 0
-    host_memory_total: int = 0  # unified pool, GB10 only
+    host_memory_total: int = 0  # the machine's own memory; on GB10, the unified pool
     host_memory_available: int = 0  # kernel's own "allocatable without swapping"
     swap_used: int = 0
     # Everything below defaults to None, never 0. On a machine with no GPU there
@@ -174,6 +174,7 @@ class TelemetrySample:
     swap_out_bps: float | None = None
     major_faults_per_s: float | None = None
     memory_pressure_pct: float | None = None  # /proc/pressure/memory, full avg10
+    host_memory_shared: int = 0  # shared memory in use on the machine (Shmem)
     oom_floor_bytes: int | None = None  # where the OOM killer fires (oomfloor.py); None: unreported
     #: Each GPU's own memory.used, in nvidia-smi row order (= index order), on
     #: a discrete node. Empty on GB10 (one pool), on a node with no GPU, when
@@ -310,6 +311,7 @@ class HostMemory:
     total: int
     available: int
     swap_used: int
+    shared: int = 0  # /dev/shm, tmpfs and pinned buffers, already spent
 
     @property
     def used(self) -> int:
@@ -336,7 +338,7 @@ def read_host_memory() -> HostMemory | None:
         total, available, swap_used = facts
         return HostMemory(total=total, available=available, swap_used=swap_used)
     fields: dict[str, int] = {}
-    wanted = {"MemTotal:", "MemAvailable:", "SwapTotal:", "SwapFree:"}
+    wanted = {"MemTotal:", "MemAvailable:", "SwapTotal:", "SwapFree:", "Shmem:"}
     for line in text.splitlines():
         key = line.split(":")[0] + ":"
         if key in wanted:
@@ -350,6 +352,7 @@ def read_host_memory() -> HostMemory | None:
         total=fields["MemTotal:"],
         available=fields["MemAvailable:"],
         swap_used=swap_used,
+        shared=fields.get("Shmem:", 0),
     )
 
 
@@ -539,6 +542,7 @@ async def read_host_sample(ts: float) -> TelemetrySample | None:
         host_memory_available=host.available if host else 0,
         swap_used=host.swap_used if host else 0,
         oom_floor_bytes=floor_bytes(host.total if host else 0),
+        host_memory_shared=host.shared if host else 0,
         # A machine with no GPU still swaps, and swapping is the same signal
         # there. The three clock fields stay None: there is no GPU to derate.
         **_paging_fields(),
@@ -789,12 +793,14 @@ async def read_telemetry(
         if apps is not None:
             gpu_memory_used, gpu_process_count = apps
 
+    # Read beside a discrete card too: it is where offloaded weights go.
+    host = read_host_memory()
+    if host is not None:
+        host_total = host.total
+        host_available = host.available
+        swap_used = host.swap_used
     if is_unified:
-        host = read_host_memory()
         if host is not None:
-            host_total = host.total
-            host_available = host.available
-            swap_used = host.swap_used
             # The pool is what this node plans against, operating system
             # included: the OS is spending the same bytes the model wants.
             memory_used = host.used
@@ -815,12 +821,21 @@ async def read_telemetry(
         host_memory_available=host_available,
         swap_used=swap_used,
         oom_floor_bytes=floor_bytes(host_total),
+        host_memory_shared=host.shared if host else 0,
         clock_throttle_bits=throttle_bits,
         sm_clock_mhz=worst_clock[1] if worst_clock else None,
         sm_clock_max_mhz=worst_clock[2] if worst_clock else None,
         memory_used_per_gpu=() if is_unified or not per_gpu else tuple(per_gpu),
         **paging,
     )
+
+
+def host_budget(sample: TelemetrySample | None) -> int | None:
+    """What a launch may take of a machine's own memory, its reserve kept back.
+    None when nothing has read it, or the reading cannot be one."""
+    if sample is None or not 0 < sample.host_memory_available <= sample.host_memory_total < 2**63:
+        return None
+    return max(0, sample.host_memory_available - cpu_host_reserve(sample.host_memory_available))
 
 
 def allocatable_bytes(
@@ -868,11 +883,7 @@ def allocatable_bytes(
     ceiling = profile.usable_memory(guardrail)
 
     if profile.device_class is DeviceClass.CPU:
-        if sample is None or sample.host_memory_available <= 0:
-            return 0
-        return max(
-            0, sample.host_memory_available - cpu_host_reserve(sample.host_memory_available)
-        )
+        return host_budget(sample) or 0
 
     if sample is None:
         return ceiling

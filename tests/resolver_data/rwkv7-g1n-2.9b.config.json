@@ -1,0 +1,32 @@
+{
+  "a_low_rank_dim": 96,
+  "architecture_version": "rwkv7",
+  "architectures": [
+    "RwkvForCausalLM"
+  ],
+  "bos_token_id": 0,
+  "context_length": 65536,
+  "decay_low_rank_dim": 96,
+  "eos_token_id": 0,
+  "gate_low_rank_dim": 320,
+  "group_norm_epsilon": 0.00064,
+  "head_size": 64,
+  "hidden_size": 2560,
+  "intermediate_size": 10240,
+  "layer_norm_epsilon": 1e-05,
+  "model_type": "rwkv",
+  "mtp_depth": 0,
+  "mtp_intermediate_size": 8960,
+  "mtp_loss_scaling_factor": 0.0,
+  "mtp_norm_epsilon": null,
+  "num_attention_heads": 40,
+  "num_hidden_layers": 32,
+  "pad_token_id": null,
+  "tie_word_embeddings": false,
+  "train_mtp": false,
+  "transformers_version": "5.24.1",
+  "use_cache": true,
+  "v_low_rank_dim": 64,
+  "vocab_size": 65536,
+  "wkv_mode": "fp32io16"
+}

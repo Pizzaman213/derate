@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -170,201 +171,20 @@ def matching(
     return sorted(rows, key=lambda r: r.measured_at, reverse=True)
 
 
-# ---------------------------------------------------------------------------
-# Measured decode rate
-#
-# `fit.predict_decode_tps` is arithmetic: active weights plus the cache for one
-# sequence, over the node's bandwidth, times a single global DECODE_EFFICIENCY
-# constant. It has never been checked against anything, and on the first
-# deployment anyone checked -- Qwen3-0.6B at 8192 context on a GB10 -- it said
-# 61.5 tok/s against a measured 120.5.
-#
-# Two of that gap are modelling, one is irreducible. The prediction charges the
-# cache for a FULL 8192-token sequence, so it answers "the rate once the
-# context is full" rather than the rate a 300-token request sees; and
-# DECODE_EFFICIENCY is one number for every model, kernel and quantization,
-# where this deployment implies 0.68. What is left after both is kernel
-# behaviour that no closed form predicts.
-#
-# So the accurate number is not a better constant. It is a measurement, and
-# these records are where one goes -- the same argument, and deliberately the
-# same shape, as SpecRecord above.
-
-DECODE_SUBDIR = "measurements/decode"
-
-
-def decode_records_dir() -> Path:
-    return data_dir() / DECODE_SUBDIR
-
-
-@dataclass(frozen=True)
-class DecodeRecord:
-    """A measured decode rate for one model on one machine under one runtime.
-
-    Unlike :class:`SpecRecord` this is not written by a sweep. It accumulates
-    from **production traffic**: every real request already moves
-    `vllm:generation_tokens_total` and `vllm:request_decode_time_seconds_sum`,
-    so the engine has been reporting its own rate all along and nothing read
-    it. That matters for accuracy -- a synthetic sweep measures the workload
-    somebody chose, while this measures the one that actually ran.
-
-    Keyed like SpecRecord and for the identical reason: decode is
-    bandwidth-bound, so the same model on a different part is a different
-    number, and a vLLM release can change the kernels underneath it. A mismatch
-    on any key component MISSES rather than approximating.
-
-    ``context_band`` is the one key component SpecRecord has no analogue for,
-    and it is the one the 61.5-vs-120.5 gap was hiding in. Decode reads the
-    cache for the tokens actually present, so the rate at 512 tokens of context
-    and the rate at 8192 are different measurements of a correctly-working
-    engine. Banding by power of two keeps that honest without making every
-    request its own record.
-    """
-
-    model_id: str
-    gpu_name: str
-    memory_bandwidth_gbps: float
-    runtime_version: str
-    #: Rounded DOWN to a power of two. See the class docstring.
-    context_band: int
-    #: How many sequences the engine was decoding concurrently, banded the same
-    #: way: per-sequence decode slows as the batch grows, so a rate measured at
-    #: 16 is not the rate at 1.
-    concurrency_band: int
-
-    #: The measurement itself, and the evidence behind it.
-    decode_tps: float
-    tokens: float
-    decode_seconds: float
-    requests: float
-    #: What `fit.predict_decode_tps` said for the same deployment, so the two
-    #: travel together and the ratio is never recomputed from a stale input.
-    predicted_tps: float | None
-    measured_at: float
-    notes: list[str] = field(default_factory=list)
-
-    @property
-    def ratio(self) -> float | None:
-        """Measured over predicted. None when there was no prediction to check.
-
-        Above 1.0 means the gate is pessimistic, which is the safe direction for
-        a gate and the wrong direction for a number on a card that says how fast
-        this will be.
-        """
-        if not self.predicted_tps:
-            return None
-        return self.decode_tps / self.predicted_tps
-
-    def key(self) -> str:
-        return "|".join(
-            (
-                self.model_id,
-                self.gpu_name,
-                f"{self.memory_bandwidth_gbps:.0f}",
-                self.runtime_version,
-                str(self.context_band),
-                str(self.concurrency_band),
-            )
-        )
-
-    def filename(self) -> str:
-        parts = (
-            self.model_id,
-            self.gpu_name,
-            self.runtime_version,
-            f"ctx{self.context_band}",
-            f"seq{self.concurrency_band}",
-        )
-        return _UNSAFE.sub("-", "__".join(parts)).strip("-")[:180] + ".json"
-
-
 def band(value: float) -> int:
     """Round down to a power of two, floored at 1.
 
     A band rather than the raw number because a record per distinct context
     length is a directory nobody can match against, and because the rate is a
     smooth function of it -- 3000 tokens and 3100 are the same measurement.
+    ValueError for a value that is not a number: doubling never passes infinity.
     """
+    if not math.isfinite(value):
+        raise ValueError(f"{value} has no band")
     n = 1
     while n * 2 <= max(1.0, value):
         n *= 2
     return n
-
-
-def save_decode(record: DecodeRecord, *, directory: Path | None = None) -> Path | None:
-    """Write one decode record. Best effort, same as :func:`save`.
-
-    Last writer wins within a key, deliberately. A newer window on the same
-    model, hardware, runtime, context band and concurrency band is a better
-    measurement of the same thing -- it has seen more recent kernels and more
-    representative traffic -- and keeping a history here would be a time series
-    the telemetry archive already owns.
-    """
-    target = directory or decode_records_dir()
-    try:
-        target.mkdir(parents=True, exist_ok=True)
-        path = target / record.filename()
-        path.write_text(json.dumps(asdict(record), indent=2, sort_keys=True))
-        return path
-    except OSError:
-        log.warning("could not write the decode measurement", exc_info=True)
-        return None
-
-
-def load_decode_all(*, directory: Path | None = None) -> list[DecodeRecord]:
-    """Every readable decode record. A corrupt file is skipped, never raised."""
-    target = directory or decode_records_dir()
-    if not target.is_dir():
-        return []
-    out: list[DecodeRecord] = []
-    for path in sorted(target.glob("*.json")):
-        try:
-            out.append(DecodeRecord(**json.loads(path.read_text())))
-        except (OSError, ValueError, TypeError):
-            log.warning("skipping unreadable decode measurement %s", path, exc_info=True)
-    return out
-
-
-def matching_decode(
-    model_id: str,
-    *,
-    gpu_name: str | None = None,
-    memory_bandwidth_gbps: float | None = None,
-    runtime_version: str | None = None,
-    context_band: int | None = None,
-    concurrency_band: int | None = None,
-    directory: Path | None = None,
-) -> list[DecodeRecord]:
-    """Records for *model_id*, narrowed by whatever the caller can name.
-
-    Every ``None`` criterion stops narrowing rather than excluding -- the same
-    rule :func:`matching` follows. A caller that does not know the runtime
-    version is asking a broader question, not an impossible one.
-
-    Ordered best-match first: exact context band before near ones, because a
-    rate measured at the context you are asking about is the answer and a rate
-    measured at a different one is an estimate.
-    """
-    found = [r for r in load_decode_all(directory=directory) if r.model_id == model_id]
-    if gpu_name is not None:
-        found = [r for r in found if r.gpu_name == gpu_name]
-    if memory_bandwidth_gbps is not None:
-        found = [
-            r
-            for r in found
-            if abs(r.memory_bandwidth_gbps - memory_bandwidth_gbps) < 1.0
-        ]
-    if runtime_version is not None:
-        found = [r for r in found if r.runtime_version == runtime_version]
-    if concurrency_band is not None:
-        found = [r for r in found if r.concurrency_band == concurrency_band]
-    if context_band is None:
-        return sorted(found, key=lambda r: -r.measured_at)
-    return sorted(
-        found,
-        key=lambda r: (abs((r.context_band or 1).bit_length() - context_band.bit_length()),
-                       -r.measured_at),
-    )
 
 
 # ==========================================================================
@@ -492,7 +312,7 @@ def matching_nccl(
 
     Symmetric in the pair, because a collective has no direction. Every
     ``None`` criterion stops narrowing rather than excluding, the same rule
-    :func:`matching` and :func:`matching_decode` follow.
+    :func:`matching` and `engine_records.matching_decode` follow.
 
     Newest first. Failures are included and carry `error`: a caller deciding
     whether to tune needs to know the difference between "never tried" and
@@ -662,7 +482,7 @@ def workload_records_dir() -> Path:
 class WorkloadRecord:
     """What one served model's traffic actually looked like.
 
-    Accumulates from PRODUCTION traffic, like :class:`DecodeRecord` and for the
+    Accumulates from PRODUCTION traffic, like `engine_records.DecodeRecord` and for the
     same reason: a synthetic sweep measures the workload somebody chose, and
     this measures the one that ran. `vllm:prompt_tokens_total` and
     `vllm:generation_tokens_total` have been moving all along.

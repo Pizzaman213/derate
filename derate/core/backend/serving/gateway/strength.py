@@ -52,6 +52,11 @@ def local_strength(
     if predicted and predicted > 0:
         return StrengthScore(float(predicted), SOURCE_PREDICTED)
 
+    if deployment.engine_options.cpu_offload_gb:
+        # Its weights are read over PCIe, not at the card's bandwidth: rated by
+        # that it took every request from a copy held whole on the same card.
+        return StrengthScore(1.0, SOURCE_DEFAULT)
+
     node_ids = list(deployment.plan.node_ids) if deployment.plan else []
     bandwidth = sum(
         profiles[n].memory_bandwidth_gbps * max(1, profiles[n].gpu_count)

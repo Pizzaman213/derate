@@ -139,6 +139,8 @@ def largest_runnable(
     calculator: FitCalculator | None = None,
     plan_for: Callable[[ModelShape], ParallelismPlan] | None = None,
     native_context: Mapping[str, int | None] | None = None,
+    load_files: Mapping[str, int] | None = None,
+    runtime: str = "vllm",
 ) -> tuple[list[CapacityRow], CapacityRow | None]:
     """(one row per shape, the largest that fits).
 
@@ -158,6 +160,13 @@ def largest_runnable(
     ``ladder_context``. ``native_context`` then supplies each model's own
     window, keyed by the row LABEL rather than the model id, because the
     variant ladder walks one model under several labels.
+
+    ``load_files`` is each checkpoint's largest safetensors file, by label too
+    (`FitRequest.load_file_bytes`). It is the published checkpoint's, so like
+    the measured weights it never prices a lower rung of the ladder.
+
+    ``runtime`` is the engine the rows would be served by, whose own memory each
+    is charged: the one the caller placed them for.
     """
     calc = calculator or FitCalculator()
     if not nodes:
@@ -172,7 +181,7 @@ def largest_runnable(
         row = _walk(
             calc, shape, label, weight_bytes, nodes, plan,
             context, max_seqs, kv_dtype, allocatable, ladder,
-            natives.get(label),
+            natives.get(label), (load_files or {}).get(label, 0), runtime,
         )
         rows.append(row)
 
@@ -182,6 +191,14 @@ def largest_runnable(
     # whether it is usable once loaded.
     best = max(fitting, key=lambda r: r.total_params) if fitting else None
     return rows, best
+
+
+def at_dtype(shape: ModelShape, dtype: str) -> ModelShape:
+    """*shape* as another file of the same model at *dtype*. The KV precision a
+    checkpoint declares is that file's own, so it does not carry over."""
+    if dtype == shape.dtype:
+        return shape
+    return dataclasses.replace(shape, dtype=dtype, kv_cache_dtype=None)
 
 
 def _rungs(
@@ -208,7 +225,7 @@ def _rungs(
             continue
         if not seen_native:
             continue
-        out.append((dataclasses.replace(shape, dtype=name), name, None))
+        out.append((at_dtype(shape, name), name, None))
     return out
 
 
@@ -407,11 +424,14 @@ def ladder_context(
     allocatable: Mapping[str, int] | None = None,
     native_window: int | None = None,
     calculator: FitCalculator | None = None,
+    load_files: Mapping[str, int] | None = None,
+    runtime: str = "vllm",
 ) -> tuple[int, str | None]:
     """(the context to judge a whole ladder at, the rung it was derived on).
 
-    ``rungs`` is (shape, name, measured weight bytes), best quality FIRST. The
-    rule:
+    ``rungs`` is (shape, name, measured weight bytes), best quality FIRST, and
+    ``load_files`` the largest weight file of each rung that has one, by name.
+    The rule:
 
       the best-quality scheme that still leaves a workable context, judged at
       ``min(the model's own window, the largest context that scheme holds)``
@@ -464,6 +484,7 @@ def ladder_context(
             largest = calc.max_context(
                 candidate, plan, nodes, max_seqs, qwen4_kv_dtype(candidate, kv_dtype),
                 weight_bytes=wb, allocatable=allocatable,
+                load_file_bytes=(load_files or {}).get(name, 0), runtime=runtime,
             )
         except Exception:
             log.exception("context derivation failed for %s", candidate.model_id)
@@ -504,6 +525,8 @@ def _walk(
     allocatable: Mapping[str, int] | None,
     ladder: Sequence[str],
     native_window: int | None = None,
+    load_file_bytes: int = 0,
+    runtime: str = "vllm",
 ) -> CapacityRow:
     native = shape.dtype
     kv_dtype = qwen4_kv_dtype(shape, kv_dtype)
@@ -512,9 +535,10 @@ def _walk(
             _rungs(shape, ladder, weight_bytes), nodes, plan,
             max_seqs=max_seqs, kv_dtype=kv_dtype, allocatable=allocatable,
             native_window=native_window, calculator=calc,
+            load_files={native: load_file_bytes}, runtime=runtime,
         )
 
-    def check(candidate: ModelShape, wb: int | None):
+    def check(candidate: ModelShape, wb: int | None, load_file: int = 0):
         req = FitRequest(
             shape=candidate,
             context_length=context,
@@ -523,6 +547,8 @@ def _walk(
             plan=plan,
             weight_bytes=wb,
             native_window=native_window,
+            load_file_bytes=load_file,
+            runtime=runtime,
         )
         return calc.check(req, nodes, allocatable=allocatable)
 
@@ -530,7 +556,7 @@ def _walk(
     native_shape, _native_name, native_wb = rungs[0]
 
     try:
-        first = check(native_shape, native_wb)
+        first = check(native_shape, native_wb, load_file_bytes)
     except Exception:
         log.exception("capacity check failed for %s", shape.model_id)
         return CapacityRow(

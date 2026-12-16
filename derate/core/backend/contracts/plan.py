@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import NamedTuple
 
 from .model import ModelShape
 
@@ -85,7 +86,7 @@ class SpeculativeSpec:
     #: does (Drate_infrince/command.py::_check_command_safe).
     model: str | None = None
     #: The draft's own KV cache as a fraction of the target's, at the same
-    #: context. Zero for ngram (no model) and for an in-checkpoint MTP module,
+    #: context, with every layer of the target at full attention. Zero for ngram (no model) and for an in-checkpoint MTP module,
     #: whose cache vLLM allocates inside the target's own budget.
     #:
     #: This exists because leaving it out killed real launches. A separately
@@ -153,7 +154,9 @@ class FitResult:
     usable_per_node: int
     headroom: int
     reason: str
-    limiting_term: str  # "weights"|"kv_cache"|"bandwidth"|"combined"|"context"
+    # "weights"|"kv_cache"|"bandwidth"|"combined"|"context"|"host_memory" (the
+    # machine's own memory cannot hold what the launch offloads to it)
+    limiting_term: str
     max_context_that_fits: int | None
     predicted_decode_tps: float | None
     warnings: list[str] = field(default_factory=list)
@@ -171,7 +174,7 @@ class FitResult:
     # which is genuinely SLOWER than ``predicted_decode_tps`` and has to be
     # shown as such. Nothing here estimates an acceptance rate, so nothing here
     # can say where between them a real workload lands -- see
-    # ``fit/calculator.py::speculative_decode_tps_range``.
+    # ``fit/decode.py::speculative_decode_tps_range``.
     #
     # All three stay None/empty unless ``FitRequest.speculative`` was set.
     speculative_decode_tps_floor: float | None = None
@@ -193,10 +196,25 @@ class FitResult:
     # ``fit/calculator.py`` and ``head_scan.py``, which already computes this
     # exact figure as its scan baseline.
     predicted_decode_tps_empty: float | None = None
+    # One sentence on where the decode range came from: this model measured, a
+    # fit to models measured on this GPU, or a wide guess from other GPUs.
+    # Rendered verbatim beside the range; empty when there is no range.
+    decode_basis: str = ""
+    #: That figure is this very model's own measured rate, not an estimate.
+    decode_measured: bool = False
 
     @property
     def ok(self) -> bool:
         return self.verdict is not Verdict.WONT_FIT
+
+
+class HostRoom(NamedTuple):
+    """What one machine's own memory could give a launch that offloads to it."""
+
+    node_id: str
+    free_bytes: int
+    #: How much of it shared memory (/dev/shm) could hold.
+    shared_bytes: int
 
 
 @dataclass(frozen=True)
@@ -238,3 +256,32 @@ class FitRequest:
     # every other launch, so every existing request prices exactly as before.
     outside_pool_bytes: int = 0
     outside_pool_bytes_per_token: int = 0
+    # One sequence's KV cache per rank, as a real launch of this exact model,
+    # engine build, KV dtype, context and split measured it
+    # (`bench/engine_records.KvRecord`), the context it was measured at, and
+    # where. The gate charges it in place of its estimate at that context, and
+    # elsewhere raises the estimate by the share it fell short there, with the
+    # measurement as a floor at longer contexts and a ceiling at shorter ones;
+    # 0 is no measurement, and every request prices as before.
+    measured_kv_seq_bytes: int = 0
+    measured_kv_context: int = 0
+    measured_kv_source: str = ""
+    # The largest safetensors file the engine reads. While one is copied to a
+    # GPU that shares memory with the OS, its pages are held a second time, so
+    # loading peaks at the weights plus this. 0 for GGUF, whose pages stay
+    # reclaimable, and when the files' sizes are unknown.
+    load_file_bytes: int = 0
+    # The engine being planned for. It decides what is charged beyond the
+    # files (vLLM's own processes, its expert setup), the precision an "auto"
+    # KV cache takes, and which measured decode rates apply.
+    runtime: str = "vllm"
+    # What the launch keeps in each machine's own memory (`fit/offload.py`):
+    # weights per rank, whether only experts may go, KV cache over all ranks,
+    # and what each machine has free for it. One not listed has not been read,
+    # and the gate refuses to guess. vLLM keeps the weights it quantizes while
+    # loading on the card, so a launch that forces a quantization moves none.
+    offload_weight_bytes: int = 0
+    offload_experts_only: bool = False
+    offload_kv_bytes: int = 0
+    host_free_bytes: tuple[HostRoom, ...] = ()
+    quantized_online: bool = False

@@ -30,8 +30,9 @@ from backend.contracts.quant import (
 )
 
 from . import gguf as gguf_mod
-from . import gguf_names, imageprobe, quant_detect, support
+from . import cache_layout, gguf_names, imageprobe, quant_detect, rotary, support
 from . import speculators as spec_detect
+from .base_layout import with_base_layout
 from .cache import ShapeCache
 from .config_map import Mapped, map_config, vision_config
 from .hf import (
@@ -344,6 +345,11 @@ class ModelResolver:
             weight_bytes=weight_bytes,
             files=tuple(p.name for p in path.glob("*.py")),
             host_table_bytes=weight_index.local_table_bytes(path),
+            load_file_bytes=max(
+                (f.stat().st_size for n in loaded_shards(p.name for p in path.glob("*.safetensors"))
+                 if (f := path / n).is_file()),
+                default=0,
+            ),
         )
         res.elapsed_ms = (time.perf_counter() - started) * 1000.0
         return res
@@ -362,6 +368,7 @@ class ModelResolver:
         weight_bytes: int | None = None,
         files: tuple[str, ...] = (),
         host_table_bytes: int | None = None,
+        load_file_bytes: int = 0,
     ) -> Resolution:
         warnings: list[str] = []
         try:
@@ -374,6 +381,8 @@ class ModelResolver:
 
         weight_map = weight_index.read_weight_map(self.client, info, revision)
         warnings.extend(weight_index.drop_absent_mtp(mapped, weight_map))
+        if info is not None:
+            load_file_bytes = weight_index.largest_file(info, weight_map)
 
         remote_code = _remote_code_sources(config, info, files)
         if remote_code:
@@ -388,8 +397,9 @@ class ModelResolver:
                 "from the config rather than from the weight index"
             )
 
-        dtype, quant_source, quant_warnings = self._detect_quant(
-            config, model_id, info, dtype_override, revision
+        sidecar = quant_detect.sidecar(self.client, config, info, revision)
+        dtype, quant_source, quant_warnings = quant_detect.detect(
+            config, model_id, override=dtype_override, hf_quant_config=sidecar
         )
         warnings.extend(quant_warnings)
 
@@ -418,6 +428,10 @@ class ModelResolver:
         )
 
         shape = _shape_from(model_id, mapped, accounting, dtype)
+        if not dtype_override:  # an override describes some other checkpoint
+            kv_dtype, kv_warnings = quant_detect.declared_kv_cache_dtype(config, sidecar)
+            shape = dataclasses.replace(shape, kv_cache_dtype=kv_dtype)
+            warnings.extend(kv_warnings)
         if mapped.qwen4_cache is not None:
             tables = host_table_bytes
             if tables is None:
@@ -459,32 +473,14 @@ class ModelResolver:
             config_model_type=_usable_model_type(config.get("model_type")),
             target_model_type=mapped.target_model_type,
             max_position_embeddings=mapped.max_position_embeddings,
+            rope_scaling=mapped.rope_scaling,
+            rope_theta=mapped.rope_theta,
+            load_file_bytes=load_file_bytes,
             param_breakdown=breakdown.as_dict(),
             speculators=speculators,
             draft_block_size=_dflash_block_size(mapped.architectures, config),
             resolved_at=time.time(),
             remote_code=bool(remote_code),
-        )
-
-    def _detect_quant(
-        self,
-        config: dict[str, Any],
-        model_id: str,
-        info: ModelInfo | None,
-        override: str | None,
-        revision: str,
-    ) -> tuple[str, QuantSource, list[str]]:
-        sidecar = None
-        needs_sidecar = not isinstance(config.get("quantization_config"), dict)
-        if needs_sidecar and info is not None and info.has_file("hf_quant_config.json"):
-            try:
-                sidecar = self.client.file_json(
-                    info.model_id, "hf_quant_config.json", revision=revision
-                )
-            except ResolverError:
-                sidecar = None
-        return quant_detect.detect(
-            config, model_id, override=override, hf_quant_config=sidecar
         )
 
     def _measure_params(
@@ -690,6 +686,16 @@ class ModelResolver:
             res.shape = dataclasses.replace(
                 res.shape, base_model=base, gguf_projector=projector, base_model_type=base_type,
             )
+            if base:
+                based = with_base_layout(self.client, res.shape, base)
+                if based is not res.shape:
+                    # The header's reading no longer prices anything; its
+                    # sentences would describe a layout nobody charged.
+                    header_notes = set(cache_layout.from_gguf(
+                        header, num_layers=res.shape.num_layers, head_dim=res.shape.head_dim or 0,
+                    ).warnings)
+                    res.warnings = [w for w in res.warnings if w not in header_notes]
+                    res.shape = based
             support.refresh_verdict(res)  # vLLM's verdict turns on the base's type
         res.elapsed_ms = (time.perf_counter() - started) * 1000.0
         return res
@@ -1045,6 +1051,7 @@ class ModelResolver:
                         repo_id=model_id,
                         source="self",
                         file_bytes=res.weight_bytes,
+                        load_file_bytes=res.load_file_bytes,
                         # A repository that ships nothing but .gguf files is not
                         # launchable by its own id, whatever its config.json says.
                         # These repos keep the original config, so torch_dtype reads
@@ -1217,6 +1224,7 @@ class ModelResolver:
                 file_bytes=total,
                 shard_count=len(shards) or 1,
                 shard_files=tuple(shards),
+                load_file_bytes=weight_index.largest_file(info, None),
             )
         return variants
 
@@ -1447,6 +1455,12 @@ def _shape_from(model_id: str, mapped: Mapped, accounting, dtype: str) -> ModelS
         active_params=accounting.active_params,
         sliding_window=mapped.sliding_window,
         layers_with_full_attention=mapped.layers_with_full_attention,
+        cache_layout=mapped.cache_layout,
+        num_loops=mapped.num_loops,
+        min_chunk_tokens=mapped.min_chunk_tokens,
+        position_table_bytes=mapped.position_table_bytes,
+        intermediate_size=mapped.intermediate_size, moe_layers=len(mapped.moe_layer_indices),
+        bidirectional_images=mapped.bidirectional_images,
         mla_latent_dim=mapped.mla_latent_dim,
         mla_rope_dim=mapped.qk_rope_head_dim,
         vision_params=accounting.vision_params,
@@ -1459,7 +1473,7 @@ def _shape_from(model_id: str, mapped: Mapped, accounting, dtype: str) -> ModelS
 def _usable_model_type(value) -> str:
     """A config's `model_type` when it is a plausible one, else "": a
     stranger's file, whose text ends up in a refusal."""
-    return value if isinstance(value, str) and re.fullmatch(r"[a-z0-9_]{1,64}", value) else ""
+    return value if isinstance(value, str) and re.fullmatch(r"[a-z0-9_][a-z0-9_-]{0,63}", value) else ""
 
 
 def _shared_gguf_architecture(variants: list[QuantVariant]) -> list[QuantVariant]:
@@ -1511,15 +1525,9 @@ def _resolution_from_gguf(
             "GGUF header has no attention.head_count_kv; assuming multi-head "
             f"attention with {heads} KV heads (no grouping)"
         )
-    if isinstance(kv_heads, (list, tuple)):
-        # A hybrid (Nemotron-H, Jamba) lists heads per layer, 0 on its SSM
-        # layers. `int()` of the list crashed the plan. Every layer is charged
-        # KV at the largest count; the SSM state is not, and the warning says so.
-        warnings.append(
-            "GGUF header lists KV heads per layer (a hybrid model); charged "
-            "every layer's KV cache at the largest count, and the SSM layers' "
-            "own state not at all"
-        )
+    # A hybrid (Nemotron-H, Jamba) lists heads per layer, 0 on its SSM layers.
+    # The shape's single figure is the largest; the layout below prices each
+    # layer by its own.
     kv_heads = _per_layer_max(kv_heads) or heads
 
     key_length = header.get("attention.key_length")
@@ -1543,15 +1551,10 @@ def _resolution_from_gguf(
             "assumed 2"
         )
 
-    window = header.get("attention.sliding_window")
-    sliding_window = int(window) if window else None
-    layers_full = None
-    if sliding_window:
-        layers_full = 0
-        warnings.append(
-            f"GGUF header declares a {sliding_window}-token window but not which "
-            "layers use it; charged every layer as windowed"
-        )
+    layout = cache_layout.from_gguf(header, num_layers=layers, head_dim=head_dim or 0)
+    warnings.extend(layout.warnings)
+    sliding_window = layout.sliding_window
+    layers_full = layout.layers_with_full_attention
 
     total_params = header.total_params
     weight_bytes = header.total_bytes
@@ -1603,6 +1606,9 @@ def _resolution_from_gguf(
         active_params=active,
         sliding_window=sliding_window,
         layers_with_full_attention=layers_full,
+        cache_layout=layout.groups,
+        position_table_bytes=rotary.from_gguf(header, layout.groups),
+        intermediate_size=_per_layer_max(header.get("feed_forward_length")),
         mla_latent_dim=None,
         vision_params=0,
     )

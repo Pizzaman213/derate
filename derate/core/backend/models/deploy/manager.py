@@ -808,6 +808,30 @@ class DeploymentManager:
             ],
         }
 
+    def _stop_launching(self, record: _Record, workload_id: str, hosts: list[str]) -> None:
+        """Stop a workload that never became ready, and say so when its node
+        did not confirm: the engine may still hold the card."""
+        ok, output = self.adapter.stop(workload_id, hosts=hosts)
+        if ok:
+            return
+        detail = (
+            "stop requested while the backend was still loading, and the node agents did not "
+            "confirm it. Workload %s may still be running on %s: docker ps --filter "
+            "label=io.derate.workload=%s\n%s"
+            % (workload_id, ", ".join(hosts) or "its hosts", workload_id, output.strip())
+        )
+        with self._lock:
+            record.deployment.last_error = detail
+            self.store.save(record.deployment, record.handle)
+        self.bus.emit(
+            ev.STOP_ESCALATED,
+            deployment_id=record.deployment.deployment_id,
+            served_name=record.deployment.served_name,
+            workload_id=workload_id,
+            hosts=hosts,
+            detail=detail,
+        )
+
     def stop(self, deployment_id: str, *, reason: str | None = None) -> None:
         """Tear down through the node agents and wait for confirmation.
 
@@ -823,6 +847,9 @@ class DeploymentManager:
             if record.deployment.state in TERMINAL:
                 return
             launching = record.deployment.state is S.LAUNCHING
+            # Under the lock that reads the workload: the launch looks for this
+            # flag as it records one, so one of the two always stops it.
+            record.stop_requested |= launching
             if not launching:
                 self._transition(record, S.STOPPING)
             workload_id = record.workload_id
@@ -834,16 +861,16 @@ class DeploymentManager:
             # because the diagram has no arrow for it would orphan a workload,
             # which is worse than any labelling question. So tear it down and
             # land in FAILED, which is legal, with a last_error that says this
-            # was a request rather than a crash. The intent is written first:
+            # was a request rather than a crash. The intent was written first:
             # the stop itself makes the engine print a traceback the ready-
             # waiter reads as fatal, and that path must find the flag set.
             with self._lock:
-                record.stop_requested = True
-            if workload_id:
-                self.adapter.stop(workload_id, hosts=hosts)
-            with self._lock:
                 if record.deployment.state is S.LAUNCHING:
                     record.deployment.last_error = ev.STOP_DURING_LAUNCH_ERROR
+            if workload_id:
+                self._stop_launching(record, workload_id, hosts)
+            with self._lock:
+                if record.deployment.state is S.LAUNCHING:
                     self._transition(record, S.FAILED, reason=ev.OPERATOR_STOP_REASON)
             return
 
@@ -1575,6 +1602,70 @@ class DeploymentManager:
                 else:
                     buffer[slot] = piece
             self._note_progress(record, read(piece))
+            self._note_kv(record, piece)
+
+    def _note_kv(self, record: _Record, line: str) -> None:
+        """Keep what vLLM says one sequence's KV cache cost (`bench/kv_scrape.py`).
+
+        The engine reports the pool derate handed it as a token count and a
+        concurrency, or refuses with the bytes one sequence needs. Either is a
+        measurement of the figure `fit/kv.py` estimates, saved so the next plan
+        for the same model, engine build, KV dtype, context and split charges
+        the measured figure instead. A launch that drafts is not recorded: its
+        pool holds the draft's cache too. Nor is one carrying flags of the
+        operator's own: they can size the pool, and dividing derate's intended
+        pool by that engine's count filed a 1.3 GiB sequence as 30 MiB.
+        """
+        deployment = record.deployment
+        if (
+            deployment.runtime != "vllm" or "KV cache" not in line
+            or deployment.speculative is not None or deployment.speculative_tokens
+            or deployment.extra_args or deployment.custom_command
+        ):
+            return
+        try:
+            from backend.models.bench import engine_records, kv_scrape
+            from backend.models.fit.calculator import memory_breakdown
+            from backend.models.fit.kv import effective_kv_dtype
+
+            reading = kv_scrape.read_line(line)
+            if reading is None:
+                return
+            pool = self._launch_kv_cache_bytes(record) or 0
+            measured = kv_scrape.bytes_per_sequence(reading, pool)
+            version = kv_scrape.engine_version("vllm", deployment.image)
+            key = kv_scrape.kv_key(deployment.kv_dtype)
+            if not measured or not version or not key:
+                return
+            ran_on = kv_scrape.launch_key(
+                deployment.engine_options, "vllm",
+                [self.registry.get_node(n).profile for n in deployment.plan.node_ids])
+            estimated = memory_breakdown(
+                deployment.shape, deployment.plan, deployment.context_length, 1,
+                effective_kv_dtype(deployment.kv_dtype or "auto", deployment.shape, "vllm"),
+                ran_on["chunk_tokens"])[0].kv_cache
+            if reading.context != deployment.context_length or not kv_scrape.believable(measured, estimated):
+                return  # not this engine's account of this launch
+            engine_records.save_kv(engine_records.KvRecord(
+                model_id=deployment.shape.model_id,
+                runtime="vllm",
+                runtime_version=version,
+                kv_dtype=key,
+                context=reading.context,
+                tensor_parallel=deployment.plan.tensor_parallel,
+                pipeline_parallel=deployment.plan.pipeline_parallel,
+                measured_seq_bytes=int(measured),
+                estimated_seq_bytes=estimated,
+                pool_bytes=int(pool),
+                tokens=reading.tokens,
+                max_concurrency=reading.max_concurrency,
+                refused=reading.refused,
+                deployment_id=deployment.deployment_id,
+                measured_at=time.time(),
+                **ran_on,
+            ))
+        except Exception:
+            logger.debug("could not record the engine's KV figure", exc_info=True)
 
     #: Headroom added on top of `fit.breakdown.kv_cache` before it becomes
     #: `--kv-cache-memory-bytes`. Two measured shortfalls, both real, neither
@@ -1955,14 +2046,13 @@ class DeploymentManager:
 
     def _launch_worker(self, record: _Record, port: int) -> None:
         deployment = record.deployment
-        # One clock for the whole of LAUNCHING. `adapter.launch` carries its
-        # own launch_timeout_s and `_wait_for_ready` used to start a second,
-        # independent one after it returned: the two ran back to back and
-        # nothing bounded the sum, so a deployment could sit in LAUNCHING for
-        # twice READY_TIMEOUT_S while every message about it -- the refusal
-        # below included -- quoted the single figure. The adapter's timeout
-        # stays the bound on that one call; this deadline is the bound on the
-        # state, which is the number a person is actually waiting out.
+        # The wait for the node only. What follows has a clock per step, each
+        # quoted by its own message: `adapter.launch` bounds the image and the
+        # weights by its launch_timeout_s, and `_wait_for_ready` bounds the
+        # engine from when its container exists. One clock for all of it took
+        # a 19-minute download out of the engine's half hour, and stopped
+        # Nemotron 3 Super while it was still loading with "backend did not
+        # answer within 1800s" (spark-26af, 2026-12-15).
         deadline = self._clock() + self.ready_timeout_s
 
         # One engine at a time per node, for the whole of its startup -- see
@@ -1992,11 +2082,11 @@ class DeploymentManager:
             )
             return
         try:
-            self._launch_and_wait(record, port, deadline)
+            self._launch_and_wait(record, port)
         finally:
             self._release_starting(nodes)
 
-    def _launch_and_wait(self, record: _Record, port: int, deadline: float) -> None:
+    def _launch_and_wait(self, record: _Record, port: int) -> None:
         """The launch itself, with the node held. Split out so the release in
         `_launch_worker` covers every way this returns."""
         deployment = record.deployment
@@ -2115,6 +2205,12 @@ class DeploymentManager:
             # could not say.
             deployment.image_id = result.image_id or ""
             self.store.save(deployment, record.handle)
+            stopped = record.stop_requested
+        if stopped:
+            # Stopped while its image or weights were still arriving: there was
+            # no workload to stop yet, and the engine started after it.
+            self._stop_launching(record, result.workload_id, result.hosts)
+            return
         if deployment.image:
             # The record above is purged after hours; the gateway writes this
             # into the audit chain, beside the launch row (SC-05a).
@@ -2128,7 +2224,7 @@ class DeploymentManager:
                 node_id=node_ids[0] if node_ids else None,
             )
 
-        self._wait_for_ready(record, deadline=deadline)
+        self._wait_for_ready(record)
 
     def _spawn_stop_finisher(self, record: _Record) -> None:
         def finish() -> None:
@@ -2191,15 +2287,11 @@ class DeploymentManager:
             logger.debug("could not follow the launch log", exc_info=True)
             return None
 
-    def _wait_for_ready(self, record: _Record, *, deadline: float | None = None) -> None:
+    def _wait_for_ready(self, record: _Record) -> None:
+        """Wait for the engine to answer, for `ready_timeout_s` from now: the
+        container exists when this is called, so the time is the engine's own."""
         deployment = record.deployment
-        # A caller that has already spent part of the launch budget hands in
-        # what is left of it (see _launch_worker), which is what keeps the
-        # "did not answer within %.0fs" below true rather than half the story.
-        # Adopting a deployment at reconcile has spent none of it, so the
-        # default is the whole window.
-        if deadline is None:
-            deadline = self._clock() + self.ready_timeout_s
+        deadline = self._clock() + self.ready_timeout_s
         url = deployment.backend_url or ""
         last_reason = "no backend url"
         # The container exists, so the launcher's half of the story is over. Say
@@ -2308,7 +2400,7 @@ class DeploymentManager:
             self._fail_launch(
                 record,
                 LaunchError(
-                    "backend did not answer within %.0fs: %s"
+                    "backend did not answer within %.0fs of its container starting: %s"
                     % (self.ready_timeout_s, last_reason),
                     raw="",
                 ),

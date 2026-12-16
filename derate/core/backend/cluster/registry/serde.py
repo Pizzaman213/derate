@@ -198,6 +198,7 @@ def telemetry_to_dict(node_id: str, sample: TelemetrySample | None) -> dict:
     # rides the live payload the coordinator budgets with and stays out of
     # `as_dict`, which is also the history sample every chart reads.
     payload["oom_floor_bytes"] = sample.oom_floor_bytes
+    payload["host_memory_shared"] = sample.host_memory_shared
     # Same reason: each card's used memory is what the coordinator budgets a
     # rank with, and no chart reads it, so the history sample stays as it was.
     payload["memory_used_per_gpu"] = list(sample.memory_used_per_gpu)
@@ -366,6 +367,7 @@ def telemetry_from_dict(payload: dict, *, clock: Callable[[], float]) -> Telemet
         memory_pressure_pct=_opt_float(payload.get("memory_pressure_pct")),
         memory_used_per_gpu=_int_tuple(payload.get("memory_used_per_gpu")),
         oom_floor_bytes=_opt_int(payload.get("oom_floor_bytes")),
+        host_memory_shared=int(payload.get("host_memory_shared", 0)),
     )
 
 

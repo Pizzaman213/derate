@@ -9,7 +9,6 @@ its own node, so the gateway's download routes ask this class over HTTP.
 
 from __future__ import annotations
 
-import fnmatch
 import logging
 import os
 import pwd
@@ -390,7 +389,8 @@ class WeightJobs:
 def hub_total(repo_id: str, revision: str | None, patterns: tuple[str, ...] | list[str]) -> int | None:
     """Bytes of the files a download of *repo_id* will fetch: every sibling the
     hub lists with a size, narrowed by *patterns* (fnmatch, the way
-    ``snapshot_download``'s ``allow_patterns`` narrows). None when the hub
+    ``snapshot_download``'s ``allow_patterns`` narrows) and without the
+    worker's duplicate folders (`prefetch_worker.wanted_bytes`). None when the hub
     cannot be asked -- offline, gated, a typo -- which leaves the job without a
     fraction rather than without a download."""
     try:
@@ -400,10 +400,10 @@ def hub_total(repo_id: str, revision: str | None, patterns: tuple[str, ...] | li
     except Exception:  # noqa: BLE001 -- a progress nicety, never a failed download
         log.debug("could not size %s on the hub", repo_id, exc_info=True)
         return None
-    sizes = [(s.rfilename, s.size) for s in (info.siblings or []) if s.size]
-    if patterns:
-        sizes = [(n, b) for n, b in sizes if any(fnmatch.fnmatch(n, p) for p in patterns)]
-    return sum(b for _, b in sizes) or None
+    from backend.models.deploy.prefetch_worker import wanted_bytes  # deferred: see _worker_error
+
+    sizes = {s.rfilename: s.size for s in (info.siblings or []) if s.size}
+    return wanted_bytes(sizes, patterns) or None
 
 
 def _worker_error(stderr: str, code: int) -> str:

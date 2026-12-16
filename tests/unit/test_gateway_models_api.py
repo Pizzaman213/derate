@@ -1231,6 +1231,46 @@ class TestCapacityWithNoConfiguration:
         ]
         assert all(r["context"] <= window for r in rows)
 
+    @pytest.mark.parametrize("scaling, theta, refused", [
+        ("yarn x32 over 4,096 tokens", 150000.0, "already scales"),   # gpt-oss
+        ("", 0.0, "no such block"),                                   # Gemma 3, a GGUF
+        ("", 1000000.0, ""),                                          # plain RoPE
+    ])
+    def test_yarn_is_refused_where_the_override_would_not_hold(self, scaling, theta, refused):
+        """The override replaces the config's rope parameters whole, so on a
+        model that already scales RoPE it moves the positions the model was
+        trained on while the plan priced a window twice as long."""
+        import dataclasses as _dc
+
+        class _Scaled(DetailResolver):
+            def resolve_full(self, model_id, dtype=None):
+                out = super().resolve_full(model_id, dtype)
+                return _dc.replace(out, max_position_embeddings=32768, rope_scaling=scaling, rope_theta=theta)
+
+        deps = build_deps()
+        deps.resolver = _Scaled()
+        with TestClient(create_app(deps)) as client:
+            model = self._rows(client.get("/api/capacity").json())[0]["model_id"]
+            answer = client.post("/api/plan", json={
+                "model_id": model, "context": 8192, "concurrency": 1,
+                "engine_options": {"rope_factor": 2},
+            })
+        body = answer.json()
+        if refused:
+            assert answer.status_code == 400, body
+            assert refused in body["error"]["message"]
+            assert body["error"]["message"].endswith("Serve it at its own 32,768-token window.")
+        if scaling:
+            assert body["error"]["message"] == (
+                "This model already scales its RoPE (yarn x32 over 4,096 tokens). A "
+                "YaRN factor here would replace that scaling rather than extend it, "
+                "and the model would see positions it was not trained on. Serve it "
+                "at its own 32,768-token window."
+            )
+        elif not refused:
+            assert answer.status_code == 200, body
+            assert body["native_window"] == 65536
+
     # ---- which machine ------------------------------------------------------
 
     def test_the_probe_reports_which_machine_it_sized_against(self, client):

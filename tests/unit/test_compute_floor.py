@@ -10,7 +10,7 @@ import pytest
 
 from backend.models.bench import computeprobe, measurements
 from backend.contracts.model import ModelShape
-from backend.models.fit.calculator import prefill_floor_seconds
+from backend.models.fit.decode import prefill_floor_seconds
 from tests.unit.test_speculative import _client, _plan_body
 
 import tests.fixtures as fx

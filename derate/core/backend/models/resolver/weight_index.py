@@ -42,6 +42,16 @@ def indexed_bytes(info: ModelInfo, weight_map: dict[str, str] | None) -> int | N
     return sum(info.file_sizes[name] for name in files) or None
 
 
+def largest_file(info: ModelInfo, weight_map: dict[str, str] | None) -> int:
+    """Bytes of the biggest safetensors file a runtime reads, 0 when the hub
+    sized none: what loading holds twice on a GPU that shares memory with the
+    OS (`FitRequest.load_file_bytes`)."""
+    files = set((weight_map or {}).values())
+    if not files or not files <= set(info.file_sizes):
+        files = set(loaded_shards(info.file_sizes))
+    return max((info.file_sizes[name] for name in files), default=0)
+
+
 def drop_absent_mtp(mapped: Any, weight_map: dict[str, str] | None) -> list[str]:
     """Clear an MTP declaration the weights do not back, and say so.
 

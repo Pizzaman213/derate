@@ -34,6 +34,9 @@ export const LABELS: Record<string, string> = {
   'engine_options.rope_factor': 'YaRN',
   'engine_options.generation_overrides': 'default sampling',
   'engine_options.env': 'environment',
+  'engine_options.cpu_offload_gb': 'weights off the GPU',
+  'engine_options.cpu_offload_experts': 'experts only',
+  'engine_options.kv_offload_gb': 'extra KV cache in host memory',
   lifecycle: 'lifecycle',
 }
 

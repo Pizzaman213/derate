@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.contracts import DeploymentOrigin, EngineOptions
 from backend.models.bench import metrics_scrape
 
 
@@ -133,7 +134,7 @@ def test_a_decode_record_carries_the_prediction_it_disagrees_with():
     ratio against a deployment that has since been relaunched at a different
     context would compare two different questions and call it drift.
     """
-    from backend.models.bench.measurements import DecodeRecord
+    from backend.models.bench.engine_records import DecodeRecord
 
     record = DecodeRecord(
         model_id="Qwen/Qwen3-0.6B", gpu_name="NVIDIA GB10",
@@ -148,7 +149,7 @@ def test_a_decode_record_carries_the_prediction_it_disagrees_with():
 def test_a_measurement_with_no_prediction_has_no_ratio():
     """None, not 1.0. A deployment adopted rather than launched through the fit
     gate has no prediction, and inventing agreement would hide that."""
-    from backend.models.bench.measurements import DecodeRecord
+    from backend.models.bench.engine_records import DecodeRecord
 
     record = DecodeRecord(
         model_id="m", gpu_name="g", memory_bandwidth_gbps=1.0, runtime_version="v",
@@ -165,7 +166,8 @@ def test_the_context_band_is_what_separates_two_honest_measurements():
     IS faster at 256 tokens of context than at 8192. Filing both under one key
     would make a correctly-working engine look like it was drifting.
     """
-    from backend.models.bench.measurements import DecodeRecord, band
+    from backend.models.bench.engine_records import DecodeRecord
+    from backend.models.bench.measurements import band
 
     def rec(ctx, tps):
         return DecodeRecord(
@@ -193,7 +195,7 @@ def test_bands_round_down_to_a_power_of_two():
 def test_a_decode_record_round_trips_and_a_miss_is_empty(tmp_path):
     """A mismatch on any key component MISSES rather than approximating --
     the rule SpecRecord already follows, for the identical reason."""
-    from backend.models.bench.measurements import (
+    from backend.models.bench.engine_records import (
         DecodeRecord, matching_decode, save_decode,
     )
 
@@ -217,7 +219,7 @@ def test_a_decode_record_round_trips_and_a_miss_is_empty(tmp_path):
 
 def test_a_corrupt_decode_record_is_skipped_rather_than_raised(tmp_path):
     """One bad file must not take out every other measurement on the box."""
-    from backend.models.bench.measurements import load_decode_all
+    from backend.models.bench.engine_records import load_decode_all
 
     (tmp_path / "broken.json").write_text("{not json")
     assert load_decode_all(directory=tmp_path) == []
@@ -226,8 +228,8 @@ def test_a_corrupt_decode_record_is_skipped_rather_than_raised(tmp_path):
 # --- the decode sweep's arithmetic ------------------------------------------
 #
 # The sweep itself needs hardware and is not collected, but the number it exists
-# to produce -- what DECODE_EFFICIENCY would have to be for the gate to have
-# been right -- is pure, and a recalibration rests on it being correct.
+# to produce -- the share of the bandwidth decoding really achieved -- is
+# pure, and its printout is judged on it being correct.
 
 
 def _measured(**kw):
@@ -297,3 +299,245 @@ def test_padding_only_ever_grows_a_prompt():
     assert len(pad("hello", 200)) > len(pad("hello", 50))
 
 
+
+
+# --- what live traffic writes down -------------------------------------------
+
+
+def _hub(monkeypatch, tmp_path, beside=(), **dep):
+    import types
+
+    from backend.contracts import DeploymentOrigin, DeploymentState
+    from backend.models.bench import engine_records, kv_scrape
+    from backend.serving.gateway.metrics import MetricsHub
+    from tests import fixtures as fx
+
+    monkeypatch.setattr(engine_records, "decode_records_dir", lambda: tmp_path)
+    monkeypatch.setattr(kv_scrape, "engine_version", lambda runtime, image=None: "0.35.0")
+    fields = dict(
+        deployment_id="d-1", runtime="vllm", state=DeploymentState.READY, served_name="m",
+        backend_url="http://x/v1", shape=fx.GPT_OSS_120B, speculative=None, speculative_tokens=0,
+        enforce_eager=False, image=None, kv_dtype=None, fit=None, extra_args=(), custom_command=(),
+        engine_options=EngineOptions(), context_length=8192, plan=types.SimpleNamespace(world_size=1, node_ids=["spark-01"]),
+        origin=DeploymentOrigin.LAUNCHED,
+    )
+    deployment = types.SimpleNamespace(**{**fields, **dep})
+    return MetricsHub(
+        registry=types.SimpleNamespace(
+            list_nodes=lambda: [types.SimpleNamespace(profile=fx.SPARK_01)]),
+        deployments=types.SimpleNamespace(list=lambda: [deployment, *beside]),
+        stats=None, settings=None,
+    )
+
+
+def _page(requests, tokens, seconds, *, running=0, finished=None, prompt=100):
+    return "\n".join(f"vllm:{name}{{engine=\"0\"}} {value}" for name, value in {
+        "num_requests_running": running, "num_requests_waiting": 0,
+        "generation_tokens_total": tokens, "prompt_tokens_total": prompt * requests,
+        "request_generation_tokens_sum": tokens if finished is None else finished,
+        "request_decode_time_seconds_sum": seconds, "request_decode_time_seconds_count": requests,
+    }.items())
+
+
+def _scrapes(hub, monkeypatch, *pages):
+    import asyncio
+
+    from backend.models.bench import metrics_scrape
+
+    for page in pages:
+        monkeypatch.setattr(metrics_scrape, "fetch", lambda url, page=page: page)
+        asyncio.run(hub._sample_prefix_cache())
+
+
+def test_one_request_alone_is_recorded_and_teaches_the_gate(monkeypatch, tmp_path):
+    from backend.models.bench.engine_records import load_decode_all, speed_samples
+
+    _scrapes(_hub(monkeypatch, tmp_path), monkeypatch,
+             _page(3, 900, 20), _page(3, 1100, 20, running=1), _page(4, 1301, 30))
+    (record,) = load_decode_all(directory=tmp_path)
+    assert (record.decode_tps, record.tokens, record.requests) == (40.0, 400, 1)
+    assert record.mean_context_tokens == 100 + 401 / 2 and record.moe_blocks == 36
+    (sample,) = speed_samples("NVIDIA GB10", "vllm", "0.35.0", directory=tmp_path)
+    assert sample.exact and sample.decode_tps == 40.0 and sample.bytes_per_token > 2e9
+    assert speed_samples("NVIDIA GB10", "sglang", "0.35.0", directory=tmp_path) == []
+    # Another build's rate, or an unread one's, teaches and does not answer.
+    for other in ("0.36.0", None):
+        assert [s.exact for s in speed_samples("NVIDIA GB10", "vllm", other, directory=tmp_path)] == [False]
+
+
+@pytest.mark.parametrize("pages", [
+    (_page(3, 900, 20), _page(5, 1702, 40)),                  # two requests: did they overlap?
+    (_page(3, 900, 20, running=1), _page(4, 1301, 30)),       # started before the first reading
+    (_page(3, 900, 20), _page(4, 1401, 30, finished=1301)),   # an aborted request's tokens too
+    (_page(3, 900, 20), _page(4, 950, 21)),                   # too short to time
+], ids=["two", "cut", "aborted", "short"])
+def test_a_window_that_is_not_one_whole_request_is_not(monkeypatch, tmp_path, pages):
+    from backend.models.bench.engine_records import load_decode_all
+
+    _scrapes(_hub(monkeypatch, tmp_path), monkeypatch, *pages)
+    assert load_decode_all(directory=tmp_path) == []
+
+
+@pytest.mark.parametrize("dep", [
+    {"speculative": object()}, {"enforce_eager": True},
+    {"extra_args": ("--speculative-config", "{}")}, {"custom_command": ("vllm", "serve")},
+    {"engine_options": EngineOptions(cpu_offload_gb=6)},
+    {"origin": DeploymentOrigin.ADOPTED},  # its flags were never read: it may offload
+])
+def test_a_launch_that_is_not_ordinary_decode_is_not_recorded(monkeypatch, tmp_path, dep):
+    from backend.models.bench.engine_records import load_decode_all
+
+    _scrapes(_hub(monkeypatch, tmp_path, **dep), monkeypatch, _page(3, 900, 20), _page(4, 1301, 30))
+    assert load_decode_all(directory=tmp_path) == []
+
+
+@pytest.mark.parametrize("state, runtime", [("READY", "sglang"), ("LAUNCHING", "vllm")])
+def test_a_request_beside_another_engine_is_not_one_machines_rate(monkeypatch, tmp_path, state, runtime):
+    """Its counters say it ran alone in its engine, not on the machine: filed
+    beside eight sequences of another model, gpt-oss-120b read 10 tok/s."""
+    import types
+
+    from backend.contracts import DeploymentState
+    from backend.models.bench.engine_records import load_decode_all
+
+    def neighbour(node):
+        return types.SimpleNamespace(
+            deployment_id="d-2", runtime=runtime, state=DeploymentState[state], backend_url="http://y/v1",
+            plan=types.SimpleNamespace(world_size=1, node_ids=[node]))
+
+    for node, kept in (("spark-01", 0), ("spark-02", 1)):
+        _scrapes(_hub(monkeypatch, tmp_path, beside=[neighbour(node)]), monkeypatch,
+                 _page(3, 900, 20), _page(4, 1301, 30))
+        assert len(load_decode_all(directory=tmp_path)) == kept
+
+
+def test_a_reading_from_before_an_outage_starts_no_window(monkeypatch, tmp_path):
+    """A failed scrape can hide a restart, whose counters begin again."""
+    from backend.models.bench.engine_records import load_decode_all
+
+    _scrapes(_hub(monkeypatch, tmp_path), monkeypatch, _page(3, 900, 20), None, _page(4, 1301, 30))
+    assert load_decode_all(directory=tmp_path) == []
+
+
+def test_a_record_without_its_cost_never_dilutes_one_with_it(monkeypatch, tmp_path):
+    """The decode sweep filed no bytes, and averaging its zero in taught the
+    fit that the model was eleven times lighter."""
+    import dataclasses
+
+    from backend.models.bench.engine_records import load_decode_all, save_decode
+
+    _scrapes(_hub(monkeypatch, tmp_path), monkeypatch, _page(3, 900, 20), _page(4, 1301, 30))
+    (record,) = load_decode_all(directory=tmp_path)
+    save_decode(dataclasses.replace(record, bytes_per_token=0.0, tokens=4000.0), directory=tmp_path)
+    assert load_decode_all(directory=tmp_path) == [record]
+
+
+def test_the_sweep_files_what_the_gate_learns_from():
+    from backend.models.bench.engine_records import read_per_token
+    from tests import fixtures as fx
+    from tests.decode_sweep import record_for
+
+    record = record_for(_measured(), {"gpu_name": "g", "memory_bandwidth_gbps": 273.0}, "1", fx.QWEN3_30B_A3B)
+    cost = read_per_token(fx.QWEN3_30B_A3B, 272.0, None, "vllm")
+    assert record.bytes_per_token == cost["bytes_per_token"] > record.weight_bytes > 0
+    assert record.moe_blocks == 48
+
+
+def test_a_damaged_record_is_skipped_not_raised(monkeypatch, tmp_path):
+    import json
+
+    from backend.models.bench.engine_records import load_decode_all
+
+    _scrapes(_hub(monkeypatch, tmp_path), monkeypatch, _page(3, 900, 20), _page(4, 1301, 30))
+    (path,) = tmp_path.glob("*.json")
+    good = json.loads(path.read_text())
+    for name in ("decode_tps", "measured_at", "bytes_per_token", "moe_blocks"):
+        path.write_text(json.dumps({**good, name: None}))
+        assert load_decode_all(directory=tmp_path) == []
+
+
+def test_records_under_one_key_add_up(monkeypatch, tmp_path):
+    from backend.models.bench.engine_records import load_decode_all
+
+    _scrapes(_hub(monkeypatch, tmp_path), monkeypatch,
+             _page(3, 900, 20), _page(4, 1301, 30), _page(5, 1702, 50))
+    (record,) = load_decode_all(directory=tmp_path)
+    assert (record.requests, record.tokens) == (2, 800)
+    assert record.decode_tps == pytest.approx(800 / 30, abs=0.01)
+
+
+def test_an_image_nobody_probed_has_no_version(monkeypatch):
+    """A worker of another GPU generation runs another build: its records were
+    filed under the coordinator's version."""
+    import types
+
+    from backend.models.bench.kv_scrape import engine_version
+    from backend.models.resolver import support
+
+    monkeypatch.setattr(support, "probed",
+                        lambda runtime: types.SimpleNamespace(image="vllm:latest", version="0.28.1"))
+    assert engine_version("vllm") == engine_version("vllm", "vllm:latest") == "0.28.1"
+    assert engine_version("vllm", "vllm:sm86") is None
+
+
+def test_a_counter_that_is_not_a_number_is_no_reading(monkeypatch, tmp_path):
+    """One infinite counter held the metrics loop, and with it the gateway:
+    rounding infinity down to a power of two never ends."""
+    from backend.models.bench import metrics_scrape
+    from backend.models.bench.engine_records import load_decode_all
+    from backend.models.bench.measurements import band
+
+    assert [s.name for s in metrics_scrape.parse("a 1\nb +Inf\nc NaN\nd -Inf\ne 2")] == ["a", "e"]
+    for value in (float("inf"), float("nan")):
+        with pytest.raises(ValueError):
+            band(value)
+    page = _page(4, 1301, 30).replace("prompt_tokens_total{engine=\"0\"} 400", "prompt_tokens_total{engine=\"0\"} +Inf")
+    assert "+Inf" in page
+    _scrapes(_hub(monkeypatch, tmp_path), monkeypatch, _page(3, 900, 20), page)
+    assert all(r.context_band < 2**20 for r in load_decode_all(directory=tmp_path))
+
+
+@pytest.mark.parametrize("tokens, seconds, prompt", [
+    (1301, 30, 10**15),       # a prompt no context holds
+    (1301, 20.001, 100),      # faster than the memory is read
+    (1301, 10**300, 100),     # a step that never ends
+    (1301, 20020, 100),       # fifty seconds a token
+])
+def test_a_rate_no_launch_could_make_is_not_filed(monkeypatch, tmp_path, tokens, seconds, prompt):
+    """One such record, finite and absurd, failed every plan on its GPU until
+    somebody deleted the file."""
+    from backend.models.bench.engine_records import load_decode_all
+
+    _scrapes(_hub(monkeypatch, tmp_path), monkeypatch,
+             _page(3, 900, 20).replace(" 300", " 0"), _page(4, tokens, seconds, prompt=prompt))
+    assert load_decode_all(directory=tmp_path) == []
+
+
+def test_an_absurd_record_already_on_disk_fails_nothing(monkeypatch, tmp_path):
+    import dataclasses
+    import json
+
+    from backend.models.bench.engine_records import load_decode_all
+
+    _scrapes(_hub(monkeypatch, tmp_path), monkeypatch, _page(3, 900, 20), _page(4, 1301, 30))
+    (path,) = tmp_path.glob("*.json")
+    (good,) = load_decode_all(directory=tmp_path)
+    for change in ({"bytes_per_token": 1e300}, {"decode_tps": 1e300}, {"decode_tps": 1e-300}):
+        path.write_text(json.dumps({**dataclasses.asdict(good), **change}))
+        assert load_decode_all(directory=tmp_path) == []
+
+
+def test_a_rate_is_cited_only_for_the_launch_it_was_taken_on(monkeypatch, tmp_path):
+    """A single-card vLLM rate stood beside an SGLang plan and a two-rank one."""
+    import types
+
+    from backend.models.bench import engine_records
+    from backend.serving.gateway import internal_api
+    from tests import fixtures as fx
+
+    _scrapes(_hub(monkeypatch, tmp_path), monkeypatch, _page(3, 900, 20), _page(4, 1301, 30))
+    monkeypatch.setattr(engine_records, "decode_records_dir", lambda: tmp_path)
+    ask = lambda runtime="vllm", world=1, version="0.35.0": internal_api._measured_decode(  # noqa: E731
+        fx.GPT_OSS_120B, types.SimpleNamespace(world_size=world), runtime, version, [fx.SPARK_01], 8192)
+    assert ask()["decode_tps"] == 40.0
+    assert ask("sglang") is ask(world=2) is ask(version=None) is ask(version="0.36.0") is None

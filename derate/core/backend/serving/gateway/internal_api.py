@@ -56,7 +56,9 @@ from backend.serving.providers import (
     UnknownProviderError,
     UpstreamError,
 )
-from backend.models.fit import GateCharges
+from backend.models.bench.kv_scrape import engine_version, launch_version
+from backend.models.fit.decode import weight_bytes_per_token
+from backend.models.fit import GateCharges, offload
 from backend.models.planner import Ask, IllegalDegrees, Refused, legal_tp, per_machine, pick_engine, place
 from backend.cluster.registry import JoinRejected, NodeNotFound
 from backend.core.version import build_id
@@ -72,6 +74,9 @@ from backend.contracts.auth import AuditAction, AuthUnavailable
 
 from backend.models.Drate_infrince.engines.sglang import outside_pool as sglang_outside_pool
 from backend.models.Drate_infrince.engines.vllm.gguf import gguf_refusal
+from backend.models.Drate_infrince.flags import (
+    engine_options_refusal, forceable_quantizations, render_quantization,
+)
 from backend.models.Drate_infrince.platform import platform_refusal
 from . import engines_api, errors, gpu_procs, link_serde, livefit, serialize, states, ui_detail
 from .capacity_api import RUNTIME_DISPLAY
@@ -305,7 +310,8 @@ def _parse_engine_options(payload: dict) -> EngineOptions:
         return EngineOptions()
     if not isinstance(raw, dict):
         raise ValueError("engine_options must be an object.")
-    known = [f.name for f in dataclasses.fields(EngineOptions)]
+    # `rope_theta` is the model's own, filled in once it is resolved.
+    known = [f.name for f in dataclasses.fields(EngineOptions) if f.name != "rope_theta"]
     unknown = sorted(set(raw) - set(known))
     if unknown:
         raise ValueError(
@@ -332,7 +338,7 @@ def _parse_engine_options(payload: dict) -> EngineOptions:
             if not isinstance(value, bool):
                 raise ValueError(f"engine_options.{name} must be true, false or null.")
             out[name] = value
-    for name in ("async_scheduling", "language_model_only"):
+    for name in ("async_scheduling", "language_model_only", "cpu_offload_experts"):
         value = raw.get(name, False)
         if not isinstance(value, bool):
             raise ValueError(f"engine_options.{name} must be true or false.")
@@ -365,6 +371,23 @@ def _parse_engine_options(payload: dict) -> EngineOptions:
         if not 0 <= value <= 64:
             raise ValueError("engine_options.mm_processor_cache_gb must be from 0 to 64.")
         out["mm_processor_cache_gb"] = float(value)
+    for name in ("cpu_offload_gb", "kv_offload_gb"):
+        value = raw.get(name)
+        if value is not None:
+            value = _engine_number(name, value)
+            if not 0.1 <= value <= 4096:
+                raise ValueError(f"engine_options.{name} must be from 0.1 to 4096.")
+            out[name] = float(value)
+    if out["cpu_offload_experts"] and "cpu_offload_gb" not in out:
+        raise ValueError(
+            "engine_options.cpu_offload_experts needs engine_options.cpu_offload_gb: "
+            "how many GiB of the experts to keep off the GPU."
+        )
+    if "kv_offload_gb" in out and out.get("prefix_caching") is False:
+        raise ValueError(
+            "engine_options.kv_offload_gb keeps cached prefixes, so it needs prefix caching. "
+            "Turn prefix_caching on, or leave kv_offload_gb out."
+        )
     value = raw.get("rope_factor")
     if value is not None:
         value = _engine_number("rope_factor", value)
@@ -473,6 +496,8 @@ def _without_vision(shape, weight_bytes: int | None):
     shape = dataclasses.replace(
         shape,
         vision_params=0,
+        bidirectional_images=False,
+        min_chunk_tokens=0,  # raised to hold one image whole
         total_params=shape.total_params - shape.vision_params,
         active_params=(
             shape.active_params - shape.vision_params
@@ -1048,14 +1073,7 @@ def _attach_measurements(options: list[dict], model_id: str, nodes: list) -> lis
             gpu = getattr(node, "gpu_name", None)
             bandwidth = node.memory_bandwidth_gbps
             break
-    version = None
-    try:
-        from backend.models.resolver import support
-
-        probed = support.probed("vllm")
-        version = getattr(probed, "version", None) if probed else None
-    except Exception:
-        version = None
+    version = engine_version("vllm")
 
     out: list[dict] = []
     for option in options:
@@ -1074,13 +1092,65 @@ def _attach_measurements(options: list[dict], model_id: str, nodes: list) -> lis
     return out
 
 
-def _measured_decode(model_id: str, nodes: list, context_length: int) -> dict | None:
+def _measured_kv(
+    model_id: str, runtime: str, version: str | None, kv_dtype: str | None, context: int, plan, nodes: list, options,
+) -> dict:
+    """The engine's own KV figure for this launch, as charge fields.
+
+    A `KvRecord` is written when vLLM reports the pool derate handed it
+    (`deploy/manager.py::_note_kv`). Every key must match -- model, engine and
+    its version, cards, KV dtype, split and options -- or nothing is returned and the
+    estimate stands: a figure from a different shape is a different
+    measurement. One taken at another context corrects the estimate
+    (`fit/kv.py::measured_seq_bytes`), so the fields carry its context.
+    Failure is silence, as for the decode record.
+    """
+    try:
+        from backend.models.bench import engine_records, kv_scrape
+
+        key = kv_scrape.kv_key(kv_dtype)
+        if not version or not key:
+            return {}
+        found = engine_records.matching_kv(
+            model_id,
+            runtime=runtime,
+            runtime_version=version,
+            kv_dtype=key,
+            context=int(context),
+            tensor_parallel=plan.tensor_parallel,
+            pipeline_parallel=plan.pipeline_parallel,
+            **kv_scrape.launch_key(options, runtime, [n for n in nodes if n.node_id in plan.node_ids]),
+        )
+    except Exception:
+        log.exception("reading KV measurements failed")
+        return {}
+    if found is None:
+        return {}
+    return {
+        "measured_kv_seq_bytes": found.measured_seq_bytes,
+        "measured_kv_context": found.context,
+        "measured_kv_source": f"{runtime} {found.runtime_version} ({found.deployment_id})",
+    }
+
+
+def _decode_facts(fit, profiles: list, plan, runtime: str):
+    """What the gate knew about decoding on this plan's machine, so the users
+    chart starts from the number on the verdict card."""
+    from backend.models.fit.decode import DecodeFacts
+
+    node = next((p for p in profiles if p.node_id in plan.node_ids), None)
+    ask = getattr(fit, "decode_facts", None)
+    return ask(node, runtime, plan.world_size) if ask and node is not None else DecodeFacts()
+
+
+def _measured_decode(shape, plan, runtime: str, version: str | None, nodes: list, context_length: int) -> dict | None:
     """The measured decode rate for THIS model on THESE machines, or None.
 
     The same argument as :func:`_attach_measurements`, applied to the ordinary
     decode rate rather than the speculative one: a record is a fact about one
     model on one GPU under one image, so the criteria come off the plan's own
-    nodes and a mismatch on any of them misses rather than approximating.
+    nodes and a mismatch on any of them misses rather than approximating. As in
+    `fit/speed.py`, one rank of vLLM at a known version is all a record speaks for.
 
     Cited BESIDE the predicted range and never in place of it. The range is
     still what is true for a context nobody has run; this says what one machine
@@ -1096,10 +1166,12 @@ def _measured_decode(model_id: str, nodes: list, context_length: int) -> dict | 
     Failure is silence, on the same terms as the speculative path.
     """
     try:
-        from backend.models.bench import measurements
+        from backend.models.bench import engine_records, measurements
     except Exception:
         return None
 
+    if runtime != "vllm" or plan.world_size > 1 or not version:
+        return None
     gpu = bandwidth = None
     for node in nodes:
         if getattr(node, "memory_bandwidth_gbps", 0):
@@ -1109,12 +1181,17 @@ def _measured_decode(model_id: str, nodes: list, context_length: int) -> dict | 
     if gpu is None:
         return None
     try:
-        found = measurements.matching_decode(
-            model_id,
+        found = engine_records.matching_decode(
+            shape.model_id,
             gpu_name=gpu,
             memory_bandwidth_gbps=bandwidth,
+            runtime_version=version,
             context_band=measurements.band(context_length),
+            concurrency_band=1,
         )
+        weights = weight_bytes_per_token(shape)  # this quantization, not another's
+        found = [r for r in found if r.world == "tp1-pp1-ep1"
+                 and abs(r.weight_bytes - weights) < 0.01 * weights]
     except Exception:
         log.exception("reading decode measurements failed")
         return None
@@ -1604,6 +1681,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     resolve_full = getattr(ctx.deps.resolver, "resolve_full", None)
     resolver_warnings: list[str] = []
     weight_bytes: int | None = None
+    load_file_bytes = 0
     modality = Modality.TEXT
     remote_code = False
     if callable(resolve_full):
@@ -1613,6 +1691,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         resolver_warnings = list(resolution.warnings)
         remote_code = bool(getattr(resolution, "remote_code", False))
         weight_bytes = resolution.effective_weight_bytes()
+        load_file_bytes = int(getattr(resolution, "load_file_bytes", 0) or 0)
         modality = _modality_of(resolution.architectures)
         if speculative_tokens > 0:
             mtp = int((resolution.param_breakdown or {}).get("mtp") or 0)
@@ -1651,6 +1730,12 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     # Absences filled before anything is priced: a Qwen4 shape has one recipe.
     kv_dtype, engine_options = qwen4_defaults(
         shape, requested_kv_dtype, engine_options, ctx.settings.default_kv_dtype, runtime)
+    forced = str(dtype or "").lower()
+    quantized_online = (
+        runtime == "vllm" and forced in forceable_quantizations() and render_quantization(forced) is not None)
+    if why := (engine_options_refusal(engine_options, runtime)
+               or offload.options_refusal(shape, engine_options, quantized_online=quantized_online)):
+        raise ValueError(why)
     # Shrink before both planning and fit.
     if engine_options.language_model_only:
         shape, weight_bytes = _without_vision(shape, weight_bytes)
@@ -1668,7 +1753,31 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
                 "YaRN needs the model's trained window, and this config does "
                 "not state max_position_embeddings."
             )
+        scaling = getattr(resolution, "rope_scaling", "") if callable(resolve_full) else ""
+        if scaling:
+            # The override replaces the config's rope parameters whole: gpt-oss
+            # would lose its yarn x32 over 4,096 and be served on positions it
+            # was never trained on, while the plan priced twice the window.
+            raise ValueError(
+                f"This model already scales its RoPE ({scaling}). A YaRN factor "
+                "here would replace that scaling rather than extend it, and the "
+                "model would see positions it was not trained on. Serve it at its "
+                f"own {int(native_window):,}-token window."
+            )
+        theta = getattr(resolution, "rope_theta", 0.0) if callable(resolve_full) else 0.0
+        if not theta:
+            raise ValueError(
+                "YaRN cannot be applied to this model: the engine's override replaces one "
+                "plain block of RoPE settings at the top of the config, and this model has "
+                "no such block that derate can read (a GGUF, a model with a nested text "
+                "config, or one with settings per layer). Serve it at its own "
+                f"{int(native_window):,}-token window."
+            )
+        engine_options = dataclasses.replace(engine_options, rope_theta=theta)
         native_window = int(native_window * engine_options.rope_factor)
+        # vLLM's position tables cover the stretched window, not the trained one.
+        shape = dataclasses.replace(
+            shape, position_table_bytes=int(shape.position_table_bytes * engine_options.rope_factor))
 
     speculative_options = [
         opt.as_dict() for opt in getattr(resolution, "speculators", ()) or ()
@@ -1731,6 +1840,13 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
                 f"so the planner left {'it' if len(skipped) == 1 else 'them'} out."
             )
         nodes = runnable
+        if engine_options.cpu_offload_gb or engine_options.kv_offload_gb:
+            nodes = offload.able(runnable)
+            if left := sorted({n.node_id for n in runnable} - {n.node_id for n in nodes}):
+                placement_warnings.append(
+                    f"offloading frees nothing on {', '.join(left)}, whose GPU shares one memory "
+                    f"with the rest of the machine, so the planner left {'it' if len(left) == 1 else 'them'} out."
+                )
 
     nodes = await asyncio.to_thread(  # only machines holding Qwen4's one proved image
         qwen4_placement, ctx.deps.deployments, shape, runtime, nodes, placement_warnings)
@@ -1754,8 +1870,29 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         speculative=speculative,
         extra_replicated_bytes=extra_replicated,
         chunk_tokens=engine_options.max_num_batched_tokens,
+        load_file_bytes=load_file_bytes,
+        runtime=runtime,
         **sglang_outside_pool(runtime, nodes).kwargs(),
+        offload_weight_bytes=int((engine_options.cpu_offload_gb or 0) * 2**30),
+        offload_experts_only=engine_options.cpu_offload_experts,
+        offload_kv_bytes=int((engine_options.kv_offload_gb or 0) * 2**30),
+        quantized_online=quantized_online,
+        host_free_bytes=livefit.host_free(ctx.deps.registry, [n.node_id for n in nodes]),
     )
+    adapter = getattr(ctx.deps.deployments, "adapter", None)
+
+    def charges_on(plan, context: int) -> GateCharges:
+        """*charges* for one plan at one context: what a launch like it was
+        measured to need, and the engine's room on the machines it lands on,
+        which may be one-card machines out of a mixed set. The planner and the
+        gate are handed the same: asked without the measurement, the planner
+        chose one machine, and the gate refused it where two would have done."""
+        where = [n for n in nodes if n.node_id in plan.node_ids] or nodes
+        return dataclasses.replace(
+            charges, **sglang_outside_pool(runtime, where).kwargs(), **_measured_kv(
+                shape.model_id, runtime, launch_version(adapter, runtime, plan.node_ids), kv_dtype,
+                context, plan, where, engine_options))
+
     # Sized against what each machine can hand one rank now, its static
     # ceiling where nothing has been read (models/planner/README.md, rule 1).
     sizing_budgets, _, _ = livefit.allocatable_map(
@@ -1775,6 +1912,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         context=context_length or MIN_USEFUL_CONTEXT,
         concurrency=concurrency or 1,
         charges=charges,
+        charges_on=charges_on,
         native_window=native_window,
         pinned=requested_nodes is not None,
         degrees=requested_degrees,
@@ -1830,9 +1968,6 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             raise ValueError(runtime_unsupported_reason)
 
     plan_nodes = [n for n in nodes if n.node_id in set(plan.node_ids)] or nodes
-    # Asked again of the machines the plan landed on, which may be one-card
-    # machines out of a mixed set the ranking charged nothing for.
-    charges = dataclasses.replace(charges, **sglang_outside_pool(runtime, plan_nodes).kwargs())
 
     budgets, excluded, live_reason = livefit.allocatable_map(
         ctx.deps.registry, [n.node_id for n in plan_nodes], gpu_ids
@@ -1841,6 +1976,9 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     excluded = excluded + zero_excluded
     if not budgets and live_reason is None:
         live_reason = "every node was excluded from the live memory budget"
+
+    # Before anything is derived from it, or derate's own pick fails its own gate.
+    billed = charges_on(plan, context_length or MIN_USEFUL_CONTEXT)
 
     if concurrency is None:
         concurrency = await asyncio.to_thread(
@@ -1856,26 +1994,28 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
                 # At the context the request named, when it named one: the
                 # reference context is for when both are being chosen.
                 context=context_length or MIN_USEFUL_CONTEXT,
-                charges=charges.kwargs(),
+                charges=billed.kwargs(),
             )
         )
 
     if context_length is None:
-        context_length = await asyncio.to_thread(
-            partial(
-                context_for,
-                ctx.deps.fit,
-                shape,
-                plan,
-                plan_nodes,
-                max_seqs=concurrency,
-                kv_dtype=kv_dtype,
-                allocatable=budgets or None,
-                native_window=native_window,
-                charges=charges.kwargs(),
-            )
-        )
+        async def longest() -> int:
+            return await asyncio.to_thread(partial(
+                context_for, ctx.deps.fit, shape, plan, plan_nodes, max_seqs=concurrency,
+                kv_dtype=kv_dtype, allocatable=budgets or None, native_window=native_window,
+                charges=billed.kwargs(),
+            ))
 
+        context_length = await longest()
+        known = charges_on(plan, context_length)
+        if known != billed:  # a launch like this one was measured: choose again knowing it
+            billed = known
+            context_length = await longest()
+        # And once more for a record nearer the new choice. Only ever shorter,
+        # so two records cannot send it back and forth.
+        while (known := charges_on(plan, context_length)) != billed:
+            billed = known
+            context_length = min(context_length, await longest())
     req = FitRequest(
         shape=shape,
         context_length=context_length,
@@ -1883,7 +2023,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         kv_dtype=kv_dtype,
         plan=plan,
         native_window=native_window,
-        **charges.kwargs(),
+        **billed.kwargs(),
     )
 
     fit, fit_live, unavailable = await asyncio.to_thread(
@@ -1902,7 +2042,16 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         # GGUF -- the architecture lookup missed its hf:// key -- hid this.
         placed = next((r for n in plan_nodes
                        if (r := _placement_refusal(ctx.deps.registry, runtime, n.node_id, n))), None)
-        problem = gguf or placed
+        from backend.models.resolver.imageprobe import remote_config_refusal
+        from backend.models.resolver.support import probed
+
+        remote = remote_config_refusal(
+            probed(runtime) if runtime == "vllm" else None,
+            str(getattr(resolution, "config_model_type", "") or "") if callable(resolve_full) else "",
+            remote_code,
+            payload.get("trust_remote_code") is True,
+        )
+        problem = gguf or placed or remote
         runtime_ok, runtime_unsupported_reason = problem is None, problem or runtime_unsupported_reason
     # Unsupported architecture overrides fit; no memory override can fix it.
     if not runtime_ok:
@@ -1951,7 +2100,10 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     return _PlanOutcome(
         shape=shape,
         plan=plan,
-        measured_decode=_measured_decode(shape.model_id, plan_nodes, context_length),
+        # A rate taken with every weight on the card says nothing of this one.
+        measured_decode=None if engine_options.cpu_offload_gb
+        else _measured_decode(
+            shape, plan, runtime, launch_version(adapter, runtime, plan.node_ids), plan_nodes, context_length),
         fit=fit,
         fit_live=fit_live,
         capacity=capacity,
@@ -1972,7 +2124,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         engine_options=engine_options,
         original_window=original_window,
         native_window=native_window,
-        charges=charges,
+        charges=billed,
     )
 
 
@@ -4468,8 +4620,8 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         }
 
         from backend.models.bench import computeprobe, measurements
-        from backend.models.fit.calculator import bandwidth_ceiling_tps, prefill_floor_seconds
-        from backend.models.fit.kv import kv_cache_bytes, kv_divisor
+        from backend.models.fit.decode import bandwidth_ceiling_tps, prefill_floor_seconds
+        from backend.models.fit.kv import effective_kv_dtype, kv_cache_bytes, kv_divisor
 
         try:
             profiles = [n.profile for n in ctx.deps.registry.healthy_nodes()]
@@ -4504,17 +4656,25 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 p.memory_bandwidth_gbps for p in profiles if p.node_id in used
             ]
             bw = min(rates) if rates else 0.0
+            # Offloaded weights are not read at the card's bandwidth.
+            offloaded = out.charges.offload_weight_bytes > 0
             bandwidth = bw if bandwidth is None else min(bandwidth, bw)
-            kv_read = kv_cache_bytes(shape, context, 1, out.kv_dtype)
+            facts = _decode_facts(ctx.deps.fit, profiles, plan, out.charges.runtime)
+            kv_read = kv_cache_bytes(
+                shape, context, 1,
+                effective_kv_dtype(out.kv_dtype, shape, out.charges.runtime),
+            )
             kv_seq = kv_read / kv_divisor(shape, plan)
             fixed = fit.breakdown.total - fit.breakdown.kv_cache
             if kv_seq > 0:
                 wall = max(0, int((fit.usable_per_node - fixed) // kv_seq))
             else:
                 wall = max_users
-            if shape.qwen4_cache is not None:
+            if shape.qwen4_cache is not None or shape.cache_layout is not None:
                 # The gate's own question at more users: the same charges it
                 # judged this plan with, SGLang's outside-pool room included.
+                # `kv_seq` is what a step reads; a windowed or hybrid model
+                # reserves more than that, and reads as holding more users.
                 wall = await asyncio.to_thread(partial(
                     ctx.deps.fit.max_seqs, shape, plan, profiles, context, out.kv_dtype,
                     max_users,
@@ -4552,7 +4712,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             points = []
             for u in sorted(users):
                 each = (
-                    bandwidth_ceiling_tps(shape, bw, kv_read, u) if bw > 0 else None
+                    bandwidth_ceiling_tps(shape, bw, kv_read, u, facts) if bw > 0 and not offloaded else None
                 )
                 points.append(
                     {
@@ -4582,11 +4742,12 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 "series": series,
                 "bandwidth_gbps": bandwidth if bandwidth else None,
                 "basis": basis,
-                "caveat": (
-                    "A ceiling from memory bandwidth alone. Past a few users "
-                    "decode becomes compute-bound and runs slower than this; "
-                    "derate has not measured where that starts on this "
-                    "hardware. Run a benchmark for real numbers."
+                "caveat": offload.NO_SPEED if offloaded else (
+                    "For one user this is the low end of the estimate for the same setup, "
+                    "at a full context. For more it adds only the time to read their "
+                    "caches. Past a few users decode becomes compute-bound and runs "
+                    "slower than this; derate has not measured where that starts on "
+                    "this hardware. Run a benchmark for real numbers."
                 ),
                 "compute": (
                     {
@@ -5170,13 +5331,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             gpu = getattr(hw, "gpu_name", None) or gpu
             if gpu:
                 break
-        try:
-            from backend.models.resolver import support
-
-            probed = support.probed("vllm")
-            version = getattr(probed, "version", None) if probed else None
-        except Exception:
-            version = None
+        version = engine_version("vllm")
         return gpu, version
 
     def _bench_done(record) -> None:
@@ -5498,8 +5653,6 @@ def create_router(ctx: GatewayContext) -> APIRouter:
 
     @router.post("/api/downloads")
     async def start_download(request: Request) -> JSONResponse:
-        import fnmatch
-
         from backend.models.deploy import prefetch
 
         try:
@@ -5526,6 +5679,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         if problem:
             return errors.error_response(400, problem, "invalid_request_error", "invalid_request")
         model_id = model_id.strip()
+        from backend.models.deploy.prefetch_worker import wanted_bytes
         from backend.models.Drate_infrince.prepare import weights_request  # the launch's own files
         patterns = tuple(weights_request(f"{model_id}/{gguf_file}", None)[2]) if gguf_file else _PREFETCH_DEFAULT_PATTERNS
         try:
@@ -5535,10 +5689,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 502, f"Could not read the file sizes for {model_id}: {exc}",
                 "upstream_error", "metadata_unavailable",
             )
-        total = sum(
-            size for name, size in sizes.items()
-            if any(fnmatch.fnmatch(name, p) for p in patterns)
-        )
+        total = wanted_bytes(sizes, patterns)
         try:
             job = await asyncio.to_thread(
                 prefetch.default().start, model_id, revision=revision,

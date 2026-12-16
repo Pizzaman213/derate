@@ -232,6 +232,7 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
         <div className="mdl-say">
           <Verbatim text={shown.reason} size="label" />
           {decode ? <span className="unit">{decode}</span> : null}
+          {decode && shown.decode_basis ? <Verbatim text={shown.decode_basis} size="unit" /> : null}
           {specFloor != null && specCeiling != null ? (
             <>
               <span className="unit">
@@ -240,7 +241,7 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
               {shown.speculative_reason ? <Verbatim text={shown.speculative_reason} size="unit" /> : null}
             </>
           ) : null}
-          {measured ? (
+          {measured && !shown.decode_measured ? (
             <span className="unit">
               {`Measured ${rate(measured.decode_tps)} tok/s per sequence at ${measured.context_band} context`}
             </span>

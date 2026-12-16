@@ -45,6 +45,9 @@ const full = {
     tool_call_parser: 'hermes',
     prefix_caching: false,
     max_num_batched_tokens: 8192,
+    cpu_offload_gb: 6,
+    cpu_offload_experts: true,
+    kv_offload_gb: 8,
     async_scheduling: true,
     limit_mm_per_prompt: { image: 2 },
     rope_factor: 2,
@@ -110,6 +113,18 @@ const roundTrip = (req) => {
   check(!('allow_over_live_memory' in M.knobsFromRequest(granted, ladder).knobs), 'grants never become a saved knob')
   const blankEnv = M.buildLaunchRequest({ ...k, ...f, engineOptions: {}, envRows: [{ k: ' ', v: 'x' }] })
   check(!('engine_options' in blankEnv), 'a nameless env row and no typed knobs send no engine_options')
+}
+
+{
+  const on = { cpu_offload_gb: 6, cpu_offload_experts: true }
+  const cleared = M.withOption(on, { cpu_offload_gb: null })
+  check(M.engineOptionsOf({ engineOptions: cleared, envRows: [] }) === null, 'experts-only is not sent without an amount')
+  check(eq(M.withOption(cleared, { cpu_offload_gb: 8 }), { cpu_offload_gb: 8, cpu_offload_experts: true }),
+    'retyping the amount keeps experts-only')
+  const heading = (engineOptions, forcedQuant = '') => M.memorySummary({ kvDtype: '', forcedQuant, engineOptions })
+  check(heading({}) === 'Memory — kv default', 'the memory heading at its defaults')
+  check(heading({ ...on, kv_offload_gb: 8 }, 'fp8') ===
+    'Memory — kv default, weights fp8, 6 GiB of experts off each GPU, 8 GiB extra KV cache', 'the memory heading names offloading')
 }
 
 {

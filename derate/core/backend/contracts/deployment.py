@@ -62,8 +62,17 @@ class EngineOptions:
     mm_processor_cache_gb: float | None = None
     language_model_only: bool = False
     rope_factor: float | None = None
+    #: The model's own rotary base, which YaRN's override has to repeat. derate
+    #: fills it in from the config; a request cannot set it.
+    rope_theta: float | None = None
     generation_overrides: tuple[tuple[str, float], ...] = ()
     env: tuple[tuple[str, str], ...] = ()
+    #: GiB of weights each GPU keeps in the machine's own memory, and whether
+    #: only a mixture-of-experts model's experts may go there.
+    cpu_offload_gb: float | None = None
+    cpu_offload_experts: bool = False
+    #: GiB of the machine's own memory for evicted KV cache, over all ranks.
+    kv_offload_gb: float | None = None
 
 
 @dataclass(frozen=True)

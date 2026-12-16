@@ -31,7 +31,10 @@ measurement (open work, below), not from a formula.
    here. None can: one refusal names every engine and why.
 3. **Fit sets the size.** Shapes are tried smallest first -- fewest machines,
    then fewest GPUs -- and the first one the fit gate passes is the plan.
-   Machines are filled biggest first. Fit is the only memory arithmetic.
+   Machines are filled biggest first; one whose own memory the gate says cannot
+   hold what is kept off the GPU is tried last. Fit is the only memory
+   arithmetic, and it is asked with the charges `/api/plan` will be billed
+   (`Ask.charges_on`), what earlier launches measured included.
 4. **The split is tensor parallel inside a machine, pipeline across
    machines** (vLLM's own default), at the largest TP that divides both the
    attention and KV head counts. MoE models get expert parallel over the same

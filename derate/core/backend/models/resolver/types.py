@@ -121,6 +121,9 @@ class QuantVariant:
     #: these. Carried so a screen can show what a summed size is the sum *of*
     #: rather than asserting a count nobody can check.
     shard_files: tuple[str, ...] = ()
+    #: The largest of them when they are safetensors, 0 otherwise
+    #: (`FitRequest.load_file_bytes`).
+    load_file_bytes: int = 0
     #: A GGUF's ggml architecture (``general.architecture``, e.g. ``qwen3``),
     #: as the hub read it from the repository's files. Which engines load a
     #: GGUF depends on it, not only on the format. None when not a GGUF or
@@ -218,6 +221,15 @@ class Resolution:
     #: and `speculators.head_option` refuses only on a declared MISMATCH.
     target_model_type: str = ""
     max_position_embeddings: int | None = None
+    #: The RoPE scaling the config already applies, in words, or "" for plain
+    #: RoPE and for an entry cached before the field (`rotary.scaling`).
+    rope_scaling: str = ""
+    #: The base a YaRN override has to repeat; 0 where one cannot be applied
+    #: (`rotary.plain_theta`), and for a GGUF.
+    rope_theta: float = 0.0
+    #: Bytes of the largest safetensors file a runtime reads, 0 for GGUF and
+    #: when the files are not sized (`FitRequest.load_file_bytes`).
+    load_file_bytes: int = 0
     #: Analytic parameter split, for whoever wants to see the arithmetic.
     param_breakdown: dict[str, int] = field(default_factory=dict)
     #: Speculative-decoding methods this checkpoint can be served with, from

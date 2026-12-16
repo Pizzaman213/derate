@@ -129,7 +129,7 @@ def test_node_count_suggestion_uses_the_budget_in_force():
     names a number that would still run out."""
     calc = FitCalculator()
     live = calc.check(
-        _req(GPT_OSS_120B), [SPARK_01], allocatable={SPARK_01.node_id: 15 * GIB}
+        _req(GPT_OSS_120B), [SPARK_01], allocatable={SPARK_01.node_id: 25 * GIB}
     )
     static = calc.check(_req(GPT_OSS_120B, context=1 << 20), [SPARK_01])
     assert live.verdict is Verdict.WONT_FIT
@@ -617,7 +617,7 @@ class TestDerivedContext:
         sibling, which had been refused outright -- and every row reporting
         "will not fit" at 12 tok/s on hardware that holds it.
         """
-        tight = {SPARK_01.node_id: 20 * GIB}
+        tight = {SPARK_01.node_id: 30 * GIB}
         rows, _ = largest_runnable(
             [
                 (dataclasses.replace(QWEN3_30B_A3B, dtype="bf16"), "bf16", None),

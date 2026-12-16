@@ -45,7 +45,7 @@ fixture package.
 | [`unit/`](./unit/README.md) | 36,414 | the suite: 40 modules, 1,838 tests |
 | [`fixtures/`](#fixtures) | 376 | the frozen day-0 shapes, profiles and link measurements |
 | [`load/`](./load/README.md) | — | the load harness: finds where the gateway breaks and derates it |
-| [`resolver_data/`](#resolver_data) | 27 files | 26 captured `config.json` payloads and `EXPECTED.json` |
+| [`resolver_data/`](#resolver_data) | 44 files | 43 captured `config.json` payloads and `EXPECTED.json` |
 
 ## `__init__.py`
 
@@ -189,8 +189,9 @@ fit gate's output, so a downstream test does not need either component to exist.
 
 ## `resolver_data/`
 
-26 captured `config.json` payloads and `EXPECTED.json`, the golden resolved
-output, keyed by the same 26 names. The configs are the shapes that have been
+43 captured `config.json` payloads and `EXPECTED.json`, the golden resolved
+output, keyed by the same 43 names. One is cut short: `nemotron-3-super-120b-nvfp4`
+lists a scheme for each of 41,100 modules upstream (7.4 MB), and keeps 539 here. The configs are the shapes that have been
 hard rather than a sample: MLA (`deepseek-v3`, `deepseek-v4-flash`), mxfp4 and
 sliding window (`gpt-oss-120b`, `gpt-oss-20b`), MoE (`mixtral-8x7b`,
 `qwen3-30b-a3b`), five quantization encodings (`llama-3.1-8b-awq`,

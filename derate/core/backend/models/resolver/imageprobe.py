@@ -150,6 +150,23 @@ def gguf_model_types():
     return out
 
 
+def config_types():
+    # Every config model_type this image reads without the repository's own
+    # Python: transformers' table and vLLM's own config classes. A model_type
+    # in neither is read only through the repository's auto_map, which vLLM
+    # runs only with --trust-remote-code (Phi-4-reasoning-vision's
+    # `phi4-siglip`). None, not [], when unread.
+    try:
+        from transformers.models.auto.configuration_auto import CONFIG_MAPPING_NAMES
+    except Exception:
+        return None
+    try:
+        from vllm.transformers_utils.config import _CONFIG_REGISTRY
+    except Exception:
+        _CONFIG_REGISTRY = {}
+    return sorted(set(CONFIG_MAPPING_NAMES) | set(_CONFIG_REGISTRY))
+
+
 def _matches(cls, cfg):
     try:
         return bool(cls.matches(cfg))
@@ -165,6 +182,7 @@ print("derate-imageprobe:" + json.dumps({
     "out_of_tree": dict(getattr(r, "_OOT_SUPPORTED_MODELS", {})),
     "gguf": "gguf" in QUANTIZATION_METHODS,
     "gguf_model_types": gguf_model_types(),
+    "config_types": config_types(),
 }))
 """
 
@@ -297,6 +315,10 @@ class ImageProbe:
     #: could not import the plugin: then no GGUF is offered on vLLM
     #: (`support._vllm_gguf_why_not`), rather than every one.
     gguf_model_types: dict[str, str] | None = None
+    #: Every config `model_type` the image reads without the repository's own
+    #: code (`config_types()` in the script). None when unread: then nothing
+    #: is refused on it (`remote_config_refusal`).
+    config_types: frozenset[str] | None = None
 
     @property
     def provenance(self) -> str:
@@ -323,6 +345,7 @@ class ImageProbe:
             "gguf_model_types": (
                 None if self.gguf_model_types is None else dict(sorted(self.gguf_model_types.items()))
             ),
+            "config_types": None if self.config_types is None else sorted(self.config_types),
         }
 
     @classmethod
@@ -347,6 +370,7 @@ class ImageProbe:
             out_of_tree=dict(data["out_of_tree"]),
             gguf=bool(data["gguf"]),
             gguf_model_types=_types(data["gguf_model_types"]),
+            config_types=_names(data["config_types"]),
         )
 
 
@@ -465,12 +489,18 @@ def parse(runtime: str, image: str, image_id: str, stdout: str) -> ImageProbe | 
         out_of_tree=dict(payload.get("out_of_tree") or {}),
         gguf=bool(payload.get("gguf")),
         gguf_model_types=_types(payload.get("gguf_model_types")),
+        config_types=_names(payload.get("config_types")),
     )
 
 
 def _types(value) -> dict[str, str] | None:
     """The plugin's model_type map, keeping unread (None) apart from empty."""
     return {str(k): str(v) for k, v in value.items()} if isinstance(value, dict) else None
+
+
+def _names(value) -> frozenset[str] | None:
+    """A list of names, keeping unread (None) apart from empty."""
+    return frozenset(str(v) for v in value) if isinstance(value, list) else None
 
 
 def _read_cache(path: Path) -> ImageProbe | None:
@@ -489,3 +519,29 @@ def _write_cache(path: Path, found: ImageProbe) -> None:
         os.replace(tmp, path)
     except OSError:
         pass
+
+
+def remote_config_refusal(
+    found: ImageProbe | None, model_type: str, remote_code: bool, trust_remote_code: bool
+) -> str | None:
+    """Why the vLLM image *found* describes cannot read this config without
+    the repository's code, or None.
+
+    A config whose `model_type` the image knows nowhere (neither transformers
+    nor vLLM's own config classes) is read only through the repository's
+    `auto_map`, and vLLM runs that only with --trust-remote-code: without it
+    `microsoft/Phi-4-reasoning-vision-15B` (`phi4-siglip`) planned as servable
+    and died in ModelConfig. Unread (no probe, or a probe without the list)
+    refuses nothing.
+    """
+    if trust_remote_code or not remote_code or not model_type:
+        return None
+    known = getattr(found, "config_types", None) if found is not None else None
+    if not known or model_type in known:
+        return None
+    return (
+        f"Its config type `{model_type}` is defined only in the repository's own "
+        f"Python, which {found.provenance} runs only with trust_remote_code. Turn "
+        "on trust remote code to launch it; that executes the repository's code "
+        "on the serving machine."
+    )

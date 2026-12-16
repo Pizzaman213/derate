@@ -112,12 +112,12 @@ REAL_SPARK_AVAILABLE = int(24.3 * GIB)
 REAL_SPARK_GPU_MIB = 70331  # what --query-compute-apps reports
 
 
-def fake_host_memory(monkeypatch, total, available, swap_used=0):
+def fake_host_memory(monkeypatch, total, available, swap_used=0, shared=0):
     from backend.cluster.registry.telemetry import HostMemory
 
     monkeypatch.setattr(
         "backend.cluster.registry.telemetry.read_host_memory",
-        lambda: HostMemory(total=total, available=available, swap_used=swap_used),
+        lambda: HostMemory(total=total, available=available, swap_used=swap_used, shared=shared),
     )
 
 
@@ -298,7 +298,7 @@ def test_unknown_card_returns_zero_bandwidth_not_a_guess():
     "clock_mhz,bus_bits,expected",
     [
         # Cards whose nameplate figure is published: the arithmetic has to
-        # land on it, or the efficiency constants fitted against nameplate
+        # land on it, or the rates `fit/speed.py` fits against nameplate
         # peak no longer mean what they say.
         (10501, 384, 1008.0),  # RTX 3090 Ti / 4090
         (14001, 512, 1792.0),  # RTX 5090
@@ -2151,6 +2151,17 @@ def test_swap_growth_is_warned_about(tmp_path, caplog):
         )
     assert "swapping" in caplog.text
     assert "overcommitted" in caplog.text
+
+
+def test_swap_beside_a_graphics_card_is_not_a_full_unified_pool(tmp_path, caplog):
+    """Those machines report swap since 2026-12-15, and have no unified pool."""
+    profile = probe_local(address="10.0.0.50", rows=RTX3090_ROWS)
+    registry = make_registry(tmp_path, local=profile)
+    base = dict(memory_total=24 * GIB, power_watts=0.0, temperature_c=0.0, utilization_pct=0.0, memory_used=GIB)
+    with caplog.at_level("WARNING"):
+        registry.apply_sample(profile.node_id, TelemetrySample(ts=1.0, swap_used=0, **base))
+        registry.apply_sample(profile.node_id, TelemetrySample(ts=2.0, swap_used=2 * GIB, **base))
+    assert "overcommitted" not in caplog.text
 
 
 def test_snapshot_carries_the_unified_memory_numbers(tmp_path):

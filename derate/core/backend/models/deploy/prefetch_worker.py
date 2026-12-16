@@ -14,9 +14,33 @@ stderr and exit 1, which is the only thing the parent reads.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import sys
 
 ERROR_PREFIX = "derate-prefetch-error: "
+
+#: Folders holding the same weights again in a format no engine here opens:
+#: OpenAI's and Meta's reference checkpoint, and OpenAI's Apple Metal build.
+#: vLLM skips ``original/`` itself. Fetched, they made gpt-oss-120b a 182 GiB
+#: download for 61 GiB of weights (2026-12-15).
+DUPLICATE_WEIGHTS = ("original/*", "metal/*")
+
+
+def skipped(patterns) -> list[str]:
+    """The duplicate folders a download leaves out: all of them, but for one
+    *patterns* itself asks for a file of."""
+    return [d for d in DUPLICATE_WEIGHTS if not any(p.startswith(d[:-1]) for p in patterns or ())]
+
+
+def wanted_bytes(sizes: dict[str, int], patterns) -> int:
+    """Bytes a download of these files will fetch, by the rule `main` gives
+    ``snapshot_download``, so a progress total and the transfer agree."""
+    skip = skipped(patterns)
+    return sum(
+        size for name, size in sizes.items()
+        if (not patterns or any(fnmatch.fnmatch(name, p) for p in patterns))
+        and not any(fnmatch.fnmatch(name, p) for p in skip)
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
             repo_id=args.repo,
             revision=args.revision,
             allow_patterns=args.pattern or None,
+            ignore_patterns=skipped(args.pattern),
             cache_dir=args.cache_dir,
         )
     except Exception as exc:  # noqa: BLE001 -- the message is the product
