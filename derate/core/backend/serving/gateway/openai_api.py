@@ -1324,7 +1324,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                     # refuse requests for a reason that does not exist.
                     if (
                         deployment is not None
-                        and deployment.modality is Modality.TEXT
+                        and deployment.modality not in _AUDIO_MODALITIES
                         and body is not None
                     ):
                         decision = ctx.admission.check(deployment, body)

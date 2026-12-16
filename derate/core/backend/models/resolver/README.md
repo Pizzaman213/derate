@@ -275,7 +275,13 @@ speech, transcription, embedding or `None`. It is not `Modality`: that is the
 endpoint family, which has no vision and must always have an answer. A hub tag
 with no kind (`translation`, `text-to-image`) ends the search as unknown rather
 than falling through to the class name, because the publisher already said what
-the model is. `KIND_OF_TAG` is the only tag table; hub search hits carry the
+the model is. A `Resolution`
+carries the same evidence, so a launched embedding model records
+`Modality.EMBEDDING`; a reranker's kind is embedding but it keeps the text
+route, because it answers on `/v1/rerank`. `ModelResolver.known_kind` reads the
+cache and never the hub.
+
+`KIND_OF_TAG` is the only tag table; hub search hits carry the
 `kind` it gives them, so the browser holds no second one.
 
 ## `quant_detect.py`

@@ -12,12 +12,26 @@ import json
 import struct
 
 import pytest
+from fastapi.testclient import TestClient
 
+from backend.contracts import Modality
 from backend.cluster.inventory import ModelInventory
 from backend.cluster.inventory.api import record_payload
 from backend.cluster.registry import modelcache
+from backend.models.resolver import ModelResolver
+from backend.models.resolver.cache import ShapeCache
 from backend.models.resolver.kind import kind_for, kind_for_tag, kind_from_evidence
+from backend.serving.gateway import create_app, engine_targets
+from backend.serving.gateway.internal_api import _modality_of
 
+from .resolver_fixtures import WeightIndexHarness, load_config
+from .test_gateway import (
+    FakeBackend,
+    FakeDeployments,
+    RunningBackend,
+    build_deps,
+    make_deployment,
+)
 from .test_inventory import (
     FakeCurated,
     FakeDeployment,
@@ -252,3 +266,82 @@ def test_a_provider_model_takes_its_published_modality(inv):
 def test_a_curated_model_nobody_has_read_yet_is_unknown(inv):
     inv.refresh_fast(curated=[FakeCurated("org/x", "x")])
     assert kinds(inv) == {"org/x": None}
+
+
+# -- what a launch records ----------------------------------------------------
+
+
+class TestResolvedKind(WeightIndexHarness):
+    def _resolved(self, tmp_path, *, tag, files=(), info=True):
+        config = load_config("qwen3-embedding-0.6b")
+        record = self._info("org/m", None, {"model.safetensors": 1_000, **dict.fromkeys(files, 1)})
+        record.pipeline_tag = tag
+        resolver = ModelResolver(
+            client=self.FakeClient(config, record if info else None),
+            cache=ShapeCache(directory=tmp_path / "cache"),
+        )
+        return resolver, resolver.resolve_full("org/m")
+
+    def test_an_embedding_model_launches_as_one(self, tmp_path):
+        _, res = self._resolved(tmp_path, tag="feature-extraction", files=("modules.json",))
+        assert (res.kind, res.modality) == ("embedding", "embedding")
+        assert _modality_of(res) is Modality.EMBEDDING
+
+    def test_a_reranker_is_not_sent_to_the_embeddings_route(self, tmp_path):
+        _, res = self._resolved(tmp_path, tag="text-ranking")
+        assert (res.kind, res.modality) == ("embedding", "text")
+
+    def test_a_vision_model_keeps_the_chat_route(self, tmp_path):
+        _, res = self._resolved(tmp_path, tag="image-text-to-text")
+        assert (res.kind, res.modality) == ("vision", "text")
+
+    def test_the_cache_keeps_the_kind(self, tmp_path):
+        self._resolved(tmp_path, tag="text-generation", files=("modules.json",))
+        cold = ModelResolver(cache=ShapeCache(directory=tmp_path / "cache"), offline=True)
+        assert cold.resolve_full("org/m").from_cache
+        assert cold.known_kind("org/m") == "embedding"
+        assert cold.known_kind("org/never-resolved") is None
+
+    def test_text_is_not_claimed_when_the_hub_record_was_unreadable(self, tmp_path):
+        resolver, res = self._resolved(tmp_path, tag=None, info=False)
+        assert res.modality == "text"
+        assert resolver.known_kind("org/m") is None
+
+
+def embedding_deps(url):
+    return build_deps(
+        deployments=FakeDeployments(
+            [make_deployment("d-1", "embed", backend_url=url, modality=Modality.EMBEDDING)]
+        )
+    )
+
+
+def test_a_launched_embedding_model_is_listed_as_one_and_still_answers_both_routes():
+    with RunningBackend(FakeBackend()) as running:
+        with TestClient(create_app(embedding_deps(running.base_url))) as client:
+            listed = client.get("/v1/models").json()["data"]
+            assert [m["modality"] for m in listed if m["id"] == "embed"] == ["embedding"]
+            assert (
+                client.post("/v1/embeddings", json={"model": "embed", "input": "x"}).status_code
+                == 200
+            )
+            chat = {"model": "embed", "messages": [{"role": "user", "content": "x"}]}
+            assert client.post("/v1/chat/completions", json=chat).status_code == 200
+
+
+def test_the_label_does_not_drop_an_embedding_model_from_admission(monkeypatch):
+    """Admission is KV arithmetic and only audio has no KV cache. Testing for
+    "is text" would have quietly stopped checking embedding deployments the
+    day they were labelled."""
+    with RunningBackend(FakeBackend()) as running:
+        app = create_app(embedding_deps(running.base_url))
+        with TestClient(app) as client:
+            ctx = app.state.ctx
+            checked = []
+            real = ctx.admission.check
+            monkeypatch.setattr(
+                ctx.admission, "check", lambda d, b: checked.append(d.deployment_id) or real(d, b)
+            )
+            client.post("/v1/embeddings", json={"model": "embed", "input": "x"})
+            assert checked == ["d-1"]
+            assert [e.deployment_id for e in engine_targets.engines(ctx)] == ["d-1"]

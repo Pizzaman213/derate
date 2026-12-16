@@ -131,6 +131,10 @@ class ModelRecord:
             return None
         return max(c.bytes for c in self.cached)
 
+    #: What the resolver already worked out, from its cache. Set per read by
+    #: ``api.py``, never stored: it is the resolver's fact, with its own expiry.
+    resolved_kind: str | None = None
+
     @property
     def kind(self) -> str | None:
         """What this model is for, or None when nothing here says.
@@ -143,7 +147,8 @@ class ModelRecord:
         stated = [m.modality for m in (*self.deployments, *self.providers) if m.modality]
         on_disk = [c.kind for c in self.cached if c.kind]
         specific = [m for m in stated if m != "text"]
-        return next(iter((*specific, *on_disk, *stated)), None)
+        known = [self.resolved_kind] if self.resolved_kind else []
+        return next(iter((*specific, *on_disk, *known, *stated)), None)
 
     @property
     def cached_on(self) -> list[str]:

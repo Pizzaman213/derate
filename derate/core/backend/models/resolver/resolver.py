@@ -126,6 +126,13 @@ def _remote_code_sources(
 _TALLY_DISAGREEMENT_LIMIT = 0.15
 
 
+#: On a resolution made from config.json alone, the hub's record having failed.
+HUB_RECORD_UNREAD = (
+    "the hub's model record could not be read; parameter counts come "
+    "from the config rather than from the weight index"
+)
+
+
 #: On a hub GGUF's resolution when its repository's tags could not be read:
 #: the size is measured, the base model is unknown, and nothing is cached.
 BASE_MODEL_UNREAD = (
@@ -343,7 +350,7 @@ class ModelResolver:
             revision="local",
             measured_total=measured,
             weight_bytes=weight_bytes,
-            files=tuple(p.name for p in path.glob("*.py")),
+            files=tuple(p.name for p in (*path.glob("*.py"), *path.glob("modules.json"))),
             host_table_bytes=weight_index.local_table_bytes(path),
         )
         res.elapsed_ms = (time.perf_counter() - started) * 1000.0
@@ -384,10 +391,7 @@ class ModelResolver:
             )
 
         if info is None and not model_id.startswith("/"):
-            warnings.append(
-                "the hub's model record could not be read; parameter counts come "
-                "from the config rather than from the weight index"
-            )
+            warnings.append(HUB_RECORD_UNREAD)
 
         dtype, quant_source, quant_warnings = self._detect_quant(
             config, model_id, info, dtype_override, revision
@@ -465,6 +469,9 @@ class ModelResolver:
             draft_block_size=_dflash_block_size(mapped.architectures, config),
             resolved_at=time.time(),
             remote_code=bool(remote_code),
+            pipeline_tag=info.pipeline_tag if info is not None else None,
+            pools="modules.json" in (files or (info.siblings if info is not None else ())),
+            vision=vision_config(config) is not None,
         )
 
     def _detect_quant(
@@ -770,6 +777,20 @@ class ModelResolver:
         model is offered on the routes it always was.
         """
         return support.modality_for(self._architectures_for(shape))
+
+    def known_kind(self, model_id: str) -> str | None:
+        """What a model is for, from a resolution already cached. Never asks
+        the hub, so a model nobody has resolved yet is None.
+
+        Text off a resolution whose hub record failed is None too: its class
+        generates text, and the file that would say otherwise was never seen.
+        """
+        cached = self.cache.get(model_id, "main", None)
+        if cached is None:
+            return None
+        if cached.kind == "text" and HUB_RECORD_UNREAD in cached.warnings:
+            return None
+        return cached.kind
 
     def support_verdict(self, shape: ModelShape) -> SupportVerdict:
         return support.build_verdict(
@@ -1636,6 +1657,7 @@ def _resolution_from_gguf(
             "embedding": header.embedding_params(),
         },
         resolved_at=time.time(),
+        pools=bool(architecture and header.get("pooling_type")),
     )
 
 

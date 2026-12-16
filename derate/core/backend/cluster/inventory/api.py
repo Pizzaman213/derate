@@ -215,6 +215,15 @@ def create_router(ctx):
             records, sources, revision = [], {}, 0
             store = {"ok": False, "reason": f"The model registry could not be read: {exc}"}
 
+        # A model nobody has downloaded has no files to read, but the fit gate
+        # resolved it to size it. Cache reads only, and never for a provider's
+        # catalogue: those are hundreds of ids the resolver has not seen.
+        known_kind = getattr(ctx.deps.resolver, "known_kind", None)
+        if known_kind is not None:
+            for r in records:
+                if not r.cached and {"running", "catalog"} & set(r.facets):
+                    r.resolved_kind = known_kind(r.model_id)
+
         rows = [record_payload(r) for r in records]
         if model_id:
             rows = [r for r in rows if r["model_id"] == model_id]

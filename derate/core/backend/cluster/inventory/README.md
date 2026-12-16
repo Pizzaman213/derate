@@ -24,9 +24,9 @@ never a wrong row that no re-read will correct.
 |---|---|---|
 | `service.py` | 690 | `ModelInventory`: the two refresh paths, the digests, and every read |
 | `db.py` | 254 | the SQLite schema, the connection, and `SCHEMA_VERSION` |
-| `api.py` | 236 | `GET /api/models`, and the payload the screen already reads |
+| `api.py` | 245 | `GET /api/models`, and the payload the screen already reads |
 | `build.py` | 190 | the pure merge -- deployments, curated and providers on `model_id` |
-| `records.py` | 170 | `ModelRecord`, the three row types it carries, and `CacheScan` |
+| `records.py` | 175 | `ModelRecord`, the three row types it carries, and `CacheScan` |
 | `__init__.py` | 37 | the export surface: ten names, and the only import path |
 
 ## `service.py`
@@ -180,7 +180,8 @@ something other than text wins, then what the files on disk say, then text. Text
 is last because a launch and a provider both record it when nothing told them
 otherwise: `Qwen/Qwen3-Embedding-0.6B` launched as text is still an embedding
 model, and its own `modules.json` says so. The rule that turns files into a kind
-is `models/resolver/kind.py`; a node sends only the evidence.
+is `models/resolver/kind.py`; a node sends only the evidence. A model nobody has
+downloaded takes the resolver's cached answer, read per request and not stored.
 
 **`bytes_on_disk` is the largest figure any node reports, never the sum.** Two
 node records can share one physical cache -- this cluster registers a node and a
