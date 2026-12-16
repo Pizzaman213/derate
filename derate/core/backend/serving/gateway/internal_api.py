@@ -5087,7 +5087,11 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         # succeeds once the memory comes back. It also keeps the wont_fit 400
         # above distinguishable from this.
         live = out.fit_live
-        allow_over = bool(payload.get(_OVERRIDE_PARAM))
+        allow_over = payload.get(_OVERRIDE_PARAM, False)
+        if not isinstance(allow_over, bool):  # the string "false" would allow it
+            return errors.error_response(
+                400, f"{_OVERRIDE_PARAM} must be true or false.", "invalid_request_error", "invalid_value",
+                param=_OVERRIDE_PARAM)
         if live is not None and live.verdict is Verdict.WONT_FIT and not allow_over:
             return JSONResponse(
                 status_code=409,
@@ -5122,9 +5126,12 @@ def create_router(ctx: GatewayContext) -> APIRouter:
 
         # The budget the launch was actually gated on is the one recorded, so
         # a later fit_miss compares against a number that existed rather than
-        # a ceiling that never did.
-        gating_fit = live if live is not None else fit
-        if live is not None and live.verdict is Verdict.WONT_FIT and allow_over:
+        # a ceiling that never did. Overridden, that is the static one: the
+        # live verdict refuses, and the manager refuses whatever it is handed
+        # that does, so "Serve anyway" never started anything.
+        over = live is not None and live.verdict is Verdict.WONT_FIT and allow_over
+        gating_fit = live if live is not None and not over else fit
+        if over:
             gating_fit.warnings.append(
                 f"launched over a live-memory refusal at the operator's "
                 f"instruction ({_OVERRIDE_PARAM}): "
@@ -5298,7 +5305,11 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             audit_request(
                 request, AuditAction.DEPLOYMENT_LAUNCHED, "deployment",
                 str(getattr(deployment, "deployment_id", "")),
-                after=_deployment_audit(deployment),
+                after={**_deployment_audit(deployment), **({
+                    _OVERRIDE_PARAM: True,
+                    "allocatable_bytes": live.usable_per_node,
+                    "needed_bytes": live.breakdown.total,
+                } if over else {})},
             )
             # An operator launch is remembered as a run profile. Boot relaunch
             # and benchmark copies pass no request and are not. A profile
