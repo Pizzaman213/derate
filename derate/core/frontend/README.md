@@ -192,6 +192,11 @@ the QUERY names what is selected  ?node=spark-01        a machine
                                   ?tp=1&pp=1&ep=2       the degrees, as a set: all three
                                                         or none. No ?dp= -- placement.ts
                                                         pairs it to ?ep=
+                                  ?q=task:vision%20qwen what the models list is
+                                                        narrowed to, as typed in its
+                                                        bar; kept when a model opens,
+                                                        written with replace so typing
+                                                        is not a trail of Back steps
                                   ?win=7d               a usage pane's window
                                                         (overview: 24h, 7d, 30d, absent
                                                         is all; requests: 24h, 7d, 30d,

@@ -3,16 +3,17 @@
 | File | Lines | What it owns |
 |---|---|---|
 | `rows.ts` | 934 | the row model: facets, bands, the joins, search |
-| `useModelList.ts` | 463 | the list's data: registry, capacity, hub search, auto-check |
-| `views.ts` | 128 | which rows a view, its words and its filters draw, for the list and every count |
+| `useModelSearch.ts` | 60 | the query, kept in `?q=` and in recent searches |
+| `useModelList.ts` | 459 | the list's data: registry, capacity, hub search, auto-check |
+| `views.ts` | 179 | which rows a view, its words and its filters draw, for the list and every count |
 | `sorts.ts` | 220 | the seven sorts and their headings, and the hub's own orders |
 | `rowView.ts` | 111 | what one row says: the muted facts, its speed, its memory |
 | `kinds.ts` | 18 | the words for what a model is for, and the hub tag each is searched by |
-| `query.ts` | 509 | the search box: Hugging Face links, typed filters, the Filters menu, suggestions |
-| `ModelToolbar.tsx` | 339 | view select, search combobox, filter chips, sort, Downloads, Provider |
+| `query.ts` | 546 | the search box: Hugging Face links, typed filters, the Filters menu, suggestions |
+| `ModelToolbar.tsx` | 367 | view select, search combobox, filter chips, sort, Downloads, Provider |
 | `FilterMenu.tsx` | 118 | the Filters menu: one aligned column per question |
-| `ModelRows.tsx` | 403 | the row list (fits, cluster and providers views), caption, empty note |
-| `HubCards.tsx` | 136 | the Hugging Face view: task chips and cards |
+| `ModelRows.tsx` | 428 | the row list (fits, cluster and providers views), caption, empty note |
+| `HubCards.tsx` | 143 | the Hugging Face view: task chips and cards |
 | `WorthTrying.tsx` | 57 | undownloaded models that fit now, above the fits view |
 | `DownloadsPanel.tsx` | 103 | launches and pulls in flight, read-only, plus the pull form |
 | `SplitHandle.tsx` | 94 | the resizable split between list and detail |
@@ -54,7 +55,8 @@
 | `serve.check.mjs` | 123 | launch permissions from `gates.ts`, including branches a live cluster cannot reach |
 | `sorts.check.mjs` | 86 | one heading per model in every sort, what each heading claims, what folds |
 | `rowView.check.mjs` | 53 | a row's speed, memory and facts, and which headings fold |
-| `query.check.mjs` | 157 | link parsing, typed filters, menu counts against the rows drawn, suggestion sections |
+| `bar.check.mjs` | 114 | in a browser: chips, keyboard, the address, every count against the rows drawn |
+| `query.check.mjs` | 173 | link parsing, typed filters, menu counts against the rows drawn, suggestion sections |
 | `quantPicks.check.mjs` | 310 | tiers, picks and the default variant against a trimmed live ladder |
 | `verdictView.check.mjs` | 35 | every `planWord` rule, every band, `formatParams` |
 | `speculative.check.mjs` | 205 | the speculative field's decisions |
@@ -222,6 +224,16 @@ three rows (name, note, choices) by `subgrid`, so the headers line up when the
 columns wrap too. It and the suggestions both hang from the bar
 (`.mdl-bar-panel`). Unticking a choice that now shows nothing removes its row, so
 the menu takes the focus back rather than dropping it on the page.
+
+`useModelSearch.ts` holds the query: in state while it is typed, in `?q=` once
+typing pauses (written with `replace`, so it is not a trail of Back steps), and
+in up to five recent searches once it was used, by opening a model or pressing
+Enter. When the address changes from outside, the address wins. `/` goes to the
+bar from anywhere on the page except a field, a menu or a dialog.
+
+An empty list says what to change. `waysOut` (`views.ts`) tries taking off each
+chip, the words, then everything, then the other views, and offers only what
+shows something, with the count it will show.
 
 `ModelRows` is the row list. Rows are real `<button>`s rather than
 `role="button"` divs with hand-rolled key handling — that was two bugs waiting,

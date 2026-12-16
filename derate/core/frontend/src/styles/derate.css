@@ -1713,6 +1713,13 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 .mdl-search-input::placeholder {
   color: var(--input-placeholder);
 }
+.mdl-slash {
+  padding: 0 var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  color: var(--ink-muted);
+  font-size: var(--size-badge);
+}
 .mdl-search-clear,
 .mdl-filter-remove {
   display: inline-flex;
@@ -2079,6 +2086,14 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   font-size: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+.mdl-ways {
+  display: grid;
+  gap: var(--space-6);
+  margin: var(--space-8) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--size-label);
 }
 .mdl-more {
   padding: var(--space-8) var(--space-6);

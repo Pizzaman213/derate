@@ -160,7 +160,7 @@ export function passes(row: ModelRow, filters: QueryFilter[], fctx: FilterContex
 
 export interface Suggestion {
   /** `offer` is a filter the words might mean, so nothing but picking it takes it. */
-  kind: 'filter' | 'offer' | 'model' | 'link'
+  kind: 'filter' | 'offer' | 'model' | 'link' | 'recent'
   text: string
   note: string
   hits: [number, number][]
@@ -267,6 +267,13 @@ export function splitBar(query: string): { tokens: string[]; chips: FilterChip[]
 /** Chips and box text back into one query. */
 export function joinBar(tokens: string[], text: string): string {
   return [...tokens, text].join(' ')
+}
+
+/** A query read back from a link or a recent search, as the bar wants it: a
+ *  filter at the end is finished, so it comes back as a chip. */
+export function asBar(query: string | null): string {
+  const q = (query ?? '').trim()
+  return q && splitBar(`${q} `).text.trim() !== splitBar(q).text.trim() ? `${q} ` : q
 }
 
 /** Ticks a filter, or unticks it however it was typed. */
@@ -402,10 +409,40 @@ function filterOffers(text: string, ctx: { nodes: SuggestNode[]; rows: ModelRow[
   return out.slice(0, 4)
 }
 
+/** Searches worth offering again, newest first. */
+const RECENTS = 5
+
+export function withRecent(recent: string[], query: string): string[] {
+  const q = query.trim().replace(/\s+/g, ' ')
+  if (!q || linkIn(q)) return recent
+  return [q, ...recent.filter((r) => r.toLowerCase() !== q.toLowerCase())].slice(0, RECENTS)
+}
+
+/** What was searched for, for a person: "BF16 and “qwen 8b”". */
+export function describeQuery(query: string): string {
+  const { chips, text } = splitBar(`${query} `)
+  return [...chips.map((c) => c.label), ...(text.trim() ? [`“${text.trim()}”`] : [])].join(' and ')
+}
+
 export function suggest(
   text: string,
-  ctx: { nodes: SuggestNode[]; rows: ModelRow[]; pins?: ReadonlySet<string> },
+  ctx: { nodes: SuggestNode[]; rows: ModelRow[]; pins?: ReadonlySet<string>; recent?: string[] },
 ): SuggestionSection[] {
+  if (!text.trim())
+    return ctx.recent?.length
+      ? [
+          {
+            title: 'Recent searches',
+            items: ctx.recent.map((q) => ({
+              kind: 'recent',
+              text: describeQuery(q),
+              note: '',
+              hits: [],
+              action: { type: 'query', query: asBar(q) },
+            })),
+          },
+        ]
+      : []
   const link = linkIn(text)
   if (link) {
     const known = ctx.rows.some((r) => r.model_id === link.repo)

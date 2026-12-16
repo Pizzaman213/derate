@@ -1,0 +1,114 @@
+// requires: browser coordinator -- it types into the real bar in a real browser
+//
+// The Models bar, where it is the DOM that can be wrong: chips, focus, the
+// keyboard, the address, and a count against the rows actually on the page.
+// What the bar MEANS is `query.check.mjs`, with no browser.
+//
+//   DERATE_CHECK_ORIGIN=http://localhost:18088 node src/tabs/models/bar.check.mjs
+
+import { ORIGIN, sessionCookie } from '../../check/auth.mjs'
+import { chromium } from 'playwright-core'
+import { findBrowser } from '../../check/browser.mjs'
+import { report } from '../../check/harness.mjs'
+
+const { check, done } = report()
+const found = findBrowser()
+if (!found.path || !sessionCookie) {
+  console.error(found.path ? 'no admin session: set DERATE_CHECK_ADMIN_USER / DERATE_CHECK_ADMIN_PASSWORD' : `no browser: ${found.why}`)
+  process.exit(1)
+}
+
+const browser = await chromium.launch({ executablePath: found.path })
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+await context.addCookies([sessionCookie])
+const page = await context.newPage()
+const errors = []
+page.on('pageerror', (e) => errors.push(String(e)))
+
+const box = page.locator('.mdl-search-input')
+const filters = page.locator('.mdl-fmenu > button')
+const chips = () => page.locator('.mdl-filter-chip').allInnerTexts()
+const active = (read) => page.evaluate(read)
+const kept = () => new URL(page.url()).searchParams.get('q')
+const open = async (path) => {
+  await page.goto(ORIGIN + path)
+  await box.waitFor()
+  await page.locator('.mdl-row, .mdl-ways, .mdl-group-head').first().waitFor()
+}
+
+await open('/models')
+
+console.log('--- typing ---')
+await page.keyboard.press('/')
+check(await box.evaluate((el) => el === document.activeElement && el.value === ''), '/ goes to the bar and is not typed')
+await box.pressSequentially('a/b')
+check((await box.inputValue()) === 'a/b', 'and is an ordinary character once there')
+await box.fill('')
+const steps = await page.evaluate(() => history.length)
+await box.pressSequentially('quant:bf16')
+check((await chips()).length === 0, 'a filter being typed is text')
+await box.press('Space')
+check((await chips()).join() === 'BF16' && (await box.inputValue()) === '', 'a space makes it a chip')
+await box.pressSequentially('task:text')
+await box.press('Enter')
+await box.pressSequentially('task:vision ')
+check((await chips()).join() === 'BF16,Text or Vision', 'Enter does too, and one group is one chip')
+await box.press('Backspace')
+check((await chips()).join() === 'BF16,Text', 'Backspace in an empty bar takes the last filter off')
+await page.waitForTimeout(600)
+check(kept() === 'quant:bf16 task:text', 'the address keeps it')
+check((await page.evaluate(() => history.length)) === steps, 'without a trail of Back steps')
+await page.reload()
+await box.waitFor()
+check((await chips()).join() === 'BF16,Text', 'a reload brings it back')
+
+console.log('--- the menu ---')
+await open('/models?q=')
+await filters.focus()
+await page.keyboard.press('Enter')
+check((await active(() => document.activeElement.getAttribute('role'))) === 'menuitemcheckbox', 'opening it focuses the first choice')
+const tops = await page.locator('.mdl-fmenu-group').evaluateAll((groups) =>
+  groups.map((g) => ['.mdl-fmenu-title', '.mdl-fmenu-note', '.mdl-fmenu-item'].map((s) => Math.round(g.querySelector(s).getBoundingClientRect().top))),
+)
+const lines = new Map(tops.map((t) => [t[0], t]))
+check(tops.every((t) => JSON.stringify(t) === JSON.stringify(lines.get(t[0]))), 'names, notes and first choices line up across columns')
+// Every choice, for real: what it counts is what the page then draws.
+const tokens = await page.locator('.mdl-fmenu-item').evaluateAll((els) => els.map((e) => [e.title, Number(e.querySelector('.mdl-fmenu-count').textContent.replace(/\D/g, ''))]))
+const wrong = []
+for (const [token, count] of tokens) {
+  await page.locator(`.mdl-fmenu-item[title="${token}"]`).click()
+  const drawn = await page.locator('.mdl-list .mdl-row').count()
+  // Verdicts land while this runs, so compare with the count as it is now too.
+  const now = Number((await page.locator(`.mdl-fmenu-item[title="${token}"] .mdl-fmenu-count`).innerText()).replace(/\D/g, ''))
+  if (drawn !== count && drawn !== now) wrong.push(`${token}: said ${now}, drew ${drawn}`)
+  await page.locator(`.mdl-fmenu-item[title="${token}"]`).click()
+}
+check(tokens.length > 0 && wrong.length === 0, `each of ${tokens.length} counts is the rows it draws ${wrong.join('; ')}`)
+await filters.hover()
+const ink = () => filters.evaluate((el) => getComputedStyle(el).color + getComputedStyle(el).backgroundColor)
+const under = await ink()
+await page.mouse.move(0, 0)
+await page.waitForTimeout(300)
+check(under === (await ink()), 'the open button reads the same under the mouse')
+await page.locator('.mdl-fmenu-item').first().focus()
+await page.keyboard.press('Escape')
+check((await page.locator('[role="menu"]').count()) === 0 && (await filters.evaluate((el) => el === document.activeElement)), 'Escape closes it and gives the focus back')
+
+console.log('--- nothing found, and narrow ---')
+await page.evaluate(() => localStorage.setItem('derate.models.view', 'cluster'))
+await open('/models?q=quant:nosuchquant')
+const way = page.locator('.mdl-ways button').first()
+const promised = Number((await way.innerText()).match(/see ([\d,]+)/)[1].replace(/,/g, ''))
+check(promised > 0, 'an empty list says what to take off')
+await way.click()
+const total = await page.locator('.mdl-group-head').evaluateAll((els) => els.reduce((n, e) => n + Number(e.lastElementChild.textContent.replace(/\D/g, '')), 0))
+check(total === promised, `and that shows what it said: ${promised}`)
+await page.setViewportSize({ width: 480, height: 900 })
+await filters.click()
+check(
+  await page.evaluate(() => [...document.querySelectorAll('.mdl-search > *, .mdl-fmenu-item, .mdl-row')].every((e) => e.getBoundingClientRect().right <= innerWidth)),
+  'the bar, the menu and the rows stay inside a narrow window',
+)
+check(errors.length === 0, `no error on the page ${errors.join('; ')}`)
+await browser.close()
+done()

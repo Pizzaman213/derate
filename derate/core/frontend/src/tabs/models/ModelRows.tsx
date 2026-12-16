@@ -11,11 +11,12 @@ import { TERMINAL, band, hitRanges } from './rows'
 import { kindLabel } from './kinds'
 import { memoryUse, rowFacts, speedText } from './rowView'
 import { Hits } from './Hits'
+import { describeQuery } from './query'
 import type { CapacityIndex, ModelRow } from './rows'
 import type { Group } from './sorts'
 import { budgetClause } from './ladder'
 import { AUTO_CHECK, machinesPhrase } from './useModelList'
-import type { ListView } from './views'
+import type { ListView, WayOut } from './views'
 import { bandWord, formatParams } from './verdictView'
 
 export interface ModelRowsProps {
@@ -34,6 +35,9 @@ export interface ModelRowsProps {
   loading: boolean
   fatal: Error | null
   emptyNote: string
+  /** What to change when nothing matched. */
+  waysOut: WayOut[]
+  onWayOut(w: WayOut): void
   wontCount: number
   showWont: boolean
   onShowWont(v: boolean): void
@@ -54,9 +58,9 @@ export interface ListCaptionProps {
   hits: ModelSearchResponse | null
 }
 
-export function emptyNote(query: string): string {
-  const q = query.trim()
-  if (q) return `Nothing here matches ${q}.`
+export function emptyNote(query: string, searching: boolean): string {
+  const q = describeQuery(query)
+  if (q) return `Nothing here matches ${q}.${searching ? ' Asking Hugging Face…' : ''}`
   return 'Nothing is running, cached, curated, or published by a provider yet.'
 }
 
@@ -166,6 +170,8 @@ export function ModelRows({
   loading,
   fatal,
   emptyNote,
+  waysOut,
+  onWayOut,
   wontCount,
   showWont,
   onShowWont,
@@ -199,7 +205,10 @@ export function ModelRows({
       {fatal ? (
         <p className="label mdl-fatal">{fatal.message}</p>
       ) : empty ? (
-        <p className="unit">{loading ? 'Loading…' : emptyNote}</p>
+        <div>
+          <p className="unit">{loading ? 'Loading…' : emptyNote}</p>
+          {loading ? null : <WaysOut ways={waysOut} onPick={onWayOut} />}
+        </div>
       ) : (
         <div className="mdl-table">
           <div className="mdl-row-grid mdl-thead" aria-hidden="true">
@@ -253,6 +262,22 @@ export function ModelRows({
         </p>
       ) : null}
     </div>
+  )
+}
+
+/** The steps that lead somewhere from an empty list. */
+export function WaysOut({ ways, onPick }: { ways: WayOut[]; onPick(w: WayOut): void }) {
+  if (!ways.length) return null
+  return (
+    <ul className="mdl-ways">
+      {ways.map((w) => (
+        <li key={w.label}>
+          <button type="button" className="mdl-textbtn" onClick={() => onPick(w)}>
+            {w.label}
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }
 

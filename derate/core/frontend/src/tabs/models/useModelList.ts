@@ -18,13 +18,12 @@ import { pullableProviders } from './pullTargets'
 import { KINDS } from './kinds'
 import { parseQuery, type QueryFilter } from './query'
 import { groupRows, type Group, type HubSort, type Sort } from './sorts'
-import { countShown, LIST_VIEWS, queriedRows, visibleRows, type ListScope, type ListView } from './views'
+import { countShown, viewCount, LIST_VIEWS, queriedRows, visibleRows, type ListScope, type ListView } from './views'
 import {
   band,
   cacheIndex,
   capacityIndex,
   decorate,
-  fitsNow,
   registryRows,
   withHubHits,
   type Band,
@@ -308,13 +307,9 @@ export function useModelList(
     }
   }, [rows, parsed.filters, scope, view, words, sort, pins, hubSort])
 
-  // "Fits here" counts what would run now, not every row the view lists: the
-  // unchecked ones are in it, and nobody has said they fit.
   const counts = useMemo(() => {
     const out = { fits: 0, cluster: 0, hub: 0, providers: 0, profiles: 0 } as Record<ListView, number>
-    for (const v of LIST_VIEWS)
-      out[v.id] = countShown(rows, [], { ...scope, view: v.id, words: '', showWont: false })
-    out.fits = visibleRows(rows, [], { ...scope, view: 'fits', words: '' }).here.filter(fitsNow).length
+    for (const v of LIST_VIEWS) out[v.id] = viewCount(rows, v.id, scope)
     out.hub = hubIds.size
     out.profiles = profiles.data?.length ?? 0
     return out
@@ -438,6 +433,7 @@ export function useModelList(
     pinnedGroup,
     hubOnlyGroup,
     countWith,
+    scope,
     shownCount,
     pins,
     pinsRes,

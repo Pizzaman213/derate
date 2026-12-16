@@ -1,9 +1,11 @@
 import type { ModelKind } from '../../api/types'
+import type { ReactNode } from 'react'
 import type { HubSource } from './useModelList'
 import { Lamp } from '../../components/Lamp'
 import { KINDS, kindLabel } from './kinds'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf, repoOf } from './owner'
+import { describeQuery } from './query'
 import { band } from './rows'
 import type { ModelRow } from './rows'
 import { bandWord, formatParams } from './verdictView'
@@ -14,6 +16,8 @@ export interface HubCardsProps {
   selectedId: string | null
   onOpen(row: ModelRow): void
   loading: boolean
+  /** What to change when nothing matched. */
+  ways: ReactNode
   onlyFits: boolean
   onOnlyFits(v: boolean): void
   source: HubSource
@@ -32,6 +36,7 @@ export function HubCards({
   selectedId,
   onOpen,
   loading,
+  ways,
   onlyFits,
   onOnlyFits,
   source,
@@ -40,7 +45,6 @@ export function HubCards({
   onKind,
 }: HubCardsProps) {
   useAvatars()
-  const q = query.trim()
 
   return (
     <div className="mdl-hub">
@@ -123,13 +127,16 @@ export function HubCards({
           })}
         </div>
       ) : (
-        <p className="unit">
-          {loading
-            ? 'Asking Hugging Face…'
-            : q
-              ? `Nothing on the hub matches ${q}.`
-              : 'Hugging Face sent nothing for this source and kind.'}
-        </p>
+        <div>
+          <p className="unit">
+            {loading
+              ? 'Asking Hugging Face…'
+              : query.trim()
+                ? `Nothing on Hugging Face matches ${describeQuery(query)}.`
+                : 'Hugging Face sent nothing for this source and kind.'}
+          </p>
+          {loading ? null : ways}
+        </div>
       )}
     </div>
   )

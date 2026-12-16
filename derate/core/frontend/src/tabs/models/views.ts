@@ -4,7 +4,7 @@
 // `query.check.mjs` can hold it to that.
 
 import type { ModelKind } from '../../api/types'
-import { passes, type QueryFilter } from './query'
+import { joinBar, parseQuery, passes, splitBar, withoutChip, type QueryFilter } from './query'
 import { band, fitsNow, matches, type Band, type ModelRow } from './rows'
 
 /** The ways to look at one list. Views, not sources: every row is still
@@ -23,6 +23,20 @@ export const LIST_VIEWS: { id: ListView; label: string }[] = [
 
 export function isListView(value: string | null): value is ListView {
   return LIST_VIEWS.some((v) => v.id === value)
+}
+
+/** The rows that are here without a search: a hub hit belongs to the words that
+ *  found it, so nothing counted without them may include one. */
+export function withoutHits(rows: ModelRow[]): ModelRow[] {
+  return rows.filter((r) => r.where.some((w) => w !== 'hub'))
+}
+
+/** How many the view picker says each view holds. "Fits here" counts what would
+ *  run now, not every row the view lists: the unchecked ones are in it, and
+ *  nobody has said they fit. */
+export function viewCount(rows: ModelRow[], view: ListView, s: ListScope): number {
+  const { here } = visibleRows(withoutHits(rows), [], { ...s, view, words: '', showWont: false })
+  return view === 'fits' ? here.filter(fitsNow).length : here.length
 }
 
 /** What the hub itself answered, and the Hugging Face view's own two controls. */
@@ -125,4 +139,41 @@ export function visibleRows(
 export function countShown(rows: ModelRow[], filters: QueryFilter[], s: ListScope): number {
   const { here, found } = visibleRows(rows, filters, s)
   return here.length + found.length
+}
+
+/** One step that takes an empty list somewhere. */
+export type WayOut =
+  | { label: string; query: string }
+  | { label: string; view: ListView }
+
+/** What to change when nothing matches: each single thing that could come off,
+ *  then the other views that do have it, each with what it would show. Counted,
+ *  so none of them leads to another empty list. */
+export function waysOut(rows: ModelRow[], query: string, s: ListScope): WayOut[] {
+  const { tokens, chips, text } = splitBar(`${query} `)
+  const words = text.trim()
+  const local = withoutHits(rows)
+  const count = (q: string, view: ListView = s.view) => {
+    const p = parseQuery(q)
+    return countShown(p.words ? rows : local, p.filters, { ...s, view, words: p.words })
+  }
+  const see = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'model' : 'models'}`
+  const tries = [
+    ...chips.map((c) => ({ off: c.label, query: withoutChip(`${query} `, c.key).trim() })),
+    // What the hub lists without the words is the hub's to say.
+    ...(words && s.view !== 'hub' ? [{ off: `“${words}”`, query: joinBar(tokens, '').trim() }] : []),
+  ]
+  const out: WayOut[] = []
+  for (const t of tries) {
+    const n = count(t.query)
+    if (n) out.push({ label: `Remove ${t.off} to see ${see(n)}`, query: t.query })
+  }
+  if (!out.length && tries.length > 1 && s.view !== 'hub' && count(''))
+    out.push({ label: `Clear everything to see ${see(count(''))}`, query: '' })
+  for (const v of LIST_VIEWS) {
+    if (v.id === s.view || v.id === 'hub' || v.id === 'profiles') continue
+    const n = count(query, v.id)
+    if (n) out.push({ label: `See ${see(n)} in ${v.label}`, view: v.id })
+  }
+  return out
 }

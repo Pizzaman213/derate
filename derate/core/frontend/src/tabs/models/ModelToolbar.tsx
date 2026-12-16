@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Icon } from '../../components/Icon'
 import { Lamp } from '../../components/Lamp'
@@ -20,6 +20,10 @@ import type { ListView } from './views'
 export interface ModelToolbarProps {
   query: string
   onQuery(q: string): void
+  /** Earlier searches, offered while the bar is empty. */
+  recent: string[]
+  /** A search that was used, not merely typed. */
+  onSearched(q: string): void
   view: ListView
   onView(v: ListView): void
   counts: Record<ListView, number>
@@ -56,6 +60,8 @@ export interface ModelToolbarProps {
 export function ModelToolbar({
   query,
   onQuery,
+  recent,
+  onSearched,
   view,
   onView,
   counts,
@@ -83,10 +89,25 @@ export function ModelToolbar({
   const [active, setActive] = useState(-1)
 
   useAvatars()
-  const sections = useMemo(() => suggest(query, { nodes, rows, pins }), [query, nodes, rows, pins])
+  const sections = useMemo(() => suggest(query, { nodes, rows, pins, recent }), [query, nodes, rows, pins, recent])
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections])
   const shown = open && sections.length > 0
   const bar = useMemo(() => splitBar(query), [query])
+
+  // "/" goes to the bar from anywhere on the page, unless it is being typed
+  // into something or a dialog is in front.
+  useEffect(() => {
+    const onSlash = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return
+      const at = e.target instanceof HTMLElement ? e.target : null
+      if (at?.isContentEditable || at?.closest('input, textarea, select, [role="menu"]')) return
+      if (document.querySelector('[aria-modal="true"], dialog[open]')) return
+      e.preventDefault()
+      inputRef.current?.focus()
+    }
+    document.addEventListener('keydown', onSlash)
+    return () => document.removeEventListener('keydown', onSlash)
+  }, [])
 
   const apply = (item: Suggestion) => {
     if (item.action.type === 'query') {
@@ -96,6 +117,7 @@ export function ModelToolbar({
       inputRef.current?.focus()
       return
     }
+    onSearched(query)
     onOpen(item.action.modelId, item.action.quant, item.kind === 'link')
     setOpen(false)
     setActive(-1)
@@ -137,6 +159,7 @@ export function ModelToolbar({
       }
       // A filter typed to the end is finished by Enter as it is by a space.
       if (!/\s$/.test(bar.text)) onQuery(`${query} `)
+      onSearched(query)
       return
     }
     if (e.key === 'Backspace' && !bar.text && bar.tokens.length) {
@@ -190,6 +213,7 @@ export function ModelToolbar({
             className="mdl-search-input"
             role="combobox"
             aria-label="Search models"
+            aria-keyshortcuts="/"
             aria-controls="mdl-suggest"
             aria-expanded={shown}
             aria-autocomplete="list"
@@ -236,7 +260,11 @@ export function ModelToolbar({
             >
               <Icon name="close" size={12} decorative />
             </button>
-          ) : null}
+          ) : (
+            <kbd className="mdl-slash" aria-hidden="true" title="Press / to search">
+              /
+            </kbd>
+          )}
 
           {shown ? (
             <div id="mdl-suggest" role="listbox" aria-label="Suggestions" className="mdl-bar-panel mdl-suggest">

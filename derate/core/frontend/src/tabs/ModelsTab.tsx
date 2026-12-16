@@ -8,11 +8,12 @@ import type { CustomServe } from '../state/customServes'
 import { TERMINAL, type ModelRow } from './models/rows'
 import type { HubSort, Sort } from './models/sorts'
 import { useModelList, type HubSource } from './models/useModelList'
-import { isListView, type ListView } from './models/views'
-import { filterMenu } from './models/query'
+import { useModelSearch } from './models/useModelSearch'
+import { isListView, waysOut, type ListView, type WayOut } from './models/views'
+import { asBar, filterMenu } from './models/query'
 import { ModelToolbar } from './models/ModelToolbar'
 import { DownloadsPanel, useDownloadsBadge } from './models/DownloadsPanel'
-import { ModelRows, ListCaption, emptyNote } from './models/ModelRows'
+import { ModelRows, ListCaption, WaysOut, emptyNote } from './models/ModelRows'
 import { HubCards } from './models/HubCards'
 import { ProfilesList } from './models/ProfilesList'
 import { ProviderAddDialog } from '../components/ProviderAddDialog'
@@ -44,7 +45,7 @@ export function ModelsTab() {
     [frame],
   )
 
-  const [query, setQuery] = useState('')
+  const { query, setQuery, recent, remember } = useModelSearch()
   // Which view, remembered: what somebody comes here to do does not change
   // between visits. The old `cards`/`rows` values fail validation and land on
   // the default.
@@ -148,6 +149,7 @@ export function ModelsTab() {
     setPendingCustomCommand(undefined)
     setPendingQuant(null)
     setPendingRequest(null)
+    remember(query)
     navigate({
       dest: 'models',
       model: row.model_id,
@@ -195,11 +197,20 @@ export function ModelsTab() {
     })
   }, [cluster.data, memory.data, list.rows])
 
+  // Worked out only for an empty list; every step counts the whole list again.
+  const ways = useMemo(
+    () => (list.shownCount || !query.trim() ? [] : waysOut(list.rows, query, list.scope)),
+    [list.shownCount, list.rows, list.scope, query],
+  )
+  const takeWayOut = (w: WayOut) => ('view' in w ? setView(w.view) : setQuery(asBar(w.query)))
+
   return (
     <div className="mdl-tab">
       <ModelToolbar
         query={query}
         onQuery={setQuery}
+        recent={recent}
+        onSearched={remember}
         view={view}
         onView={setView}
         counts={list.counts}
@@ -254,7 +265,8 @@ export function ModelsTab() {
           ) : view === 'hub' ? (
             <HubCards
               rows={list.groups.flatMap((g) => g.rows)}
-              query={list.parsed.words}
+              query={query}
+              ways={<WaysOut ways={ways} onPick={takeWayOut} />}
               selectedId={selected}
               onOpen={open}
               loading={list.searching || list.loading}
@@ -281,7 +293,9 @@ export function ModelsTab() {
                 onOpen={open}
                 loading={list.loading}
                 fatal={list.fatal}
-                emptyNote={emptyNote(query)}
+                emptyNote={emptyNote(query, list.searching)}
+                waysOut={ways}
+                onWayOut={takeWayOut}
                 wontCount={list.wontCount}
                 showWont={showWont}
                 onShowWont={setShowWont}
