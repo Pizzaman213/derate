@@ -7,9 +7,9 @@ import { Lamp } from '../../components/Lamp'
 import type { Resource } from '../../state/backend'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf, repoOf } from './owner'
-import { TERMINAL, band, hitRanges } from './rows'
+import { TERMINAL, band, hitRanges, serving } from './rows'
 import { kindLabel } from './kinds'
-import { memoryUse, rowFacts, speedText } from './rowView'
+import { memoryUse, rowFacts, rowWord, speedText } from './rowView'
 import { Hits } from './Hits'
 import { describeQuery } from './query'
 import type { CapacityIndex, ModelRow } from './rows'
@@ -194,6 +194,14 @@ export function ModelRows({
       return next
     })
 
+  // The button goes, so the focus moves to the first row it brought.
+  const showAll = (key: string, section: HTMLElement | null) => {
+    toggle(key)
+    requestAnimationFrame(() =>
+      section?.querySelectorAll<HTMLElement>('.mdl-row')[FIRST_ROWS]?.focus(),
+    )
+  }
+
   const empty = !groups.length && !hubOnlyGroup && !pinnedGroup
   const pinProps = (id: string) =>
     onTogglePin ? { pinned: pins?.has(id) === true, onTogglePin } : {}
@@ -242,7 +250,9 @@ export function ModelRows({
                     ))
                   : null}
                 {short ? (
-                  <button type="button" className="mdl-textbtn mdl-more" onClick={() => toggle(g.key)}>
+                  <button type="button" className="mdl-textbtn mdl-more"
+                    onClick={(e) => showAll(g.key, e.currentTarget.closest('section'))}
+                  >
                     Show all {g.rows.length.toLocaleString()}
                     <span className="sr-only"> under {g.title}</span>
                   </button>
@@ -308,7 +318,7 @@ function GroupHead({
           </span>
         ) : null}
         {group.title}
-        {group.note ? <span className="unit"> · {group.note}</span> : null}
+        {group.note ? <span className="mdl-group-note">· {group.note}</span> : null}
       </span>
       <span className="unit">{count}</span>
     </>
@@ -341,8 +351,9 @@ function Row({
   pinned?: boolean
   onTogglePin?: (modelId: string) => void
 }) {
-  const b = band(row)
-  const word = bandWord(b, row.checking)
+  const word = rowWord(row)
+  // "Running here" is not yet true of one that is still loading.
+  const settling = band(row) === 'running' && !serving(row)
   const frame = liveFrame(row, live)
   const speed = speedText(row, frame)
   const memory = memoryUse(row)
@@ -370,7 +381,7 @@ function Row({
           </span>
         </span>
         <span className="unit mdl-facts">
-          {sayVerdict || row.checking ? (
+          {sayVerdict || row.checking || settling ? (
             <span className="mdl-cell-verdict">
               <Lamp signal={word.signal} hollow={word.signal === 'idle'} label={word.label} />
               {word.label}
@@ -381,9 +392,16 @@ function Row({
         {liveLine ? <span className="unit mdl-ellipsis mdl-facts">{liveLine}</span> : null}
       </span>
       <span className={row.kind ? 'unit' : 'unit mdl-unknown'}>{kindLabel(row.kind)}</span>
-      <span className="unit mdl-num">{speed ?? '—'}</span>
-      <span className="unit mdl-num mdl-cell-mem" title={memory?.title}>
-        {memory?.text ?? '—'}
+      {/* The column headings are for the eye, and a narrow list has none. */}
+      <span className={speed ? 'unit mdl-num' : 'unit mdl-num mdl-none'}>
+        <span className="sr-only">Speed: </span>
+        {speed ?? '—'}
+      </span>
+      <span className={memory ? 'unit mdl-num mdl-cell-mem' : 'unit mdl-num mdl-cell-mem mdl-none'} title={memory?.title}>
+        <span>
+          <span className="sr-only">Memory per machine: </span>
+          {memory?.text ?? '—'}
+        </span>
         {memory?.share != null ? (
           <ProportionBar value={memory.share} tone={memory.over ? 'warn' : 'ink'} label={memory.title} />
         ) : null}

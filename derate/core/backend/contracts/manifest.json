@@ -3058,6 +3058,15 @@
         "backend.models.resolver.support:RUNTIMES"
       ],
       "restated_at": []
+    },
+    "slow_decode_line": {
+      "canonical": "backend.contracts.constants:DEGRADED_TPS_THRESHOLD",
+      "value": 10.0,
+      "why": "the fit gate calls a fit degraded below it, and the models list puts its \"Slow\" heading on the same line; sorts.check.mjs compares the two",
+      "copies": [],
+      "restated_at": [
+        "derate/core/frontend/src/tabs/models/sorts.ts"
+      ]
     }
   },
   "env": {

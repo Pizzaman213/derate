@@ -16,8 +16,9 @@ import {
   bandSubtitle,
   fitsNow,
   isCollapsibleBand,
+  machines,
   nameMatches,
-  TERMINAL,
+  serving,
   type Band,
   type ModelRow,
 } from './rows'
@@ -88,15 +89,9 @@ const said = (rank: number, title: string, extra: Partial<Heading> = {}): Headin
   ...extra,
 })
 
-/** Every machine it is running on or downloaded to. */
-function machines(row: ModelRow): string[] {
-  return [
-    ...new Set([
-      ...row.cachedOn,
-      ...row.deployments.filter((d) => !TERMINAL.has(d.state)).flatMap((d) => d.node_ids),
-    ]),
-  ].sort()
-}
+/** Sized at a format the model may not exist in, so neither its memory nor its
+ *  speed is the published model's. */
+const SMALLER = { note: 'too big as published' }
 
 function headingFor(row: ModelRow, sort: Sort): Heading {
   const b = band(row)
@@ -108,16 +103,19 @@ function headingFor(row: ModelRow, sort: Sort): Heading {
       return bandHeading(b)
     case 'do':
       if (b === 'running')
-        return row.deployments.some((d) => d.state === 'ready' || d.state === 'degraded')
+        return serving(row)
           ? said(0, 'Use now', { note: 'running' })
           : said(1, 'Starting or stopping')
+      // Not "ready to start": the gate answers for memory, and whether an
+      // engine can load the model is on its own page.
       if (fitsNow(row))
-        return row.cachedOn.length
-          ? said(2, 'Ready to start', { note: 'on disk, and it fits' })
+        return row.weightsOn.length
+          ? said(2, 'Downloaded, and it fits')
           : said(3, 'Download first', { note: 'it fits' })
-      if (b === 'notnow') return said(4, 'Free some memory first', { note: 'fits once a machine is freed' })
-      if (b === 'unchecked') return said(5, 'Check first', { note: 'open one to see if it fits', folds: true })
-      return said(6, 'Won’t run here', { note: 'too big for this cluster' })
+      if (b === 'smaller') return said(4, 'Find a smaller version', SMALLER)
+      if (b === 'notnow') return said(5, 'Free some memory first', { note: 'fits once a machine is freed' })
+      if (b === 'unchecked') return said(6, 'Check first', { note: 'open one to see if it fits', folds: true })
+      return said(7, 'Won’t run here', { note: 'too big for this cluster' })
     case 'kind': {
       const at = KINDS.findIndex((k) => k.id === row.kind)
       return said(at < 0 ? KINDS.length : at, kindLabel(row.kind))
@@ -129,19 +127,27 @@ function headingFor(row: ModelRow, sort: Sort): Heading {
     }
     case 'size': {
       // Its own memory is already out of the budget it would be judged on.
-      if (b === 'running') return said(0, 'Running now', { note: 'open one for what it uses' })
+      if (b === 'running') return said(0, 'Running or starting', { note: 'open one for what it uses' })
       if (!row.verdict || row.needBytes == null)
         return said(9, 'Not worked out yet', { note: 'the size on disk is shown', folds: true })
-      if (row.headroom != null && row.headroom < 0) return said(8, 'Bigger than what’s free')
+      if (b === 'smaller') return said(7, 'Only in a smaller format', SMALLER)
+      if (row.headroom != null && row.headroom < 0)
+        return row.basis === 'live'
+          ? said(8, 'Bigger than what’s free')
+          : said(8, 'Bigger than an idle machine can hold')
       const at = SIZES.findIndex(([top]) => row.needBytes! <= top * GIB)
       return said(1 + at, SIZES[at]![1], { note: 'of memory, per machine' })
     }
     case 'speed':
-      if (!writesText(row)) return said(2, 'Doesn’t write text', { note: 'so it has no tok/s' })
-      if (row.predicted_decode_tps == null) return said(3, 'No speed yet', { folds: true })
+      if (!writesText(row)) return said(4, 'Doesn’t write text', { note: 'so it has no tok/s' })
+      // Its own figure is live and moves with every poll. A heading taken from
+      // it would be false a second later.
+      if (b === 'running') return said(0, 'Running or starting', { note: 'measured while it writes' })
+      if (b === 'smaller') return said(3, 'Only in a smaller format', SMALLER)
+      if (row.predicted_decode_tps == null) return said(5, 'No speed yet', { folds: true })
       return row.predicted_decode_tps < SLOW_BELOW_TPS
-        ? said(1, 'Slow', { note: `estimated under ${SLOW_BELOW_TPS} tok/s` })
-        : said(0, 'Fast', { note: `estimated ${SLOW_BELOW_TPS} tok/s or more` })
+        ? said(2, 'Slow', { note: `estimated under ${SLOW_BELOW_TPS} tok/s` })
+        : said(1, 'Fast', { note: `estimated ${SLOW_BELOW_TPS} tok/s or more` })
     case 'maker': {
       const owner = ownerOf(row.model_id)
       // One publisher, however a provider's list spells it.
@@ -183,7 +189,7 @@ function compare(a: ModelRow, b: ModelRow, sort: Sort | HubSort): number {
       return byKey(a.predicted_decode_tps, b.predicted_decode_tps)
     case 'fits':
       // On disk beats something that has to be pulled first.
-      return (a.cachedOn.length ? 0 : 1) - (b.cachedOn.length ? 0 : 1)
+      return (a.weightsOn.length ? 0 : 1) - (b.weightsOn.length ? 0 : 1)
     default:
       // The heading is not the verdict here, so the verdict orders the rows.
       return BAND_ORDER.indexOf(band(a)) - BAND_ORDER.indexOf(band(b))
@@ -211,7 +217,7 @@ export function groupRows(rows: ModelRow[], sort: Sort | HubSort, words = ''): G
     .map(({ heading: { rank: _rank, ...h }, rows: list }) => ({
       ...h,
       // "On disk" only when every one of them is.
-      title: h.band === 'unchecked' && list.some((x) => !x.cachedOn.length) ? 'Not checked' : h.title,
+      title: h.band === 'unchecked' && list.some((x) => !x.weightsOn.length) ? 'Not checked' : h.title,
       note: h.note ?? (h.band === 'unserved' ? bandSubtitle(list) : null),
       rows: [...list].sort(
         (x, y) => named(x) - named(y) || compare(x, y, sort) || x.label.localeCompare(y.label),

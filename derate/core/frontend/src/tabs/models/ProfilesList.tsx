@@ -2,6 +2,7 @@ import type { Profile } from '../../api/types'
 import type { Resource } from '../../state/backend'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf } from './owner'
+import { describeQuery } from './query'
 import { lastResultLine, profilePill, profileSummary } from './profiles'
 
 /** The Profiles view: every saved launch setup, across every model, newest
@@ -9,21 +10,17 @@ import { lastResultLine, profilePill, profileSummary } from './profiles'
  *  setup through the session's `applyRequest`; it never launches. */
 export function ProfilesList({
   profiles,
-  words,
+  shown,
+  query,
   onLoad,
 }: {
   profiles: Resource<Profile[]>
-  words: string
+  /** The ones the bar keeps. */
+  shown: Profile[]
+  query: string
   onLoad(profile: Profile): void
 }) {
   useAvatars()
-  const all = profiles.data ?? []
-  const needle = words.trim().toLowerCase()
-  const shown = needle
-    ? all.filter(
-        (p) => needle.split(/\s+/).every((w) => `${p.name} ${p.model_id}`.toLowerCase().includes(w)),
-      )
-    : all
 
   if (profiles.error) return <p className="label mdl-fatal">{profiles.error.message}</p>
   if (!shown.length)
@@ -31,8 +28,8 @@ export function ProfilesList({
       <p className="unit">
         {profiles.loading && !profiles.data
           ? 'Loading…'
-          : needle
-            ? `No saved profile matches ${words.trim()}.`
+          : query.trim()
+            ? `No saved profile matches ${describeQuery(query)}.`
             : 'No saved profiles yet. Open a model, tune it on the Advanced tab, and save it as a profile.'}
       </p>
     )

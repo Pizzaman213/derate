@@ -9,7 +9,7 @@ import { TERMINAL, type ModelRow } from './models/rows'
 import type { HubSort, Sort } from './models/sorts'
 import { useModelList, type HubSource } from './models/useModelList'
 import { useModelSearch } from './models/useModelSearch'
-import { isListView, waysOut, type ListView, type WayOut } from './models/views'
+import { countQuery, isListView, waysOut, type ListView, type WayOut } from './models/views'
 import { asBar, filterMenu } from './models/query'
 import { ModelToolbar } from './models/ModelToolbar'
 import { DownloadsPanel, useDownloadsBadge } from './models/DownloadsPanel'
@@ -27,7 +27,7 @@ const VIEW_KEY = 'derate.models.view'
 
 /** Models: what you could run here, as a list beside one model's detail.
  *
- *  The list is ONE merged list (`useModelList`) seen through four views; the
+ *  The list is ONE merged list (`useModelList`) seen through five views; the
  *  detail is one model's session (`ModelPane`). They share the URL and nothing
  *  else: the model is the path (`/models/<id>`), the numbers a verdict is
  *  taken at are `?ctx=`/`?seq=`, and the machines are `?on=` -- so a link is
@@ -199,17 +199,39 @@ export function ModelsTab() {
 
   // Worked out only for an empty list; every step counts the whole list again.
   const ways = useMemo(
-    () => (list.shownCount || !query.trim() ? [] : waysOut(list.rows, query, list.scope)),
-    [list.shownCount, list.rows, list.scope, query],
+    () =>
+      list.shownCount || (!query.trim() && view !== 'hub') ? [] : waysOut(list.rows, query, list.scope),
+    [list.shownCount, list.rows, list.scope, query, view],
   )
-  const takeWayOut = (w: WayOut) => ('view' in w ? setView(w.view) : setQuery(asBar(w.query)))
+  const pane = useRef<HTMLDivElement>(null)
+  const takeWayOut = (w: WayOut) => {
+    if ('view' in w) setView(w.view)
+    else if ('query' in w) setQuery(asBar(w.query))
+    else {
+      if (w.hub.kind) setHubKind(w.hub.kind)
+      if (w.hub.onlyFits === false) setOnlyFits(false)
+    }
+    // The button pressed is gone with the empty list, and the focus with it.
+    pane.current?.focus()
+  }
+  const context = useMemo(
+    () => ({
+      nodes: suggestNodes,
+      rows: list.rows,
+      pins: list.pins,
+      whole: list.scope.whole,
+      recent,
+      count: (q: string) => countQuery(list.rows, q, list.scope),
+    }),
+    [suggestNodes, list.rows, list.pins, list.scope, recent],
+  )
 
   return (
     <div className="mdl-tab">
       <ModelToolbar
         query={query}
         onQuery={setQuery}
-        recent={recent}
+        context={context}
         onSearched={remember}
         view={view}
         onView={setView}
@@ -218,8 +240,6 @@ export function ModelsTab() {
         onSort={setSort}
         hubSort={hubSort}
         onHubSort={setHubSort}
-        nodes={suggestNodes}
-        rows={list.rows}
         filterTokens={list.parsed.filterTokens}
         menu={() => filterMenu({ nodes: suggestNodes, rows: list.rows, filters: list.parsed.filters }, list.countWith)}
         shownCount={list.shownCount}
@@ -229,7 +249,6 @@ export function ModelsTab() {
         onOpen={onOpen}
         linkNote={linkNote}
         onDismissLinkNote={() => setLinkNote('')}
-        pins={list.pins}
         onAddProvider={() => setAddingProvider(true)}
       />
 
@@ -250,7 +269,7 @@ export function ModelsTab() {
         className={selected ? 'mdl-split' : 'mdl-split mdl-split-solo'}
         style={{ '--mdl-side': `${side * 100}%`, '--mdl-chrome': `${chrome}px` } as CSSProperties}
       >
-        <div className="card2 mdl-pane" id="mt-panel">
+        <div ref={pane} className="card2 mdl-pane" id="mt-panel" tabIndex={-1}>
           {/* A provider serving its whole catalogue because nobody ever chose.
               A statement about which rows are on the API, so it belongs to
               the view that is about providers. */}
@@ -261,11 +280,12 @@ export function ModelsTab() {
           {pinError ? <p className="label mdl-fatal">{pinError}</p> : null}
 
           {view === 'profiles' ? (
-            <ProfilesList profiles={list.profiles} words={list.parsed.words} onLoad={loadProfile} />
+            <ProfilesList profiles={list.profiles} shown={list.shownProfiles} query={query} onLoad={loadProfile} />
           ) : view === 'hub' ? (
             <HubCards
               rows={list.groups.flatMap((g) => g.rows)}
               query={query}
+              listed={list.scope.hub.ids.size}
               ways={<WaysOut ways={ways} onPick={takeWayOut} />}
               selectedId={selected}
               onOpen={open}

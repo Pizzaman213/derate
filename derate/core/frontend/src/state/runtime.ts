@@ -33,6 +33,8 @@ export type Runtime = 'vllm' | 'sglang' | 'tts' | 'llamacpp' | 'ollama'
 
 export interface RuntimeOption {
   value: Runtime
+  /** Its own name, in a sentence or a filter. */
+  name: string
   /** What the picker shows.
    *
    *  `(CPU)` appears twice and means two different strengths of thing. On
@@ -46,12 +48,16 @@ export interface RuntimeOption {
 
 /** One list, so the model inspector and the dashboard cannot drift. */
 export const RUNTIME_OPTIONS: RuntimeOption[] = [
-  { value: 'vllm', label: 'vllm' },
-  { value: 'sglang', label: 'sglang' },
-  { value: 'tts', label: 'tts (speech)' },
-  { value: 'llamacpp', label: 'llamacpp (CPU)' },
-  { value: 'ollama', label: 'ollama (CPU)' },
+  { value: 'vllm', name: 'vLLM', label: 'vllm' },
+  { value: 'sglang', name: 'SGLang', label: 'sglang' },
+  { value: 'tts', name: 'derate tts', label: 'tts (speech)' },
+  { value: 'llamacpp', name: 'llama.cpp', label: 'llamacpp (CPU)' },
+  { value: 'ollama', name: 'Ollama', label: 'ollama (CPU)' },
 ]
+
+export function runtimeName(runtime: string): string {
+  return RUNTIME_OPTIONS.find((o) => o.value === runtime)?.name ?? runtime
+}
 
 /** Which pool of memory this runtime places a model in.
  *

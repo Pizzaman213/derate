@@ -1661,10 +1661,20 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   min-width: 0;
   min-height: var(--control-h);
   display: flex;
+  align-items: start;
+  gap: var(--space-6);
+  padding: 0 var(--space-6);
+}
+/* Only the chips and the words wrap: the clear button stays at the end of the
+   first line, whatever the chips need. */
+.mdl-search-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--control-h);
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4) var(--space-6);
-  padding: 0 var(--space-6);
 }
 @media (max-width: 760px) {
   .mdl-search {
@@ -1689,8 +1699,17 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   border-radius: 0 0 var(--radius) var(--radius);
   box-shadow: var(--popover-shadow);
 }
+.mdl-pane:focus,
 .mdl-bar-panel:focus {
   outline: none;
+}
+/* One line of the bar tall, so they sit on its first line. */
+.mdl-search-icon,
+.mdl-search-box > .mdl-search-clear,
+.mdl-search-box > .mdl-slash {
+  flex: none;
+  height: var(--space-24);
+  margin-top: calc((var(--control-h) - var(--space-24)) / 2);
 }
 .mdl-search-icon {
   display: inline-flex;
@@ -1714,7 +1733,9 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   color: var(--input-placeholder);
 }
 .mdl-slash {
-  padding: 0 var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-6);
   border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
   color: var(--ink-muted);
@@ -1725,7 +1746,10 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-2);
+  width: var(--space-24);
+  height: var(--space-24);
+  min-height: 0;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--ink-muted);
@@ -1801,9 +1825,12 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--size-label);
+  color: var(--ink);
+}
+.mdl-suggest-id {
   font-family: var(--font-mono);
   font-size: var(--size-mono-label);
-  color: var(--ink);
 }
 .mdl-suggest-note {
   flex: none;
@@ -1835,7 +1862,7 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-6);
+  padding: 0 0 0 var(--space-6);
   border: 1px solid var(--chip-border);
   border-radius: var(--chip-radius);
   background: var(--chip-bg);
@@ -1854,6 +1881,12 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   grid-template-columns: repeat(auto-fit, minmax(168px, 240px));
   column-gap: var(--space-16);
   padding: var(--space-10) var(--space-12) 0;
+}
+/* One column on its own takes the width, so its counts reach the edge. */
+@media (max-width: 400px) {
+  .mdl-fmenu-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .mdl-fmenu-group {
   display: grid;
@@ -1911,6 +1944,9 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   color: var(--ink-muted);
 }
 .mdl-fmenu-foot {
+  position: sticky;
+  bottom: 0;
+  background: var(--panel-raised);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1954,6 +1990,10 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   .mdl-thead {
     display: none;
   }
+  /* With no heading over it, a dash is a dash about nothing. */
+  .mdl-none {
+    visibility: hidden;
+  }
 }
 .mdl-thead {
   position: sticky;
@@ -1977,8 +2017,7 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   justify-content: space-between;
   gap: var(--space-8);
   padding: var(--space-12) var(--mdl-pin-gutter) var(--space-6) var(--space-6);
-  font-size: var(--size-micro);
-  font-weight: 500;
+  font-size: var(--size-unit);
   color: var(--ink-muted);
 }
 .mdl-group-toggle {
@@ -1996,8 +2035,13 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  font-size: var(--size-micro);
+  font-size: var(--size-label);
   font-weight: 500;
+  color: var(--ink);
+}
+.mdl-group-note {
+  font-size: var(--size-unit);
+  font-weight: 400;
   color: var(--ink-muted);
 }
 .mdl-row {
@@ -2059,6 +2103,10 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   min-width: 0;
   color: var(--ink-muted);
 }
+/* The facts give way, never the verdict. */
+.mdl-facts > .mdl-cell-verdict {
+  flex: none;
+}
 .mdl-cell-mem {
   display: grid;
   gap: var(--space-3);
@@ -2066,7 +2114,8 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 .mdl-unknown {
   color: var(--ink-muted);
 }
-.mdl-hubgroup {
+/* Alone on the page it has nothing above it to be divided from. */
+.mdl-hubgroup:not(.mdl-thead + .mdl-hubgroup) {
   margin-top: var(--space-8);
   border-top: 1px dashed var(--rule-strong);
 }

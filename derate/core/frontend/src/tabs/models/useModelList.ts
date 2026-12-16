@@ -16,7 +16,8 @@ import type { CapacityReport, ModelKind, ModelSearchResponse } from '../../api/t
 import { namedPlacement } from './ladder'
 import { pullableProviders } from './pullTargets'
 import { KINDS } from './kinds'
-import { parseQuery, type QueryFilter } from './query'
+import { parseQuery, wholeNames, type QueryFilter } from './query'
+import { profilesShown } from './profiles'
 import { groupRows, type Group, type HubSort, type Sort } from './sorts'
 import { countShown, viewCount, LIST_VIEWS, queriedRows, visibleRows, type ListScope, type ListView } from './views'
 import {
@@ -70,7 +71,7 @@ function hubFilters({ source, kind }: HubControls): HubFilters {
 
 /** The order a hub-only group draws in: what fits first, best to worst, then
  *  everything nobody has judged yet (index -1, sorted last below). */
-const HUB_ORDER: Band[] = ['fits', 'degraded', 'notnow', 'wont']
+const HUB_ORDER: Band[] = ['fits', 'degraded', 'smaller', 'notnow', 'wont']
 
 /** Which machines a report was taken on, in words.
  *
@@ -255,21 +256,32 @@ export function useModelList(
     [merged, cap, cache, inflight],
   )
 
+  const whole = useMemo(
+    () => wholeNames(rows, (storage.data?.nodes ?? []).map((n) => n.node_id)),
+    [rows, storage.data],
+  )
   const scope = useMemo<ListScope>(
     () => ({
       view,
       words,
       showWont,
       pins,
+      whole,
       hub: { ids: hubIds, kind: hub.kind, onlyFits: hub.onlyFits },
     }),
-    [view, words, showWont, pins, hubIds, hub.kind, hub.onlyFits],
+    [view, words, showWont, pins, whole, hubIds, hub.kind, hub.onlyFits],
   )
   // How many models the list would show under other filters, for the menu.
-  const countWith = useCallback(
-    (filters: QueryFilter[]) => countShown(rows, filters, scope),
-    [rows, scope],
+  const keptProfiles = useCallback(
+    (filters: QueryFilter[]) => profilesShown(profiles.data ?? [], rows, words, filters, scope),
+    [profiles.data, rows, words, scope],
   )
+  const countWith = useCallback(
+    (filters: QueryFilter[]) =>
+      view === 'profiles' ? keptProfiles(filters).length : countShown(rows, filters, scope),
+    [rows, scope, view, keptProfiles],
+  )
+  const shownProfiles = useMemo(() => keptProfiles(parsed.filters), [keptProfiles, parsed.filters])
 
   const { groups, pinnedGroup, hubOnlyGroup, wontCount, shownCount } = useMemo(() => {
     const { here: viewRows, found } = visibleRows(rows, parsed.filters, scope)
@@ -434,7 +446,8 @@ export function useModelList(
     hubOnlyGroup,
     countWith,
     scope,
-    shownCount,
+    shownCount: view === 'profiles' ? shownProfiles.length : shownCount,
+    shownProfiles,
     pins,
     pinsRes,
     profiles,

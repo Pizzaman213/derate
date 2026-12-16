@@ -25,6 +25,8 @@ export function bandWord(band: Band, checking: boolean): Word {
       return { label: 'Fits', signal: 'live' }
     case 'degraded':
       return { label: 'Slow', signal: 'warn' }
+    case 'smaller':
+      return { label: 'Too big as is', signal: 'warn' }
     case 'notnow':
       return { label: 'Not now', signal: 'warn' }
     case 'wont':

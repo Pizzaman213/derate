@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from '../../state/router'
-import { asBar, withRecent } from './query'
+import { asBar } from './query'
+import { RECENTS, withRecent } from './suggest'
 
 const RECENT_KEY = 'derate.models.recent'
 
 function storedRecents(): string[] {
   try {
     const list: unknown = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? '[]')
-    return Array.isArray(list) ? list.filter((q): q is string => typeof q === 'string').slice(0, 5) : []
+    return Array.isArray(list) ? list.filter((q): q is string => typeof q === 'string').slice(0, RECENTS) : []
   } catch {
     return []
   }
@@ -30,20 +31,28 @@ export function useModelSearch() {
     setQuery(asBar(route.q))
   }, [route.q])
 
+  const keep = useCallback(
+    (text: string) => {
+      const q = text.trim() || null
+      if (q === agreed.current) return
+      agreed.current = q
+      navigate({ q }, { replace: true })
+    },
+    [navigate],
+  )
+
   // Replaced, so typing is not a trail of Back steps, and once typing pauses,
   // because a browser limits how often a page may write its address.
   useEffect(() => {
-    const q = query.trim() || null
-    if (q === agreed.current) return
-    const id = window.setTimeout(() => {
-      agreed.current = q
-      navigate({ q }, { replace: true })
-    }, 250)
+    const id = window.setTimeout(() => keep(query), 250)
     return () => window.clearTimeout(id)
-  }, [query, navigate])
+  }, [query, keep])
 
   const remember = useCallback(
-    (q: string) =>
+    (q: string) => {
+      // Now, not when typing pauses: opening a model adds a history entry, and
+      // a write after that lands on the model, so Back came to an empty bar.
+      keep(q)
       setRecent((prev) => {
         const next = withRecent(prev, q)
         try {
@@ -52,8 +61,9 @@ export function useModelSearch() {
           // Private mode or a full store: the list still works for this visit.
         }
         return next
-      }),
-    [],
+      })
+    },
+    [keep],
   )
 
   return { query, setQuery, recent, remember }

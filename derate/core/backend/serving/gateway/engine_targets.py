@@ -1,7 +1,7 @@
 """What the spec-decode poller scrapes, and how it reaches it.
 
 ``telemetry/engine_metrics.EngineMetricsPoller`` wants a ``deployments_fn``
-naming every READY local text deployment by id, server root and runtime, and
+naming every READY local text or embedding deployment by id, server root and runtime, and
 an HTTP client with an awaitable ``get``. Both come from things the gateway
 already owns -- the router's index and the proxy's per-origin clients -- so
 the poller opens no connection pool of its own.

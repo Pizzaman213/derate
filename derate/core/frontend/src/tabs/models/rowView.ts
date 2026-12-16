@@ -1,10 +1,20 @@
 // What one row of the Models list says, as data: the muted facts, its speed and
-// its memory. Out of `ModelRows.tsx` so `rows.check.mjs` can hold them, since a
+// its memory. Out of `ModelRows.tsx` so `rowView.check.mjs` can hold them, since a
 // decision left in a component is one nothing here can check.
 
 import type { MetricsDeploymentFrame } from '../../api/types'
-import { band, TERMINAL, type ModelRow } from './rows'
-import { gib } from './verdictView'
+import { sizeLabel } from '../../format'
+import { runtimeName } from '../../state/runtime'
+import { band, serving, TERMINAL, type ModelRow } from './rows'
+import { bandWord, gib, type Word } from './verdictView'
+
+/** The row's one word. A model still loading is not "Running" yet. */
+export function rowWord(row: ModelRow): Word {
+  const b = band(row)
+  if (b !== 'running' || serving(row)) return bandWord(b, row.checking)
+  const stopping = row.deployments.every((d) => TERMINAL.has(d.state) || d.state === 'stopping')
+  return { label: stopping ? 'Stopping' : 'Starting', signal: 'warn' }
+}
 
 /** The muted line under a name, in order, as plain strings: what it is stored
  *  as, what is serving it, and what a provider would charge. Each fact once --
@@ -36,7 +46,7 @@ export function rowFacts(row: ModelRow): string[] {
         .filter(Boolean),
     ),
   ].sort())
-    parts.push(runtime)
+    parts.push(runtimeName(runtime))
   // Who publishes it without serving it, and on what terms. The price is the
   // whole of what switching it on costs, so it belongs on the row rather than
   // only behind a click. Null prices print as "not priced", never as $0 -- the
@@ -95,7 +105,7 @@ export function memoryUse(row: ModelRow): MemoryUse | null {
         ? `${gib(row.needBytes)}, ${bare(budget)} ${row.basis === 'live' ? 'free' : 'at most'}`
         : `${bare(row.needBytes)} of ${gib(budget)}`,
       title:
-        `Needs ${gib(row.needBytes)} per machine. ` +
+        `Needs ${gib(row.needBytes)} per machine${row.requantized && row.dtype ? ` at ${row.dtype.toUpperCase()}` : ''}. ` +
         (row.basis === 'live'
           ? `${gib(budget)} can be used right now.`
           : `${gib(budget)} is the most an idle machine can give.`),
@@ -105,7 +115,6 @@ export function memoryUse(row: ModelRow): MemoryUse | null {
   }
   if (!row.bytesOnDisk) return null
   // A config with no weights beside it is not 0.0 GiB.
-  const small = row.bytesOnDisk < 0.1 * 2 ** 30
-  const size = small ? `${Math.ceil(row.bytesOnDisk / 2 ** 20)} MiB` : gib(row.bytesOnDisk)
+  const size = row.bytesOnDisk < 0.1 * 2 ** 30 ? sizeLabel(row.bytesOnDisk) : gib(row.bytesOnDisk)
   return { text: `${size} on disk`, title: `${size} on disk`, share: null, over: false }
 }

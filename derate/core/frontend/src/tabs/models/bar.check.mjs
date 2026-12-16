@@ -62,6 +62,19 @@ await page.reload()
 await box.waitFor()
 check((await chips()).join() === 'BF16,Text', 'a reload brings it back')
 
+await box.fill('qwen 8b')
+await box.press('Home')
+await box.pressSequentially('fits x')
+check((await box.inputValue()) === 'xqwen 8b', 'finishing a filter in front of words leaves the caret where it was')
+// Opened right after the last key: the search has to be on the list's own entry.
+await page.locator('.mdl-search-clear').click()
+await box.pressSequentially('qwen')
+await page.locator('[role="option"] [role="img"], [role="option"]').filter({ hasText: '/' }).first().click()
+await page.waitForURL(/\/models\/.+/)
+await page.waitForTimeout(400)
+await page.goBack()
+check((await box.inputValue()) === 'qwen' && new URL(page.url()).pathname === '/models', 'Back comes to the search it was opened from')
+
 console.log('--- the menu ---')
 await open('/models?q=')
 await filters.focus()
@@ -101,13 +114,39 @@ const way = page.locator('.mdl-ways button').first()
 const promised = Number((await way.innerText()).match(/see ([\d,]+)/)[1].replace(/,/g, ''))
 check(promised > 0, 'an empty list says what to take off')
 await way.click()
+check(await page.evaluate(() => document.activeElement?.id === 'mt-panel'), 'the focus goes to the list it brought')
 const total = await page.locator('.mdl-group-head').evaluateAll((els) => els.reduce((n, e) => n + Number(e.lastElementChild.textContent.replace(/\D/g, '')), 0))
 check(total === promised, `and that shows what it said: ${promised}`)
+// A publisher with many models shows the first few until asked for the rest.
+await page.getByLabel('Sort models').first().click()
+await page.getByRole('option', { name: 'Who made it?' }).click()
+const more = page.locator('.mdl-more').first()
+if (await more.count()) {
+  const section = page.locator('.mdl-table > section:has(.mdl-more)').first()
+  const first = await section.locator('.mdl-group-title').innerText()
+  await more.focus()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(200)
+  check(
+    await page.evaluate((title) => {
+      const s = document.activeElement?.closest('section')
+      return s?.querySelector('.mdl-group-title')?.innerText === title && [...s.querySelectorAll('.mdl-row')].indexOf(document.activeElement) === 8
+    }, first),
+    'Show all moves the focus to the first row it brought',
+  )
+} else console.log('      no heading here is long enough to shorten')
 await page.setViewportSize({ width: 480, height: 900 })
 await filters.click()
 check(
   await page.evaluate(() => [...document.querySelectorAll('.mdl-search > *, .mdl-fmenu-item, .mdl-row')].every((e) => e.getBoundingClientRect().right <= innerWidth)),
   'the bar, the menu and the rows stay inside a narrow window',
+)
+check(
+  await page.evaluate(() => {
+    const at = (s) => document.querySelector(s).getBoundingClientRect()
+    return !document.querySelector('.mdl-search-clear') || at('.mdl-search-clear').top <= at('.mdl-search-icon').bottom
+  }),
+  'the clear button stays on the first line',
 )
 check(errors.length === 0, `no error on the page ${errors.join('; ')}`)
 await browser.close()

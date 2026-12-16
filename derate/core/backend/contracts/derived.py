@@ -92,6 +92,17 @@ FACTS: tuple[DerivedFact, ...] = (
         compare="members",
     ),
     DerivedFact(
+        name="slow_decode_line",
+        canonical="backend.contracts.constants:DEGRADED_TPS_THRESHOLD",
+        why=(
+            "the fit gate calls a fit degraded below it, and the models list "
+            "puts its \"Slow\" heading on the same line; sorts.check.mjs "
+            "compares the two"
+        ),
+        copies=(),
+        restated_at=("derate/core/frontend/src/tabs/models/sorts.ts",),
+    ),
+    DerivedFact(
         name="binary_byte_formatter",
         canonical="backend.core.humanize:binary_bytes",
         why=(

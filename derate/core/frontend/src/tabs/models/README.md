@@ -2,18 +2,20 @@
 
 | File | Lines | What it owns |
 |---|---|---|
-| `rows.ts` | 934 | the row model: facets, bands, the joins, search |
-| `useModelSearch.ts` | 60 | the query, kept in `?q=` and in recent searches |
-| `useModelList.ts` | 459 | the list's data: registry, capacity, hub search, auto-check |
-| `views.ts` | 179 | which rows a view, its words and its filters draw, for the list and every count |
-| `sorts.ts` | 220 | the seven sorts and their headings, and the hub's own orders |
-| `rowView.ts` | 111 | what one row says: the muted facts, its speed, its memory |
+| `rows.ts` | 980 | the row model: facets, bands, the joins, search |
+| `SearchBox.tsx` | 267 | the box in the bar: chips, words, keyboard, the suggestion list |
+| `suggest.ts` | 246 | what the box offers: recent searches, filters a word could mean, models |
+| `useModelSearch.ts` | 70 | the query, kept in `?q=` and in recent searches |
+| `useModelList.ts` | 472 | the list's data: registry, capacity, hub search, auto-check |
+| `views.ts` | 202 | which rows a view, its words and its filters draw, for the list and every count |
+| `sorts.ts` | 226 | the seven sorts and their headings, and the hub's own orders |
+| `rowView.ts` | 120 | what one row says: the muted facts, its speed, its memory |
 | `kinds.ts` | 18 | the words for what a model is for, and the hub tag each is searched by |
-| `query.ts` | 546 | the search box: Hugging Face links, typed filters, the Filters menu, suggestions |
-| `ModelToolbar.tsx` | 367 | view select, search combobox, filter chips, sort, Downloads, Provider |
+| `query.ts` | 332 | the search box as data: Hugging Face links, typed filters, chips, the Filters menu |
+| `ModelToolbar.tsx` | 128 | the bar: view select, the search box, Filters, sort, Downloads, Provider |
 | `FilterMenu.tsx` | 118 | the Filters menu: one aligned column per question |
-| `ModelRows.tsx` | 428 | the row list (fits, cluster and providers views), caption, empty note |
-| `HubCards.tsx` | 143 | the Hugging Face view: task chips and cards |
+| `ModelRows.tsx` | 446 | the row list (fits, cluster and providers views), caption, empty note |
+| `HubCards.tsx` | 157 | the Hugging Face view: task chips and cards |
 | `WorthTrying.tsx` | 57 | undownloaded models that fit now, above the fits view |
 | `DownloadsPanel.tsx` | 103 | launches and pulls in flight, read-only, plus the pull form |
 | `SplitHandle.tsx` | 94 | the resizable split between list and detail |
@@ -27,7 +29,7 @@
 | `HistoryTab.tsx` | 130 | this model's deployments, their events, "Serve again with these settings" |
 | `HubTab.tsx` | 223 | hub stats, the repos on the hub, About, the quantization table |
 | `gates.ts` | 118 | launch permissions: `gatesOf`, `canServeWith`, `claimFor`, `refusalCode` |
-| `verdictView.ts` | 89 | the words a verdict is drawn with: `bandWord`, `planWord`, `formatParams`, `gib` |
+| `verdictView.ts` | 92 | the words a verdict is drawn with: `bandWord`, `planWord`, `formatParams`, `gib` |
 | `quantPicks.ts` | 180 | tiers, formats and picks over server-judged ladder rows |
 | `ladder.ts` | 81 | the ladder's two pure derivations, out where a verifier can reach them |
 | `board.ts` | 331 | the machine board's arithmetic, with no DOM in it |
@@ -53,10 +55,10 @@
 | `rows.check.mjs` | 937 | the browser-side fold against the live coordinator's real payloads |
 | `registry.check.mjs` | 218 | `GET /api/models`, the fold that moved to the server, and the boundary |
 | `serve.check.mjs` | 123 | launch permissions from `gates.ts`, including branches a live cluster cannot reach |
-| `sorts.check.mjs` | 86 | one heading per model in every sort, what each heading claims, what folds |
-| `rowView.check.mjs` | 53 | a row's speed, memory and facts, and which headings fold |
-| `bar.check.mjs` | 114 | in a browser: chips, keyboard, the address, every count against the rows drawn |
-| `query.check.mjs` | 173 | link parsing, typed filters, menu counts against the rows drawn, suggestion sections |
+| `sorts.check.mjs` | 93 | one heading per model in every sort, what each heading claims, what folds |
+| `rowView.check.mjs` | 59 | a row's speed, memory and facts, and which headings fold |
+| `bar.check.mjs` | 153 | in a browser: chips, keyboard, the address, every count against the rows drawn |
+| `query.check.mjs` | 230 | link parsing, typed filters, menu counts against the rows drawn, suggestion sections |
 | `quantPicks.check.mjs` | 310 | tiers, picks and the default variant against a trimmed live ladder |
 | `verdictView.check.mjs` | 35 | every `planWord` rule, every band, `formatParams` |
 | `speculative.check.mjs` | 205 | the speculative field's decisions |
@@ -71,7 +73,7 @@ which is why it could never badge fit, sort by size, or say what was on disk.
 
 `Facet` is where a model was found and `FACET_ORDER` is the order the six are
 canonicalised into: `running`, `ondisk`, `catalog`, `provider`, `offered`,
-`hub`. `Band` is the verdict — `running`, `fits`, `degraded`, `notnow`,
+`hub`. `Band` is the verdict — `running`, `fits`, `degraded`, `smaller`, `notnow`,
 `unchecked`, `wont`, `elsewhere`, `unserved` — and `band()` reads reality before prediction:
 on this cluster `openai/gpt-oss-120b` is serving right now and the capacity walk
 at 8192/1 refuses it, because the live budget already has that deployment's own
@@ -82,6 +84,17 @@ machine. `notnow` ("Fits after freeing a node") is a live `wont_fit` whose
 static verdict fits, read through `CapacityIndex.staticRow`; it sits right after
 `degraded`. `ModelRow` also carries `staticVerdict`, `needBytes`, `fitContext`
 and `fitSeqs` off the same capacity row `withFit` picks.
+
+`smaller` is a fit the gate reached by stepping down to a format the model is not
+published in (`requantized`). That is arithmetic, and maybe no such file exists,
+so it is neither counted as fitting (`fitsNow`) nor matched by `fits` or
+`quant:`; `formats(row)` is what the model comes in.
+
+`cachedOn` is where a folder exists and `weightsOn` is where the weights do. A
+fifth of one real cache was folders holding a config and nothing else, and
+"Downloaded" over those was false, so headings and `on:` read `weightsOn`
+(`machines(row)`). Sizes come from the node's `model_bytes`, because the hub
+library can keep the weights outside the model's folder.
 
 `capacityIndex(...reports)` is variadic because verdicts arrive from two places
 — the 20s cluster-wide poll and the targeted batches the auto-check fires — and
@@ -133,13 +146,15 @@ The list sorts by seven plain questions, and the headings are the answers. It
 opens on "Does it fit?", whose headings are the bands. `headingFor(row, sort)`
 puts a model under exactly one heading, which `sorts.check.mjs` holds for every
 row shape, and a model only a provider has keeps its own heading at the end of
-every sort. Where the heading is not the verdict (`band: null`), each row says
-its own.
+every sort. Where the heading is not the verdict (`band: null`, which is the
+other six sorts), each row says its own.
 
 A heading must be true of every row under it, so a running model is never
 "Bigger than what's free" (its own memory is already out of that figure), a
 failed launch does not put a model under "Use now", and a model that would fit
 once a machine is freed is "Free some memory first" and not "Won't run here".
+"Bigger than what's free" is said only of a figure read from the machine now;
+against the idle ceiling it is "Bigger than an idle machine can hold".
 "Slow" is the fit gate's own line: `SLOW_BELOW_TPS` copies
 `DEGRADED_TPS_THRESHOLD` and the check compares the two. Memory is ordered
 against memory only; a size on disk orders just the models with nothing else.
@@ -149,8 +164,9 @@ one page of the hub's listing and only the hub knows what comes first in all of
 it.
 
 Headings with no answer yet fold. A long answer shows its first 8 rows and "Show
-all", so the next answer is on the page too; a search or a filter shows
-everything.
+all", so the next answer is on the page too, and pressing it moves the focus to
+the first row it brought. A search, a filter or a heading that is alone on the
+page shows everything, and so does "Does it fit?".
 
 ## `useModelList.ts`
 
@@ -186,7 +202,9 @@ The search box, as data. `parseHfLink` accepts `huggingface.co/<owner>/<repo>`
 and `hf.co/<owner>/<repo>:<QUANT>` and rejects the `models`, `datasets` and
 `spaces` paths. `parseQuery` splits typed filters (`fits`, `pinned`, `on:`, `quant:`,
 `task:`, `engine:`) from words; an unknown `key:value` stays a word and an empty `key:` is
-dropped. `pinned` needs the pin set, passed as `passes(row, filters, { pins })`.
+dropped. `passes(row, filters, ctx)` takes the pin set and `wholeNames`: a typed
+value matches part of a name, so `on:26af` works, but a value that is a whole
+name means only that one, or `on:spark-1` took in spark-10.
 
 **Two filters of one key widen, two keys narrow.** `task:text task:vision` is
 either kind; `task:text on:a` is text models on a. Requiring every filter made a
@@ -201,13 +219,19 @@ worth nothing is left out unless it is ticked.
 **Every word has to match, in any order**, each inside one field (`matches` in
 `rows.ts`); rows whose name has them all come first (`nameMatches`). The phrase
 used to be one needle, so `qwen 8b` missed Qwen3-8B, and the gateway's own
-filter on hub hits did the same. "Show only" offers the filter a plain word
-could mean ("vision", "q4", "4d38") and never applies it by itself, because the
-word may be the model's name. `Hits.tsx` marks the matched words.
+filter on hub hits did the same. `Hits.tsx` marks the matched words.
 
-`suggest` returns sections and no closures — "From this link", "Finish
-the filter", "Filters", "Show only", "Models matching" — so the toolbar renders and applies
-them and `query.check.mjs` asserts them without a DOM.
+## `suggest.ts`, `SearchBox.tsx`
+
+"Show only" offers the filter a plain word
+could mean ("vision", "q4", "4d38") and never applies it by itself, because the
+word may be the model's name. Its number is `countQuery`'s, so it is what picking
+it shows in the open view, and there is no number when only Hugging Face can
+answer the words that are left.
+
+`suggest` returns sections and no closures — "Recent searches", "From this link",
+"Finish the filter", "Filters", "Show only", "Models matching" — so `SearchBox`
+renders and applies them and `query.check.mjs` asserts them without a DOM.
 
 ## `ModelToolbar.tsx`, `FilterMenu.tsx`, `ModelRows.tsx`, `HubCards.tsx`, `WorthTrying.tsx`
 
@@ -226,14 +250,16 @@ columns wrap too. It and the suggestions both hang from the bar
 the menu takes the focus back rather than dropping it on the page.
 
 `useModelSearch.ts` holds the query: in state while it is typed, in `?q=` once
-typing pauses (written with `replace`, so it is not a trail of Back steps), and
-in up to five recent searches once it was used, by opening a model or pressing
+typing pauses (written with `replace`, so it is not a trail of Back steps) or a
+model is opened, and in up to five recent searches once it was used, by opening a model or pressing
 Enter. When the address changes from outside, the address wins. `/` goes to the
 bar from anywhere on the page except a field, a menu or a dialog.
 
 An empty list says what to change. `waysOut` (`views.ts`) tries taking off each
-chip, the words, then everything, then the other views, and offers only what
-shows something, with the count it will show.
+chip, the words, the Hugging Face view's own two controls, then everything, then
+the other views, and offers only what shows something, with the count it will
+show. `countQuery` is null where only Hugging Face can say, and that step has no
+number. Taking one moves the focus to the list, because the button is gone.
 
 `ModelRows` is the row list. Rows are real `<button>`s rather than
 `role="button"` divs with hand-rolled key handling — that was two bugs waiting,
@@ -243,13 +269,15 @@ read, not derived: the lamp is the fit gate's verdict and a row with no verdict
 draws a hollow lamp. A `checking` row keeps the shape "unchecked" draws and
 changes only the word — it is a state, not a fourth verdict. The verdict is the
 heading's to say, with its lamp; a row repeats it only where no heading does
-(`sayVerdict`: pinned rows and Hugging Face finds).
+(`sayVerdict`: pinned rows, Hugging Face finds, and
+every sort but the first), or when the model is still starting or stopping,
+which "Running here" would not be true of.
 
 The two bands with no local verdict fold (`isCollapsibleBand`: `unchecked`,
 `unserved`), so 400 downloaded models nobody has checked are one line and not a
 claim that they fit. A search or a filter opens them without touching what the
-person clicked, because a match inside a closed band has to show, and the only
-group on the page stays open. The count is on the heading, because a band that
+person clicked, because a match inside a closed band has to show, and
+`unchecked` stays open when it is the only group on the page. The count is on the heading, because a band that
 does not say its size reads as a short one. "Fits here · N" counts `fitsNow`,
 not every row the view lists.
 

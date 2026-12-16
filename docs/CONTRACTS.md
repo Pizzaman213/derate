@@ -715,6 +715,12 @@ the canonical value.
 - **Why not in `contracts/`**: the engine table owns which runtimes exist, because a runtime without an EngineSpec cannot be launched whatever else claims to know it
 - **Checked copies**: `backend.models.resolver.support:RUNTIMES`
 
+### `slow_decode_line`
+
+- **Canonical**: `backend.contracts.constants:DEGRADED_TPS_THRESHOLD` = `10.0`
+- **Why not in `contracts/`**: the fit gate calls a fit degraded below it, and the models list puts its "Slow" heading on the same line; sorts.check.mjs compares the two
+- **Restated (not checkable)**: `derate/core/frontend/src/tabs/models/sorts.ts`
+
 ## HTTP surface
 
 ### Coordinator gateway (188 routes)

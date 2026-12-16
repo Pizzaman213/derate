@@ -12,7 +12,7 @@ const { check, done } = report()
 
 const GIB = 2 ** 30
 const base = R.registryRows({ models: [{ model_id: 'a/m', label: 'm', detail: '', where: ['ondisk'], served_names: [], deployments: [], providers: [], offers: [], cached_on: [], bytes_on_disk: null, default_context: null, default_concurrency: null }] })[0]
-const row = (id, o = {}) => ({ ...base, key: id, model_id: id, label: id, ...o })
+const row = (id, o = {}) => ({ ...base, key: id, model_id: id, label: id, weightsOn: o.cachedOn ?? [], ...o })
 const dep = (state, ...node_ids) => ({ deployment_id: 'd', served_name: 'x', state, runtime: 'vllm', node_ids, last_error: null })
 const fit = (need, spare, o = {}) => ({ verdict: spare < 0 ? 'wont_fit' : 'fits', basis: 'live', needBytes: need * GIB, headroom: spare * GIB, ...o })
 
@@ -24,6 +24,9 @@ const rows = [
   row('qwen/disk', { kind: 'vision', cachedOn: ['n1', 'n2'], ...fit(20, 10), predicted_decode_tps: 10 }),
   row('google/pull', { kind: 'text', ...fit(40, 10), predicted_decode_tps: 22 }),
   row('google/slow', { kind: 'text', cachedOn: ['n2'], ...fit(8, 10), verdict: 'fits_degraded', predicted_decode_tps: 9.9 }),
+  // Verdicts at a format nobody is known to have made.
+  row('a/shrunk', { kind: 'text', cachedOn: ['n1'], ...fit(26, 1), nativeDtype: 'bf16', dtype: 'q6_k', requantized: true, predicted_decode_tps: 40 }),
+  row('a/config', { kind: 'text', cachedOn: ['n1'], weightsOn: [], ...fit(3, 10), predicted_decode_tps: 40 }),
   row('google/later', { kind: null, cachedOn: ['n1'], ...fit(90, -50), staticVerdict: 'fits', predicted_decode_tps: 12 }),
   row('google/never', { kind: 'text', ...fit(700, -600), staticVerdict: 'wont_fit', predicted_decode_tps: 2 }),
   row('a/embed', { kind: 'embedding', cachedOn: ['n1'], ...fit(2, 10), predicted_decode_tps: 120 }),
@@ -51,16 +54,20 @@ for (const { id, label } of S.SORTS) {
 check(by('fits').at(-1).note === 'from OpenRouter', 'the price sheet says whose it is')
 
 console.log('--- the answers ---')
-check(titles('do') === 'Use now | Starting or stopping | Ready to start | Download first | Free some memory first | Check first | Won’t run here | On a provider | Not served', 'What can I do with it?')
-check(under('do', 'Qwen/failed') === 'Ready to start', 'a failed launch does not make a model usable')
+check(titles('do') === 'Use now | Starting or stopping | Downloaded, and it fits | Download first | Find a smaller version | Free some memory first | Check first | Won’t run here | On a provider | Not served', 'What can I do with it?')
+check(under('do', 'Qwen/failed') === 'Downloaded, and it fits', 'a failed launch does not make a model usable')
+check(under('do', 'a/config') === 'Download first' && under('where', 'a/config') === 'Not downloaded', 'a folder with only a config in it is not a download')
+check(['fits', 'do', 'size', 'speed'].every((s) => /smaller/.test(under(s, 'a/shrunk'))), 'a model that fits only in a smaller format never reads as fitting')
+check(!R.fitsNow(rows.find((r) => r.model_id === 'a/shrunk')), 'nor counts as it')
 check(titles('kind') === 'Text | Vision | Text to speech | Speech to text | Embedding | Kind unknown | On a provider | Not served', 'What is it for?')
 check(titles('where') === 'On several machines | Only on n1 | Only on n2 | Not downloaded | On a provider | Not served', 'Where is it?')
 check(under('where', 'Qwen/live') === 'Only on n1' && under('where', 'Qwen/starting') === 'On several machines', 'a running model is where it runs')
 check(under('where', 'Qwen/failed') === 'Only on n1', 'a failed launch holds no machine')
-check(titles('size') === 'Running now | Up to 8 GiB | 8 to 32 GiB | 32 to 64 GiB | Bigger than what’s free | Not worked out yet | On a provider | Not served', 'How big is it?')
+check(titles('size') === 'Running or starting | Up to 8 GiB | 8 to 32 GiB | 32 to 64 GiB | Only in a smaller format | Bigger than what’s free | Not worked out yet | On a provider | Not served', 'How big is it?')
 check(under('size', 'google/slow') === 'Up to 8 GiB', 'a bound belongs to the smaller heading')
-check(under('size', 'Qwen/live') === 'Running now', 'a running model is not called too big for what is free')
-check(titles('speed') === 'Fast | Slow | Doesn’t write text | No speed yet | On a provider | Not served', 'How fast is it?')
+check(under('size', 'Qwen/live') === 'Running or starting', 'a running model is not called too big for what is free')
+check(by('size', [row('x/y', { ...fit(630, -522), basis: 'static' })])[0].title === 'Bigger than an idle machine can hold', 'nothing is said about free memory nobody read')
+check(titles('speed') === 'Running or starting | Fast | Slow | Only in a smaller format | Doesn’t write text | No speed yet | On a provider | Not served', 'How fast is it?')
 check(under('speed', 'qwen/disk') === 'Fast' && under('speed', 'google/slow') === 'Slow', 'the line is where the fit gate draws it')
 check(under('speed', 'a/embed') === 'Doesn’t write text', 'an embedding model has no speed, whatever was predicted')
 check(titles('maker') === 'a | google | Qwen | No publisher named | On a provider | Not served', 'Who made it? A to Z, whatever the case')
@@ -79,7 +86,7 @@ check(JSON.stringify(folded) === JSON.stringify({
   maker: 'Not served',
 }), 'what has no answer yet folds, and nothing else')
 check(by('size').flatMap((g) => g.rows).map((r) => r.model_id).indexOf('a/embed') < by('size').flatMap((g) => g.rows).map((r) => r.model_id).indexOf('Qwen/failed'), 'smallest first')
-check(by('speed')[0].rows.map((r) => r.model_id).join() === 'Qwen/failed,Qwen/live,google/pull,google/later,qwen/disk', 'fastest first')
+check(by('speed')[0].rows.map((r) => r.model_id).join() === 'Qwen/live,Qwen/starting' && by('speed')[1].rows.map((r) => r.model_id).join() === 'Qwen/failed,a/config,google/pull,google/later,qwen/disk', 'fastest first')
 const hub = [row('h/a', { downloads: 5, trendingScore: 9, lastModified: '2026-01-01T00:00:00Z' }), row('h/b', { downloads: 50, trendingScore: 1, lastModified: '2026-06-01T00:00:00Z' }), row('h/c')]
 const order = (s) => S.groupRows(hub, s).flatMap((g) => g.rows).map((r) => r.model_id.slice(2)).join('')
 check(order('trending') === 'abc' && order('downloads') === 'bac' && order('updated') === 'bac', 'the hub’s own orders, unknown last')

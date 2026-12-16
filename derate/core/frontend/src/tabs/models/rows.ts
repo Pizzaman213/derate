@@ -115,6 +115,9 @@ export type Band =
   | 'running'
   | 'fits'
   | 'degraded'
+  /** Too big as published; the gate found a smaller format that would hold.
+   *  Nothing says anybody made one, so this is never counted as fitting. */
+  | 'smaller'
   | 'notnow'
   | 'unchecked'
   | 'wont'
@@ -163,6 +166,8 @@ export interface ModelRow {
   /** What the repository actually holds. This is the one to reason about. */
   nativeDtype: string | null
   requantized: boolean
+  /** The idle hardware's answer stepped down too. */
+  staticRequantized?: boolean
   warnings: string[]
   /** A batched capacity request naming this model is in flight. Not a fourth
    *  verdict and not a band: the row keeps its place and its hollow lamp, and
@@ -171,6 +176,9 @@ export interface ModelRow {
 
   // ── On disk. Joined from `/api/storage` by repo id. ───────────────────────
   cachedOn: string[]
+  /** The nodes of `cachedOn` that hold the weights. Resolving a model leaves
+   *  its config in the same folder, so the folder alone is not a download. */
+  weightsOn: string[]
   bytesOnDisk: number | null
 
   // ── Running here, and served elsewhere. ───────────────────────────────────
@@ -241,6 +249,7 @@ const EMPTY = {
   warnings: [] as string[],
   checking: false,
   cachedOn: [] as string[],
+  weightsOn: [] as string[],
   bytesOnDisk: null,
   deployments: [] as RowDeployment[],
   providers: [] as RowProvider[],
@@ -330,6 +339,8 @@ export function capacityIndex(
 
 export interface CacheIndex {
   nodes(repoId: string): string[]
+  /** Of those, the ones holding whole weights. A node too old to say counts. */
+  whole(repoId: string): string[]
   bytes(repoId: string): number | null
   /** Whether what is on disk is the whole download, given a size that was
    *  actually measured. Only the variant ladder knows one; a base repository
@@ -359,6 +370,7 @@ const COMPLETE_FRACTION = 0.99
  *  fact; how many nodes hold it is `nodes()`, carried separately. */
 export function cacheIndex(report: StorageReport | null | undefined): CacheIndex {
   const nodes = new Map<string, string[]>()
+  const whole = new Map<string, string[]>()
   const bytes = new Map<string, number>()
   for (const n of report?.nodes ?? []) {
     for (const repo of n.models?.repos ?? []) {
@@ -372,11 +384,14 @@ export function cacheIndex(report: StorageReport | null | undefined): CacheIndex
       const list = nodes.get(repo.repo_id)
       if (list) list.push(n.node_id)
       else nodes.set(repo.repo_id, [n.node_id])
-      bytes.set(repo.repo_id, Math.max(bytes.get(repo.repo_id) ?? 0, repo.bytes))
+      if (repo.evidence?.weights !== false)
+        whole.set(repo.repo_id, [...(whole.get(repo.repo_id) ?? []), n.node_id])
+      bytes.set(repo.repo_id, Math.max(bytes.get(repo.repo_id) ?? 0, repo.model_bytes ?? repo.bytes))
     }
   }
   return {
     nodes: (id) => nodes.get(id) ?? [],
+    whole: (id) => whole.get(id) ?? [],
     bytes: (id) => bytes.get(id) ?? null,
     complete: (id, expected) => {
       if (expected == null || expected <= 0) return null
@@ -398,6 +413,7 @@ function withFit(row: ModelRow, cap: CapacityIndex, cache: CacheIndex): ModelRow
   return {
     ...row,
     cachedOn,
+    weightsOn: cache.whole(row.model_id),
     bytesOnDisk: cache.bytes(row.model_id),
     ...(c
       ? {
@@ -412,6 +428,7 @@ function withFit(row: ModelRow, cap: CapacityIndex, cache: CacheIndex): ModelRow
           dtype: c.dtype,
           nativeDtype: c.native_dtype,
           requantized: c.requantized,
+          staticRequantized: s?.requantized === true,
           warnings: c.warnings,
           staticVerdict: s?.verdict ?? null,
           needBytes: c.total,
@@ -640,6 +657,7 @@ export function registryRows(
     providers: m.providers,
     offers: m.offers,
     cachedOn: m.cached_on,
+    weightsOn: m.cached_on,
     bytesOnDisk: m.bytes_on_disk,
     remoteOnly: m.where.length === 1 && m.where[0] === 'provider',
     unservedOnly: m.where.length === 1 && m.where[0] === 'offered',
@@ -789,9 +807,11 @@ export function band(row: ModelRow): Band {
   // remedy is to free a node, not to buy one, so it is not "Needs more memory".
   if (
     row.verdict === 'wont_fit' &&
+    !row.staticRequantized &&
     (row.staticVerdict === 'fits' || row.staticVerdict === 'fits_degraded')
   )
     return 'notnow'
+  if (row.requantized && (row.verdict === 'fits' || row.verdict === 'fits_degraded')) return 'smaller'
   switch (row.verdict) {
     case 'fits':
       return 'fits'
@@ -813,6 +833,30 @@ export function fitsNow(row: ModelRow): boolean {
   return b === 'running' || b === 'fits' || b === 'degraded'
 }
 
+/** A deployment that answers requests. Starting and stopping ones hold a
+ *  machine and do not. */
+export function serving(row: ModelRow): boolean {
+  return row.deployments.some((d) => d.state === 'ready' || d.state === 'degraded')
+}
+
+/** Every machine it is running on or downloaded to. A launch that failed holds
+ *  no machine, and a config is not a download. */
+export function machines(row: ModelRow): string[] {
+  return [
+    ...new Set([
+      ...row.weightsOn,
+      ...row.deployments.filter((d) => !TERMINAL.has(d.state)).flatMap((d) => d.node_ids),
+    ]),
+  ].sort()
+}
+
+/** Every format the model is in. Not the one the gate stepped down to, which
+ *  is arithmetic about a file nobody may have made. */
+export function formats(row: ModelRow): string[] {
+  const all = [row.requantized ? null : row.dtype, row.nativeDtype, row.quantHint]
+  return [...new Set(all.filter((q): q is string => !!q).map((q) => q.toLowerCase()))]
+}
+
 /** Deployment state as a lamp signal. Exported so the list, the history tab
  *  and the cluster screen cannot disagree about what `degraded` looks like. */
 export function deploymentSignal(state: DeploymentState): 'live' | 'warn' | 'fault' {
@@ -825,6 +869,7 @@ export const BAND_TITLE: Record<Band, string> = {
   running: 'Running here',
   fits: 'Fits here',
   degraded: 'Loads, but decode is slow',
+  smaller: 'Fits only in a smaller format',
   notnow: 'Fits after freeing a node',
   unchecked: 'On disk, not checked',
   wont: 'Too big for this cluster',
@@ -843,6 +888,7 @@ export const BAND_ORDER: Band[] = [
   'running',
   'fits',
   'degraded',
+  'smaller',
   'notnow',
   'unchecked',
   'wont',
@@ -853,7 +899,7 @@ export const BAND_ORDER: Band[] = [
   'unserved',
 ]
 
-/** The only band that draws collapsed.
+/** The bands that draw collapsed: the two with no local verdict in them.
  *
  *  A provider publishes several hundred models and this cluster serves the few
  *  somebody picked. The rest belong on the screen -- they are one click from
@@ -861,9 +907,9 @@ export const BAND_ORDER: Band[] = [
  *  you choose -- but they are a vendor's catalogue, not an answer to "what runs
  *  here", and expanded they would bury every band above them.
  *
- *  Pure, and here rather than in the component, so `rows.check.mjs` can hold it
- *  to the rule: exactly one band hides itself, and it is the one with no local
- *  verdict in it. */
+ *  An unchecked model has no answer yet, and there can be hundreds of those
+ *  too. Pure, and here rather than in the component, so `rows.check.mjs` can
+ *  hold it to the rule. */
 export function isCollapsibleBand(band: Band): boolean {
   return band === 'unserved' || band === 'unchecked'
 }
@@ -882,7 +928,7 @@ export function bandSubtitle(rows: ModelRow[]): string | null {
   return `from ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean)
+export const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean)
 
 /** Every word, in any order, somewhere in what the row knows.
  *

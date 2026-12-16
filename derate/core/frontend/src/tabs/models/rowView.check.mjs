@@ -33,7 +33,7 @@ check(need(-15, 'static', 'wont_fit').text === '20.0 GiB, 5.0 at most', 'the idl
 check(need(-30, 'live', 'wont_fit').text === '20.0 GiB, 0.0 free', 'a budget below zero is zero')
 const disk = V.memoryUse(row({ bytesOnDisk: 3 * GIB }))
 check(disk.text === '3.0 GiB on disk' && disk.share === null, 'no verdict: what it takes on disk, and no bar')
-check(V.memoryUse(row({ bytesOnDisk: 4000 })).text === '1 MiB on disk', 'a small file is not 0.0 GiB')
+check(V.memoryUse(row({ bytesOnDisk: 4000 })).text === '4 KiB on disk', 'a small file is not 0.0 GiB')
 check(V.memoryUse(row({})) === null, 'nothing known is nothing said')
 check(V.memoryUse(row({ deployments: [dep], verdict: 'wont_fit', needBytes: 5, headroom: -1 })) === null, 'a running model is not judged against memory it already holds')
 
@@ -44,10 +44,16 @@ check(facts({ nativeDtype: 'bf16', dtype: 'q4_k_m', requantized: true }) === 'BF
 check(facts({ downloads: 1200, where: ['hub'], cachedOn: [] }) === '1,200 downloads', 'downloads on a model that is not here')
 check(facts({ downloads: 1200 }) === '', 'and not on one that is')
 
+console.log('--- the word ---')
+const word = (...states) => V.rowWord(row({ deployments: states.map((state) => ({ ...dep, state })) })).label
+check(word('ready') === 'Running' && word('launching') === 'Starting' && word('stopping') === 'Stopping', 'a model still loading is not running yet')
+check(word('failed', 'launching') === 'Starting' && word('stopping', 'ready') === 'Running', 'its live deployments decide')
+check(facts({ deployments: [dep] }) === 'vLLM', 'an engine goes by its own name')
+
 console.log('--- folding ---')
 const G = await load(import.meta.url, './sorts.ts')
 const groups = G.groupRows([row({ key: 'a' }), row({ key: 'b', verdict: 'fits' })], 'fits')
 check(groups.map((g) => g.title).join() === 'Fits here,On disk, not checked', 'unchecked models have their own heading')
-check(G.groupRows([row({ cachedOn: [] })], 'fits')[0].title === 'Not checked', 'which says "on disk" only when they all are')
+check(G.groupRows([row({ weightsOn: [] })], 'fits')[0].title === 'Not checked', 'which says "on disk" only when every one has its weights there')
 check(R.isCollapsibleBand('unchecked') && !R.isCollapsibleBand('fits'), 'and it folds')
 done()

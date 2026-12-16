@@ -235,7 +235,7 @@ const table = await get('/api/models/quant-table')
 const row = (over) => ({
   model_id: 'x/y', label: 'y', origin: 'hub', group: 'x', verdict: null, reason: null,
   basis: null, predicted_decode_tps: null, headroom: null, total_params: null, dtype: null,
-  requantized: false, warnings: [], cachedOn: [], bytesOnDisk: null, downloads: null,
+  requantized: false, warnings: [], cachedOn: [], weightsOn: [], bytesOnDisk: null, downloads: null,
   likes: null, gated: null, tags: [], pipelineTag: null, quantHint: null, detail: '',
   where: ['hub'], servedNames: [], deployments: [], providers: [], offers: [],
   checking: false, remoteOnly: false, unservedOnly: false, ...over,
@@ -504,8 +504,8 @@ console.log('\n--- the row subtitle: distinct live runtimes, never one per recor
     deployments: Array.from({ length: 200 }, (_, i) => dep(i, 'failed')),
   })])
   const facts = V.rowFacts(crashLooped[0])
-  console.log(`  200 failed records -> ${facts.filter((f) => f === 'vllm').length} runtime labels`)
-  check(facts.filter((f) => f === 'vllm').length === 0,
+  console.log(`  200 failed records -> ${facts.filter((f) => f === 'vLLM').length} runtime labels`)
+  check(facts.filter((f) => f === 'vLLM').length === 0,
         '200 finished deployments contribute no runtime labels at all')
 
   // One live one says it once, however many records sit behind it.
@@ -513,7 +513,7 @@ console.log('\n--- the row subtitle: distinct live runtimes, never one per recor
     deployments: [...Array.from({ length: 200 }, (_, i) => dep(i, 'failed')), dep(200, 'ready')],
   })])
   const busyFacts = V.rowFacts(busy[0])
-  check(busyFacts.filter((f) => f === 'vllm').length === 1,
+  check(busyFacts.filter((f) => f === 'vLLM').length === 1,
         'a live deployment among two hundred dead ones names its runtime exactly once')
 
   // Distinct, not counted: two runtimes really running are two labels.
@@ -522,8 +522,8 @@ console.log('\n--- the row subtitle: distinct live runtimes, never one per recor
     { deployment_id: 'b', model_id: 'x/y', served_name: 'y2', state: 'ready', runtime: 'sglang', node_ids: [] },
     { deployment_id: 'c', model_id: 'x/y', served_name: 'y3', state: 'ready', runtime: 'vllm', node_ids: [] },
   ] })])
-  const names = V.rowFacts(mixed[0]).filter((f) => f === 'vllm' || f === 'sglang')
-  check(names.length === 2 && names.includes('vllm') && names.includes('sglang'),
+  const names = V.rowFacts(mixed[0]).filter((f) => f === 'vLLM' || f === 'SGLang')
+  check(names.length === 2 && names.includes('vLLM') && names.includes('SGLang'),
         'two distinct runtimes are two labels, deduped but not collapsed to a count')
 }
 
@@ -912,7 +912,7 @@ const bandOrder = G.groupRows(
 check(bandOrder[bandOrder.length - 1] === 'unserved',
   'the not-served band sorts below every band that says something about this hardware')
 check(['unserved', 'unchecked'].every(R.isCollapsibleBand) &&
-  ['running', 'fits', 'degraded', 'notnow', 'wont', 'elsewhere'].every((b) => !R.isCollapsibleBand(b)),
+  ['running', 'fits', 'degraded', 'smaller', 'notnow', 'wont', 'elsewhere'].every((b) => !R.isCollapsibleBand(b)),
   'the bands with no local verdict in them fold, and only those')
 check(R.bandSubtitle([soloRow]) === 'from OpenRouter',
   'the band names who publishes them rather than counting them')

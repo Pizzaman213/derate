@@ -341,6 +341,27 @@ drawn for a light ground (pair in `pairs.json`). **States:** default, hover,
 selected (`aria-current` /
 `aria-pressed`), focus-visible; disabled n/a.
 
+**The search bar** (`.mdl-search`, 2026-12-16) is one bordered bar holding the
+view select, the box, Filters, the sort, Downloads and Provider. Everything that
+opens under it hangs from its edge as one panel (`.mdl-bar-panel`:
+`--panel-raised`, the bar's own border). On a narrow window the box takes the
+first line and the rest wrap below it; the clear button stays at the end of the
+box's first line.
+- **Filter chip** (`.mdl-filter-chip`): one per question, "Text or Embedding". A
+  24px remove button with an `aria-label` naming the filter. Backspace in an
+  empty box removes the last one.
+- **Filters menu** (`FilterMenu`): a column per question, each a name in
+  `--size-label`, one short muted note and a rule, lined up across columns by
+  `subgrid`. A choice is a tick, a plain name and the count it would show;
+  nothing that would show nothing. The footer (total, Clear all) stays in view
+  while the choices scroll. **States:** choice default, hover, ticked
+  (`aria-checked`), focus-visible. **Keyboard:** arrows move, Space or Enter
+  ticks and the menu stays open, Escape closes it and returns the focus.
+- **List heading** (`.mdl-group-head`): the answer to the sort's question in
+  `--size-label` `--ink`, an optional note in `--size-unit` `--ink-muted`, the
+  count at the right. A lamp only where the heading is a verdict. One that folds
+  is a button with a chevron and `aria-expanded`.
+
 ### Copyable
 
 `text`, `label`. Copies via the Clipboard API or the `execCommand` fallback

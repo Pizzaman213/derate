@@ -2141,17 +2141,17 @@ export interface RowOffer {
  *  about this cluster. */
 export type ModelFacet = 'running' | 'ondisk' | 'catalog' | 'provider' | 'offered'
 
+/** What a model is for, from its files and the hub's tag, never its name
+ *  (`derate/core/backend/models/resolver/kind.py`). Not `Modality`: that is the
+ *  endpoint family, which has no vision and never admits it does not know. */
+export type ModelKind = 'text' | 'vision' | 'speech' | 'transcription' | 'embedding'
+
 /** One row of `GET /api/models`.
  *
  *  Carries no fit answer. `verdict`, `reason`, `basis`, `predicted_decode_tps`,
  *  `headroom`, `total_params` and `dtype` are a function of (model, context,
  *  concurrency, node set) and stay on `/api/capacity`; a copy here would give
  *  the screen two sources of `verdict` that can disagree. */
-/** What a model is for, from its files and the hub's tag, never its name
- *  (`derate/core/backend/models/resolver/kind.py`). Not `Modality`: that is the
- *  endpoint family, which has no vision and never admits it does not know. */
-export type ModelKind = 'text' | 'vision' | 'speech' | 'transcription' | 'embedding'
-
 export interface RegistryModel {
   model_id: string
   label: string
@@ -2484,6 +2484,11 @@ export interface CachedModel {
   folder: string
   repo_id: string
   bytes: number
+  /** How big the model is: the hub library can keep the weights in a store
+   *  shared by every folder, and `bytes` is then a few links. Absent from a
+   *  node that predates it, as is `evidence`. */
+  model_bytes?: number
+  evidence?: { weights?: boolean } | null
   blob_count: number
   revisions: string[]
   last_modified: number | null

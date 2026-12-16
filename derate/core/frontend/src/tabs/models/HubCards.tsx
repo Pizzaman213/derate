@@ -13,6 +13,8 @@ import { bandWord, formatParams } from './verdictView'
 export interface HubCardsProps {
   rows: ModelRow[]
   query: string
+  /** How many Hugging Face sent, before this page narrowed them. */
+  listed: number
   selectedId: string | null
   onOpen(row: ModelRow): void
   loading: boolean
@@ -26,6 +28,21 @@ export interface HubCardsProps {
   onKind(v: ModelKind | 'all'): void
 }
 
+/** Only the words are asked of Hugging Face. Everything else narrows the page it
+ *  sent, so with a page in hand that is what came up empty. */
+function hubNote(query: string, listed: number, kind: ModelKind | 'all', onlyFits: boolean): string {
+  if (!listed)
+    return query.trim()
+      ? `Nothing on Hugging Face matches ${describeQuery(query)}.`
+      : 'Hugging Face sent nothing for this source and kind.'
+  const asked = [
+    kind === 'all' ? '' : kindLabel(kind),
+    onlyFits ? 'what fits this cluster' : '',
+    describeQuery(query),
+  ].filter(Boolean)
+  return `None of the ${listed} models listed from Hugging Face match ${asked.join(' and ')}.`
+}
+
 /** The hub view: cards to browse, because a search across the hub is
  *  browsing, and a card has room for the facts people choose by there --
  *  who published it, what kind it is, how many pulled it. The verdict still
@@ -33,6 +50,7 @@ export interface HubCardsProps {
 export function HubCards({
   rows,
   query,
+  listed,
   selectedId,
   onOpen,
   loading,
@@ -129,11 +147,7 @@ export function HubCards({
       ) : (
         <div>
           <p className="unit">
-            {loading
-              ? 'Asking Hugging Face…'
-              : query.trim()
-                ? `Nothing on Hugging Face matches ${describeQuery(query)}.`
-                : 'Hugging Face sent nothing for this source and kind.'}
+            {loading ? 'Asking Hugging Face…' : hubNote(query, listed, kind, onlyFits)}
           </p>
           {loading ? null : ways}
         </div>
