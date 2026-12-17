@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 from backend.contracts import ENDPOINT_FOR_MODALITY, Modality, ModelShape, NodeProfile
 from backend.contracts.quant import quant_info
+from backend.models.Drate_infrince.engines import ENGINES, EngineSpec, proved_by
 
 from .types import QuantRequirement, RuntimeSupport, SupportLevel, SupportVerdict
 
@@ -493,6 +494,9 @@ RUNTIMES: dict[str, RuntimeProfile] = {
     # machines the other three cannot use at all -- a Raspberry Pi, a NAS, a
     # spare x86 box -- which until now could join the roster and serve nothing.
     "llamacpp": RuntimeProfile("llamacpp", LLAMACPP_ARCHITECTURES, _LLAMACPP_QUANTS),
+    # No list of either: what it loads is `engines/ds4/models.json`, file by
+    # file, and `_proved_support` answers for it.
+    "ds4": RuntimeProfile("ds4", frozenset(), {}),
 }
 
 
@@ -545,15 +549,18 @@ def gguf_runtimes() -> list[str]:
 
 
 def gguf_readers(
-    architecture: str | None, base_model_type: str | None, projector: str | None = None
+    architecture: str | None, base_model_type: str | None, projector: str | None = None,
+    file_id: str = "",
 ) -> list[str]:
-    """The runtimes that read ONE GGUF: its ggml *architecture* and the
-    *base_model_type* it was quantized from. Each by the table its own
+    """The runtimes that read ONE GGUF: its ggml *architecture*, the
+    *base_model_type* it was quantized from and, for an engine with a proved
+    list, which file it is (``owner/repo/file.gguf``). Each by the table its own
     verdict reads, so a Models-screen row never names a runtime whose plan
     then refuses the file."""
     llamacpp = ["llamacpp"] if not architecture or _llamacpp_reads(architecture) else []
     vllm = vllm_gguf_refusal(architecture, base_model_type, projector) is None
-    return llamacpp + (["vllm"] if vllm else [])
+    proved = proved_by(file_id)
+    return llamacpp + (["vllm"] if vllm else []) + ([proved.name] if proved else [])
 
 
 def gguf_base_type(res) -> str | None:
@@ -748,16 +755,29 @@ def _quant_hint(runtime: str, dtype: str) -> str:
     return ""
 
 
+def _proved_support(engine: EngineSpec, model_id: str) -> RuntimeSupport:
+    """An engine that loads only files somebody launched: is this one of them?"""
+    if engine.proved_model(model_id) is not None:
+        return RuntimeSupport(engine.name, SupportLevel.SUPPORTED, f"this file was measured on {engine.name}")
+    files = ", ".join(m.model_id for m in engine.proved or ())
+    return RuntimeSupport(
+        engine.name, SupportLevel.UNSUPPORTED,
+        f"{engine.name} loads only the files derate has measured on it, and this is not one. They are {files}")
+
+
 def evaluate_runtime(
     runtime: str, architectures: tuple[str, ...], dtype: str,
-    base_model_type: str | None = None,
+    base_model_type: str | None = None, model_id: str = "",
 ) -> RuntimeSupport:
     """Architecture and quantization support for one runtime.
-    *base_model_type* is a GGUF's base's (`ModelShape.base_model_type`)."""
+    *base_model_type* is a GGUF's base's (`ModelShape.base_model_type`), and
+    *model_id* the file itself, which is all an engine with a proved list reads."""
     key = runtime.strip().lower()
     profile = RUNTIMES.get(key)
     if profile is None:
         return RuntimeSupport(key, SupportLevel.UNVERIFIED, f"unknown runtime {runtime!r}")
+    if ENGINES[key].proved is not None:
+        return _proved_support(ENGINES[key], model_id)
 
     # A GGUF's own Resolution carries `(header.architecture,)`, a ggml name,
     # always lower case (`qwen3`, `nemotron_h_moe`); a base model's carries
@@ -879,15 +899,26 @@ def evaluate_runtime(
 
 
 def build_verdict(
-    architectures: tuple[str, ...], dtype: str, base_model_type: str | None = None
+    architectures: tuple[str, ...], dtype: str, base_model_type: str | None = None, model_id: str = "",
 ) -> SupportVerdict:
     return SupportVerdict(
         architectures=architectures,
         runtimes=tuple(
-            evaluate_runtime(name, architectures, dtype, base_model_type) for name in RUNTIMES
+            evaluate_runtime(name, architectures, dtype, base_model_type, model_id) for name in RUNTIMES
         ),
         quant=quant_requirement(dtype),
     )
+
+
+def why_not(verdict: SupportVerdict) -> list[str]:
+    """What a resolution says unasked about the engines that cannot load it. An
+    engine with a proved list is left out: almost no model is on it, and that
+    is news only to somebody who picked the engine, who is told by the plan.
+    A file that IS on one has its engine, and gets none of the lines sending a
+    GGUF to llama.cpp."""
+    if any(r.ok and ENGINES[r.runtime].proved is not None for r in verdict.runtimes):
+        return []
+    return [f"{r.runtime}: {r.reason}" for r in verdict.runtimes if not r.ok and ENGINES[r.runtime].proved is None]
 
 
 def refresh_verdict(res) -> None:
@@ -903,12 +934,12 @@ def refresh_verdict(res) -> None:
     if not res.architectures:
         return
     verdict = build_verdict(
-        tuple(res.architectures), res.shape.dtype, getattr(res.shape, "base_model_type", None)
+        tuple(res.architectures), res.shape.dtype, getattr(res.shape, "base_model_type", None), res.shape.model_id
     )
     names = {r.runtime for r in res.support.runtimes} | {r.runtime for r in verdict.runtimes}
     kept = [w for w in res.warnings if not any(w.startswith(f"{n}: ") for n in names)]
     res.support = verdict
-    res.warnings = kept + [f"{r.runtime}: {r.reason}" for r in verdict.runtimes if not r.ok]
+    res.warnings = kept + why_not(verdict)
 
 
 def check_nodes(

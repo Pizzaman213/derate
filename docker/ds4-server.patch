@@ -1,0 +1,126 @@
+diff --git a/ds4_server.c b/ds4_server.c
+index 9f5d0b6..89b0de0 100644
+--- a/ds4_server.c
++++ b/ds4_server.c
+@@ -15088,6 +15088,7 @@ typedef struct {
+     char path[256];
+     char *body;
+     size_t body_len;
++    bool authorized; /* derate: see request_authorized */
+ } http_request;
+ 
+ static void http_request_free(http_request *r) {
+@@ -15122,6 +15123,33 @@ static long content_length(const char *h, size_t n) {
+     return 0;
+ }
+ 
++/* derate: the bearer every request but /health has to carry, from DS4_API_KEY.
++ * Unset or empty means no check, as upstream. The compare does not stop at the
++ * first wrong byte, so its timing says nothing about the key. */
++static bool request_authorized(const char *h, size_t n) {
++    const char *key = getenv("DS4_API_KEY");
++    if (!key || !*key) return true;
++    const size_t key_len = strlen(key);
++    const char *p = h, *end = h + n;
++    while (p < end) {
++        const char *line = p;
++        while (p < end && *p != '\n') p++;
++        size_t len = (size_t)(p - line);
++        if (len && line[len - 1] == '\r') len--;
++        if (p < end) p++;
++        if (len < 14 || strncasecmp(line, "Authorization:", 14) != 0) continue;
++        const char *v = line + 14, *line_end = line + len;
++        while (v < line_end && isspace((unsigned char)*v)) v++;
++        if (line_end - v < 7 || strncasecmp(v, "Bearer ", 7) != 0) return false;
++        v += 7;
++        if ((size_t)(line_end - v) != key_len) return false;
++        unsigned char diff = 0;
++        for (size_t i = 0; i < key_len; i++) diff |= (unsigned char)(v[i] ^ key[i]);
++        return diff == 0;
++    }
++    return false;
++}
++
+ static bool read_http_request(int fd, http_request *r) {
+     buf b = {0};
+     ssize_t hend = -1;
+@@ -15151,6 +15179,20 @@ static bool read_http_request(int fd, http_request *r) {
+ 
+     long clen = content_length(b.ptr, (size_t)hend);
+     if (clen < 0 || (size_t)clen > max_body) goto fail;
++    /* derate: a caller without the key is read to the end, so it sees the 401
++     * rather than a reset, and nothing it sends is kept. */
++    r->authorized = request_authorized(b.ptr, (size_t)hend);
++    if (!r->authorized) {
++        size_t left = b.len < (size_t)hend + (size_t)clen ? (size_t)hend + (size_t)clen - b.len : 0;
++        while (left) {
++            char tmp[8192];
++            ssize_t n = recv(fd, tmp, left < sizeof(tmp) ? left : sizeof(tmp), 0);
++            if (n < 0 && errno == EINTR) continue;
++            if (n <= 0) goto fail;
++            left -= (size_t)n;
++        }
++        clen = 0;
++    }
+     while (b.len < (size_t)hend + (size_t)clen) {
+         char tmp[8192];
+         ssize_t n = recv(fd, tmp, sizeof(tmp), 0);
+@@ -15235,10 +15277,16 @@ static bool send_model(server *s, int fd, const char *id) {
+     return ok;
+ }
+ 
++/* derate: --served-model-name, the one name /v1/models answers with. A request
++ * may name any model, as upstream. */
++static const char *served_model_name;
++
+ static bool send_models(server *s, int fd) {
+     buf b = {0};
+     buf_puts(&b, "{\"object\":\"list\",\"data\":[");
+-    if (ds4_engine_is_deepseek41(s->engine)) {
++    if (served_model_name) {
++        append_model_json(&b, s, served_model_name);
++    } else if (ds4_engine_is_deepseek41(s->engine)) {
+         append_model_json(&b, s, server_model_id_from_engine(s->engine));
+     } else if (ds4_engine_is_qwen4(s->engine) || ds4_engine_is_glm_dsa(s->engine)) {
+         const char *base = server_model_id_from_engine(s->engine);
+@@ -15382,6 +15430,19 @@ static void *client_main(void *arg) {
+         goto done;
+     }
+ 
++    /* derate: the port opens only once the model is loaded, so answering is
++     * the whole health check. Open, like every other engine's /health. */
++    if (!strcmp(hr.method, "GET") && !strcmp(hr.path, "/health")) {
++        http_response(fd, s->enable_cors, 200, "application/json", "{\"status\":\"ok\"}\n");
++        http_request_free(&hr);
++        goto done;
++    }
++    if (!hr.authorized) {
++        http_error(fd, s->enable_cors, 401, "missing or wrong API key");
++        http_request_free(&hr);
++        goto done;
++    }
++
+     if (!strcmp(hr.method, "GET") && !strcmp(hr.path, "/v1/models")) {
+         send_models(s, fd);
+         http_request_free(&hr);
+@@ -15754,6 +15815,8 @@ static server_config parse_options(int argc, char **argv) {
+             c.engine.n_threads = parse_int_arg(need_arg(&i, argc, argv, arg), arg);
+         } else if (!strcmp(arg, "--chdir")) {
+             c.chdir_path = need_arg(&i, argc, argv, arg);
++        } else if (!strcmp(arg, "--served-model-name")) {
++            served_model_name = need_arg(&i, argc, argv, arg);
+         } else if (!strcmp(arg, "--host")) {
+             c.host = need_arg(&i, argc, argv, arg);
+         } else if (!strcmp(arg, "--port")) {
+@@ -15932,6 +15995,11 @@ static void server_request_decode_stop(server *s) {
+ }
+ 
+ int main(int argc, char **argv) {
++    /* derate: the pin check reads this; docker/ds4.Dockerfile fills it in. */
++    if (argc == 2 && !strcmp(argv[1], "--version")) {
++        puts("version: @DS4_REF@");
++        return 0;
++    }
+     signal(SIGPIPE, SIG_IGN);
+     struct sigaction sa;
+     memset(&sa, 0, sizeof(sa));

@@ -10,6 +10,7 @@ import { ProviderPicker } from './ProviderPicker'
 import { SpeculativeField } from './SpeculativeField'
 import type { ModelSession } from './useModelSession'
 import { memorySummary } from './launchRequest'
+import ds4Logo from '../../../../../../.omp/design/logos/ds4.svg'
 import llamacppLogo from '../../../../../../.omp/design/logos/llamacpp.png'
 import ollamaLogo from '../../../../../../.omp/design/logos/ollama.svg'
 import sglangLogo from '../../../../../../.omp/design/logos/sglang.png'
@@ -42,6 +43,11 @@ const ENGINE: Record<Runtime, { tile: string; logo?: string; note: string }> = {
   },
   tts: { tile: 'TT', note: 'derate’s own speech server, one checkpoint, one process.' },
   llamacpp: { tile: 'LC', logo: llamacppLogo, note: 'GGUF on a machine with no GPU.' },
+  ds4: {
+    tile: 'DS',
+    logo: ds4Logo,
+    note: 'ds4: very large models at 2-bit on one DGX Spark. Loads only the files derate has measured on it.',
+  },
   ollama: { tile: 'OL', logo: ollamaLogo, note: 'Pull a GGUF onto a provider machine; the gateway routes to it.' },
 }
 

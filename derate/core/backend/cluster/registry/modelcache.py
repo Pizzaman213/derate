@@ -76,8 +76,9 @@ def repo_from_folder(folder: str) -> str:
     """Best-effort display id for a cache folder.
 
     Ambiguous by construction -- ``models--a--b--c`` could be ``a/b--c`` or
-    ``a--b/c`` -- so the first separator is taken as the split. Nothing
-    decides anything on this value; it is what a person reads.
+    ``a--b/c`` -- so the first separator is taken as the split. The hub allows
+    no ``--`` in a name, so for a repository it made this is exact, and
+    adoption (`deploy/adopt.py`) resolves a running container's file by it.
     """
     if not folder.startswith(FOLDER_PREFIX):
         return folder

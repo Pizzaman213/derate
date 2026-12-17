@@ -549,6 +549,8 @@ def check_context(ctx: LaunchContext) -> None:
     # be a cycle.
     from . import flags
 
+    if (refusal := flags.own_flags_refusal(ctx.engine.name, ctx.extra_args, ctx.custom_command)) is not None:
+        raise ValueError(refusal)
     if ctx.custom_command and flags.engine_options_set_fields(ctx.engine_options):
         raise ValueError(
             "engine options and a custom command can't be combined: the "

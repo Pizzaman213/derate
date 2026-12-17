@@ -15,6 +15,8 @@ marker. `from_runtime_log(text, spec.markers)` must read `loading` then
 | `tts.fatal.log` | a tts launch that died at load (`trust_remote_code` not set), same day |
 | `sglang.log` | the agent's `workloads/<id>/r0.log` of a green `--live --engine sglang` run, `Qwen/Qwen2.5-0.5B-Instruct` on `scitrera/dgx-spark-sglang:0.5.9-t5`, 2026-12-04; the `api_key=` value in its `server_args=` line is redacted (sglang prints it) |
 | `sglang.fatal.log` | `docker run ... -m sglang.launch_server --mem-fraction-static 0.012`, same image, same day: the scheduler's `Not enough memory` traceback and the `Received sigquit` line |
+| `ds4.log` | a `ds4f-q2` start and its first answer on spark-26af, the image `docker/ds4.Dockerfile` builds, 2026-12-15 |
+| `ds4.fatal.log` | `docker run --rm <image> ds4-server --cuda --model /nope/missing.gguf ...`, 2026-12-16 |
 
 Recapture after an image bump by running `--live --engine <engine>` and copying
 the log the way the table says; a marker that stops matching shows up here

@@ -1,0 +1,12 @@
+{
+  "engine": "ds4",
+  "_": "Read by Drate_infrince/catalog.py. One row: the only machine derate has built ds4 for and launched it on.",
+  "rows": [
+    {
+      "id": "derate-gb10",
+      "image": "ghcr.io/pizzaman213/derate/ds4:latest",
+      "platform": {"os": "linux", "arch": "arm64", "accel": "cuda", "cc_min": 12.1, "cc_max": 12.1},
+      "note": "docker/ds4.Dockerfile, CUDA_ARCH=sm_121; a local tag on each Spark, not published"
+    }
+  ]
+}

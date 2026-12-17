@@ -4,6 +4,7 @@
 
 import { band, matches, TERMINAL, type Band, type ModelRow } from './rows'
 import { bandWord, gib } from './verdictView'
+import { RUNTIME_OPTIONS, servesOnCluster } from '../../state/runtime'
 
 export interface HfLink {
   repo: string
@@ -152,7 +153,7 @@ const TASKS = [
   'feature-extraction',
 ]
 
-const ENGINES = ['vllm', 'sglang', 'tts', 'llamacpp']
+const ENGINES: string[] = RUNTIME_OPTIONS.map((o) => o.value).filter(servesOnCluster)
 
 /** A node as the `on:` completion describes it. */
 export interface SuggestNode {

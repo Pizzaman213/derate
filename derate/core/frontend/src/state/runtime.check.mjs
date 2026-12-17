@@ -33,7 +33,7 @@ const cpu = { profile: { addressable_memory: 0 } }
 // perfectly valid everywhere else -- the exact bug a five-entry hand-kept list
 // invites, and one no compiler sees.
 const OPTIONS = R.RUNTIME_OPTIONS.map((o) => o.value)
-const KNOWN = ['vllm', 'sglang', 'tts', 'llamacpp', 'ollama']
+const KNOWN = ['vllm', 'sglang', 'tts', 'llamacpp', 'ds4', 'ollama']
 for (const name of KNOWN) {
   check(OPTIONS.includes(name), `${name} has a row in the picker`)
 }
@@ -50,7 +50,7 @@ check(R.asRuntime('nonsense') === 'vllm', 'and falls back rather than returning 
 
 // ── which pool, and which machines ──────────────────────────────────────────
 check(R.memoryPool('llamacpp') === 'host', 'llamacpp spends host memory')
-for (const name of ['vllm', 'sglang', 'tts']) {
+for (const name of ['vllm', 'sglang', 'tts', 'ds4']) {
   check(R.memoryPool(name) === 'gpu', `${name} spends GPU memory`)
 }
 
@@ -94,12 +94,34 @@ check(R.runtimeFor('text', []).runtime === 'vllm', 'an empty node list recommend
 check(R.runtimeFor('text', undefined).runtime === 'vllm', 'and neither does an absent one')
 check(R.runtimeFor('text', []).because === null, 'and says nothing, having decided nothing')
 
+// The model itself: what vllm cannot load opens on the engine that can, as the
+// plan does when no engine is named. Only a refusal moves it.
+const says = (vllm, ds4) => [{ runtime: 'vllm', level: vllm }, { runtime: 'llamacpp', level: 'supported' }, { runtime: 'ds4', level: ds4 }]
+const ds4Only = R.runtimeFor('text', [gpu], says('unsupported', 'supported'))
+check(ds4Only.runtime === 'ds4' && /vllm/.test(ds4Only.because) && /ds4/.test(ds4Only.because),
+  'a file only ds4 loads opens on ds4 and says why')
+check(R.runtimeFor('text', [gpu], says('supported', 'supported')).runtime === 'vllm', 'vllm is kept wherever it loads the model')
+// Before vllm's image has been read it answers "unverified" for everything. The
+// planner picks ds4 for a file on its list then, and the page opens on the same.
+const unread = R.runtimeFor('text', [gpu], says('unverified', 'supported'))
+check(unread.runtime === 'ds4' && /not known to load/.test(unread.because), 'an unread vllm image does not hide ds4, and is not called a refusal')
+check(R.runtimeFor('text', [gpu], [{ runtime: 'vllm', level: 'unverified' }, { runtime: 'sglang', level: 'supported' }]).runtime === 'vllm',
+  'nor does it move a model to an engine that only lists the architecture')
+check(R.runtimeFor('text', [gpu], says('unsupported', 'unsupported')).runtime === 'vllm',
+  'nothing on a GPU loads it: llamacpp has no machine here, so the default and its refusal stay')
+check(R.runtimeFor('text', [cpu], says('unsupported', 'supported')).runtime === 'llamacpp', 'ds4 needs a GPU as vllm does')
+
+// ── which files ─────────────────────────────────────────────────────────────
+check(R.loadsOnlyGguf('ds4') && R.loadsOnlyGguf('llamacpp') && !R.loadsOnlyGguf('vllm') && !R.loadsOnlyGguf('sglang'),
+  'ds4 and llamacpp load GGUF and nothing else')
+
 // ── sharding ────────────────────────────────────────────────────────────────
 check(R.shardsAcrossNodes('vllm') === true && R.shardsAcrossNodes('sglang') === true,
   'the two runtimes that split a model across ranks offer the degree fields')
 check(R.shardsAcrossNodes('tts') === false, 'tts is one process holding one checkpoint')
 check(R.shardsAcrossNodes('llamacpp') === false,
   'and llamacpp is refused above one rank by `shards=False`, so the fields are hidden rather than shown and rejected')
+check(R.shardsAcrossNodes('ds4') === false, 'nor is ds4 run across machines by this build')
 check(R.shardsAcrossNodes('ollama') === false, 'a provider has no ranks to speak of')
 
 // ── the launcher line ───────────────────────────────────────────────────────
@@ -107,7 +129,7 @@ check(R.shardsAcrossNodes('ollama') === false, 'a provider has no ranks to speak
 // and Serve itself all branch on. llamacpp is on the cluster side of it, which
 // is the entire difference between it and the ollama option beside it in the
 // picker -- both say "(CPU)" and only one of them is launched from here.
-for (const name of ['vllm', 'sglang', 'tts', 'llamacpp']) {
+for (const name of ['vllm', 'sglang', 'tts', 'llamacpp', 'ds4']) {
   check(R.servesOnCluster(name) === true, `${name} goes through the launcher`)
 }
 check(R.servesOnCluster('ollama') === false, 'and ollama does not')

@@ -58,7 +58,7 @@ from backend.serving.providers import (
 )
 from backend.models.bench.kv_scrape import engine_version, launch_version
 from backend.models.fit.decode import weight_bytes_per_token
-from backend.models.fit import GateCharges, offload
+from backend.models.fit import GateCharges, offload, proved
 from backend.models.planner import Ask, IllegalDegrees, Refused, legal_tp, per_machine, pick_engine, place
 from backend.cluster.registry import JoinRejected, NodeNotFound
 from backend.core.version import build_id
@@ -72,10 +72,11 @@ from backend.core.humanize import binary_bytes
 
 from backend.contracts.auth import AuditAction, AuthUnavailable
 
+from backend.models.Drate_infrince.engines import spec_for
 from backend.models.Drate_infrince.engines.sglang import outside_pool as sglang_outside_pool
 from backend.models.Drate_infrince.engines.vllm.gguf import gguf_refusal
 from backend.models.Drate_infrince.flags import (
-    engine_options_refusal, forceable_quantizations, render_quantization,
+    engine_options_refusal, forceable_quantizations, own_flags_refusal, render_quantization,
 )
 from backend.models.Drate_infrince.platform import platform_refusal
 from . import engines_api, errors, gpu_procs, link_serde, livefit, serialize, states, ui_detail
@@ -852,8 +853,6 @@ def _default_vllm_image() -> str:
     not in a second string here -- a copy would drift and a record keyed by the
     drifted one would miss for ever while looking calibrated.
     """
-    from backend.models.Drate_infrince.engines import spec_for
-
     return spec_for("vllm").default_image
 
 
@@ -1981,6 +1980,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     billed = charges_on(plan, context_length or MIN_USEFUL_CONTEXT)
 
     if concurrency is None:
+        concurrency = spec_for(runtime).default_max_seqs
+    if concurrency is None:
         concurrency = await asyncio.to_thread(
             partial(
                 concurrency_for,
@@ -2002,7 +2003,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         async def longest() -> int:
             return await asyncio.to_thread(partial(
                 context_for, ctx.deps.fit, shape, plan, plan_nodes, max_seqs=concurrency,
-                kv_dtype=kv_dtype, allocatable=budgets or None, native_window=native_window,
+                kv_dtype=kv_dtype, allocatable=budgets or None,
+                native_window=proved.window(runtime, shape, native_window, concurrency),
                 charges=billed.kwargs(),
             ))
 
@@ -2051,7 +2053,9 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             remote_code,
             payload.get("trust_remote_code") is True,
         )
-        problem = gguf or placed or remote
+        options = _launch_options(payload)
+        own = own_flags_refusal(runtime, options["extra_args"], options["custom_command"])
+        problem = gguf or placed or remote or own
         runtime_ok, runtime_unsupported_reason = problem is None, problem or runtime_unsupported_reason
     # Unsupported architecture overrides fit; no memory override can fix it.
     if not runtime_ok:
@@ -2097,6 +2101,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         speculative_options, shape.model_id, plan_nodes
     )
 
+    # A file on an engine's proved list is fetched at the commit it was measured at.
+    measured = spec_for(runtime).proved_model(shape.model_id)
     return _PlanOutcome(
         shape=shape,
         plan=plan,
@@ -2120,7 +2126,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         speculative=speculative,
         kv_dtype=kv_dtype,
         quantization=dtype,
-        revision=(getattr(resolution, "revision", None) if callable(resolve_full) else None),
+        revision=measured.revision if measured is not None
+        else (getattr(resolution, "revision", None) if callable(resolve_full) else None),
         engine_options=engine_options,
         original_window=original_window,
         native_window=native_window,
@@ -5087,7 +5094,11 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         # succeeds once the memory comes back. It also keeps the wont_fit 400
         # above distinguishable from this.
         live = out.fit_live
-        allow_over = bool(payload.get(_OVERRIDE_PARAM))
+        allow_over = payload.get(_OVERRIDE_PARAM, False)
+        if not isinstance(allow_over, bool):  # the string "false" would allow it
+            return errors.error_response(
+                400, f"{_OVERRIDE_PARAM} must be true or false.", "invalid_request_error", "invalid_value",
+                param=_OVERRIDE_PARAM)
         if live is not None and live.verdict is Verdict.WONT_FIT and not allow_over:
             return JSONResponse(
                 status_code=409,
@@ -5122,9 +5133,12 @@ def create_router(ctx: GatewayContext) -> APIRouter:
 
         # The budget the launch was actually gated on is the one recorded, so
         # a later fit_miss compares against a number that existed rather than
-        # a ceiling that never did.
-        gating_fit = live if live is not None else fit
-        if live is not None and live.verdict is Verdict.WONT_FIT and allow_over:
+        # a ceiling that never did. Overridden, that is the static one: the
+        # live verdict refuses, and the manager refuses whatever it is handed
+        # that does, so "Serve anyway" never started anything.
+        over = live is not None and live.verdict is Verdict.WONT_FIT and allow_over
+        gating_fit = live if live is not None and not over else fit
+        if over:
             gating_fit.warnings.append(
                 f"launched over a live-memory refusal at the operator's "
                 f"instruction ({_OVERRIDE_PARAM}): "
@@ -5298,7 +5312,11 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             audit_request(
                 request, AuditAction.DEPLOYMENT_LAUNCHED, "deployment",
                 str(getattr(deployment, "deployment_id", "")),
-                after=_deployment_audit(deployment),
+                after={**_deployment_audit(deployment), **({
+                    _OVERRIDE_PARAM: True,
+                    "allocatable_bytes": live.usable_per_node,
+                    "needed_bytes": live.breakdown.total,
+                } if over else {})},
             )
             # An operator launch is remembered as a run profile. Boot relaunch
             # and benchmark copies pass no request and are not. A profile

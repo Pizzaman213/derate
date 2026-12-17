@@ -89,7 +89,7 @@ class StubResolver:
             revision="fixture",
             param_source=ParamSource.CONFIG_ESTIMATE,
             quant_source=QuantSource.QUANT_CONFIG,
-            support=build_verdict(architectures, shape.dtype),
+            support=build_verdict(architectures, shape.dtype, model_id=shape.model_id),
             warnings=["shape came from the day-0 fixture stub, not from the hub"],
             architectures=architectures,
             # ngram and nothing else, and it is not a placeholder. This stub
@@ -106,7 +106,7 @@ class StubResolver:
 
     def supported_by(self, shape: ModelShape, runtime: str) -> tuple[bool, str]:
         architectures = _FIXTURE_ARCHITECTURES.get(shape.model_id, ())
-        return build_verdict(architectures, shape.dtype).for_runtime(runtime).as_tuple()
+        return build_verdict(architectures, shape.dtype, model_id=shape.model_id).for_runtime(runtime).as_tuple()
 
     def available_quants(self, model_id: str) -> list[str]:
         return [self.resolve(model_id).dtype]

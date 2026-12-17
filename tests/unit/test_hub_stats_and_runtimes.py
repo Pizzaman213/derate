@@ -169,7 +169,8 @@ def test_runtimes_lists_every_runtime(searching, monkeypatch):
     monkeypatch.setattr(capacity_api, "_image_present", lambda image: False)
     c, _ = searching
     rows = {r["name"]: r for r in c.get("/api/runtimes").json()}
-    assert set(rows) == {"vllm", "sglang", "tts", "llamacpp"}
+    assert set(rows) == {"vllm", "sglang", "tts", "llamacpp", "ds4"}
+    assert rows["ds4"]["formats"] == ["gguf"]
     assert rows["llamacpp"]["formats"] == ["gguf"]
     assert rows["vllm"]["formats"] == ["safetensors"]
     # vLLM reads GGUF once its image's probe found vllm-gguf-plugin -- the

@@ -1,4 +1,501 @@
 {
+  "ds4": {
+    "F1": {
+      "argv": [
+        "ds4-server",
+        "--model",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx",
+        "8192",
+        "--batched-session",
+        "4",
+        "--cuda"
+      ],
+      "env_names": [
+        "DS4_CUDA_Q8_F16_CACHE_MB"
+      ],
+      "refusal": null
+    },
+    "F10": {
+      "argv": [
+        "ds4-server",
+        "--model",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx",
+        "8192",
+        "--batched-session",
+        "4",
+        "--cuda"
+      ],
+      "env_names": [
+        "DS4_CUDA_Q8_F16_CACHE_MB"
+      ],
+      "refusal": null
+    },
+    "F11": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is not told to force eager execution by this build, so enforce_eager would silently not reach the launch command and the runtime would keep its own default graph-capture behavior; launch without it, or serve this on a runtime that supports it"
+    },
+    "F12/both": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "enforce_eager and cudagraph_capture_sizes are mutually exclusive: enforce_eager disables CUDA graph capture entirely, leaving nothing for a trimmed capture list to apply to"
+    },
+    "F12/sizes": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is not told a trimmed CUDA graph capture list by this build, so cudagraph_capture_sizes would silently not reach the launch command and the runtime would keep its own default capture sizes; launch without it, or serve this on a runtime that supports it"
+    },
+    "F13/async_scheduling": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "async_scheduling is a vLLM option; ds4 launches do not take it."
+    },
+    "F13/env": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime runs a single process and opens no NCCL communicator, so NCCL_MIN_NCHANNELS would be set in its environment and read by nothing"
+    },
+    "F13/generation_overrides": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "generation_overrides is a vLLM option; ds4 launches do not take it."
+    },
+    "F13/language_model_only": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "language_model_only is a vLLM option; ds4 launches do not take it."
+    },
+    "F13/limit_mm_per_prompt": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "limit_mm_per_prompt is a vLLM option; ds4 launches do not take it."
+    },
+    "F13/max_num_batched_tokens": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "max_num_batched_tokens is a vLLM option; ds4 launches do not take it."
+    },
+    "F13/mm_processor_cache_gb": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "mm_processor_cache_gb is a vLLM option; ds4 launches do not take it."
+    },
+    "F13/prefix_caching": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "prefix_caching is a vLLM option; ds4 launches do not take it."
+    },
+    "F13/reasoning_parser": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "reasoning_parser is a vLLM option; ds4 launches do not take it."
+    },
+    "F13/rope_factor": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "rope_factor is a vLLM option; ds4 launches do not take it."
+    },
+    "F13/tool_call_parser": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "tool_call_parser is a vLLM option; ds4 launches do not take it."
+    },
+    "F14/one-rank": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime runs a single process and opens no NCCL communicator, so NCCL_MIN_NCHANNELS would be set in its environment and read by nothing"
+    },
+    "F14/two-ranks": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards, if one loads this file."
+    },
+    "F14/unknown-name": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards, if one loads this file."
+    },
+    "F15": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "ds4 takes no flags of your own: what it needs was measured with derate's, and nothing says what a launch with others takes. Leave extra_args empty, or choose another engine."
+    },
+    "F16/parser-plugin": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "extra_args[0]: --tool-parser-plugin loads Python from a path; it is not taken as free text \u2014 set trust_remote_code if the repository's own code is wanted"
+    },
+    "F16/trust-remote-code": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "extra_args[0]: --trust-remote-code is not taken as free text; set the deployment's trust_remote_code field instead, so the launch record says the operator opted in to the repo's code"
+    },
+    "F17": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "ds4 takes no flags of your own: what it needs was measured with derate's, and nothing says what a launch with others takes. Leave custom_command empty, or choose another engine."
+    },
+    "F18": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "ds4 takes no flags of your own: what it needs was measured with derate's, and nothing says what a launch with others takes. Leave custom_command empty, or choose another engine."
+    },
+    "F19": {
+      "argv": [
+        "ds4-server",
+        "--model",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx",
+        "8192",
+        "--batched-session",
+        "4",
+        "--cuda"
+      ],
+      "env_names": [
+        "DS4_CUDA_Q8_F16_CACHE_MB"
+      ],
+      "refusal": null
+    },
+    "F2": {
+      "argv": [
+        "ds4-server",
+        "--model",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--served-model-name",
+        "my-model",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx",
+        "8192",
+        "--batched-session",
+        "4",
+        "--cuda"
+      ],
+      "env_names": [
+        "DS4_CUDA_Q8_F16_CACHE_MB"
+      ],
+      "refusal": null
+    },
+    "F20/sha": {
+      "argv": [
+        "ds4-server",
+        "--model",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx",
+        "8192",
+        "--batched-session",
+        "4",
+        "--cuda"
+      ],
+      "env_names": [
+        "DS4_CUDA_Q8_F16_CACHE_MB"
+      ],
+      "refusal": null
+    },
+    "F20/short": {
+      "argv": [
+        "ds4-server",
+        "--model",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx",
+        "8192",
+        "--batched-session",
+        "4",
+        "--cuda"
+      ],
+      "env_names": [
+        "DS4_CUDA_Q8_F16_CACHE_MB"
+      ],
+      "refusal": null
+    },
+    "F21": {
+      "argv": [
+        "ds4-server",
+        "--model",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx",
+        "8192",
+        "--batched-session",
+        "4",
+        "--cuda"
+      ],
+      "env_names": [
+        "DS4_API_KEY",
+        "DS4_CUDA_Q8_F16_CACHE_MB"
+      ],
+      "refusal": null
+    },
+    "F23": {
+      "argv": [
+        "/health",
+        ""
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F27/apple": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'mac-01' reports no addressable GPU memory, so ds4 cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F27/gb10": {
+      "argv": [],
+      "env_names": [],
+      "refusal": null
+    },
+    "F27/h100": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "ds4 has no image for h100-01 (linux/amd64/cuda/9.0): no row of its release catalog covers that platform and nothing is pinned for it. Add a row to engines/ds4/releases.json in derate's data directory, or pick a runtime that has one."
+    },
+    "F27/orin": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "ds4 has no image for orin-01 (linux/arm64/cuda/8.7): no row of its release catalog covers that platform and nothing is pinned for it. Add a row to engines/ds4/releases.json in derate's data directory, or pick a runtime that has one."
+    },
+    "F27/pi": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'connor-pi' reports no addressable GPU memory, so ds4 cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F27/rtx4090": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "ds4 has no image for ws-4090 (linux/amd64/cuda/8.9): no row of its release catalog covers that platform and nothing is pinned for it. Add a row to engines/ds4/releases.json in derate's data directory, or pick a runtime that has one."
+    },
+    "F27/unknown": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'mystery-01' reports no addressable GPU memory, so ds4 cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F27/x86cpu": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "The machine 'box-01' reports no addressable GPU memory, so ds4 cannot be placed on it. It can still be a cluster member; it cannot be a serving node for this runtime."
+    },
+    "F28": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards, if one loads this file."
+    },
+    "F29": {
+      "argv": [
+        "--model",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F3": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is one process holding one checkpoint and cannot shard a model, so expert parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards, if one loads this file."
+    },
+    "F30": {
+      "argv": [
+        "create",
+        "--name",
+        "derate-dw-0123456789ab-r0",
+        "--label",
+        "io.derate.workload=dw-0123456789ab",
+        "--label",
+        "io.derate.deployment=dep-harness",
+        "--label",
+        "io.derate.rank=0",
+        "--label",
+        "io.derate.engine=ds4",
+        "--label",
+        "io.derate.engine_version=0.11.0",
+        "--network",
+        "host",
+        "--ipc",
+        "host",
+        "--shm-size",
+        "2g",
+        "--restart",
+        "no",
+        "--gpus",
+        "all",
+        "--device",
+        "/dev/infiniband",
+        "--cap-add",
+        "IPC_LOCK",
+        "--cap-drop",
+        "NET_RAW",
+        "--security-opt",
+        "no-new-privileges",
+        "--ulimit",
+        "memlock=-1:-1",
+        "--ulimit",
+        "stack=67108864",
+        "--user",
+        "1000:1000",
+        "-v",
+        "/home/op/.cache/huggingface:/cache/huggingface",
+        "--env-file",
+        "/dev/stdin",
+        "--entrypoint",
+        "ds4-server",
+        "ghcr.io/example/engine:1.0",
+        "--model",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx",
+        "8192",
+        "--batched-session",
+        "4",
+        "--cuda"
+      ],
+      "env_names": [
+        "DS4_CUDA_Q8_F16_CACHE_MB",
+        "HF_HOME",
+        "HF_HUB_OFFLINE",
+        "HOME",
+        "PYTHONUNBUFFERED",
+        "TQDM_POSITION",
+        "TRANSFORMERS_OFFLINE"
+      ],
+      "refusal": null
+    },
+    "F31": {
+      "argv": [
+        "gb10=derate-gb10",
+        "h100=-",
+        "rtx4090=-",
+        "orin=-",
+        "pi=-",
+        "x86cpu=-",
+        "apple=refused",
+        "unknown=refused"
+      ],
+      "env_names": [],
+      "refusal": null
+    },
+    "F4/dp2-r0": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is one process holding one checkpoint and cannot shard a model, so data parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards, if one loads this file."
+    },
+    "F4/dp2-r1": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is one process holding one checkpoint and cannot shard a model, so data parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards, if one loads this file."
+    },
+    "F4/tp2-r0": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards, if one loads this file."
+    },
+    "F4/tp2-r1": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is one process holding one checkpoint and cannot shard a model, so tensor parallel 2 is not a plan it can run. Serve this on a single node, or on a runtime that shards, if one loads this file."
+    },
+    "F5": {
+      "argv": [
+        "ds4-server",
+        "--model",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx",
+        "4096",
+        "--batched-session",
+        "2",
+        "--cuda"
+      ],
+      "env_names": [
+        "DS4_CUDA_Q8_F16_CACHE_MB"
+      ],
+      "refusal": null
+    },
+    "F6": {
+      "argv": [
+        "ds4-server",
+        "--model",
+        "/cache/huggingface/hub/models--Qwen--Qwen2.5-0.5B-Instruct-GGUF/snapshots/abc123/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "--served-model-name",
+        "llama",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8100",
+        "--ctx",
+        "8192",
+        "--batched-session",
+        "4",
+        "--cuda"
+      ],
+      "env_names": [
+        "DS4_CUDA_Q8_F16_CACHE_MB"
+      ],
+      "refusal": null
+    },
+    "F7": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is not told its KV cache dtype by this build, so kv_dtype='fp8' would silently not reach the launch command -- and the fit gate has already sized the cache as if it had, so the launch would get half the context it was approved for"
+    },
+    "F8": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is not told its weight quantization by this build, so quantization='awq_int4' would silently not reach the launch command -- and the fit gate has already priced the weights at that width, so the launch would be budgeted for a checkpoint it is not going to load"
+    },
+    "F9": {
+      "argv": [],
+      "env_names": [],
+      "refusal": "the ds4 runtime is not told about speculative decoding by this build, so a launch with eagle3 would start and then decode one token per step with the draft's memory still charged against it; serve this on vllm, or launch without speculative decoding"
+    }
+  },
   "llamacpp": {
     "F1": {
       "argv": [
@@ -327,6 +824,7 @@
         "--metrics"
       ],
       "env_names": [
+        "LLAMA_API_KEY",
         "LLAMA_CACHE"
       ],
       "refusal": null

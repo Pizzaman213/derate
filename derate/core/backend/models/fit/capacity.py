@@ -39,6 +39,7 @@ from backend.contracts import (
 )
 from backend.core.sigprobe import accepts_kwarg
 
+from . import proved
 from .calculator import FitCalculator
 from .constants import CONTEXT_ROUNDING, QUANT_SUGGESTION_ORDER
 from .qwen4_cache import qwen4_kv_dtype
@@ -166,7 +167,8 @@ def largest_runnable(
     the measured weights it never prices a lower rung of the ladder.
 
     ``runtime`` is the engine the rows would be served by, whose own memory each
-    is charged: the one the caller placed them for.
+    is charged: the one the caller placed them for. A file on an engine's proved
+    list is priced for that engine (`proved.serving`).
     """
     calc = calculator or FitCalculator()
     if not nodes:
@@ -484,7 +486,8 @@ def ladder_context(
             largest = calc.max_context(
                 candidate, plan, nodes, max_seqs, qwen4_kv_dtype(candidate, kv_dtype),
                 weight_bytes=wb, allocatable=allocatable,
-                load_file_bytes=(load_files or {}).get(name, 0), runtime=runtime,
+                load_file_bytes=(load_files or {}).get(name, 0),
+                runtime=proved.serving(runtime, candidate.model_id),
             )
         except Exception:
             log.exception("context derivation failed for %s", candidate.model_id)
@@ -530,6 +533,9 @@ def _walk(
 ) -> CapacityRow:
     native = shape.dtype
     kv_dtype = qwen4_kv_dtype(shape, kv_dtype)
+    runtime = proved.serving(runtime, shape.model_id)
+    if proved.proved_engine(runtime) is not None:
+        ladder = ()  # it loads this one file, so there is no smaller rung of it
     if context is None:
         context, _rung = ladder_context(
             _rungs(shape, ladder, weight_bytes), nodes, plan,

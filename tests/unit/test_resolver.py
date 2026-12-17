@@ -1894,6 +1894,7 @@ class TestQuantVariants:
                 # importance matrix is calibration data for building the IQ
                 # quants, and neither is a thing you serve.
                 "mmproj-F16.gguf": 600_000_000,
+                "Widget-7B-Vision-Encoder.gguf": 600_000_000,
                 "imatrix.gguf": 20_000_000,
                 # A real quantization whose name says nothing recognisable.
                 "Widget-7B-special.gguf": 3_100_000_000,
@@ -2080,7 +2081,7 @@ class TestQuantVariants:
         """
         variants = self._resolver(monkeypatch).quant_variants("acme/Widget-7B-GGUF")
         files = [v.gguf_file or "" for v in variants]
-        assert not [f for f in files if "mmproj" in f]
+        assert not [f for f in files if "mmproj" in f or "Vision-Encoder" in f]
         assert not [f for f in files if f.endswith("imatrix.gguf")]
 
     def test_a_file_whose_name_says_nothing_is_read_not_dropped(self, monkeypatch):

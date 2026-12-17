@@ -20,6 +20,7 @@ frozen; "engine" is the word for the thing itself.
 | `engines/` | the only engine table. `spec.py` is `EngineSpec` (plus `Markers`, `MultiNode`, `ContainerDefaults`); `__init__.py` is `ENGINES`, `SUPPORTED`, `spec_for`; `flagcatalog.py` reads an image's argparse table. Standard library and `contracts` only -- `tests/unit/test_engine_registry.py` enforces the firewall |
 | `engines/<name>/__init__.py` | one subpackage per engine: its `SPEC`, its `MARKERS` (the literal log lines it prints, cited to the launch they were read from) and, where it has one, its `FLAG_PROBE` |
 | `engines/<name>/releases.json` | the engine's shipped release catalog: `{"engine", "rows": [{"id", "image", "platform": {"os", "arch", "accel", "cc_min", "cc_max"}, "note"}]}`, first matching row wins. An operator's own rows go in `data_dir()/engines/<name>/releases.json`, same schema, merged after these |
+| `engines/ds4/models.json` | what ds4 loads: one row per file launched here, with its commit, peaks, speed and flags. `python3 -m tests.ds4_models` writes and checks it |
 | `engines/<name>/command.py` | `argv(ctx, rank)`, `env(ctx, rank)` and `RENDERED_FLAGS` for that engine: the shared composition plus what is the engine's own -- vLLM's torch rendezvous (`--nnodes/--node-rank/--master-addr/--master-port`, `--headless` off the head, the `--data-parallel-*` four), SGLang's `--dist-init-addr`, llama.cpp's `-m <container path>`, vLLM's `serve <GGUF container path> --tokenizer <base repo>`. `RENDERED_FLAGS` is derived from the spec and is what the pin-time flag check holds an image to |
 | `engines/vllm/gguf.py` | a GGUF on vLLM (vllm-gguf-plugin): `TOKENIZER` (`--tokenizer <ModelShape.base_model>`), `TOKENIZER_PATTERNS` and `tokenizer_request` (the base repository's config and tokenizer, downloaded beside the GGUF because the container is offline), and `gguf_refusal` -- a local file, no single base model, more than one rank -- which `/api/plan`, `manager.launch` and the renderer all ask. Whether the IMAGE carries the plugin is the image probe's `gguf`, answered in `resolver/support.py` |
 | `engines/render.py` | the one composition every engine module builds on: binary, model, served name, host/port, the plan flags the engine has, `fixed_args`, expert parallel, the engine's multi-node block, the conditional flags in their historical order, MTP, the typed engine options, `extra_args`, then the pins (trust_remote_code, revision, api key) LAST so they win over operator text. `base_env` is the compile cache keyed by engine version and model, the multi-node env with the `IFACE_SENTINEL` socket names, the measured NCCL settings, the API key |
@@ -128,6 +129,40 @@ the engine does not have is `None`, and the matching `*_refusal` in `flags.py`
 refuses the request rather than dropping it. A marker belongs in `MARKERS`
 once it has been read off a real launch of that engine -- cite the image and
 the date beside it.
+
+An engine has to meet this list before it goes in the table. The order to prove
+it in is the `derate-add-engine` skill; `tests/unit/test_engine_requirements.py`
+holds every entry in `ENGINES` to the rows that can be read off the code.
+
+| An engine must | Otherwise |
+|---|---|
+| serve OpenAI chat (or the route its modality needs), streamed, with token usage | not added |
+| run as its container's main process, and exit non-zero by itself when a start fails | not added |
+| answer its health path only once the model is loaded | not added |
+| list the name it was given in `/v1/models` | patched: that is how derate tells its own engine from a stranger on the port |
+| take a context length and a limit on concurrent requests | not added |
+| use an amount of memory derate can measure and see again | not added |
+| have a pinned image for each kind of machine it claims | refused on the others, with the reason |
+| say which models it loads, from its image or from a list of files somebody launched (`EngineSpec.proved`) | refused for the rest |
+| ask for the deployment's key on every route but health | patched, or a row in the test's `KNOWN_GAPS` |
+| load from the machine's own model cache, with no network | not added |
+| report metrics; split a model across machines | optional: `metrics_path=None`, `shards=False` |
+
+**An engine that cannot describe itself** has `EngineSpec.proved`: one row per
+file launched here, with the most memory each run took. ds4 is the one so far
+(`engines/ds4/models.json`). `resolver/support.py` supports those files and no
+others, `fit/proved.py` charges the measured peak and refuses past the longest
+run, and a launch fetches the commit the row was measured on. It takes no
+`extra_args` and no custom command (`flags.own_flags_refusal`): the peaks are of
+derate's own flags, and ds4's others open a second port with no login. A split is
+refused, and the Models list prices such a file for this engine, not for vLLM.
+
+**A model bigger than memory** is the same kind of row with `args`: the flags
+every run had, rendered on every launch. DeepSeek V4.1 is
+341 GiB and is served in under 90 with a 64 GB cache of experts and the rest read
+from disk. An 80 GB cache took 14 GiB more and replied no faster; 48 GB was 8%
+slower (spark-26af, 2026-12-16). The size is fixed because ds4's own choice
+depends on what is free that minute, and then no charge would be true twice.
 
 ## Invariants the launcher keeps
 

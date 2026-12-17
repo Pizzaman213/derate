@@ -55,10 +55,12 @@ def tokens(filename: str) -> list[str]:
 def is_weight_file(filename: str) -> bool:
     """Is this ``.gguf`` a set of weights, or something else in the same folder?
 
-    Four exclusions, each a real file that currently reaches the variant list:
+    Five exclusions, each a real file that currently reaches the variant list:
 
     ``mmproj-*``     a vision projector, loaded *beside* a model, never instead
                      of one.
+    ``*-Vision-Encoder``  the same, as antirez names it. Listed, its 1 GiB chose
+                     the context every other file of the model was judged at.
     ``imatrix``      an importance matrix -- calibration data used to build the
                      IQ quants, not a thing you serve. Matched only as the
                      leading token, because ``Model-IQ4_XS-imatrix.gguf`` is a
@@ -81,7 +83,7 @@ def is_weight_file(filename: str) -> bool:
         return False
     if parts[0] == "imatrix":
         return False
-    if _NEVER_WEIGHTS.intersection(parts):
+    if _NEVER_WEIGHTS.intersection(parts) or {"vision", "encoder"} <= set(parts):
         return False
     if parts[-1] in _BIG_ENDIAN_TAIL:
         return False

@@ -8,7 +8,7 @@ silently drift apart -- a flag renamed there and not here is a container this
 stops recognising, not one it misreads.
 
 Every field comes from a flag the renderer actually emits, never inferred.
-``None`` means the command did not look like one of the four engines this
+``None`` means the command did not look like one of the engines this
 project launches, or was missing a flag routing depends on -- both are a
 refusal to adopt, never a guess filled in for it.
 
@@ -24,6 +24,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from backend.cluster.registry.modelcache import repo_from_folder
 from backend.models.Drate_infrince.command import WORKLOAD_ID_RE
 
 #: Matches the binary by its last path segment, since the command line
@@ -39,6 +40,7 @@ _TTS_MARKERS = ("control_plane.runtimes.tts", "backend.models.runtimes.tts")
 #: `_VLLM_MODEL_RE` is, so a `--chat-template` value that happens to contain
 #: the word cannot be mistaken for the invocation.
 _LLAMACPP_RE = re.compile(r"(?:^|/|\s)llama-server(?:\s|$)")
+_DS4_RE = re.compile(r"(?:^|/|\s)ds4-server(?:\s|$)")
 
 
 def workload_id_from_container(entry: Mapping | None) -> str | None:
@@ -58,7 +60,7 @@ class AdoptedSpec:
     """What a running serve command says it is, in the vocabulary ``Deployment``
     itself uses -- not a raw flag dump."""
 
-    runtime: str  # "vllm" | "sglang" | "tts"
+    runtime: str  # an `ENGINES` name
     model_id: str
     served_name: str
     port: int
@@ -119,9 +121,16 @@ def _float_flag(command: str, name: str, default: float) -> float:
         return default
 
 
+def _cached_id(path: str | None) -> str | None:
+    """`owner/repo/file.gguf` for a file in the hub cache, which is what the
+    resolver reads; a container's own path names nothing outside it."""
+    found = re.search(r"/(models--[^/]+)/snapshots/[^/]+/(.+)$", path or "")
+    return f"{repo_from_folder(found[1])}/{found[2]}" if found else path
+
+
 def parse_serve_command(command: str | None) -> AdoptedSpec | None:
     """None when *command* is not a recognized serve invocation for one of the
-    four runtimes, or is missing a flag routing needs (port, served name,
+    engines, or is missing a flag routing needs (port, served name,
     context).
 
     Every value is read by name, so a flag this does not ask about is ignored
@@ -159,7 +168,7 @@ def parse_serve_command(command: str | None) -> AdoptedSpec | None:
         # own spelling and what an operator's hand-run container carries.
         # `_short_flag` finds whichever is there and the id is reported as the
         # running process actually has it, which is the point of adoption.
-        model_id = _short_flag(command, "hf") or _short_flag(command, "m")
+        model_id = _short_flag(command, "hf") or _cached_id(_short_flag(command, "m"))
         # Not "unknown": this runtime cannot shard at all (`shards=False`), so
         # 1 is the only value either flag could have had.
         tensor_parallel = 1
@@ -177,6 +186,14 @@ def parse_serve_command(command: str | None) -> AdoptedSpec | None:
         context_length = pool // max(1, max_concurrent_seqs)
         # There is no such flag, and 0.0 is how this field already spells
         # "this runtime does not claim a share of a device".
+        gpu_memory_utilization = 0.0
+        expert_parallel = False
+    elif _DS4_RE.search(command):
+        runtime = "ds4"
+        model_id = _cached_id(_flag(command, "model"))
+        tensor_parallel = pipeline_parallel = 1  # `shards=False`, as above
+        context_length = _int_flag(command, "ctx", 0)  # per session, not a pool
+        max_concurrent_seqs = _int_flag(command, "batched-session", 1)
         gpu_memory_utilization = 0.0
         expert_parallel = False
     else:

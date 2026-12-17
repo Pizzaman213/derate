@@ -341,3 +341,38 @@ def test_the_worker_skips_the_folders_that_hold_the_weights_again(monkeypatch, t
     # A folder an engine does load from -- a pipeline's parts -- is kept.
     assert not skipped("text_encoder/model.safetensors")
     assert not skipped("model-00000-of-00014.safetensors")
+
+
+@pytest.mark.parametrize(("free", "left", "whose", "started"), [
+    (300, 0, "wanted", False), (341, 0, "wanted", True), (300, 41, "wanted", True), (300, 41, "another", False)])
+def test_a_download_the_disk_cannot_hold_never_starts(monkeypatch, tmp_path, capsys, free, left, whose, started):
+    """DeepSeek V4.1 is 341 GiB. Run out of disk at 300 and the machine has no
+    model and no disk either. What an interrupted download of the same file left
+    counts; another file's, in a repository of many, frees nothing."""
+    from types import SimpleNamespace
+
+    from backend.models.deploy import prefetch_worker
+
+    gib, calls = 2**30, []
+
+    def download(dry_run=False, **kw):
+        calls.append(dry_run)
+        return [SimpleNamespace(file_size=341 * gib, will_download=True, filename="f.gguf", commit_hash="c"),
+                SimpleNamespace(file_size=90 * gib, will_download=False)] if dry_run else "there"
+
+    blobs = tmp_path / "models--a--b" / "blobs"
+    blobs.mkdir(parents=True)
+    (blobs / "x.incomplete").write_bytes(b"")
+    monkeypatch.setattr("huggingface_hub.get_hf_file_metadata",
+                        lambda url: SimpleNamespace(etag="x" if whose == "wanted" else "y"))
+    real = Path.stat
+    monkeypatch.setattr(Path, "stat", lambda p, **kw: SimpleNamespace(st_blocks=left * gib // 512)
+                        if p.name == "x.incomplete" else real(p, **kw))
+    monkeypatch.setattr("huggingface_hub.snapshot_download", download)
+    monkeypatch.setattr(prefetch_worker.shutil, "disk_usage", lambda p: SimpleNamespace(free=free * gib))
+    code = prefetch_worker.main(["--repo", "a/b", "--cache-dir", str(tmp_path)])
+    assert (code == 0) is started and (False in calls) is started
+    if not started:
+        assert capsys.readouterr().err == (
+            "derate-prefetch-error: 341.0 GiB still to fetch and 300.0 GiB free on the disk holding "
+            f"{tmp_path}. Free 41.0 GiB there, or choose a smaller model.\n")

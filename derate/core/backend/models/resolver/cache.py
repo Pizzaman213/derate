@@ -117,7 +117,9 @@ from .types import (
 #: compressed cache and `bidirectional_images`.
 #: 19 adds the shape's `moe_layers`: 0 in an entry from 18 counts DeepSeek V3's
 #: dense layers as expert ones, and drops a theta no launch can be given.
-SCHEMA_VERSION = 19
+#: 20 labels a GGUF that declares no type by the one its tensors are stored
+#: in: an entry from 19 calls GLM-5.3-Flash-Q2 bf16.
+SCHEMA_VERSION = 20
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 

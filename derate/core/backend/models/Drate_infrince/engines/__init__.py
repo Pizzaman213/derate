@@ -34,7 +34,7 @@ one rather than trusting it.
 
 from __future__ import annotations
 
-from . import llamacpp, sglang, tts, vllm
+from . import ds4, llamacpp, sglang, tts, vllm
 from .spec import RUNTIME_CACHE_DIR, EngineSpec
 
 #: Every engine derate can launch, keyed by the name that travels on the wire
@@ -44,6 +44,7 @@ ENGINES: dict[str, EngineSpec] = {
     "sglang": sglang.SPEC,
     "tts": tts.SPEC,
     "llamacpp": llamacpp.SPEC,
+    "ds4": ds4.SPEC,
 }
 
 #: The name list. Derived from the table rather than typed, because an engine
@@ -64,4 +65,9 @@ def spec_for(engine: str) -> EngineSpec:
         ) from None
 
 
-__all__ = ["ENGINES", "SUPPORTED", "RUNTIME_CACHE_DIR", "EngineSpec", "spec_for"]
+def proved_by(model_id: str) -> EngineSpec | None:
+    """The engine with this very file on its proved list, if one has it."""
+    return next((spec for spec in ENGINES.values() if spec.proved_model(model_id) is not None), None)
+
+
+__all__ = ["ENGINES", "SUPPORTED", "RUNTIME_CACHE_DIR", "EngineSpec", "proved_by", "spec_for"]

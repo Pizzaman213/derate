@@ -27,7 +27,8 @@ from tests.unit.test_engine_pins import VLLM_AUDIO, _flag_probe_line, _image_pro
 
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
-    for var in ("DERATE_VLLM_IMAGE", "DERATE_SGLANG_IMAGE", "DERATE_TTS_IMAGE", "DERATE_LLAMACPP_IMAGE"):
+    for var in ("DERATE_VLLM_IMAGE", "DERATE_SGLANG_IMAGE", "DERATE_TTS_IMAGE", "DERATE_LLAMACPP_IMAGE",
+                "DERATE_DS4_IMAGE"):
         monkeypatch.delenv(var, raising=False)
     support.clear_probes()
     yield
@@ -57,7 +58,7 @@ def world(tmp_path):
 
 def test_the_listing_has_the_contracts_shape(world):
     body = world.client.get("/api/engines").json()
-    assert [e["name"] for e in body["engines"]] == ["vllm", "sglang", "tts", "llamacpp"]
+    assert [e["name"] for e in body["engines"]] == ["vllm", "sglang", "tts", "llamacpp", "ds4"]
     vllm = body["engines"][0]
     assert set(vllm) == {"name", "pinned", "previous", "rows", "job", "problems", "deployments"}
     assert vllm["pinned"] is None and vllm["previous"] is None and vllm["job"] is None
@@ -68,7 +69,7 @@ def test_the_listing_has_the_contracts_shape(world):
     assert row["platform"] == {"os": "linux", "arch": "arm64", "accel": "cuda", "cc_min": 12.1, "cc_max": 12.1}
     # The fake agent says every ref is present on every node, once per node.
     assert row["present_on"] == ["spark-01", "spark-02", "ws-3090"]
-    every_image = sorted({r.image for eng in ("vllm", "sglang", "tts", "llamacpp") for r in catalog.load(eng)[0]})
+    every_image = sorted({r.image for eng in ("vllm", "sglang", "tts", "llamacpp", "ds4") for r in catalog.load(eng)[0]})
     asked = world.agent.of("GET", "/agent/images$")
     assert [c[1] for c in asked] == ["spark-01", "spark-02", "ws-3090"]  # one GET per node, every image at once
     assert all(c[3]["refs"] == ",".join(every_image) for c in asked)

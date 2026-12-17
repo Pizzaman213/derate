@@ -333,7 +333,7 @@ drawn only by `derate/core/frontend/src/tabs/models/`. Quant cards, hub cards an
 tiles are `--tile-bg/border/border-hover`; list rows and suggestions hover in
 `--row-hover` and select in `--row-selected` with an inset `--ink` rule.
 Engine marks sit on `--logo-tile`: each engine's own logo from
-`design/logos/` (vLLM, SGLang, llama.cpp, Ollama — upstream assets, kept in
+`design/logos/` (vLLM, SGLang, llama.cpp, DwarfStar 4, Ollama — upstream assets, kept in
 their brand colours, so they are not icons and not under the icon spec); an
 engine with no mark (derate's TTS server) shows initials in `--logo-ink`.
 Both tokens are pinned light/dark in every theme because a brand mark is

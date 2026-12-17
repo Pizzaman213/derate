@@ -318,7 +318,7 @@ wants it.
 
 Nothing in this folder builds the node image on its own. `Dockerfile` is at the
 repo root; this folder holds the three scripts that run *inside* that image, the
-script that builds it, and two Dockerfiles for images that are not it. Line
+script that builds it, and three Dockerfiles for images that are not it. Line
 counts from `wc -l`; `README.md` (this file) and `__pycache__` are omitted.
 
 | File | Lines | What it owns |
@@ -327,6 +327,8 @@ counts from `wc -l`; `README.md` (this file) and `__pycache__` are omitted.
 | `placeholder_app.py` | 123 | the stand-in from before `backend.node` existed; effectively dead |
 | `build.sh` | 110 | the multi-arch buildx wrapper, and the build id stamped into the image |
 | `tts.Dockerfile` | 84 | the model image the `tts` runtime launches |
+| `ds4-server.patch` | 126 | what derate needs of `ds4-server` and upstream lacks: the key check, `/health`, `--version`, `--served-model-name`. Re-made whenever `DS4_REF` moves and it no longer applies |
+| `ds4.Dockerfile` | 41 | the model image the `ds4` runtime launches, from one pinned commit. Built on the Spark and tagged there; not published |
 | `audio.Dockerfile` | 68 | the model image the `vllm` runtime launches, by default |
 | `entrypoint.sh` | 54 | refuse a bridge, prepare `/data`, default everything, exec the node app |
 

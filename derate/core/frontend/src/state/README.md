@@ -31,7 +31,7 @@ real numbers, just about something else.
 | `names.ts` | 75 | What to call a machine. Label, else `node_id`, never hostname |
 | `live.ts` | 131 | Whether a node's readings are live, and whether they are worrying |
 | `launchPhase.ts` | 70 | The launch ladder's captions, and the forwards-only fold |
-| `runtime.ts` | 88 | `vllm` / `sglang` / `tts` / `ollama`, and `servesOnCluster` |
+| `runtime.ts` | 209 | the engine list with what each one can do (memory pool, GGUF only, splits), and which one a model opens on |
 | `policy.ts` | 9 | The two routing policies under which `weight` is a traffic share |
 | `customServes.ts` | 106 | Remembered custom serve commands, in `localStorage` |
 | `router.check.mjs` | 257 | Verifier: a route survives being written down. Hermetic |

@@ -110,7 +110,11 @@ export function ModelPane({
     ownerOf(modelId),
     params ? formatParams(params) : null,
     row?.downloads != null ? `${row.downloads.toLocaleString()} downloads` : null,
-    s.cache.nodes(modelId).length ? 'on disk' : 'not downloaded',
+    // The footer's and the Serve button's question: is THIS variant there, and
+    // whole? A repository of many GGUFs has blobs when any one of them is.
+    (variant ? s.cache.complete(variant.repo_id, variant.file_bytes) : s.cache.nodes(modelId).length > 0)
+      ? 'on disk'
+      : 'not downloaded',
   ]
     .filter(Boolean)
     .join(' · ')

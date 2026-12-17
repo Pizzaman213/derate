@@ -60,12 +60,12 @@ def test_every_shipped_catalog_parses_and_names_todays_default_first():
 @pytest.mark.parametrize(
     "key,expected",
     [
-        ("gb10", {"vllm": "vllm-gguf-gb10", "sglang": "scitrera-0.5.9-t5", "tts": "derate-tts-latest", "llamacpp": "ggml-server"}),
-        ("h100", {"vllm": "upstream-latest", "sglang": None, "tts": None, "llamacpp": "ggml-server"}),
-        ("rtx4090", {"vllm": "upstream-latest", "sglang": None, "tts": None, "llamacpp": "ggml-server"}),
-        ("orin", {"vllm": None, "sglang": None, "tts": None, "llamacpp": "ggml-server"}),
-        ("pi", {"vllm": None, "sglang": None, "tts": None, "llamacpp": "ggml-server"}),
-        ("x86cpu", {"vllm": None, "sglang": None, "tts": None, "llamacpp": "ggml-server"}),
+        ("gb10", {"vllm": "vllm-gguf-gb10", "sglang": "scitrera-0.5.9-t5", "tts": "derate-tts-latest", "llamacpp": "ggml-server", "ds4": "derate-gb10"}),
+        ("h100", {"vllm": "upstream-latest", "sglang": None, "tts": None, "llamacpp": "ggml-server", "ds4": None}),
+        ("rtx4090", {"vllm": "upstream-latest", "sglang": None, "tts": None, "llamacpp": "ggml-server", "ds4": None}),
+        ("orin", {"vllm": None, "sglang": None, "tts": None, "llamacpp": "ggml-server", "ds4": None}),
+        ("pi", {"vllm": None, "sglang": None, "tts": None, "llamacpp": "ggml-server", "ds4": None}),
+        ("x86cpu", {"vllm": None, "sglang": None, "tts": None, "llamacpp": "ggml-server", "ds4": None}),
     ],
 )
 def test_select_over_the_platform_fixtures(key, expected):

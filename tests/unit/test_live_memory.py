@@ -275,9 +275,9 @@ def test_the_override_launches_and_is_recorded_on_the_fit():
 
     assert r.status_code == 201
     fit = recorded["fit"]
-    # The budget the launch was gated on is the one stored, so a later
-    # fit_miss compares against a number that existed.
-    assert fit.budget_basis == "live"
+    # The budget it was let through on, and one the manager starts: it raises
+    # `LaunchRefused` on any WONT_FIT, which the fake behind this test does not.
+    assert fit.budget_basis == "static" and fit.verdict is not Verdict.WONT_FIT
     assert any("at the operator's instruction" in w for w in fit.warnings)
 
 
@@ -467,8 +467,18 @@ def test_unlike_machines_need_no_permission_but_memory_still_does():
         pool_only = client.post(
             "/api/deployments", json={**body, "allow_mixed_hardware": True}
         )
+        a_string = client.post(
+            "/api/deployments", json={**body, "allow_over_live_memory": "false"}
+        )
+        audit = client.get("/api/audit", params={"action": "deployment_launched"}).json()["entries"]
 
     assert memory_only.status_code == 201, memory_only.text
+    # Who started it over the refusal, and by how much, outlives the deployment.
+    (row,) = audit
+    assert row["after"]["allow_over_live_memory"] is True
+    assert row["after"]["needed_bytes"] > row["after"]["allocatable_bytes"] == 15 * GIB
+    assert a_string.status_code == 400
+    assert "must be true or false" in a_string.json()["error"]["message"]
 
     assert pool_only.status_code == 409
     assert pool_only.json()["error"]["code"] == "live_memory_insufficient"

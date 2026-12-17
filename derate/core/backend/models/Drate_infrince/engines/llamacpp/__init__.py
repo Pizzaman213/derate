@@ -87,6 +87,10 @@ SPEC = EngineSpec(
     # None drops the pin rather than rendering a flag that kills the launch.
     trust_remote_code_arg=None,
     health_path="/health",
+    # Read by llama-server itself, so the key is on no command line. `/health`
+    # stays open and every other route answers 401 without it (probed on
+    # `ghcr.io/ggml-org/llama.cpp:server`, 2026-12-16).
+    api_key_env="LLAMA_API_KEY",
     # llama.cpp's own downloader writes here (`LLAMA_CACHE`), and without
     # it every launch re-downloads the GGUF into a container that is
     # removed on exit. Beside `hub/` rather than inside it, for the reason

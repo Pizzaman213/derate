@@ -310,6 +310,9 @@ built from the render alone: no `DERATE_TOKEN`, provider key or
 - `_nccl_env_for(..., override=)` merges `engine_options.env` over
   `DERATE_NCCL_ENV`; the request wins.
 - `prefetch.py` / `prefetch_worker.py` -- weight download without a launch.
+  The worker asks the hub what is still to fetch and refuses before the first
+  byte when the disk cannot take it, naming how much to free. A launch's
+  download is the same worker, so it is refused the same way.
   `Prefetcher` is the gateway's client of the coordinator node's OWN agent:
   `configure(registry)` (called from the gateway lifespan) builds the one
   client, `_ref()` resolves `registry.local_node_id`, and `start` / `pause` /

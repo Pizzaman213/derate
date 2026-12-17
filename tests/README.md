@@ -38,6 +38,7 @@ fixture package.
 | `__init__.py` | 0 | makes `tests` a package so `tests.fixtures` and `tests.load` import |
 | `Drate_infrince.py` | 360 | a script, not a test: the engine conformance harness -- every engine x every launcher function, hermetic by default, `--image REF` before a pin, `--live` against a coordinator |
 | [`Drate_infrince_data/`](#drate_infrincepy) | | the harness's case builders (`cases.py`, `live_cases.py`, `direct_cases.py`, `access.py`), `contexts.json`, `platforms.json`, `EXPECTED.json`, and the captured `engine_logs/` |
+| `ds4_models.py` | 334 | a script, not a test: `--check` holds `engines/ds4/models.json` to the ds4 image, `--prove` launches a model, fills it and writes its row |
 | `doc_sweep.py` | 175 | a script, not a test: checks every README against the folder it describes |
 | `spec_sweep.py` | 1020 | a script, not a test: measures speculative acceptance and solves for the best k; `--scan` ranks published heads without launching. Against a gated coordinator export `DERATE_CHECK_ADMIN_USER`, `DERATE_CHECK_ADMIN_PASSWORD` and `DERATE_CHECK_API_KEY` (the UI verifiers' three); `access.sign_in` installs them |
 | `model_sweep.py` | 723 | a script, not a test: the model tester -- corpus, live catalogue, architecture diff |
@@ -103,7 +104,7 @@ this.
 
 The engine conformance harness for the Drate_infrince launcher (spelled exactly
 so, the operator's name; the package is `backend.models.Drate_infrince`). One
-table per mode, rows = engines (`vllm`, `sglang`, `llamacpp`, `tts`), columns =
+table per mode, rows = engines (`vllm`, `sglang`, `llamacpp`, `ds4`, `tts`), columns =
 function ids, cells `PASS` / `FAIL(<reason>)` / `REFUSED(<sentence>)` /
 `SKIP(<why>)`; exit 1 on any `FAIL`. `SKIP` and `REFUSED` are counted on their
 own line and never folded into `PASS` -- a skip is never a pass.

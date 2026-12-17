@@ -83,6 +83,7 @@ from backend.models.Drate_infrince.flags import (
     graph_capture_refusal,
     kv_cache_dtype_refusal,
     llamacpp_model_refusal,
+    own_flags_refusal,
     quantization_refusal,
     engine_options_refusal,
     engine_options_set_fields,
@@ -572,6 +573,8 @@ class DeploymentManager:
         # the launcher renders on its own thread.
         check_extra_args_safe(extra_args)
         check_extra_args_safe(custom_command, field="custom_command")
+        if (refusal := own_flags_refusal(runtime, extra_args, custom_command)) is not None:
+            raise ValueError(refusal)
         if extra_args and custom_command:
             raise ValueError(
                 "extra_args and custom_command are mutually exclusive: extra_args "

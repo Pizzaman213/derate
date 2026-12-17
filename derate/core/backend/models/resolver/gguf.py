@@ -15,6 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, BinaryIO
 
+from backend.contracts.quant import normalize_dtype
+
 from .gguf_names import shard_names
 from .types import MetadataUnavailable
 
@@ -222,6 +224,22 @@ class GGUFTensor:
         return (self.elements // block) * size if block else 0
 
 
+#: What a header with none of llama.cpp's names calls the same thing. ds4's
+#: DeepSeek V4.1 file keeps the names of the checkpoint's `config.json`. Its
+#: `sliding_window` is left out: it is one part of that model's attention,
+#: beside a compressed cache of everything older, and not a windowed layer.
+_CONFIG_NAMES = {
+    "block_count": "num_hidden_layers",
+    "embedding_length": "hidden_size",
+    "context_length": "max_position_embeddings",
+    "expert_count": "n_routed_experts",
+    "expert_used_count": "num_experts_per_tok",
+    "attention.head_count": "num_attention_heads",
+    "attention.head_count_kv": "num_key_value_heads",
+    "attention.key_length": "head_dim",
+}
+
+
 @dataclass
 class GGUFHeader:
     version: int
@@ -244,6 +262,8 @@ class GGUFHeader:
         for name, value in self.metadata.items():
             if name.endswith(suffix):
                 return value
+        if other := _CONFIG_NAMES.get(key):
+            return self.metadata.get(f"{arch}.{other}", default)
         return default
 
     @property
@@ -363,6 +383,19 @@ def dominant_file_type(header: GGUFHeader) -> str | None:
     if isinstance(ftype, int):
         return GGUF_FILE_TYPES.get(ftype)
     return None
+
+
+def dominant_tensor_type(header: GGUFHeader) -> str | None:
+    """The dtype key most of this file's parameters are stored in, for a file
+    that declares no type and whose name does not say. antirez's
+    `GLM-5.3-Flash-Q2.gguf` is one: 2-bit throughout, and it was shown and
+    refused as bf16."""
+    held: dict[str, int] = {}
+    for tensor in header.tensors:
+        held[tensor.type_name] = held.get(tensor.type_name, 0) + tensor.elements
+    if not held:
+        return None
+    return normalize_dtype(max(held, key=held.__getitem__))
 
 
 def read_whole(
