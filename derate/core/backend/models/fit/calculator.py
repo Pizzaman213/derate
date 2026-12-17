@@ -14,8 +14,8 @@ is a bug in this file.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
-from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from collections.abc import Callable, Mapping, Sequence
 
 from backend.core.humanize import binary_bytes
 from backend.contracts import (
@@ -41,21 +41,32 @@ from backend.contracts import (
 from .constants import (
     ACTIVATION_CHUNK_TOKENS,
     CONTEXT_ROUNDING,
-    DECODE_EFFICIENCY,
-    DECODE_EFFICIENCY_BEST,
     MAX_CONTEXT_SEARCH,
     MAX_SEARCH_NODES,
     QUANT_SUGGESTION_ORDER,
 )
 from .kv import (
+    in_flight_tokens,
+    effective_kv_dtype,
     is_known_kv_dtype,
     kv_bytes_per_token,
     kv_cache_bytes,
     kv_divisor,
     kv_elem_bytes,
+    kv_shard_heads,
+    measured_seq_bytes,
     stage_fraction,
 )
+from . import offload
+from .engine_room import engine_bytes, engine_notes, prefill_chunk, shared_chunk
+from .decode import (
+    DecodeFacts,
+    decode_estimate,
+    speculative_decode_tps_range,
+    weight_bytes_per_token,
+)
 from .qwen4_cache import qwen4_allocation
+from .speed import SpeedSample
 
 GIB = 1024**3
 MIB = 1024**2
@@ -147,205 +158,6 @@ def _dedup(items: list[str]) -> list[str]:
 # --------------------------------------------------------------------------
 
 
-def predict_decode_tps(
-    shape: ModelShape,
-    bandwidth_gbps: float,
-    kv_read_bytes: float,
-    efficiency: float = DECODE_EFFICIENCY,
-) -> float:
-    """Decode tokens per second, single stream, memory-bandwidth bound.
-
-    Decoding one token reads every active weight plus the whole cache for that
-    sequence. **Active** parameters, not total: GPT-OSS-120B moves 2.7 GB per
-    token off 5.1B active params, a dense 70B moves 140 GB. That difference is
-    an order of magnitude of decode speed on identical hardware, and it is the
-    most useful thing we can say before someone waits five minutes for a load.
-
-    ``kv_read_bytes`` is the unsharded cache for one sequence, matching the
-    unsharded weight term: tensor parallel divides both the bytes and multiplies
-    the aggregate bandwidth, so the ratio holds.
-
-    ``efficiency`` defaults to the conservative constant, which is what every
-    caller wanted before there was a choice. The fit gate passes
-    ``DECODE_EFFICIENCY_BEST`` for the optimistic end of the range it reports;
-    see ``fit/constants.py``, which carries the measured corpus behind both
-    numbers. Nothing else should pass it -- a caller that wants the honest
-    spread wants both ends, not the flattering one.
-    """
-    if bandwidth_gbps <= 0:
-        return 0.0
-    weight_bytes_per_token = shape.effective_active_params * shape.bytes_per_param()
-    bytes_per_token = weight_bytes_per_token + max(0.0, kv_read_bytes)
-    if bytes_per_token <= 0:
-        return 0.0
-    ceiling = (bandwidth_gbps * 1e9) / bytes_per_token
-    return ceiling * efficiency
-
-
-def bandwidth_ceiling_tps(
-    shape: ModelShape,
-    bandwidth_gbps: float,
-    kv_read_bytes: float,
-    users: int,
-    efficiency: float = DECODE_EFFICIENCY,
-) -> float:
-    """Decode tok/s EACH, for `users` sequences decoding together, from
-    memory bandwidth alone.
-
-    One step reads the active weights once and every sequence's cache, so
-    ``bandwidth / (weights + kv_read_bytes * users) * efficiency``. At one
-    user this IS `predict_decode_tps` -- it is computed by it -- which is what
-    ties the users chart to the number on the Verdict card. A ceiling only:
-    past a few users decode turns compute-bound, and nothing here models that.
-    """
-    return predict_decode_tps(
-        shape, bandwidth_gbps, max(0.0, kv_read_bytes) * max(1, int(users)), efficiency
-    )
-
-
-def prefill_floor_seconds(
-    shape: ModelShape,
-    prompt_tokens: int,
-    tflops: float,
-    tensor_parallel: int,
-) -> float | None:
-    """Seconds to prefill one prompt, as a FLOOR, from measured compute.
-
-    ``2 * active_params * prompt_tokens`` FLOPs over the measured matmul rate,
-    split across the tensor-parallel ranks. Dense weights only -- attention
-    FLOPs, scheduling and queueing are excluded -- and no efficiency constant,
-    so the real first token is never sooner than this. The compute counterpart
-    of the decode ceiling. None when there is no rate to divide by.
-    """
-    if not tflops or tflops <= 0:
-        return None
-    return (
-        2 * shape.effective_active_params * prompt_tokens
-        / (tflops * 1e12 * max(1, int(tensor_parallel)))
-    )
-
-
-def speculative_decode_tps_range(
-    shape: ModelShape,
-    bandwidth_gbps: float,
-    kv_read_bytes: float,
-    spec: SpeculativeSpec,
-) -> tuple[float, float]:
-    """Decode tokens per second under speculative decoding, floor and ceiling.
-
-    One verify step reads every active weight once, exactly as an ordinary
-    decode step does, and settles up to ``k + 1`` positions instead of one. It
-    also reads the draft's own weights ``k`` times to produce those tokens. So
-    against the ordinary rate:
-
-    * **ceiling** -- every drafted token accepted::
-
-          base * (k + 1) / (1 + k * draft_ratio)
-
-    * **floor** -- none accepted, and the draft read for nothing::
-
-          base / (1 + k * draft_ratio)
-
-    where ``draft_ratio`` is the draft's parameters over the model's active
-    ones, so the draft's own bandwidth cost is already subtracted from both
-    ends. That makes the ceiling tighter than a bare ``(k+1)x``, and it makes
-    the floor **lower than the ordinary rate**, which is the half of this that
-    a recommendation must not hide: speculative decoding on a workload that
-    never accepts a draft is slower than not using it.
-
-    What decides where in that range a real workload lands is the acceptance
-    rate, and derate does not measure acceptance rate. There is deliberately no
-    assumed constant in this function -- an estimate here would be a throughput
-    figure this project cannot back, which is the one thing every number on
-    these screens is supposed not to be. Both ends are returned; the caller
-    states them both.
-
-    ngram has ``draft_params == 0``, so its floor is the ordinary rate exactly
-    and its ceiling is ``(k + 1)x``: it reads no weights to draft with.
-    """
-    base = predict_decode_tps(shape, bandwidth_gbps, kv_read_bytes)
-    k = max(0, int(spec.num_speculative_tokens))
-    if base <= 0 or k == 0:
-        return base, base
-    overhead = speculative_overhead(k, draft_ratio(shape, spec.draft_params))
-    return base / overhead, base * (k + 1) / overhead
-
-
-def draft_ratio(shape: ModelShape, draft_params: int) -> float:
-    """The draft's parameters over the model's active ones.
-
-    Zero for ngram, which reads no weights to draft with, and zero for a shape
-    that reports no active parameters -- in both cases the draft costs no
-    bandwidth and the overhead term below collapses to 1.
-    """
-    active = shape.effective_active_params or 0
-    return (max(0, draft_params) / active) if active > 0 else 0.0
-
-
-def speculative_overhead(k: int, ratio: float) -> float:
-    """What a verify step costs in bandwidth, relative to an ordinary one.
-
-    ``1 + k * ratio``: the target's weights are read once either way, plus the
-    draft's weights once per drafted token. Factored out rather than written
-    twice because it is the denominator of BOTH the range this module states
-    and the measured figure ``speculative_best_k`` solves for -- and a second
-    copy is how the two would come to disagree about the same launch.
-    """
-    return 1.0 + max(0, int(k)) * max(0.0, ratio)
-
-
-@dataclass(frozen=True)
-class KPoint:
-    """What one drafted-token count is worth, given measured acceptance."""
-
-    k: int
-    #: Drafted tokens settled per step, measured. Not counting the bonus token.
-    expected_accepted: float
-    tps: float
-
-
-def speculative_best_k(
-    base_tps: float, ratio: float, accept_cumulative: Sequence[float]
-) -> list[KPoint]:
-    """Throughput at every drafted-token count, from measured acceptance.
-
-    ``accept_cumulative[i]`` is the fraction of draft rounds in which position
-    ``i`` was accepted -- vLLM's own
-    ``num_accepted_tokens_per_pos / num_drafts``. It is CUMULATIVE, not
-    conditional: a draft is only checked at position 2 if position 1 was
-    accepted first. That is what makes the sum below correct without assuming
-    the positions are independent, which they are not.
-
-        E[accepted](k) = sum(accept_cumulative[:k])
-        TPS(k)         = base * (1 + E[accepted](k)) / (1 + k * ratio)
-
-    The two ends of ``speculative_decode_tps_range`` are the two ends of this:
-    all-ones acceptance reproduces its ceiling exactly and all-zeros its floor,
-    so a measured point always lands inside the range the screen already
-    showed. Both are asserted in the tests, because that invariant is the only
-    thing tying this number to the claim it narrows.
-
-    Returns a point per ``k`` from 1 to however many positions were measured,
-    in order. ``max(..., key=tps)`` is the best one; it is deliberately not
-    computed here, so a caller can show the curve rather than only its peak --
-    the shape is what says whether the optimum is sharp or flat.
-    """
-    if base_tps <= 0:
-        return []
-    points: list[KPoint] = []
-    running = 0.0
-    for k, share in enumerate(accept_cumulative, start=1):
-        running += max(0.0, float(share))
-        points.append(
-            KPoint(
-                k=k,
-                expected_accepted=running,
-                tps=base_tps * (1.0 + running) / speculative_overhead(k, ratio),
-            )
-        )
-    return points
-
-
 def speculative_weight_bytes_per_rank(
     plan: ParallelismPlan, spec: SpeculativeSpec | None
 ) -> float:
@@ -408,11 +220,15 @@ def speculative_kv_bytes_per_rank(
     own = 0.0
     ratio = max(0.0, float(getattr(spec, "draft_kv_ratio", 0.0) or 0.0))
     if ratio > 0:
-        # The target's whole cache at this context, scaled by the head's share.
+        # The head's share is of the target with every layer at full attention
+        # (`speculators._kv_ratio`), so that is what it scales, whatever the
+        # target really caches: scaled from a hybrid's own cache, a head for
+        # Nemotron 3 Super was charged a fifth of what it holds.
         # Sharded by the target's divisor: tensor parallel splits the draft
         # alongside the model, and a head is built to the target's attention
         # geometry, which is what lets one ratio answer for both.
-        own = kv_cache_bytes(shape, context, max_seqs, kv_dtype) * ratio
+        rate = 2 * shape.num_layers * shape.num_kv_heads * shape.effective_head_dim
+        own = rate * kv_elem_bytes(kv_dtype, shape) * max(0, int(context)) * max(0, int(max_seqs)) * ratio
     return (drafted + own) / divisor
 
 
@@ -477,6 +293,26 @@ def device_weight_bytes(
     return max(0, int(weight_bytes) - int(tables))
 
 
+def load_file_held(load_file_bytes: int, profile: NodeProfile) -> int:
+    """The weight file held beside the weights while it loads, on this node.
+
+    CUDA copies a privately mapped file by giving the process its own pages of
+    it, released when the file closes (measured on GB10, models/fit/README.md).
+    Only a pool the GPU shares with the OS pays for them: a discrete card's
+    budget is its VRAM, and the pages are in host RAM.
+    """
+    return int(load_file_bytes) if profile.device_class.unified_memory else 0
+
+
+def load_peak(breakdown: MemoryBreakdown, load_file_bytes: int) -> int:
+    """Most memory a rank holds while loading: everything but the KV cache and
+    the activations, which the engine allocates once the weights are in, plus
+    the file being read."""
+    if not load_file_bytes:
+        return 0
+    return breakdown.total - breakdown.kv_cache - breakdown.activations + load_file_bytes
+
+
 def min_nodes_required(
     shape: ModelShape,
     node_profile: NodeProfile,
@@ -492,7 +328,11 @@ def min_nodes_required(
     chunk_tokens: int | None = None,
     outside_pool_bytes: int = 0,
     outside_pool_bytes_per_token: int = 0,
+    load_file_bytes: int = 0,
     weights_on_card: bool = False,
+    runtime: str = "vllm",
+    offload_weight_bytes: int = 0,
+    offload_experts_only: bool = False,
 ) -> int:
     """Fewest nodes fitting the full gate charges; -1 if none fits the search.
 
@@ -506,6 +346,9 @@ def min_nodes_required(
         weight_bytes = device_weight_bytes(shape, weight_bytes, node_profile)
     if usable is None:
         usable = node_profile.rank_memory(guardrail)
+    load_file_bytes = load_file_held(load_file_bytes, node_profile)
+    kv_dtype = effective_kv_dtype(kv_dtype, shape, runtime)
+    chunk_tokens = prefill_chunk(node_profile, runtime, chunk_tokens)
     # ``usable`` is ONE rank's budget -- one card -- so the search counts ranks
     # and the answer is the machines those ranks need. Counting each machine as
     # one rank told a two-card box it could not hold what its two cards hold
@@ -515,13 +358,16 @@ def min_nodes_required(
         for plan in _candidate_shards(ranks, shape):
             breakdown, _ = memory_breakdown(
                 shape, plan, context, max_seqs, kv_dtype,
-                chunk_tokens=chunk_tokens or ACTIVATION_CHUNK_TOKENS,
+                chunk_tokens=chunk_tokens,
                 weight_bytes=weight_bytes, speculative=speculative,
                 extra_replicated_bytes=extra_replicated_bytes,
-                outside_pool_bytes=outside_pool_bytes,
+                outside_pool_bytes=outside_pool_bytes + (
+                    engine_bytes(shape, node_profile, runtime, plan, kv_dtype, chunk_tokens)
+                ),
                 outside_pool_bytes_per_token=outside_pool_bytes_per_token,
+                offload_weight_bytes=offload_weight_bytes, offload_experts_only=offload_experts_only,
             )
-            if breakdown.total <= usable:
+            if max(breakdown.total, load_peak(breakdown, load_file_bytes)) <= usable:
                 return -(-ranks // per_node)
     return -1
 
@@ -628,11 +474,17 @@ def activation_bytes(
     The logits term is charged for tokens actually emitted per step, one per
     sequence in flight, not for the full context. It still dominates on a large
     vocabulary: GPT-OSS's 201k vocab is 12.9 MB per emitted token in fp32.
+
+    The scratch is reading one chunk of prompt, from any number of requests. A
+    gated layer holds its gate and up halves, the activation and the product at
+    once, four times the feed-forward width, beside the layer's input: 359 MiB
+    measured for Gemma 3 27B at 2,048 tokens and 357 by that count, 105 and 104
+    for MiniCPM5 2B (3090 Ti, 2026-12-15).
     """
     batch = max(1, int(max_seqs))
-    chunk = min(max(1, int(chunk_tokens)), max(1, int(context)))
+    chunk = min(max(1, int(chunk_tokens)), max(1, int(context)) * batch)
     logits = shape.vocab_size * batch * 4
-    scratch = chunk * shape.hidden_size * 4 * 6
+    scratch = chunk * max(shape.hidden_size * 4 * 6, 2 * (4 * shape.intermediate_size + shape.hidden_size))
     return float(logits + scratch)
 
 
@@ -663,6 +515,11 @@ def memory_breakdown(
     extra_replicated_bytes: int = 0,
     outside_pool_bytes: int = 0,
     outside_pool_bytes_per_token: int = 0,
+    measured_kv_seq_bytes: int = 0,
+    measured_kv_context: int = 0,
+    measured_kv_source: str = "",
+    offload_weight_bytes: int = 0,
+    offload_experts_only: bool = False,
 ) -> tuple[MemoryBreakdown, list[str]]:
     """Per-rank memory, and everything worth warning about while computing it.
 
@@ -677,6 +534,15 @@ def memory_breakdown(
     what the engine allocates beyond the pool it is told to fill -- SGLang's
     on one discrete card. It is charged as framework overhead, the term that
     already models what a runtime holds outside its pool.
+
+    ``measured_kv_seq_bytes`` is what a launch of this exact shape measured one
+    sequence's cache at, per rank (``bench/engine_records.KvRecord``). At
+    the context it was measured at it replaces the estimate; at any other it
+    bounds it and raises it by the share it fell short (`kv.measured_seq_bytes`). Qwen4's allocator and
+    a launch with a draft model keep their own figures.
+
+    ``offload_weight_bytes`` is kept in host memory instead (`offload.py`); passed
+    only for a card with memory of its own.
     """
     warnings: list[str] = []
 
@@ -699,11 +565,12 @@ def memory_breakdown(
             f"pipeline stages are uneven: {shape.num_layers} layers over {pp} "
             f"stages puts {busiest} on the busiest rank; budgeting against that one"
         )
-    if not shape.mla_latent_dim and tp > shape.num_kv_heads:
+    shards = kv_shard_heads(shape)
+    if not shape.mla_latent_dim and tp > shards:
         warnings.append(
-            f"TP={tp} exceeds {shape.num_kv_heads} KV heads; the runtime "
+            f"TP={tp} exceeds {shards} KV heads; the runtime "
             f"replicates KV heads rather than splitting them, so the cache "
-            f"shards only {shape.num_kv_heads}x"
+            f"shards only {shards}x"
         )
     if shape.mla_latent_dim and tp > 1:
         warnings.append(
@@ -744,15 +611,34 @@ def memory_breakdown(
                 f"PP={plan.pipeline_parallel}"
             )
 
-    kv_total = (
-        qwen4_allocation(shape, plan, context, max_seqs, kv_dtype).total_bytes
-        if shape.qwen4_cache is not None
-        else kv_cache_bytes(shape, context, max_seqs, kv_dtype)
-    )
+    def kv_at(tokens: int) -> float:
+        total = (
+            qwen4_allocation(shape, plan, tokens, max_seqs, kv_dtype).total_bytes
+            if shape.qwen4_cache is not None
+            else kv_cache_bytes(
+                shape, tokens, max_seqs, kv_dtype,
+                in_flight_tokens(plan, max(chunk_tokens, shape.min_chunk_tokens)),
+                drafted=speculative.num_speculative_tokens if speculative is not None else 0,
+            )
+        )
+        return total / kv_divisor(shape, plan)
+
+    kv_rank = kv_at(context) + spec_kv
+    if measured_kv_seq_bytes > 0 and shape.qwen4_cache is None and speculative is None:
+        each = max(1, int(max_seqs))
+        per_seq, said = measured_seq_bytes(
+            lambda tokens: kv_at(tokens) / each, context, measured_kv_seq_bytes, measured_kv_context,
+            measured_kv_source)
+        warnings.extend(said)
+        kv_rank = per_seq * max(0, int(max_seqs))
+    rank_weights = weight_bytes_per_rank(shape, plan, weight_bytes)
+    rank_weights -= offload.moved_weight_bytes(
+        shape, plan, rank_weights, offload_weight_bytes, experts_only=offload_experts_only)[0]
     breakdown = MemoryBreakdown(
-        weights=int(weight_bytes_per_rank(shape, plan, weight_bytes) + spec_weights),
-        kv_cache=int(kv_total / kv_divisor(shape, plan) + spec_kv),
-        activations=int(activation_bytes(shape, max_seqs, context, chunk_tokens)),
+        weights=int(rank_weights + spec_weights),
+        kv_cache=int(kv_rank),
+        activations=int(activation_bytes(
+            shape, max_seqs, context, max(chunk_tokens, shape.min_chunk_tokens))),
         comm_buffers=int(comm_buffer_bytes(plan)),
         replicated=int(replicated_bytes_per_rank(shape)) + int(extra_replicated_bytes),
         framework_overhead=int(FRAMEWORK_OVERHEAD) + int(outside_pool_bytes)
@@ -787,10 +673,20 @@ class FitCalculator:
     def __init__(
         self,
         guardrail: float | None = None,
-        chunk_tokens: int = ACTIVATION_CHUNK_TOKENS,
+        speed_samples: Callable[[NodeProfile, str], Sequence[SpeedSample]] | None = None,
     ) -> None:
         self.guardrail = guardrail
-        self.chunk_tokens = chunk_tokens
+        #: (node, runtime) -> the decode rates this cluster measured on its GPU.
+        #: Handed in so the fit does no file I/O of its own.
+        self.speed_samples = speed_samples
+
+    def decode_facts(self, node: NodeProfile, runtime: str, world_size: int = 1) -> DecodeFacts:
+        """What is known about decoding on *node*. A split launch is not what a
+        single rank's record measured, so there no record answers outright."""
+        rows = tuple(self.speed_samples(node, runtime)) if self.speed_samples else ()
+        if world_size > 1:
+            rows = tuple(replace(r, exact=False) for r in rows)
+        return DecodeFacts(node.gpu_name, rows, runtime == "vllm")
 
     # -- FitPort ----------------------------------------------------------
 
@@ -815,22 +711,38 @@ class FitCalculator:
         """
         shape, plan = req.shape, req.plan
         used, warnings = self._participating(plan, nodes)
-        node, usable, basis, budget_notes = self._budget(used, allocatable)
+        # The rank with least to spare decides. That need not be the smallest
+        # card: what vLLM sets aside depends on which card it is.
+        req = self._one_chunk(req, used)
+        seats = self._tightest(used, allocatable)
+        node, _ = min(seats, key=lambda seat: seat[1] - self._needs(self._charged(req, seat[0])))
+        node, usable, basis, budget_notes = self._budget(used, allocatable, node)
         warnings.extend(budget_notes)
-        on_card = device_weight_bytes(shape, req.weight_bytes, node)
-        if on_card != req.weight_bytes:
-            req = replace(req, weight_bytes=on_card)
+        asked, req = req, self._charged(req, node)
+        if asked.weight_bytes != req.weight_bytes:
             warnings.append(
                 f"the {_gib(shape.host_table_bytes)} n-gram PLE tables stay off "
                 f"{node.node_id}'s GPU: the runtime keeps them in host RAM or "
                 "reads them from the checkpoint on disk, so they are not charged "
                 "to the card"
             )
+        if asked.kv_dtype != req.kv_dtype:
+            warnings.append(
+                f"this checkpoint declares an {req.kv_dtype} KV cache and vLLM uses it, so the "
+                f"cache is charged at {req.kv_dtype}"
+            )
+        warnings += engine_notes(shape, node, req.runtime, plan, req.kv_dtype, req.chunk_tokens)
+        rank_weights = weight_bytes_per_rank(shape, plan, req.weight_bytes)
+        no_host, notes = offload.judge(
+            replace(asked, weight_bytes=req.weight_bytes, kv_dtype=req.kv_dtype), rank_weights, used,
+            lambda weights: self._needs(replace(req, offload_weight_bytes=weights)) <= usable)
+        moved = asked.offload_weight_bytes > 0
+        warnings.extend(notes)
         bandwidth = min(n.memory_bandwidth_gbps for n in used)
 
         if len({(n.addressable_memory, n.gpu_name) for n in used}) > 1:
             warnings.append(
-                f"nodes are not identical; budgeting against the smallest, "
+                f"nodes are not identical; budgeting against the one with least to spare, "
                 f"{node.node_id} at {_gib(node.addressable_memory)} addressable"
             )
         if any(n.gpu_count > 1 and not n.gpus for n in used):
@@ -849,6 +761,14 @@ class FitCalculator:
             )
         warnings.extend(budget_warnings)
         headroom = usable - breakdown.total
+        peak = load_peak(breakdown, req.load_file_bytes)
+        if peak > breakdown.total and peak <= usable:
+            warnings.append(
+                f"loading peaks at {_gib(peak)} on {node.node_id}, above the "
+                f"{_gib(breakdown.total)} it holds once serving: its largest weight "
+                f"file ({_gib(req.load_file_bytes)}) is in memory twice while it is "
+                "copied to the GPU"
+            )
 
         # ONE sequence, deliberately and regardless of `req.max_concurrent_seqs`:
         # `predict_decode_tps` is a single-stream, bandwidth-bound model, and
@@ -873,7 +793,10 @@ class FitCalculator:
         # name, on the grounds that a guessed bandwidth is indistinguishable
         # from a measured one. None carries that same position one layer out,
         # and the card says there is no estimate rather than printing a rate.
-        tps = predict_decode_tps(shape, bandwidth, kv_read) if bandwidth > 0 else None
+        facts = self.decode_facts(node, req.runtime, plan.world_size)
+        # Weights read over PCIe decode at a rate nobody here has measured.
+        full = None if moved else decode_estimate(shape, bandwidth, kv_read, facts)
+        tps = 1e3 / full.slow_ms if full else None
         # The other end of the same range, and the honest half of the answer.
         # `kv_read` above is the cache for a sequence at the FULL requested
         # context, so `tps` is the rate once the context is full -- the slowest
@@ -886,21 +809,29 @@ class FitCalculator:
         # typical is a guess and this is not: it is the same call `head_scan`
         # makes for its own baseline, so the card and the scan now agree on one
         # number instead of quietly disagreeing about two.
-        tps_empty = (
-            predict_decode_tps(
-                shape, bandwidth, 0.0, efficiency=DECODE_EFFICIENCY_BEST
-            )
-            if bandwidth > 0
-            else None
-        )
+        empty = None if moved else decode_estimate(shape, bandwidth, 0.0, facts)
+        tps_empty = 1e3 / empty.fast_ms if empty else None
         # Computed once and attached to every return below, refusals included:
         # a launch that will not fit is exactly when somebody wants to know
         # what they would have got, and the range is the same arithmetic
         # whichever verdict the memory produces.
         spec_floor, spec_ceiling, spec_reason = self._speculative_range(
-            req, shape, bandwidth, kv_read, tps
+            req, shape, bandwidth, kv_read, tps, facts
         )
-        max_ctx = self._largest_context(req, usable)
+        max_ctx = min(self._largest_context(self._charged(asked, n), budget) for n, budget in seats)
+
+        # What every verdict says besides its own sentence.
+        told = dict(
+            predicted_decode_tps=tps,
+            predicted_decode_tps_empty=tps_empty,
+            decode_basis=full.basis if full else offload.NO_SPEED if moved else "",
+            decode_measured=bool(full and full.measured),
+            speculative_decode_tps_floor=spec_floor,
+            speculative_decode_tps_ceiling=spec_ceiling,
+            speculative_reason=spec_reason,
+            warnings=_dedup(warnings),
+            budget_basis=basis,
+        )
 
         ranks = sum(max(1, n.gpu_count) for n in used)
         if plan.world_size > ranks:
@@ -932,13 +863,29 @@ class FitCalculator:
                 # meaningful context suggestion: max_ctx was computed under a
                 # sharding that does not exist here and would not round-trip.
                 max_context_that_fits=None,
-                predicted_decode_tps=tps,
-                predicted_decode_tps_empty=tps_empty,
-                speculative_decode_tps_floor=spec_floor,
-                speculative_decode_tps_ceiling=spec_ceiling,
-                speculative_reason=spec_reason,
-                warnings=_dedup(warnings),
-                budget_basis=basis,
+                **told,
+            )
+
+        if no_host is not None:
+            return FitResult(
+                verdict=Verdict.WONT_FIT, breakdown=breakdown, usable_per_node=usable,
+                headroom=headroom, reason=no_host, limiting_term="host_memory",
+                max_context_that_fits=None, **told,
+            )
+
+        # The weights fit and loading them does not. Before the KV refusal, so
+        # nobody lowers a context only to be told this next: the cache is not
+        # allocated yet when the peak comes, so no context changes it.
+        if peak > usable >= breakdown.weights + breakdown.replicated:
+            return FitResult(
+                verdict=Verdict.WONT_FIT,
+                breakdown=breakdown,
+                usable_per_node=usable,
+                headroom=usable - peak,
+                reason=self._load_reason(req, breakdown, peak, usable, node, basis),
+                limiting_term="weights",
+                max_context_that_fits=None,
+                **told,
             )
 
         if headroom < 0:
@@ -959,13 +906,7 @@ class FitCalculator:
                 reason=reason,
                 limiting_term=term,
                 max_context_that_fits=reported_ctx,
-                predicted_decode_tps=tps,
-                predicted_decode_tps_empty=tps_empty,
-                speculative_decode_tps_floor=spec_floor,
-                speculative_decode_tps_ceiling=spec_ceiling,
-                speculative_reason=spec_reason,
-                warnings=_dedup(warnings),
-                budget_basis=basis,
+                **told,
             )
 
         # Memory has nothing against this request, but a context past the
@@ -999,14 +940,15 @@ class FitCalculator:
                 max_context_that_fits=_reported_context(
                     min(max_ctx, req.native_window)
                 ),
-                predicted_decode_tps=tps,
-                predicted_decode_tps_empty=tps_empty,
-                speculative_decode_tps_floor=spec_floor,
-                speculative_decode_tps_ceiling=spec_ceiling,
-                speculative_reason=spec_reason,
-                warnings=_dedup(warnings),
-                budget_basis=basis,
+                **told,
             )
+
+        # The same window bounds what is offered: memory for 1444352 tokens is
+        # not a context the runtime would start a 262144-token model at.
+        ceiling = "at least " if max_ctx >= MAX_CONTEXT_SEARCH else ""
+        limit = ""
+        if req.native_window and 0 < req.native_window <= max_ctx:
+            max_ctx, ceiling, limit = req.native_window, "", ", this model's own limit,"
 
         # `tps is not None` and not a truthiness test, and the difference is
         # the whole point of making this nullable: None means nobody has
@@ -1021,9 +963,7 @@ class FitCalculator:
         # quantity in this project errs, and the alternative is a degraded
         # badge derived from an absence.
         if tps is not None and tps < DEGRADED_TPS_THRESHOLD:
-            bytes_per_token = (
-                shape.effective_active_params * shape.bytes_per_param() + kv_read
-            )
+            bytes_per_token = weight_bytes_per_token(shape) + kv_read
             return FitResult(
                 verdict=Verdict.FITS_DEGRADED,
                 breakdown=breakdown,
@@ -1040,16 +980,9 @@ class FitCalculator:
                 ),
                 limiting_term="bandwidth",
                 max_context_that_fits=max_ctx,
-                predicted_decode_tps=tps,
-                predicted_decode_tps_empty=tps_empty,
-                speculative_decode_tps_floor=spec_floor,
-                speculative_decode_tps_ceiling=spec_ceiling,
-                speculative_reason=spec_reason,
-                warnings=_dedup(warnings),
-                budget_basis=basis,
+                **told,
             )
 
-        ceiling = "at least " if max_ctx >= MAX_CONTEXT_SEARCH else ""
         return FitResult(
             verdict=Verdict.FITS,
             breakdown=breakdown,
@@ -1070,21 +1003,20 @@ class FitCalculator:
                     f"falling to {tps:.0f} tok/s at {req.context_length}. "
                     f"Per sequence. "
                     if tps is not None and tps_empty is not None
+                    else f"{offload.NO_SPEED} " if moved
                     else "Nothing has measured this machine's memory bandwidth, "
                     "so no decode rate is predicted. "
                 )
-                + f"Context could go to {ceiling}"
-                f"{max_ctx} tokens at {req.max_concurrent_seqs} sequences."
+                + (
+                    f"{max_ctx} tokens is this model's own limit."
+                    if limit and max_ctx == req.context_length
+                    else f"Context could go to {ceiling}{max_ctx} tokens{limit} "
+                    f"at {req.max_concurrent_seqs} sequences."
+                )
             ),
             limiting_term="none",
             max_context_that_fits=max_ctx,
-            predicted_decode_tps=tps,
-            predicted_decode_tps_empty=tps_empty,
-            speculative_decode_tps_floor=spec_floor,
-            speculative_decode_tps_ceiling=spec_ceiling,
-            speculative_reason=spec_reason,
-            warnings=_dedup(warnings),
-            budget_basis=basis,
+            **told,
         )
 
     def _speculative_range(
@@ -1094,6 +1026,7 @@ class FitCalculator:
         bandwidth: float,
         kv_read: float,
         base_tps: float | None,
+        facts: DecodeFacts,
     ) -> tuple[float | None, float | None, str]:
         """The two ends of the speculative range, and the sentence for them.
 
@@ -1118,10 +1051,11 @@ class FitCalculator:
             return (
                 None,
                 None,
-                "Nothing has measured this machine's memory bandwidth, so the "
-                "speculative range cannot be computed for it.",
+                ("No ordinary decode rate is known for this launch" if req.offload_weight_bytes
+                 else "Nothing has measured this machine's memory bandwidth")
+                + ", so the speculative range cannot be computed for it.",
             )
-        floor, ceiling = speculative_decode_tps_range(shape, bandwidth, kv_read, spec)
+        floor, ceiling = speculative_decode_tps_range(shape, bandwidth, kv_read, spec, facts)
         k = spec.num_speculative_tokens
         drafted = f"{k} drafted token{'s' if k != 1 else ''}"
         if spec.draft_params <= 0:
@@ -1167,8 +1101,10 @@ class FitCalculator:
         self,
         used: list[NodeProfile],
         allocatable: Mapping[str, int] | None,
+        node: NodeProfile | None = None,
     ) -> tuple[NodeProfile, int, str, list[str]]:
         """The binding node, its budget, which basis produced it, and notes.
+        Given *node*, that one binds.
 
         Static basis is the addressable ceiling under the guardrail: what this
         hardware could ever spend with nothing else running. Live basis is what
@@ -1183,7 +1119,7 @@ class FitCalculator:
         """
         notes: list[str] = []
         if not allocatable:
-            node = min(used, key=lambda n: n.rank_memory(self.guardrail))
+            node = node or min(used, key=lambda n: n.rank_memory(self.guardrail))
             return node, node.rank_memory(self.guardrail), "static", notes
 
         budgets: dict[str, int] = {}
@@ -1200,7 +1136,7 @@ class FitCalculator:
             else:
                 budgets[n.node_id] = live
 
-        node = min(used, key=lambda n: budgets[n.node_id])
+        node = node or min(used, key=lambda n: budgets[n.node_id])
         usable = budgets[node.node_id]
         if allocatable.get(node.node_id) is None:
             # The binding node is one we could not read, so the verdict is not
@@ -1216,6 +1152,16 @@ class FitCalculator:
             )
         return node, usable, "live", notes
 
+    def _tightest(
+        self, used: list[NodeProfile], allocatable: Mapping[str, int] | None,
+    ) -> list[tuple[NodeProfile, int]]:
+        """The node with the smallest budget, and that budget, for each kind of
+        card: two cards of a kind are charged alike, two kinds are not."""
+        kinds: dict[tuple, list[NodeProfile]] = {}
+        for n in used:
+            kinds.setdefault((n.device_class, n.gpu_name, n.compute_capability, n.total_memory), []).append(n)
+        return [self._budget(alike, allocatable)[:2] for alike in kinds.values()]
+
     def max_context(
         self,
         shape: ModelShape,
@@ -1226,11 +1172,7 @@ class FitCalculator:
         weight_bytes: int | None = None,
         *,
         allocatable: Mapping[str, int] | None = None,
-        speculative: SpeculativeSpec | None = None,
-        extra_replicated_bytes: int = 0,
-        chunk_tokens: int | None = None,
-        outside_pool_bytes: int = 0,
-        outside_pool_bytes_per_token: int = 0,
+        **charges,
     ) -> int:
         """Largest context that fits this plan on these nodes, on a
         ``CONTEXT_ROUNDING`` grain. Verified, never extrapolated. 0 means not
@@ -1241,21 +1183,18 @@ class FitCalculator:
         :func:`weight_bytes_per_rank`. Optional and additive: every existing
         caller that omits it gets the formula basis unchanged.
 
-        The keywords after ``allocatable`` are the rest of what check()
-        charges, named as `FitRequest` names them, and priced by the same
-        bill: this is what a request with no context is judged at, so a
+        ``charges`` is the rest of what check() charges
+        (``GateCharges.kwargs()``), named as `FitRequest` names them, and
+        priced by the same bill: this is what a request with no context is judged at, so a
         charge left out here picks a window the very next check refuses.
         Each search used to list the charges by hand, and each list dropped a
         different one (test_fit_agreement holds them to check()).
         """
         used, _ = self._participating(plan, nodes)
-        node, usable, _, _ = self._budget(used, allocatable)
-        return self._largest_context(self._request(
-            shape, plan, node, CONTEXT_ROUNDING, max_seqs, kv_dtype, weight_bytes,
-            speculative=speculative, extra_replicated_bytes=extra_replicated_bytes,
-            chunk_tokens=chunk_tokens, outside_pool_bytes=outside_pool_bytes,
-            outside_pool_bytes_per_token=outside_pool_bytes_per_token,
-        ), usable)
+        req = self._one_chunk(FitRequest(
+            shape, CONTEXT_ROUNDING, max_seqs, kv_dtype, plan, weight_bytes=weight_bytes, **charges), used)
+        return min(self._largest_context(self._charged(req, node), usable)
+                   for node, usable in self._tightest(used, allocatable))
 
     def max_seqs(
         self,
@@ -1268,11 +1207,7 @@ class FitCalculator:
         weight_bytes: int | None = None,
         *,
         allocatable: Mapping[str, int] | None = None,
-        speculative: SpeculativeSpec | None = None,
-        extra_replicated_bytes: int = 0,
-        chunk_tokens: int | None = None,
-        outside_pool_bytes: int = 0,
-        outside_pool_bytes_per_token: int = 0,
+        **charges,
     ) -> int:
         """Most concurrent sequences that fit at this context. The public seam
         onto the search ``_largest_max_seqs`` already performs, with the same
@@ -1289,21 +1224,28 @@ class FitCalculator:
         phrase, not a concurrency to launch at.
         """
         used, _ = self._participating(plan, nodes)
-        node, usable, _, _ = self._budget(used, allocatable)
-        return self._largest_max_seqs(self._request(
-            shape, plan, node, context, 1, kv_dtype, weight_bytes,
-            speculative=speculative, extra_replicated_bytes=extra_replicated_bytes,
-            chunk_tokens=chunk_tokens, outside_pool_bytes=outside_pool_bytes,
-            outside_pool_bytes_per_token=outside_pool_bytes_per_token,
-        ), usable, ceiling)
+        req = self._one_chunk(FitRequest(shape, context, 1, kv_dtype, plan, weight_bytes=weight_bytes, **charges), used)
+        return min(self._largest_max_seqs(self._charged(req, node), usable, ceiling)
+                   for node, usable in self._tightest(used, allocatable))
 
     @staticmethod
-    def _request(shape, plan, node, context, max_seqs, kv_dtype, weight_bytes, **charges) -> FitRequest:
-        """The request a search varies: the card's weights, as check() takes
-        them (see check()), and every other charge as given."""
-        return FitRequest(
-            shape=shape, context_length=context, max_concurrent_seqs=max_seqs, kv_dtype=kv_dtype,
-            plan=plan, weight_bytes=device_weight_bytes(shape, weight_bytes, node), **charges,
+    def _one_chunk(req: FitRequest, used: list[NodeProfile]) -> FitRequest:
+        """*req* with the prefill step every rank will use (`engine_room.shared_chunk`)."""
+        return replace(req, chunk_tokens=shared_chunk(used, req.runtime, req.chunk_tokens))
+
+    @staticmethod
+    def _charged(req: FitRequest, node: NodeProfile) -> FitRequest:
+        """*req* as it costs on *node*: the card's weights, the cache width and
+        prefill step the engine will use, its own room, what stays off the card."""
+        kv_dtype = effective_kv_dtype(req.kv_dtype, req.shape, req.runtime)
+        chunk = prefill_chunk(node, req.runtime, req.chunk_tokens)
+        return replace(
+            req, kv_dtype=kv_dtype, chunk_tokens=chunk,
+            weight_bytes=device_weight_bytes(req.shape, req.weight_bytes, node),
+            outside_pool_bytes=req.outside_pool_bytes
+            + engine_bytes(req.shape, node, req.runtime, req.plan, kv_dtype, chunk),
+            load_file_bytes=load_file_held(req.load_file_bytes, node),
+            offload_weight_bytes=offload.off_card(req.offload_weight_bytes, node),
         )
 
     # -- internals --------------------------------------------------------
@@ -1342,20 +1284,30 @@ class FitCalculator:
             req.context_length,
             req.max_concurrent_seqs,
             req.kv_dtype,
-            req.chunk_tokens if req.chunk_tokens is not None else self.chunk_tokens,
+            req.chunk_tokens or ACTIVATION_CHUNK_TOKENS,
             req.weight_bytes,
             req.speculative,
             extra_replicated_bytes=req.extra_replicated_bytes,
             outside_pool_bytes=req.outside_pool_bytes,
             outside_pool_bytes_per_token=req.outside_pool_bytes_per_token,
+            measured_kv_seq_bytes=req.measured_kv_seq_bytes,
+            measured_kv_context=req.measured_kv_context,
+            measured_kv_source=req.measured_kv_source,
+            offload_weight_bytes=req.offload_weight_bytes, offload_experts_only=req.offload_experts_only,
         )
+
+    def _needs(self, req: FitRequest) -> int:
+        """The budget *req* has to fit in: what it holds serving, or what
+        loading it peaks at when that is more."""
+        breakdown = self._bill(req)[0]
+        return max(breakdown.total, load_peak(breakdown, req.load_file_bytes))
 
     def _largest_max_seqs(self, req: FitRequest, usable: int, ceiling: int) -> int:
         """Most concurrent sequences that fit at *req*'s context. Verified,
         like the context search: both KV and the logits buffer scale with it."""
 
         def fits(seqs: int) -> bool:
-            return self._bill(replace(req, max_concurrent_seqs=seqs))[0].total <= usable
+            return self._needs(replace(req, max_concurrent_seqs=seqs)) <= usable
 
         if ceiling < 1 or not fits(1):
             return 0
@@ -1375,7 +1327,7 @@ class FitCalculator:
         step = CONTEXT_ROUNDING
 
         def fits(context: int) -> bool:
-            return self._bill(replace(req, context_length=context))[0].total <= usable
+            return self._needs(replace(req, context_length=context)) <= usable
 
         if not fits(step):
             return 0
@@ -1472,11 +1424,20 @@ class FitCalculator:
             usable=usable,
             speculative=req.speculative,
             extra_replicated_bytes=req.extra_replicated_bytes,
-            chunk_tokens=req.chunk_tokens or self.chunk_tokens,
-            outside_pool_bytes=req.outside_pool_bytes,
+            chunk_tokens=req.chunk_tokens,
+            # The search charges the engine's own again, for each split it tries.
+            outside_pool_bytes=req.outside_pool_bytes
+            - engine_bytes(req.shape, node, req.runtime, req.plan, req.kv_dtype, req.chunk_tokens),
             outside_pool_bytes_per_token=req.outside_pool_bytes_per_token,
+            load_file_bytes=req.load_file_bytes,
             weights_on_card=True,
+            runtime=req.runtime,
+            offload_weight_bytes=req.offload_weight_bytes, offload_experts_only=req.offload_experts_only,
         )
+        if n > 0 and req.measured_kv_seq_bytes:
+            # The count is an estimate, and this many ranks were just refused
+            # on a measurement.
+            n = max(n, -(-(req.plan.world_size + 1) // ranks_per_node(node)))
         if n < 0:
             # -1 does not mean "more of these". `min_nodes_required`'s own
             # docstring: it means "a different machine or a smaller
@@ -1488,11 +1449,12 @@ class FitCalculator:
         return f"{n} node{'s' if n != 1 else ''}"
 
     def _suggest_quant(
-        self, req: FitRequest, breakdown: MemoryBreakdown, usable: int
+        self, req: FitRequest, breakdown: MemoryBreakdown, usable: int, node: NodeProfile
     ) -> tuple[str, float] | None:
         """The best-quality quantization whose weights would fit this plan,
-        holding every other term fixed. None when no supported scheme is small
-        enough."""
+        holding every other term fixed but what the engine takes to hold that
+        format (expert weights are padded for some). None when no supported
+        scheme is small enough."""
         shape, plan = req.shape, req.plan
         budget = usable - (breakdown.total - breakdown.weights)
         if budget <= 0:
@@ -1505,12 +1467,14 @@ class FitCalculator:
         )
         if params_per_rank <= 0:
             return None
-        allowed_bpp = budget / params_per_rank
+        taken = lambda s: engine_bytes(s, node, req.runtime, plan, req.kv_dtype, req.chunk_tokens)  # noqa: E731
         current = shape.bytes_per_param()
         for name in QUANT_SUGGESTION_ORDER:
             bpp = BYTES_PER_PARAM[name]
-            if bpp < current and bpp <= allowed_bpp:
-                return name, params_per_rank * bpp
+            size = params_per_rank * bpp
+            if bpp < current and size <= budget and (
+                    size + taken(replace(shape, dtype=name)) - taken(shape) <= budget):
+                return name, size
         return None
 
     @staticmethod
@@ -1598,6 +1562,34 @@ class FitCalculator:
                 )
         return "; ".join(parts)
 
+    def _load_reason(
+        self, req: FitRequest, breakdown: MemoryBreakdown, peak: int, usable: int,
+        node: NodeProfile, basis: str,
+    ) -> str:
+        """The weights fit; loading them does not."""
+        besides = peak - req.load_file_bytes
+        fixes = []
+        if usable > besides:
+            fixes.append(
+                "use a copy of this checkpoint saved in files of at most "
+                f"{math.floor((usable - besides) / 2**30 * 10) / 10:.1f} GiB"
+            )
+        nodes = self._nodes_phrase(req, node, usable if basis == "live" else None)
+        fixes.append(f"spread it over {nodes}" if nodes[0].isdigit() else f"use {nodes}")
+        return (
+            f"Won't fit: loading peaks at {_gib(peak)} per rank, {_gib(peak - usable)} over "
+            f"the {_gib(usable)} {_budget_word(basis)} on {node.node_id}. Its largest weight file is "
+            f"{_gib(req.load_file_bytes)}, and this machine's GPU shares memory with the "
+            "operating system, so that file is in memory twice while it is copied to the GPU. "
+            f"A smaller context does not change this. To fix it, {' or '.join(fixes)}."
+            + (
+                f" Serving {req.context_length} tokens x {req.max_concurrent_seqs} sequences "
+                f"would then hold {_gib(breakdown.total)}, which is also too much: lower the "
+                "context or concurrency as well."
+                if breakdown.total > usable else ""
+            )
+        )
+
     def _weights_reason(
         self,
         req: FitRequest,
@@ -1618,10 +1610,11 @@ class FitCalculator:
         )
         live = basis == "live"
         fixes = [self._nodes_phrase(req, node, usable if live else None)]
-        suggestion = self._suggest_quant(req, breakdown, usable)
+        suggestion = self._suggest_quant(req, breakdown, usable, node)
         if suggestion:
             name, size = suggestion
             fixes.append(f"requantize to {name} ({_gib(size)} per rank)")
+        fixes += offload.remedy(req, over, node, lambda r: self._needs(r) <= usable)
         if live and node.addressable_memory <= 0:
             # Under a live basis the sentence normally cites the static
             # ceiling as well, so a reader can see how much of the gap is the
@@ -1690,8 +1683,6 @@ class FitCalculator:
         basis: str = "static",
     ) -> str:
         shape, plan = req.shape, req.plan
-        divisor = kv_divisor(shape, plan)
-        per_seq = kv_cache_bytes(shape, req.context_length, 1, req.kv_dtype) / divisor
         kv_budget = usable - (breakdown.total - breakdown.kv_cache)
 
         fixes: list[str] = []
@@ -1702,8 +1693,14 @@ class FitCalculator:
             fixes.append(f"reduce concurrency to {seqs} sequences")
         elem = kv_elem_bytes(req.kv_dtype, shape)
         if elem > 1.0:
-            kv_fp8 = breakdown.kv_cache * (1.0 / elem)
-            if (breakdown.total - breakdown.kv_cache) + kv_fp8 <= usable:
+            # Priced, not halved: a hybrid's state does not shrink with it.
+            kv_fp8 = (
+                breakdown.kv_cache / elem if shape.qwen4_cache is not None
+                else self._bill(replace(req, kv_dtype="fp8", measured_kv_seq_bytes=0))[0].kv_cache
+            )
+            # A quantized cache can bring an attention workspace of its own.
+            room = [engine_bytes(shape, node, req.runtime, plan, kv, req.chunk_tokens) for kv in (req.kv_dtype, "fp8")]
+            if (breakdown.total - breakdown.kv_cache) + kv_fp8 + room[1] - room[0] <= usable:
                 fixes.append(
                     f"quantize the KV cache to fp8 ({_gib(kv_fp8)}, which fits)"
                 )
@@ -1766,10 +1763,11 @@ class FitCalculator:
         seqs = self._largest_max_seqs(req, usable, req.max_concurrent_seqs - 1)
         if seqs >= 1:
             fixes.append(f"reduce concurrency to {seqs} sequences")
-        suggestion = self._suggest_quant(req, breakdown, usable)
+        suggestion = self._suggest_quant(req, breakdown, usable, node)
         if suggestion:
             name, size = suggestion
             fixes.append(f"requantize to {name} ({_gib(size)} per rank)")
+        fixes += offload.remedy(req, over, node, lambda r: self._needs(r) <= usable)
         return (
             f"Won't fit: {_gib(breakdown.total)} needed per rank against "
             f"{_gib(usable)} {_budget_word(basis)}, over budget by {_gib(over)}. "

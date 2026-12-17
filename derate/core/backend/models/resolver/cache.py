@@ -29,6 +29,7 @@ from backend.contracts import ModelShape
 from backend.core.paths import data_dir
 
 from .speculators import SpeculativeOption
+from .cache_layout import from_json as layout_from_json
 from .qwen4_layout import from_json
 from .types import (
     ParamSource,
@@ -102,7 +103,21 @@ from .types import (
 #: entry from 13 decodes them to None and "", which judges a GGUF by its ggml
 #: name alone and offers a Mistral GGUF (`llama` in its header) on vLLM,
 #: where it dies at load -- so those are re-read rather than kept.
-SCHEMA_VERSION = 14
+#: 15 adds the shape's `cache_layout` and `num_loops`: an entry from 14 would
+#: price Llama 4, a looped model or a Mamba hybrid by the old two-kind reading.
+#: It also adds `load_file_bytes`, without which the gate does not see what
+#: loading the checkpoint's largest file holds on a shared pool.
+#: 16 adds the shape's `kv_cache_dtype` and reads a gated DeltaNet layer's
+#: state instead of a 4096-token stand-in for it.
+#: 17 adds the shape's `position_table_bytes`: 0 in an entry from 16 leaves
+#: Gemma 4's 0.4 GiB of position tables uncharged. It also adds
+#: `intermediate_size`, which sizes what an IQ GGUF unpacks.
+#: 18 adds `rope_theta`, without which YaRN is refused, and re-reads the head
+#: widths and layer kinds a config left out (`class_defaults`), DeepSeek V4's
+#: compressed cache and `bidirectional_images`.
+#: 19 adds the shape's `moe_layers`: 0 in an entry from 18 counts DeepSeek V3's
+#: dense layers as expert ones, and drops a theta no launch can be given.
+SCHEMA_VERSION = 19
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 
@@ -171,6 +186,9 @@ def to_dict(res: Resolution) -> dict[str, Any]:
         "config_model_type": res.config_model_type,
         "target_model_type": res.target_model_type,
         "max_position_embeddings": res.max_position_embeddings,
+        "rope_scaling": res.rope_scaling,
+        "rope_theta": res.rope_theta,
+        "load_file_bytes": res.load_file_bytes,
         "param_breakdown": dict(res.param_breakdown),
         "speculators": [opt.as_dict() for opt in res.speculators],
         "draft_block_size": res.draft_block_size,
@@ -187,6 +205,7 @@ def from_dict(data: dict[str, Any]) -> Resolution:
     shape["base_model_type"] = shape["base_model_type"]
     config_model_type = data["config_model_type"]
     shape["qwen4_cache"] = from_json(shape.get("qwen4_cache"), shape["num_layers"])
+    shape["cache_layout"] = layout_from_json(shape.get("cache_layout"), shape["num_layers"])
     if shape["qwen4_cache"] is None and (
         data.get("model_type") == "qwen4_moe_text"
         or "Qwen4MoeForConditionalGeneration" in data.get("architectures", ())
@@ -217,6 +236,9 @@ def from_dict(data: dict[str, Any]) -> Resolution:
         config_model_type=config_model_type,
         target_model_type=data.get("target_model_type", ""),
         max_position_embeddings=data.get("max_position_embeddings"),
+        rope_scaling=str(data.get("rope_scaling") or ""),
+        rope_theta=float(data.get("rope_theta") or 0),
+        load_file_bytes=int(data.get("load_file_bytes") or 0),
         param_breakdown=dict(data.get("param_breakdown", {})),
         # Absent on an entry written before speculative decoding existed. Left
         # empty rather than re-derived here: this function has the stored dict

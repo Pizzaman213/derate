@@ -9,12 +9,13 @@ own refusal can say what to change.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from backend.contracts import (
     FitRequest,
+    FitResult,
     ModelShape,
     NodeProfile,
     ParallelismKind,
@@ -40,6 +41,9 @@ class Ask:
     context: int  # the context the size is judged at
     concurrency: int
     charges: GateCharges = GateCharges()
+    #: What the gate will charge for one plan at one context, where that depends
+    #: on either (a launch like it was measured, its machines differ).
+    charges_on: Callable[[ParallelismPlan, int], GateCharges] | None = None
     native_window: int | None = None
     pinned: bool = False  # the operator named these machines: use them all, in order
     degrees: Mapping[str, int] | None = None  # tensor/pipeline/expert/data_parallel
@@ -66,7 +70,9 @@ def place(ask: Ask, fit: Any) -> Placement:
         raise Refused(f"No machine here can run {ask.runtime}.", "no_capacity", "node_ids")
     if ask.pinned and (why := mixed_arch(ask.nodes)):
         raise Refused(why, "mixed_architecture", "node_ids")
-    machines, notes = order(ask.nodes, pinned=ask.pinned, gpu_ids=ask.gpu_ids, allocatable=ask.allocatable)
+    machines, notes = order(
+        ask.nodes, pinned=ask.pinned, gpu_ids=ask.gpu_ids, allocatable=ask.allocatable,
+        last=lambda n: _host_refuses(fit, ask, n))
     slots = [per_machine(n, ask.gpu_ids) for n in machines]
 
     if ask.degrees is not None:
@@ -120,22 +126,38 @@ def _operator_shape(ask: Ask, machines: list[NodeProfile], slots: list[int]) -> 
     return Shape(tp, pp, len(machines), ep, dp)
 
 
+def _host_refuses(fit: Any, ask: Ask, node: NodeProfile) -> bool:
+    """Whether *node*'s own memory cannot take one rank's offload, so that a
+    plan should look at the other machines first. The gate's own answer."""
+    if not (ask.charges.offload_weight_bytes or ask.charges.offload_kv_bytes):
+        return False
+    result = _ask_gate(fit, ask, _plan(Shape(1, 1, 1), [node], ask, []), [node])
+    return result is not None and result.limiting_term == "host_memory"
+
+
 def _fits(fit: Any, ask: Ask, plan: ParallelismPlan, machines: list[NodeProfile]) -> bool:
+    result = _ask_gate(fit, ask, plan, machines)
+    return result is None or result.verdict is not Verdict.WONT_FIT
+
+
+def _ask_gate(fit: Any, ask: Ask, plan: ParallelismPlan, machines: list[NodeProfile]) -> FitResult | None:
+    """The gate's verdict on *plan*; None when there is none to act on."""
     check = getattr(fit, "check", None)
     if not callable(check):
-        return True  # no gate wired: the launch path refuses on its own
+        return None  # no gate wired: the launch path refuses on its own
     # Sized at no more than the trained window: past it the gate refuses
     # whatever the memory, so every shape would "not fit" and the plan would
     # say nothing holds the model. That refusal is the gate's, with its fix.
     window = ask.native_window if ask.native_window and ask.native_window > 0 else ask.context
+    context = min(ask.context, window)
+    charges = ask.charges_on(plan, context) if ask.charges_on else ask.charges
     req = FitRequest(
-        shape=ask.shape, context_length=min(ask.context, window), max_concurrent_seqs=ask.concurrency,
-        kv_dtype=ask.kv_dtype, plan=plan, native_window=ask.native_window, **ask.charges.kwargs(),
+        shape=ask.shape, context_length=context, max_concurrent_seqs=ask.concurrency,
+        kv_dtype=ask.kv_dtype, plan=plan, native_window=ask.native_window, **charges.kwargs(),
     )
     used = [n for n in machines if n.node_id in plan.node_ids]
     kw = {"allocatable": ask.allocatable} if ask.allocatable else {}
-    result = check(req, used, **kw)
-    return result is None or result.verdict is not Verdict.WONT_FIT  # None: no verdict to act on
+    return check(req, used, **kw)
 
 
 def _kind(s: Shape) -> ParallelismKind:

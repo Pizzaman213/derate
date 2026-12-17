@@ -6,6 +6,7 @@ the serve command or be refused -- never dropped.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 
@@ -46,6 +47,7 @@ EVERYTHING = EngineOptions(
     mm_processor_cache_gb=2.0,
     language_model_only=True,
     rope_factor=4.0,
+    rope_theta=1000000.0,
     generation_overrides=(("temperature", 0.7), ("top_k", 40.0), ("top_p", 0.9)),
     env=(("NCCL_MAX_NCHANNELS", "2"),),
 )
@@ -110,13 +112,24 @@ def test_every_field_renders_in_order_and_json_passes_its_grammar():
     assert json.loads(after["--hf-overrides"]) == {
         HF_ROPE_KEY: {
             "rope_type": "yarn",
+            "rope_theta": 1000000.0,
             "factor": 4.0,
             "original_max_position_embeddings": 32768,
-        }
+        },
+        # vLLM refuses a context past these, stretched or not.
+        "max_position_embeddings": 131072,
+        "model_max_length": 131072,
     }
     assert json.loads(after["--override-generation-config"]) == {
         "temperature": 0.7, "top_k": 40, "top_p": 0.9,
     }
+
+
+def test_a_yarn_launch_recorded_without_its_theta_is_refused():
+    """vLLM raised `NoneType ** Tensor` building the model: the override replaces
+    the whole rotary block, so the theta has to be in it."""
+    with pytest.raises(ValueError, match=r"recorded without it\. Plan the model again\."):
+        render_engine_options(EngineOptions(rope_factor=2.0), original_window=32768)
 
 
 def test_prefix_caching_off_renders_the_negative_flag():
@@ -224,6 +237,7 @@ def test_verified_qwen_parser_survives_api_parsing_and_rendering(parser):
     "raw",
     [
         {"unknown": 1},
+        {"rope_theta": 1e6},  # the model's own: accepted and dropped until 2026-12-16
         {"rope_factor": 1.0},
         {"rope_factor": 9},
         {"max_num_batched_tokens": "4096"},
@@ -255,7 +269,8 @@ def test_the_wire_form_parses_to_the_contract():
         "generation_overrides": {"top_p": 0.9, "temperature": 0.7, "top_k": 40},
         "env": {"NCCL_MAX_NCHANNELS": "2"},
     }})
-    assert parsed == EVERYTHING
+    # The gateway adds the theta from the model's config; a request cannot.
+    assert parsed == dataclasses.replace(EVERYTHING, rope_theta=None)
 
 
 # ---- sizing ------------------------------------------------------------------

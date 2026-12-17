@@ -1,6 +1,8 @@
 """Checkpoint facts for the verified Qwen4 QSA/DeltaNet/PLE allocator."""
 from __future__ import annotations
 
+from .cache_layout import delta_net_parts
+
 
 def from_json(value: object, layers: int) -> tuple[int, ...] | None:
     """Normalize persisted facts; a damaged profile is never ordinary attention."""
@@ -52,8 +54,8 @@ def from_config(cfg: dict, layers: int) -> tuple[int, ...]:
             "hidden_size", "hc_count", "ngram_size", "ple_conv_kernel_size"))
         if ple_kernel <= 1:
             raise ValueError("PLE convolution kernel must exceed 1")
-        conv = (2 * kh * kd + vh * vd) * (kernel - 1) * 2
-        temporal = vh * kd * vd * 4
+        conv, temporal = delta_net_parts(kh, vh, kd, vd, kernel)
+        conv, temporal = conv * 2, temporal * 4
         ple = hidden * hc * (ple_kernel - 1) * ngram * 2
         return (kinds.count("full_attention"), kinds.count("linear_attention"),
                 conv, temporal, head, ratio, len(ids), ple)

@@ -23,7 +23,7 @@ def engine_options_wire(options: EngineOptions) -> dict:
     out: dict = {}
     for f in fields(EngineOptions):
         value = getattr(options, f.name)
-        if value == f.default:
+        if value == f.default or f.name == "rope_theta":  # the gateway fills it in
             continue
         out[f.name] = dict(value) if f.name in _OBJECT_FIELDS else value
     return out

@@ -14,7 +14,8 @@ from typing import Any
 
 from backend.contracts.quant import BYTES_PER_PARAM, DEFAULT_DTYPE, normalize_dtype
 
-from .types import QuantSource
+from .cache_layout import plain
+from .types import QuantSource, ResolverError
 
 #: Patterns in a repo or file name, most specific first. Last resort only.
 _NAME_PATTERNS: tuple[tuple[str, str], ...] = (
@@ -273,6 +274,58 @@ def _from_hf_quant_config(
     if "int8" in algo or "w8a8" in algo:
         return "int8"
     return normalize_dtype(algo)
+
+
+def sidecar(client: Any, config: dict[str, Any], info: Any, revision: str) -> dict[str, Any] | None:
+    """ModelOpt's ``hf_quant_config.json``, when config.json does not already
+    carry the quantization. None when the repository has none or will not say."""
+    if isinstance(config.get("quantization_config"), dict):
+        return None
+    if info is None or not info.has_file("hf_quant_config.json"):
+        return None
+    try:
+        return client.file_json(info.model_id, "hf_quant_config.json", revision=revision)
+    except ResolverError:
+        return None
+
+
+def declared_kv_cache_dtype(
+    config: dict[str, Any], hf_quant_config: dict[str, Any] | None = None
+) -> tuple[str | None, list[str]]:
+    """The KV precision a ModelOpt checkpoint declares, and any warning.
+
+    vLLM applies it when a launch leaves ``--kv-cache-dtype`` on auto
+    (``get_kv_cache_quant_algo_string``), and only for ModelOpt checkpoints.
+    Nemotron 3 Nano and Super declare fp8; priced at bf16 they were planned at
+    up to twice the cache the engine took (beds, 2026-12-15).
+    """
+    qc = config.get("quantization_config")
+    if isinstance(qc, dict) and qc:
+        if not str(qc.get("quant_method") or "").startswith("modelopt"):
+            return None, []
+    else:
+        qc = hf_quant_config or {}
+    inner = qc.get("quantization")
+    inner = inner if isinstance(inner, dict) else qc
+    declared = next(
+        (d[key] for key in ("kv_cache_scheme", "kv_cache_quant_algo")
+         for d in (inner, qc) if d.get(key)), None,
+    )
+    if declared is None:
+        return None, []
+    if isinstance(declared, dict):
+        is_fp8 = (
+            declared.get("dynamic") is False
+            and declared.get("num_bits") == 8 and declared.get("type") == "float"
+        )
+    else:
+        is_fp8 = str(declared).lower() == "fp8"
+    if is_fp8:
+        return "fp8", []
+    return None, [
+        f"the checkpoint declares a KV cache precision derate does not price "
+        f"({plain(declared if isinstance(declared, str) else 'a scheme')}); charged at the model's own dtype"
+    ]
 
 
 def detect(

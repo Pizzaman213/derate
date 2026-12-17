@@ -42,6 +42,7 @@ ENGINE_OPTION_FLAGS: tuple[str, ...] = (
     "--enable-prefix-caching", "--no-enable-prefix-caching", "--max-num-batched-tokens",
     "--async-scheduling", "--limit-mm-per-prompt", "--mm-processor-cache-gb",
     "--language-model-only", "--hf-overrides", "--override-generation-config",
+    "--cpu-offload-gb", "--cpu-offload-params", "--kv-offloading-size",
 )
 
 

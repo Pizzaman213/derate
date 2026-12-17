@@ -304,7 +304,9 @@ def method_for_head(architectures: tuple[str, ...]) -> SpeculativeMethod | None:
 
 
 def _kv_ratio(head_shape: Any, base_shape: Any) -> float:
-    """The head's KV cache over the target's, at the same context.
+    """The head's KV cache over the target's, at the same context, with every
+    layer of both at full attention (`speculative_kv_bytes_per_rank` scales the
+    same figure, so a target that windows its layers cancels out).
 
     Per layer per token a transformer caches ``2 * num_kv_heads * head_dim``
     elements, so the ratio of two caches is the ratio of

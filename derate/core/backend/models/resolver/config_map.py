@@ -11,7 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import qwen4_layout
+from . import cache_layout, class_defaults, qwen4_layout, rotary
+from .cache_layout import _int, _positive
 
 # Sub-config keys that hold the language model when the top level is a wrapper
 # around a multimodal composite (Gemma 3, Llama 4, Llava, Qwen-Omni).
@@ -67,6 +68,8 @@ _KV_HEAD_KEYS = (
     "n_local_heads",
 )
 _VOCAB_KEYS = ("vocab_size", "padded_vocab_size", "n_vocab")
+#: Image tokens attend both ways in these (vLLM 0.35.0, `MM_PREFIX_LM_MODELS`).
+_BOTH_WAYS = ("bagel", "gemma3", "molmo2", "moondream3", "paligemma", "shieldgemma2")
 _HEAD_DIM_KEYS = ("head_dim", "attention_head_dim", "kv_channels", "d_head")
 _INTERMEDIATE_KEYS = (
     "intermediate_size",
@@ -104,6 +107,11 @@ _MOE_INTERMEDIATE_KEYS = (
     "moe_intermediate_dim",
 )
 _GATED_ACTS = ("silu", "swiglu", "geglu", "swish", "glu")
+#: Activations whose MLP is an up and a down projection with no gate.
+#: Nemotron's squared ReLU, read off `mlp_hidden_act` (Nemotron-H names it
+#: beside a `mamba_hidden_act: silu`), and Apertus's xIELU: counted gated,
+#: Apertus 70B came out 98.8B and was charged 51.8 GiB for 37 GiB of shards.
+_UNGATED_ACTS = ("relu2", "xielu")
 #: Architectures whose MLP is two matrices, not three.
 _NON_GATED_TYPES = (
     "gpt2", "gptj", "gpt_neox", "gpt_bigcode", "bloom", "opt", "falcon",
@@ -115,21 +123,6 @@ def _first(config: dict[str, Any], keys: tuple[str, ...]) -> Any:
     for key in keys:
         if key in config and config[key] is not None:
             return config[key]
-    return None
-
-
-def _int(value: Any) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float) and value.is_integer():
-        return int(value)
-    if isinstance(value, str):
-        try:
-            return int(value)
-        except ValueError:
-            return None
     return None
 
 
@@ -202,7 +195,9 @@ def _discover_stacks(
     if depth > _MAX_STACK_DEPTH:
         return found
     for key, sub in config.items():
-        if not isinstance(sub, dict) or not sub:
+        # An image tower is never the stack being served: Gemma 3 4B, whose text
+        # config leaves its head counts out, was sized off one.
+        if not isinstance(sub, dict) or not sub or key in _VISION_CONFIG_KEYS:
             continue
         here = f"{path}.{key}" if path else key
         if _is_stack(sub):
@@ -292,6 +287,18 @@ class Mapped:
     linear_value_head_dim: int = 0
     linear_conv_kernel_dim: int = 0
 
+    #: A one-block-per-layer hybrid (Nemotron-H): how many layers hold
+    #: attention, a Mamba2 mixer, a dense MLP and an MoE block, and what one
+    #: Mamba2 block weighs. None for a model whose every layer is attention
+    #: plus an MLP. Without it all 52 of Nemotron 3 Nano's layers were
+    #: charged attention and 128 experts, 102B for a 31.6B model, and its
+    #: decode predicted at 617 tok/s.
+    hybrid_blocks: tuple[int, int, int, int] | None = None
+    mamba_params_per_layer: int = 0
+    #: Nemotron 3 Super's experts run in a 1024-wide latent, not the hidden
+    #: width: a projection down and one back up around the routed experts.
+    moe_latent_size: int = 0
+
     #: Qwen3.8's hashed n-gram table: memory like any weight, a LOOKUP like
     #: `embed_tokens`. 51.2B of Qwen3.8-Flash-Next's 180B parameters.
     ngram_embedding_params: int = 0
@@ -321,6 +328,12 @@ class Mapped:
     dspark_target_layer_ids: tuple[int, ...] = ()
     dspark_markov_rank: int = 0
     max_position_embeddings: int | None = None
+    #: The RoPE scaling the config already applies, in words ("yarn x32 over
+    #: 4,096 tokens"), or "" for plain RoPE. YaRN on top of it would replace
+    #: it, not extend it (`internal_api._plan_and_fit` refuses).
+    rope_scaling: str = ""
+    rope_theta: float = 0.0
+    bidirectional_images: bool = False
     model_type: str = ""
     #: What a DRAFT HEAD says it was trained against, from its own
     #: ``target_model_type``. Empty for an ordinary model and for most heads --
@@ -338,6 +351,16 @@ class Mapped:
 
     is_encoder_decoder: bool = False  # fit/kv.py omits encoder cross-attention.
     qwen4_cache: tuple[int, ...] | None = None
+    #: What each layer keeps per sequence (`cache_layout.py`); None where
+    #: another reading owns the cache (MLA, encoder-decoder, Qwen4).
+    cache_layout: tuple[tuple[str, int, int, int, int, int], ...] | None = None
+    #: How many times the layer stack runs per token (Nanbeige's loops).
+    num_loops: int = 1
+    min_chunk_tokens: int = 0
+    position_table_bytes: int = 0
+    #: What reading the layout had to assume or could not read, also in
+    #: `warnings`; kept apart so the corpus records them (`tests/model_sweep.py`).
+    cache_warnings: tuple[str, ...] = ()
 
     @property
     def is_moe(self) -> bool:
@@ -347,12 +370,12 @@ class Mapped:
 def map_config(config: dict[str, Any]) -> Mapped:
     """Map one config.json onto shape fields, warning wherever we had to guess."""
     warnings: list[str] = []
-    root = config
+    root = config = class_defaults.filled(config, (_HEAD_KEYS, _KV_HEAD_KEYS, _HEAD_DIM_KEYS), first=_TEXT_CONFIG_KEYS)
     cfg = text_config(config)
 
-    num_layers = _int(_first(cfg, _LAYER_KEYS))
-    hidden_size = _int(_first(cfg, _HIDDEN_KEYS))
-    num_heads = _int(_first(cfg, _HEAD_KEYS))
+    num_layers = _positive(_first(cfg, _LAYER_KEYS))
+    hidden_size = _positive(_first(cfg, _HIDDEN_KEYS))
+    num_heads = _positive(_first(cfg, _HEAD_KEYS))
 
     # Whisper large-v3 carries num_hidden_layers but no num_attention_heads,
     # only encoder_/decoder_attention_heads. Fall back to the decoder's
@@ -392,9 +415,9 @@ def map_config(config: dict[str, Any]) -> Mapped:
         if candidates:
             path, chosen = max(candidates, key=lambda item: _stack_size(item[1]))
             cfg = _merged(config, chosen)
-            num_layers = _int(_first(cfg, _LAYER_KEYS))
-            hidden_size = _int(_first(cfg, _HIDDEN_KEYS))
-            num_heads = _int(_first(cfg, _HEAD_KEYS))
+            num_layers = _positive(_first(cfg, _LAYER_KEYS))
+            hidden_size = _positive(_first(cfg, _HIDDEN_KEYS))
+            num_heads = _positive(_first(cfg, _HEAD_KEYS))
             note = (
                 f"shape read from {_describe(path, chosen)}: no top-level "
                 f"field named a language model, so this config was searched "
@@ -418,6 +441,13 @@ def map_config(config: dict[str, Any]) -> Mapped:
             # verdict is wrong in the same proportion.
             note += ". KV cache per token is charged against the stack named here"
             warnings.append(note)
+
+    if num_heads is None and hidden_size and cache_layout.is_rwkv(cfg):
+        # fla-hub's RWKV-7 configs leave `num_heads` null and state the head
+        # size instead; the head count is the division, not a guess.
+        head_size = _int(cfg.get("head_size")) or _int(cfg.get("head_dim"))
+        if head_size and head_size > 0 and hidden_size % head_size == 0:
+            num_heads = hidden_size // head_size
 
     if num_layers is None or hidden_size is None or num_heads is None:
         missing = [
@@ -444,6 +474,8 @@ def map_config(config: dict[str, Any]) -> Mapped:
             f"transformer stack"
         )
 
+    cache_layout.refuse_absurd(num_layers)
+
     # Grouped-query attention. Absent means multi-head with no grouping, which
     # is num_kv_heads == num_attention_heads, not 1.
     kv_heads = _int(_first(cfg, _KV_HEAD_KEYS))
@@ -456,30 +488,32 @@ def map_config(config: dict[str, Any]) -> Mapped:
             )
         else:
             kv_heads = num_heads
-            warnings.append(
-                "no num_key_value_heads in config; assuming multi-head attention "
-                f"with {num_heads} KV heads (no grouping)"
-            )
+            if not cache_layout.is_rwkv(cfg):  # a recurrent model has no KV heads to assume
+                warnings.append(
+                    "no num_key_value_heads in config; assuming multi-head attention "
+                    f"with {num_heads} KV heads (no grouping)"
+                )
     elif kv_heads <= 0:
         warnings.append(f"num_key_value_heads was {kv_heads}; treating as {num_heads}")
         kv_heads = num_heads
 
-    vocab_size = _int(_first(cfg, _VOCAB_KEYS)) or _int(_first(root, _VOCAB_KEYS))
+    vocab_size = _positive(_first(cfg, _VOCAB_KEYS)) or _positive(_first(root, _VOCAB_KEYS))
     if vocab_size is None:
         vocab_size = 32000
         warnings.append("no vocab_size in config; assumed 32000 for the embedding estimate")
 
     # head_dim only when the config says so. Several architectures break the
     # hidden_size / num_heads identity and silently trusting it mis-sizes KV.
-    head_dim = _int(_first(cfg, _HEAD_DIM_KEYS))
+    head_dim = _positive(_first(cfg, _HEAD_DIM_KEYS))
 
-    intermediate = _int(_first(cfg, _INTERMEDIATE_KEYS))
+    intermediate = _positive(_first(cfg, _INTERMEDIATE_KEYS))
     if intermediate is None:
         intermediate = 4 * hidden_size
         warnings.append("no intermediate_size in config; assumed 4x hidden for the MLP estimate")
 
     act = str(
         cfg.get("hidden_act")
+        or cfg.get("mlp_hidden_act")
         or cfg.get("hidden_activation")
         or cfg.get("activation_function")
         or ""
@@ -499,6 +533,8 @@ def map_config(config: dict[str, Any]) -> Mapped:
         gated = False
     if any(tag in act for tag in _GATED_ACTS):
         gated = True
+    if act in _UNGATED_ACTS:
+        gated = False
 
     # DeepSeek's spelling, then Qwen's: Qwen3.8-Flash-Next declares
     # `mtp_num_hidden_layers: 1` and the pinned image loads it as Qwen4ExpMTP.
@@ -520,7 +556,7 @@ def map_config(config: dict[str, Any]) -> Mapped:
         attention_bias=bool(
             cfg.get("attention_bias", cfg.get("bias", cfg.get("use_bias", False)))
         ),
-        max_position_embeddings=_int(
+        max_position_embeddings=_positive(
             _first(
                 cfg,
                 (
@@ -553,27 +589,51 @@ def map_config(config: dict[str, Any]) -> Mapped:
     if cfg.get("model_type") == "qwen4_moe_text" or "Qwen4MoeForConditionalGeneration" in (root.get("architectures") or ()):
         mapped.qwen4_cache = qwen4_layout.from_config(cfg, num_layers)
 
+    mapped.rope_scaling = rotary.scaling(cfg)
+    mapped.rope_theta = rotary.plain_theta(root) if cfg is root else 0.0
+    said = root.get("is_mm_prefix_lm")
+    if said is None:
+        said = root.get("model_type") in _BOTH_WAYS or cfg.get("use_bidirectional_attention") == "vision"
+    mapped.bidirectional_images = bool(said) and vision_config(root) is not None
     _map_moe(cfg, mapped)
-    _map_sliding_window(cfg, mapped)
+    _map_hybrid_blocks(cfg, mapped)
     _map_mla(cfg, mapped)
+    cache_layout.apply(cfg, mapped)
+    rotary.apply(cfg, mapped)
     _map_linear_attention(cfg, mapped)
     _map_ngram_embedding(cfg, mapped)
     return mapped
 
 
+def _map_hybrid_blocks(cfg: dict[str, Any], m: Mapped) -> None:
+    """Which block each layer of a Nemotron-H style hybrid holds, for the
+    parameter side (`params.analytic_breakdown`); the cache side reads the
+    same marks through `cache_layout.block_kinds`."""
+    kinds = cache_layout.block_kinds(cfg)
+    if not kinds or len(kinds) != m.num_layers:
+        return
+    m.hybrid_blocks = (
+        kinds.count("attention"), kinds.count("mamba"), kinds.count("mlp"), kinds.count("moe"),
+    )
+    m.mamba_params_per_layer = cache_layout.mamba_params(cfg, m.hidden_size)
+    m.moe_latent_size = _int(cfg.get("moe_latent_size")) or 0
+    if m.is_moe:
+        m.moe_layer_indices = tuple(i for i, kind in enumerate(kinds) if kind == "moe")
+
+
 def _map_linear_attention(cfg: dict[str, Any], m: Mapped) -> None:
     """How many layers are Gated DeltaNet, and how wide their projections are.
 
-    Only `layer_types` says which layers these are. The KV-cache side is
-    `_map_sliding_window`'s, which charges them as windowed layers; this is
-    the parameter side, because a linear-attention block is not sized by
+    Only `layer_types` says which layers these are, and the cache side
+    (`cache_layout.from_config`) reads the same word. This is the parameter
+    side, because a linear-attention block is not sized by
     `num_attention_heads` -- on Qwen3.8 its value projection is 48 heads of
     128 against the full layers' 24 query heads of 256.
     """
     layer_types = cfg.get("layer_types")
     if not isinstance(layer_types, list):
         return
-    _, linear = _layer_kinds(layer_types)
+    linear = sum("linear" in str(t).lower() for t in layer_types)
     key_heads = _int(cfg.get("linear_num_key_heads"))
     value_heads = _int(cfg.get("linear_num_value_heads"))
     if not linear or not key_heads or not value_heads or min(key_heads, value_heads) < 0:
@@ -633,7 +693,7 @@ def _tie_word_embeddings(
 def _map_moe(cfg: dict[str, Any], m: Mapped) -> None:
     """Expert count, top-k, expert width, and which layers are sparse."""
     ffn_config = cfg.get("ffn_config") if isinstance(cfg.get("ffn_config"), dict) else {}
-    experts = _int(_first(cfg, _EXPERT_COUNT_KEYS)) or _int(_first(ffn_config, _EXPERT_COUNT_KEYS))
+    experts = _positive(_first(cfg, _EXPERT_COUNT_KEYS)) or _positive(_first(ffn_config, _EXPERT_COUNT_KEYS))
     if not experts or experts <= 1:
         return
     top_k = _int(_first(cfg, _EXPERT_TOPK_KEYS)) or _int(_first(ffn_config, _EXPERT_TOPK_KEYS))
@@ -672,95 +732,6 @@ def _map_moe(cfg: dict[str, Any], m: Mapped) -> None:
             continue
         indices.append(i)
     m.moe_layer_indices = tuple(indices)
-
-
-def _layer_kinds(layer_types: list[Any]) -> tuple[int, int]:
-    """``(full attention, linear attention)`` counts from a ``layer_types`` list.
-
-    The one reading of the list: the KV side (`_map_sliding_window`) and the
-    parameter side (`_map_linear_attention`) must agree on what a linear
-    layer is, or the cache and the weights describe two different models.
-    """
-    kinds = [str(t).lower() for t in layer_types]
-    return (
-        sum(1 for t in kinds if "full" in t),
-        sum(1 for t in kinds if "linear" in t),
-    )
-
-
-def _map_sliding_window(cfg: dict[str, Any], m: Mapped) -> None:
-    """Sliding window size and how many layers still cache the full context.
-
-    Windowed layers cache the window, not the context. Getting the count wrong
-    changes KV totals by multiples on Gemma, Llama 4 and GPT-OSS.
-    """
-    window = _int(cfg.get("sliding_window")) or _int(cfg.get("attention_chunk_size"))
-    layer_types = cfg.get("layer_types")
-
-    # An explicit per-layer list is the only unambiguous source; use it first.
-    if isinstance(layer_types, list) and layer_types:
-        full, linear = _layer_kinds(layer_types)
-        if full != len(layer_types):
-            m.sliding_window = window
-            m.layers_with_full_attention = full
-            if window is None:
-                m.sliding_window = 4096
-                if linear == len(layer_types) - full:
-                    # Gated DeltaNet keeps a fixed-size recurrent state, not a
-                    # cache that grows with the context. A 4096-token window is
-                    # a stand-in, and only an upper bound from a few thousand
-                    # tokens of context up: Qwen3.8's fp32 state is 115.5 MB a
-                    # sequence against 151 MB charged at 4096 tokens of fp8,
-                    # but 75.5 MB at a 2048-token context.
-                    m.warnings.append(
-                        f"{linear} of {len(layer_types)} layers are linear "
-                        "attention, which keeps a fixed-size state rather than a "
-                        "cache; charged as a 4096-token window, which covers that "
-                        "state at contexts of a few thousand tokens and up but "
-                        "not below"
-                    )
-                else:
-                    m.warnings.append(
-                        "config interleaves windowed attention but names no window "
-                        "size; assumed 4096"
-                    )
-            return
-        return  # every layer is full attention
-
-    if cfg.get("use_sliding_window") is False:
-        return  # key present but disabled, e.g. Qwen2.5
-    if not window:
-        return
-
-    pattern = _int(cfg.get("sliding_window_pattern"))
-    model_type = m.model_type
-    if pattern and pattern > 1:
-        # Gemma 3: every pattern-th layer is full attention.
-        m.sliding_window = window
-        m.layers_with_full_attention = m.num_layers // pattern
-        return
-    if model_type.startswith("gemma2"):
-        m.sliding_window = window
-        m.layers_with_full_attention = m.num_layers // 2
-        return
-
-    max_window_layers = _int(cfg.get("max_window_layers"))
-    if cfg.get("use_sliding_window") is True and max_window_layers is not None:
-        # Qwen2 lineage: layers below max_window_layers keep full attention.
-        m.sliding_window = window
-        m.layers_with_full_attention = min(max_window_layers, m.num_layers)
-        return
-
-    no_rope = cfg.get("no_rope_layers")
-    if isinstance(no_rope, list) and no_rope:
-        # Llama 4: a 0 marks a NoPE layer, which attends over the full context.
-        m.sliding_window = window
-        m.layers_with_full_attention = sum(1 for v in no_rope if not v)
-        return
-
-    # A bare sliding_window with no pattern means every layer is windowed.
-    m.sliding_window = window
-    m.layers_with_full_attention = 0
 
 
 def _map_mla(cfg: dict[str, Any], m: Mapped) -> None:

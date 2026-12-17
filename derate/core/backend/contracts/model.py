@@ -28,9 +28,45 @@ class ModelShape:
     num_experts_per_token: int = 0
     active_params: int | None = None
 
-    # Sliding window attention
+    # Sliding window attention. Derived from `cache_layout` when there is one,
+    # and kept for readers that predate it.
     sliding_window: int | None = None
     layers_with_full_attention: int | None = None
+
+    #: What each layer keeps per sequence, as groups of
+    #: ``(kind, layers, kv_heads, head_dim, window, state_bytes)`` with kind one
+    #: of ``full``, ``window``, ``stand_in``, ``state`` or ``none``
+    #: (`models/resolver/cache_layout.py`). It is what `fit/kv.py` prices when
+    #: present: a recurrent or Mamba layer's fixed state, a cache-free MoE
+    #: block, and full layers whose head count differs from the windowed ones,
+    #: none of which the two fields above can say. None means the older
+    #: reading applies (MLA, encoder-decoder, Qwen4, a shape stored before it).
+    cache_layout: tuple[tuple[str, int, int, int, int, int], ...] | None = None
+    #: How many times the layer stack runs per token (a looped model such as
+    #: Nanbeige4.2). Each pass keeps its own cache and reads every weight.
+    num_loops: int = 1
+    #: The cache precision the checkpoint itself declares (ModelOpt's
+    #: ``kv_cache_quant_algo``), as a KV dtype name. vLLM uses it whenever a
+    #: launch leaves the KV dtype on auto; None when the checkpoint is silent.
+    kv_cache_dtype: str | None = None
+    #: The prefill chunk vLLM raises itself to for this model, in tokens, when
+    #: it is more than the default: one whole video, for a model whose image
+    #: tokens attend both ways. A windowed layer reserves room for it.
+    min_chunk_tokens: int = 0
+    #: The cosine and sine tables vLLM keeps on every rank, one per kind of
+    #: rotary position: a row for each position of the model's own window,
+    #: whatever context is served (`models/resolver/rotary.py`). 0 for a model
+    #: with no rotary positions, and for a shape stored before 2026-12-15.
+    position_table_bytes: int = 0
+    #: A dense layer's feed-forward width (config ``intermediate_size``, or four
+    #: times the hidden size where it names none); 0 in an older stored shape.
+    intermediate_size: int = 0
+    #: The model takes images and lets their tokens attend both ways (Gemma 3).
+    #: It decides which attention kernel vLLM can use (`models/fit/engine_room.py`).
+    bidirectional_images: bool = False
+    #: Layers that hold experts. DeepSeek V3's first three of 61 are dense. 0 is
+    #: not read, and every layer of an expert model is then taken to be one.
+    moe_layers: int = 0
 
     # Multi-head latent attention (DeepSeek family)
     mla_latent_dim: int | None = None

@@ -263,12 +263,16 @@ def test_hub_total_sums_the_siblings_the_patterns_allow(monkeypatch):
             assert files_metadata
             sib = lambda n, b: types.SimpleNamespace(rfilename=n, size=b)  # noqa: E731
             return types.SimpleNamespace(siblings=[sib("a.safetensors", 100), sib("b.safetensors", 200),
-                                                   sib("config.json", 1), sib("q4.gguf", 50), sib("README.md", None)])
+                                                   sib("config.json", 1), sib("q4.gguf", 50), sib("README.md", None),
+                                                   # Never fetched, so never in the total.
+                                                   sib("original/a.safetensors", 300), sib("metal/model.bin", 300)])
 
     monkeypatch.setattr("huggingface_hub.HfApi", lambda: Api())
     assert weightjobs.hub_total("acme/x", None, ()) == 351
     assert weightjobs.hub_total("acme/x", None, ["q4.gguf", "*.json"]) == 51
     assert weightjobs.hub_total("acme/x", None, ["*.bin"]) is None
+    # A file named inside one of those folders is what was asked for.
+    assert weightjobs.hub_total("acme/x", None, ["original/a.safetensors", "*.json"]) == 301
 
 
 def _paused_weights(tmp_path, monkeypatch, agent, *, ignore_option=False):

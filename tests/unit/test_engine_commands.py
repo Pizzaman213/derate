@@ -446,7 +446,11 @@ def test_engine_option_flags_is_exactly_what_the_items_function_emits():
         mm_processor_cache_gb=4.0,
         language_model_only=True,
         rope_factor=2.0,
+        rope_theta=10000.0,
         generation_overrides=(("temperature", 0.7),),
+        cpu_offload_gb=6.0,
+        cpu_offload_experts=True,
+        kv_offload_gb=8.0,
     )
     rendered = {
         f for f, _ in flags._engine_option_items(everything, original_window=4096)

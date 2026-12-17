@@ -1,22 +1,9 @@
 """Measure what models actually decode at, and check the fit gate against it.
 
-``fit.predict_decode_tps`` is arithmetic -- active weights plus the cache for
-one sequence, over the node's bandwidth, times one global efficiency constant --
-and until this existed it had never been compared with anything. The first
-comparison anybody ran was not close: 61.5 tok/s predicted against 120.3
-measured for Qwen3-0.6B, and 17.1 against 48.9 for Qwen3-1.7B.
-
-Two separable causes, and this tool exists to tell them apart across enough
-models to act on:
-
-* the prediction charges the cache at the FULL requested context, so it answers
-  "the rate once the context is full" rather than the rate a short request sees.
-  That error scales with the context asked for, which is why the two models
-  above are wrong by different multiples rather than by one constant.
-* ``DECODE_EFFICIENCY`` (0.55) is too low. Both models came in above even the
-  empty-cache prediction, so the constant is wrong independently of the cache
-  question. Two dense Qwen checkpoints are not enough to move it; a corpus
-  spanning dense, MoE and quantized is.
+The gate estimates a decode rate from models measured on the same GPU
+(``models/fit/speed.py``). This drives a deployment with a known load and
+prints what it did beside what the gate said, and the share of the memory
+bandwidth it implies. The first corpus in ``speed.MEASURED`` came from here.
 
 **The engine's own counters are the authority here, not the wall clock.**
 ``vllm:generation_tokens_total`` and ``vllm:request_decode_time_seconds`` are
@@ -33,9 +20,9 @@ Usage::
     python3 -m tests.decode_sweep --corpus dense  # launch and measure a family
     python3 -m tests.decode_sweep --model Qwen/Qwen3-4B --context 8192
 
-Nothing here changes production code. It writes ``DecodeRecord``s through
-``derate/core/backend/models/bench/measurements.py`` and prints; the recalibration those records
-justify is a separate, deliberate edit.
+It writes ``DecodeRecord``s through ``models/bench/engine_records.py``, the
+same ones the gateway files from real traffic, so the gate learns from a sweep
+run against this data directory. ``--no-save`` only prints.
 """
 
 from __future__ import annotations
@@ -46,7 +33,8 @@ import sys
 import time
 from dataclasses import dataclass
 
-from backend.models.bench import measurements, metrics_scrape
+from backend.models.bench import engine_records, measurements, metrics_scrape
+from backend.models.resolver import ModelResolver
 
 from .spec_sweep import (
     DEFAULT_BASE,
@@ -132,6 +120,9 @@ class Measured:
     kv_cache_bytes: int
     kv_cache_usage: float | None
     preemptions: float
+    kv_dtype: str | None = None
+    #: The split it ran under, as `DecodeRecord.world` spells it.
+    world: str = "tp1-pp1-ep1"
 
     @property
     def ratio(self) -> float | None:
@@ -140,9 +131,9 @@ class Measured:
         return self.decode_tps / self.predicted_tps
 
     def implied_efficiency(self, bandwidth_gbps: float) -> float | None:
-        """What ``DECODE_EFFICIENCY`` would have to be for the gate to be right.
+        """The share of the memory bandwidth decoding achieved.
 
-        The gate's own arithmetic, solved for the constant: bytes moved per
+        Bytes moved per
         decoded token is the active weights plus the cache for the tokens
         ACTUALLY present, and the ceiling is the node's bandwidth over that.
         Dividing the measured rate by that ceiling is the efficiency the
@@ -269,11 +260,16 @@ def measure(
         kv_cache_bytes=int(breakdown.get("kv_cache") or 0),
         kv_cache_usage=after.kv_cache_usage,
         preemptions=window.preemptions,
+        kv_dtype=dep.get("kv_dtype"),
+        world="-".join(
+            f"{short}{(dep.get('plan') or {}).get(name) or 1}" for short, name in
+            (("tp", "tensor_parallel"), ("pp", "pipeline_parallel"), ("ep", "expert_parallel"))
+        ),
     )
 
 
-def record_for(m: Measured, node: dict, version: str) -> measurements.DecodeRecord:
-    return measurements.DecodeRecord(
+def record_for(m: Measured, node: dict, version: str, shape) -> engine_records.DecodeRecord:
+    return engine_records.DecodeRecord(
         model_id=m.model_id,
         gpu_name=str(node.get("gpu_name") or ""),
         memory_bandwidth_gbps=float(node.get("memory_bandwidth_gbps") or 0.0),
@@ -286,6 +282,8 @@ def record_for(m: Measured, node: dict, version: str) -> measurements.DecodeReco
         requests=m.requests,
         predicted_tps=m.predicted_tps,
         measured_at=time.time(),
+        world=m.world,
+        **engine_records.read_per_token(shape, m.mean_sequence or 1.0, m.kv_dtype, "vllm"),
     )
 
 
@@ -301,13 +299,7 @@ def report_line(m: Measured, bandwidth: float) -> str:
 
 
 def summarise(found: list[Measured], bandwidth: float) -> int:
-    """Print the corpus and what it implies for the efficiency constant.
-
-    The spread is the finding, not the mean. If dense, MoE and quantized
-    checkpoints land on visibly different efficiencies then no single constant
-    describes them and the honest answer is a small table or a measurement --
-    which is exactly what this refuses to decide on the caller's behalf.
-    """
+    """Print the corpus, and how far the gate was from each."""
     if not found:
         print("\nnothing measured.")
         return 1
@@ -328,20 +320,6 @@ def summarise(found: list[Measured], bandwidth: float) -> int:
         lo, hi = min(effs), max(effs)
         mean = sum(effs) / len(effs)
         print(f"  implied efficiency: {lo:.3f} .. {hi:.3f}, mean {mean:.3f}")
-        print(f"  DECODE_EFFICIENCY is 0.55 today")
-        spread = (hi - lo) / mean if mean else 0.0
-        if spread > 0.15:
-            print(
-                f"\n  The spread is {spread * 100:.0f}% of the mean. That is wide enough "
-                f"that one constant\n  does not describe these models, and fitting one "
-                f"to their average would be\n  choosing which of them to be wrong about. "
-                f"Look at the per-family numbers\n  above before moving it."
-            )
-        else:
-            print(
-                f"\n  The spread is {spread * 100:.0f}% of the mean, so one constant does "
-                f"describe these\n  models. {mean:.2f} is what they imply."
-            )
     preempted = [m for m in found if m.preemptions > 0]
     if preempted:
         print(
@@ -477,18 +455,19 @@ def main(argv: list[str] | None = None) -> int:
         version = runtime_version(args.base, found[0].model_id)
         written = 0
         for m in found:
-            if measurements.save_decode(record_for(m, node, version)) is not None:
+            shape = ModelResolver().resolve(m.model_id)
+            if engine_records.save_decode(record_for(m, node, version, shape)) is not None:
                 written += 1
-        print(f"\nwrote {written} record(s) to {measurements.decode_records_dir()}")
+        print(f"\nwrote {written} record(s) to {engine_records.decode_records_dir()}")
 
     return summarise(found, bandwidth)
 
 
 def _report_stored() -> int:
     """Everything measured so far, from disk. Measures nothing itself."""
-    records = measurements.load_decode_all()
+    records = engine_records.load_decode_all()
     if not records:
-        print(f"no decode records under {measurements.decode_records_dir()}")
+        print(f"no decode records under {engine_records.decode_records_dir()}")
         return 1
     print(f"{len(records)} stored record(s)\n")
     print(

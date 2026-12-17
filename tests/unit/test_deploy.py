@@ -2185,6 +2185,59 @@ def test_stopping_a_launch_in_flight_tears_it_down_rather_than_orphaning_it(tmp_
     manager.close()
 
 
+def test_a_launch_stopped_before_its_container_exists_starts_no_engine(tmp_path):
+    """Stopped while the image and weights were arriving, the record read failed
+    and the engine came up a minute later with nothing left to stop it (3090,
+    2026-12-15)."""
+    manager = make_manager(tmp_path, probe=FakeProbe())
+    manager.adapter.launch_delay = 0.3
+    deployment = manager.launch(fx.QWEN3_30B_A3B, fx.single_node_plan(), fx.fits(), "vllm", 8192, 64)
+    manager.stop(deployment.deployment_id)
+    assert not manager.adapter.running and not manager.adapter.stops  # nothing to stop yet
+
+    assert wait_for(lambda: manager.adapter.stops)
+    assert not manager.adapter.running
+    live = manager.get(deployment.deployment_id)
+    assert live.state is S.FAILED and live.last_error == ev.STOP_DURING_LAUNCH_ERROR
+    manager.close()
+
+
+def test_a_launch_that_ends_between_a_stops_two_steps_is_still_stopped(tmp_path):
+    """The stop read "no workload yet", then set its flag under a second lock;
+    a launch recorded in between saw no flag, and neither stopped the engine."""
+    manager = make_manager(tmp_path, probe=FakeProbe())
+    manager.adapter.launch_delay = 0.2
+    deployment = manager.launch(fx.QWEN3_30B_A3B, fx.single_node_plan(), fx.fits(), "vllm", 8192, 64)
+    record, real = manager._records[deployment.deployment_id], manager._lock
+
+    class Slow:
+        """Holds the stopping thread up each time it lets go of the lock."""
+
+        def __enter__(self):
+            return real.__enter__()
+
+        def __exit__(self, *exc):
+            real.__exit__(*exc)
+            if threading.current_thread() is threading.main_thread():
+                wait_for(lambda: record.workload_id, timeout=1.0)
+
+    manager._lock = Slow()
+    manager.stop(deployment.deployment_id)
+    manager._lock = real
+    assert wait_for(lambda: manager.adapter.stops) and not manager.adapter.running
+    manager.close()
+
+
+def test_a_late_stop_nobody_confirmed_is_not_called_torn_down(tmp_path):
+    manager = make_manager(tmp_path, probe=FakeProbe())
+    manager.adapter.launch_delay, manager.adapter.stop_confirms = 0.2, False
+    deployment = manager.launch(fx.QWEN3_30B_A3B, fx.single_node_plan(), fx.fits(), "vllm", 8192, 64)
+    manager.stop(deployment.deployment_id)
+    assert wait_for(lambda: "may still be running" in (manager.get(deployment.deployment_id).last_error or ""))
+    assert drain(manager.bus, ev.STOP_ESCALATED)
+    manager.close()
+
+
 def test_a_stop_that_makes_the_engine_print_a_fatal_line_is_still_an_operator_stop(tmp_path):
     """`docker stop` sends SIGTERM and the engine writes a traceback ending in
     its own fatal marker. The ready-waiter reads that line within a poll and
@@ -4297,26 +4350,24 @@ def test_sglang_asks_for_a_share_of_free_memory_not_total(tmp_path):
     assert dep.state is not None
 
 
-def test_the_whole_of_launching_is_bounded_by_one_ready_timeout(tmp_path):
-    """READY_TIMEOUT_S bounds the state, not each half of it.
+def test_a_slow_download_does_not_shorten_the_engines_own_time_to_start(tmp_path):
+    """Everything before the container (image, weights) is bounded by the
+    launcher's timeout; the engine's is counted from its container starting.
 
-    `adapter.launch` carries its own timeout and `_wait_for_ready` used to
-    start a second, independent one after it returned. The two ran back to
-    back and nothing bounded the sum, so a deployment could sit in LAUNCHING
-    for twice READY_TIMEOUT_S -- 1800s of launching and then another 1800s of
-    polling a port that was never going to answer -- while the refusal it
-    finally wrote quoted the single figure. The number in that sentence is
-    the one a person waited out, so it has to be the one that bounds them.
+    One clock for both stopped Nemotron 3 Super on 2026-12-15: 19 minutes of
+    the half hour went to its download, and it was still loading when derate
+    gave up and blamed the backend. The number in that sentence has to be the
+    time the engine was given.
     """
     registry = FakeRegistry(fx.SPARK_01, fx.SPARK_02)
     adapter = FakeLauncher(registry)
-    # Most of the budget goes to the launcher, the way a cold image pull does.
-    adapter.launch_delay = 0.6
+    adapter.launch_delay = 0.6  # most of one budget, the way a download does
+    probe = FakeProbe(healthy_by_default=False)
     manager = DeploymentManager(
         adapter,
         registry,
         state_dir=tmp_path,
-        probe_fn=FakeProbe(healthy_by_default=False),  # the port never answers
+        probe_fn=probe,
         autostart=False,
         ready_poll_interval_s=0.01,
         ready_timeout_s=1.0,
@@ -4331,12 +4382,8 @@ def test_the_whole_of_launching_is_bounded_by_one_ready_timeout(tmp_path):
             timeout=5.0,
         )
         elapsed = time.monotonic() - started
-        # One budget of 1.0s, not 0.6 spent launching and 1.0 more waiting.
-        # The bug's value is 1.6 and the fix's is 1.0; 1.35 is between them
-        # with room on both sides rather than sitting on either.
-        assert elapsed < 1.35, "LAUNCHING ran %.2fs against a 1.0s timeout" % elapsed
-        # And the sentence names that budget rather than a fraction of it.
-        assert "did not answer within 1s" in manager.get(
+        assert 1.6 <= elapsed < 2.2, "LAUNCHING ran %.2fs" % elapsed
+        assert "did not answer within 1s of its container starting" in manager.get(
             deployment.deployment_id
         ).last_error
     finally:

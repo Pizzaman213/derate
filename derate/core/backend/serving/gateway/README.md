@@ -416,18 +416,18 @@ decorators.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `internal_api.py` | 3637 | the `/api` control surface -- 45 routes in one closure, plus `_plan_and_fit` |
-| `capacity_api.py` | 1601 | read-only memory truth and "what could run here", with every hub call bounded |
+| `internal_api.py` | 6456 | the `/api` control surface -- 45 routes in one closure, plus `_plan_and_fit` |
+| `capacity_api.py` | 2185 | read-only memory truth and "what could run here", with every hub call bounded |
 | `proxy.py` | 1508 | upstream proxying, connection ownership, per-attempt accounting and per-token timing |
 | `openai_api.py` | 1438 | `/v1`: `_proxy` / `_proxy_multipart` in, `_serve` (limits, fallback, settle) for everything they share; `/api/chat/*` |
 | `keys_api.py` | 960 | orgs, keys, limits, usage, the audit log, local pricing, and `POST /api/wiring` (provider and routing ops validated whole, then applied in order) -- every mutation audited |
-| `serialize.py` | 689 | contract types to JSON, with provider fields as an explicit allowlist |
+| `serialize.py` | 867 | contract types to JSON, with provider fields as an explicit allowlist |
 | `app.py` | 677 | `create_app`, the six-step startup, the auth and CSRF middleware, and `_UIStatics` |
 | `stubs.py` | 508 | the day-0 ports that serve the whole surface from fixtures |
 | `router.py` | 470 | the target index, policy resolution (and a key's override), per-name route limits, weight refresh, `parkable` |
 | `routing_store.py` | 90 | `routing.json`: policy overrides and route limits, so a restart keeps them; a bad file is an empty state |
 | `authz.py` | 399 | the credential gate: session on `/api`, `derate-` key on `/v1`, lazy auth stores, fail closed |
-| `admission.py` | 350 | the per-request KV commitment, and the three block reasons |
+| `admission.py` | 436 | the per-request KV commitment, and the three block reasons |
 | `restart.py` | 290 | relaunching a deployment that crashed, three tries, backed off |
 | `policies.py` | 286 | the seven selectors and `hedge_candidate`. Frozen |
 | `enroll_api.py` | 279 | `/install.sh` and the one-line join command, address resolved server-side |
@@ -435,19 +435,19 @@ decorators.
 | `runtime_api.py` | 270 | finding a runtime already listening on a node, and adopting it |
 | `setup_api.py` | 263 | first run: has anyone set this cluster up yet, and the first admin |
 | `targets.py` | 252 | merging local deployments and remote provider models into one target list |
-| `livefit.py` | 250 | calling the fit gate twice -- static ceiling and live allocatable |
+| `livefit.py` | 285 | calling the fit gate twice -- static ceiling and live allocatable |
 | `errors.py` | 224 | OpenAI-shaped error bodies, and the redacted exception detail |
 | `ui_detail.py` | 222 | the pure computations behind the additive UI fields; `None` never becomes `0` |
 | `settings_store.py` | 221 | the four operator-settable fields, persisted; file beats env beats default |
 | `realtime.py` | 219 | `/v1/realtime`, a relay and deliberately nothing more |
-| `metrics.py` | 214 | the 1 Hz SSE frame, one producer and many subscribers |
+| `metrics.py` | 639 | the 1 Hz SSE frame, one producer and many subscribers |
 | `settings.py` | 202 | 52 tunables, every one with a working default |
 | `shell_api.py` | 182 | the browser-to-node terminal relay, behind a session; the shell key is never ours |
 | `breaker.py` | 167 | the per-target circuit. Subtracts from health, never adds |
 | `ui_api.py` | 166 | `GET`/`PATCH /api/settings`, on its own uncontended router |
 | `setup_state.py` | 154 | one fact on disk, outranked by the derived signals |
 | `parking.py` | 151 | the bounded waiting room |
-| `strength.py` | 144 | measured, then predicted, then bandwidth -- and the weight normalization |
+| `strength.py` | 149 | measured, then predicted, then bandwidth -- and the weight normalization |
 | `deps.py` | 119 | `GatewayDeps` / `GatewayContext`, and `strict=True` |
 | `stats.py` | 110 | per-target EWMA counters: decode tok/s, TTFT, outstanding |
 | `gpu_procs.py` | 92 | attributing a resident GPU process to the deployment that launched it |
@@ -555,13 +555,14 @@ above the `StaticFiles` mount.
 - **`POST /api/plan/concurrency`** -- the plan body plus `contexts` (1..4, each
   >= 512 and within `native_window`) and `max_users` (1..256, default 64). Per
   context it plans at `concurrency=1`, takes `wall = (usable_per_node - (total -
-  kv_cache)) // kv_per_seq`, and prices users 1, 2, 4, ... plus the wall with
-  `fit.calculator.bandwidth_ceiling_tps`. `basis` is `live` when any context had
+  kv_cache)) // kv_per_seq`, or the gate's own `max_seqs` for a shape with a
+  `cache_layout`, and prices users 1, 2, 4, ... plus the wall with
+  `fit.decode.bandwidth_ceiling_tps`. `basis` is `live` when any context had
   a live fit. The `caveat` string is part of the response, not UI copy.
   `compute` is the newest `measurements.matching_compute` record for the
   plan's GPU and the vllm image (null on mixed GPUs or none stored); each series
   carries `prompt_tokens = context` and each point `ttft_floor_s =
-  users * fit.calculator.prefill_floor_seconds(...)` up to the wall, null past
+  users * fit.decode.prefill_floor_seconds(...)` up to the wall, null past
   it. `ttft_caveat` is literal and says it is a floor.
 - **`POST /api/compute/measure`** / **`GET /api/compute`** -- times bf16
   8192^3 matmuls in the serving image on the coordinator's own GPU
@@ -764,11 +765,13 @@ that lost. Three block reasons exist and each is spelled once:
 `blocks` are the read side, consulted by `targets.build_index` and by
 `Router.parkable`.
 
-`kv_bytes_per_token_fallback(shape, kv_dtype)` prices the cache from
-`_KV_ELEMENT_BYTES` when the fit package's own `kv_bytes_per_token` is not
-available -- preferred whenever it is, because that one knows about `num_kv_heads`,
-sliding windows and MLA and this table does not. `Deployment` carries no KV dtype,
-so absent one the estimate assumes `default_kv_dtype` (`"fp16"`).
+A request is priced as its share of one slot of the pool the launch gate
+approved (`_kv_cost`, `fit/kv.py::share_of_slot`), by the gate's own reading of
+what each layer keeps, so a deployment planned for 16 full sequences admits 16
+whatever its layers are. Priced here as a flat rate per token instead, an idle
+RWKV-7 answered 429 and Nemotron 3 Nano admitted 2 of 16
+(`tests/unit/test_kv_admission.py`). `kv_bytes_per_token_fallback` is left for a
+shape with no `cache_layout`: MLA, or one stored before layouts existed.
 
 ## `restart.py`
 
@@ -1045,7 +1048,9 @@ Strength in strict order of preference: measured sustained decode tok/s once
 `measured_strength_min_requests` (100) have completed, then the fit gate's
 `predicted_decode_tps` for this shape on this node's profile, then
 `memory_bandwidth_gbps * gpu_count` as a last resort. Never a spec sheet once
-measured throughput exists. Which rung answered is surfaced as
+measured throughput exists. A launch that keeps weights in host memory has no
+predicted rate and is not rated by bandwidth either: at 936 beside a whole copy's
+60 tok/s it took every request, at 4 tok/s. It scores 1, so it is the failover. Which rung answered is surfaced as
 `SOURCE_MEASURED`/`SOURCE_PREDICTED`/`SOURCE_BANDWIDTH`/`SOURCE_DEFAULT` through
 `/api/routing`, so the UI can say why a split looks the way it does rather than
 leaving somebody to guess. `compute_weights` normalizes within one `served_name`

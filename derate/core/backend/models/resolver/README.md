@@ -23,18 +23,24 @@ full  = resolver.resolve_full("openai/gpt-oss-120b")  # + warnings, support, rea
 
 | File | Lines | What it owns |
 |---|---|---|
-| `resolver.py` | 1640 | `ModelResolver`: `resolve`, `resolve_full`, `resolve_gguf_full`, `quant_variants`, `search_models` |
+| `resolver.py` | 1659 | `ModelResolver`: `resolve`, `resolve_full`, `resolve_gguf_full`, `quant_variants`, `search_models` |
 | `support.py` | 928 | the architecture and quantization tables, per runtime, and the refusal wording |
-| `config_map.py` | 634 | `config.json` keys to shape fields, explicitly rather than cleverly |
+| `config_map.py` | 771 | `config.json` keys to shape fields, explicitly rather than cleverly |
+| `cache_layout.py` | 740 | what every layer keeps per sequence (full, window, state, none) and how many loops; names what it could not read |
+| `class_defaults.py` | 134 | what transformers fills in where a config leaves it out: head counts, head width, and which kind each layer is |
 | `gguf.py` | 330 | the GGUF header and tensor directory, summed per tensor |
 | `hf.py` | 305 | hub access: metadata only, never weights |
 | `avatars.py` | 291 | publisher marks, resolved coordinator-side and cached forever |
-| `quant_detect.py` | 282 | which quantization scheme a repo ships, in order of trust |
-| `params.py` | 277 | parameter accounting by bucket, reconciled against the weight index |
-| `speculators.py` | 227 | which speculative-decoding methods a checkpoint declares, and what each costs |
-| `cache.py` | 325 | the disk cache: sha-pinned entries never expire, floating refs get a TTL |
-| `imageprobe.py` | 491 | asks the runtime image what it can load, instead of keeping a list |
-| `types.py` | 258 | `Resolution`, `RuntimeSupport`, `QuantVariant` — the provenance `ModelShape` has no room for |
+| `base_layout.py` | 47 | a GGUF's cache layout, rotary tables and feed-forward width, read from its base model's config |
+| `rotary.py` | 191 | how large vLLM's rotary position tables are for a config |
+| `weight_index.py` | 135 | the safetensors index: total weight bytes, and the largest file (`load_file_bytes`, held twice while loading on shared memory) |
+| `qwen4_layout.py` | 63 | Qwen4's verified cache profile, read and re-read strictly |
+| `quant_detect.py` | 375 | which quantization scheme a repo ships, in order of trust, and the KV precision it declares |
+| `params.py` | 348 | parameter accounting by bucket, reconciled against the weight index |
+| `speculators.py` | 499 | which speculative-decoding methods a checkpoint declares, and what each costs |
+| `cache.py` | 351 | the disk cache: sha-pinned entries never expire, floating refs get a TTL |
+| `imageprobe.py` | 547 | asks the runtime image what it can load, instead of keeping a list |
+| `types.py` | 275 | `Resolution`, `RuntimeSupport`, `QuantVariant` — the provenance `ModelShape` has no room for |
 | `gguf_names.py` | 167 | what a `.gguf` filename tells you, and that a projector is not a model |
 | `stub.py` | 78 | the day-0 `ResolverPort`; an unknown id is an error, not a guess |
 | `__init__.py` | 64 | the export surface, and the import path other packages use |
@@ -145,6 +151,51 @@ true and leaves the reader nowhere to go; this module is the only place that
 knows the tts runtime loads that same checkpoint on `/v1/audio/speech`, so it
 says so in the same sentence.
 
+## `cache_layout.py`
+
+One reading of a config's cache, layer by layer, which `fit/kv.py` prices
+group by group: `(kind, layers, kv_heads, head_dim, window, state_bytes)` with
+kind `full`, `window`, `state` (a fixed size per sequence: Mamba, gated
+DeltaNet, short conv, RWKV) or `none` (an MoE block in a hybrid pattern), and `num_loops` over all
+of it. It replaced a chain of per-family branches in `config_map.py` whose
+fall-through, "every layer is windowed", priced five of fifteen new
+checkpoints wrong on 2026-12-15 -- Llama 4 and Nanbeige in the OOM direction.
+The old `sliding_window` / `layers_with_full_attention` fields are derived
+from it. A state layer whose size the config does not give is a `stand_in`, a
+4096-token window, with a warning. Gated DeltaNet (Qwen3-Next, Qwen3.5) was one
+until `_delta_net_state` read its size: its temporal half is fp32 when the
+config names `mamba_ssm_dtype` and the model's own dtype when it does not.
+`min_chunk_tokens` sits here too: it is a cache question, because a windowed
+layer reserves the prefill chunk.
+
+A GGUF is read from its base model's config when the repository names one
+(that is what vllm-gguf-plugin builds), else from the header's per-layer
+arrays; a header window with no pattern is now charged full, the upper bound.
+
+**Never guess silently.** An unknown layer kind is charged full and named; a
+truthy config key that looks like it shapes the cache and that nothing read
+(`loop`, `pattern`, `ssm`, `chunk`, `window`, ...) is named and makes the
+figure an estimate; `_INERT` lists the few that only look like it. The corpus
+records both (`cache_warnings` in `tests/resolver_data/EXPECTED.json`), so a
+new architecture arrives as a diff to read. MLA, encoder-decoder and Qwen4 keep
+their own readings and get no layout.
+
+## `rotary.py`
+
+The size of vLLM's rotary tables, which it keeps whole on every rank and sizes to
+the model's own window, not the context served. The rows depend on the scaling:
+`linear` multiplies the window by its factor, the yarn kinds multiply the
+original window, `longrope` keeps one for each window, and a model with
+`mrope_section` gets four times the rows for a video's frames. The width is the
+rotary part of a head. Layers asking for the same parameters share a table.
+
+The first version charged window x head width for everything, and was 4.5 times
+too small for Gemma 3 and 4 times for Qwen-VL. Check a new scaling against
+`get_rope` in the pinned image, as `test_rotary.py`'s sizes were. YaRN's override replaces
+the config's rotary block whole, so `plain_theta` names the models it can be used
+on and the theta it must repeat; without one, vLLM dies building the model. Two speech
+models are charged nothing for tables of about 1 MiB (Whisper, Parakeet).
+
 ## `config_map.py`
 
 `map_config(config)` returns a `Mapped`, and every field it could not read
@@ -162,6 +213,28 @@ spelling; absent, a config stating `top_k_experts: 8` fell through to the
 assumed 2, a four-fold understatement of active parameters on a model whose own
 config said the number plainly.
 
+A one-block-per-layer hybrid is counted block by block. Nemotron-H's
+`hybrid_override_pattern` puts attention, a Mamba2 mixer or an MoE block on
+each layer, never two, and `_map_hybrid_blocks` reads the same marks the cache
+side does (`cache_layout.block_kinds`); before it, all 52 of Nemotron 3 Nano's
+layers were charged attention plus 128 experts, 102B for a 31.6B model, and
+the active split it implied predicted decode at 617 tok/s. `_UNGATED_ACTS`
+names the activations whose MLP has no gate (Nemotron's `relu2`, Apertus's
+`xielu`): counted gated, Apertus 70B came out 98.8B and was charged 51.8 GiB
+for 37 GiB of shards.
+
+`rope_scaling` describes the RoPE scaling a config already applies. YaRN
+(`engine_options.rope_factor`) renders as an `--hf-overrides` that replaces
+the rope parameters whole, so `/api/plan` refuses it on such a model: gpt-oss
+would lose its yarn x32 over 4,096 while the plan priced twice the window.
+
+A config type the image knows nowhere needs the repository's own Python.
+The vLLM probe lists every `model_type` transformers and vLLM read natively
+(`ImageProbe.config_types`), and `remote_config_refusal` refuses one
+outside it unless `trust_remote_code` is on: Phi-4-reasoning-vision
+(`phi4-siglip`) planned as servable and died in vLLM's ModelConfig. Shipping an
+`auto_map` is not the test; Nemotron-H ships one and loads without it.
+
 `_discover_stacks` is the fallback for a wrapper nobody has taught this module
 about, and it is reached only where `map_config` used to raise — so it cannot
 change a model that already resolves, only turn a refusal into a shape.
@@ -173,10 +246,8 @@ an 8-layer vocoder. Largest wins, `_MAX_STACK_DEPTH` is 3, and the warning names
 the stack chosen and every one rejected — because KV cache per token is charged
 against the stack named there.
 
-`_map_sliding_window` reads every convention published for the same fact —
-`layer_types`, `sliding_window_pattern`, gemma2's implicit half, Qwen2's
-`max_window_layers`, Llama 4's `no_rope_layers` — and prefers an explicit
-`layer_types` list over all of them, since it is the only unambiguous source. `_map_mla` reads
+What each layer caches is `cache_layout.py`'s reading, put on the result by its
+`apply`. `_map_mla` reads
 DeepSeek's own numbers rather than deriving them: its query heads are 192 wide
 against 128-wide value heads and neither equals `hidden_size /
 num_attention_heads`. A config with `is_encoder_decoder: true` falls back to the
@@ -294,6 +365,12 @@ off a method name, and `group_size == 16` is what separates nvfp4 from mxfp4 at
 on bf16 — stated in the warning as over-stating the footprint, so nobody reads
 it as a measurement.
 
+`declared_kv_cache_dtype` reads the cache precision a ModelOpt checkpoint
+declares, from the same two files. It answers only for ModelOpt, because that
+is the only kind vLLM honours it for, and only `fp8`; another value is charged
+at the model's dtype and named. A ladder rung at another dtype clears it: it
+was declared by the base's file, not by that one.
+
 ## `params.py`
 
 Two jobs. `analytic_breakdown(m, vision_cfg)` splits parameters into buckets —
@@ -382,7 +459,8 @@ non-positive TTL does not mean "cache forever"; it means the cache is disabled
 and every read counts as stale, because 0-as-infinite is the trap a caller
 reaches for when they mean "no TTL configured".
 
-`SCHEMA_VERSION` is 4, and the last bump moved no field. A cached resolution
+`SCHEMA_VERSION` (`cache.py`, with what each bump was for) is not only for moved
+fields. A cached resolution
 stores facts about the model *and* this build's opinions about it — the support
 verdict per runtime and the warnings derived from it — so a build that adds a
 runtime would read yesterday's answer and report that nothing can load a model

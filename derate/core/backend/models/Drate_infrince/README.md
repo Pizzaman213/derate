@@ -231,13 +231,14 @@ names, so the next launch's download is a no-op.
 
 **Engine options are typed, rendered and refused like `kv_dtype`.**
 `EngineOptions` (parsers, prefix caching, batched tokens, async scheduling,
-multimodal limits, text only, YaRN, sampling defaults, NCCL env) is parsed by
+multimodal limits, text only, YaRN, sampling defaults, NCCL env, weight and KV
+offloading) is parsed by
 `_parse_engine_options` inside `_plan_and_fit`, so `/api/plan` and the launch
 judge the same object, and an unknown key is a 400 rather than ignored. The
 ones that move memory move it in the gate: `language_model_only` shrinks the
 shape before planning, `rope_factor` stretches `native_window`,
 `max_num_batched_tokens` is the activation chunk, the processor cache is
-replicated bytes. A field the runtime's template has no flag for is REFUSED by
+replicated bytes, and offloaded bytes are charged to the host (`fit/offload.py`). A field the runtime's template has no flag for is REFUSED by
 `flags.engine_options_refusal`, never dropped -- the verdict was computed with
 it. Parser names are checked against lists read off the pinned image, and the
 JSON-valued flags go through the same whole-string grammar and YAML double

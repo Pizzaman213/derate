@@ -8,11 +8,9 @@ checks the verdict is not testing the product.
 from __future__ import annotations
 
 import dataclasses
-import math
 
 import pytest
 
-from backend.models.fit.constants import DECODE_EFFICIENCY, DECODE_EFFICIENCY_BEST
 from backend.contracts import (
     COMM_BUFFER_BYTES,
     DEGRADED_TPS_THRESHOLD,
@@ -24,6 +22,7 @@ from backend.contracts import (
     ParallelismPlan,
     Verdict,
 )
+from backend.models.fit.engine_room import engine_bytes
 from backend.models.fit import (
     FitCalculator,
     StubFit,
@@ -127,18 +126,20 @@ def test_llama70b_fp8_one_spark_fits_but_degraded(fit):
 
 
 def test_gpt_oss_120b_fits_one_spark_and_is_fast(fit):
-    """116.8B total at 4.25 bits fits, and 5.1B active is why it is an order of
-    magnitude faster than a dense 70B on the same box."""
+    """116.8B total at 4.25 bits fits, and 5.1B active is why it is many times
+    faster than a dense 70B on the same box. It was asserted 10x until
+    gpt-oss-20b was measured at half its estimate: expert blocks cost time."""
     result = fit.check(request(GPT_OSS_120B, context=32768, seqs=16), ONE_SPARK)
 
     assert result.verdict is Verdict.FITS
-    assert result.predicted_decode_tps > DEGRADED_TPS_THRESHOLD * 2
+    # The slow end, with sixteen 32K caches full. Near empty it measured 32.5.
+    assert result.predicted_decode_tps > DEGRADED_TPS_THRESHOLD * 1.5
 
     dense_equivalent = fit.check(
         request(LLAMA_70B_FP8, context=32768, seqs=16), ONE_SPARK
     )
     assert (
-        result.predicted_decode_tps > 10 * dense_equivalent.predicted_decode_tps
+        result.predicted_decode_tps > 8 * dense_equivalent.predicted_decode_tps
     ), "active params, not total, are what drive decode speed"
 
 
@@ -339,7 +340,10 @@ def test_the_demo_plan_fits(fit):
 def test_combined_refusal_lists_every_term(fit):
     """When no single term dominates, naming one of them would be a lie."""
     result = fit.check(
-        request(DEEPSEEK_V3, context=4096, seqs=8192, plan=make_plan(tp=6)),
+        # SGLang, so no vLLM expert setup: with it six Sparks hold no context
+        # at all, and there is no concurrency left to suggest.
+        dataclasses.replace(
+            request(DEEPSEEK_V3, context=4096, seqs=8192, plan=make_plan(tp=6)), runtime="sglang"),
         [SPARK_01, SPARK_02] * 3,
     )
     assert result.verdict is Verdict.WONT_FIT
@@ -817,7 +821,7 @@ def test_weight_bytes_can_flip_a_near_boundary_verdict(fit):
     # A node with 1.5 GiB of headroom over the formula total: the formula
     # fits comfortably, and the +3 GiB measured figure alone is enough to
     # push it over.
-    usable_target = baseline.total + int(1.5 * GIB)
+    usable_target = baseline.total + engine_bytes(GPT_OSS_120B, SPARK_01) + int(1.5 * GIB)
     node = dataclasses.replace(
         SPARK_01, addressable_memory=int(usable_target / 0.90)  # a Spark's own guardrail
     )
@@ -921,7 +925,7 @@ def test_predict_decode_tps_uses_active_params():
     dense_120b = predict_decode_tps(
         dataclasses.replace(GPT_OSS_120B, active_params=None), 273.0, kv_read_bytes=0
     )
-    assert moe > 20 * dense_120b
+    assert moe > 10 * dense_120b
 
 
 def test_predict_decode_tps_falls_off_as_the_cache_grows():
@@ -1400,7 +1404,7 @@ class TestLadderContextSkipsRungsThatHoldNothing:
     def test_a_rung_that_does_not_fit_does_not_choose_the_context(self):
         """The bug, at its smallest. bf16 is refused for its weights alone on a
         tight budget; it must not hand its native window to the rungs below."""
-        tight = {SPARK_01.node_id: 20 * GIB}
+        tight = {SPARK_01.node_id: 30 * GIB}
         context, rung = self._ctx(
             [self._rung("bf16"), self._rung("q4_k_m")], allocatable=tight
         )
@@ -1416,7 +1420,7 @@ class TestLadderContextSkipsRungsThatHoldNothing:
         """Feed it back in. A context nobody verified is not a measurement."""
         from backend.models.fit.capacity import FitCalculator
 
-        tight = {SPARK_01.node_id: 20 * GIB}
+        tight = {SPARK_01.node_id: 30 * GIB}
         context, rung = self._ctx(
             [self._rung("bf16"), self._rung("q4_k_m")], allocatable=tight
         )
@@ -1451,69 +1455,28 @@ class TestLadderContextSkipsRungsThatHoldNothing:
         assert context > 0, "a context of 0 is a refusal dressed as a choice"
 
 
-# --- the two ends of the decode range, and the corpus behind them -----------
+class TestTheOfferedContextIsOneTheModelHas:
+    """"Context could go to 1444352 tokens" for a 262144-token Nemotron 3 Nano
+    (2026-12-15): the memory is there and the runtime refuses to start at it."""
 
-#: What seven real checkpoints actually decoded at on a GB10 at 273 GB/s,
-#: measured through `tests/decode_sweep.py` off vLLM's own counters:
-#: (model, active weight bytes, measured tok/s). The efficiency each implies
-#: runs 0.560 to 0.738 -- which is why `DECODE_EFFICIENCY` stayed conservative
-#: and grew a companion rather than being replaced by their average.
-MEASURED_GB10 = (
-    ("LiquidAI/LFM2.5-350M", 0.71e9, 214.9),
-    ("Qwen/Qwen2.5-0.5B-Instruct", 0.99e9, 159.0),
-    ("Qwen/Qwen3-0.6B", 1.50e9, 123.2),
-    ("Qwen/Qwen3-4B-AWQ", 2.67e9, 71.2),
-    ("Qwen/Qwen3-1.7B", 4.06e9, 49.2),
-    ("microsoft/Phi-3.5-mini-instruct", 7.64e9, 22.9),
-    ("Qwen/Qwen3-4B", 8.04e9, 21.7),
-)
+    def _result(self, context, native):
+        return FitCalculator().check(
+            FitRequest(
+                shape=dataclasses.replace(QWEN3_30B_A3B, dtype="q4_k_m"),
+                context_length=context, max_concurrent_seqs=1, kv_dtype="fp16",
+                plan=make_plan(node_ids=(SPARK_01.node_id,)), native_window=native,
+            ),
+            ONE_SPARK,
+        )
 
+    def test_the_offer_stops_at_the_models_window(self):
+        assert self._result(8192, None).max_context_that_fits > 40960
+        result = self._result(8192, 40960)
+        assert result.max_context_that_fits == 40960
+        assert result.reason.endswith(
+            "Context could go to 40960 tokens, this model's own limit, at 1 sequences."
+        )
 
-def test_the_optimistic_end_is_an_upper_bound_on_every_measured_model():
-    """The property the second constant exists for.
-
-    A range whose top end the hardware beats is not a range. Every one of the
-    seven measured checkpoints has to land at or below the empty-cache figure,
-    and at 0.70 one of them (Qwen3-1.7B, which achieved 0.738) does not -- which
-    is why the constant is 0.75 and not the corpus mean of 0.652.
-    """
-    escaped = [
-        name
-        for name, weights, measured in MEASURED_GB10
-        if measured > 273e9 / weights * DECODE_EFFICIENCY_BEST
-    ]
-    assert not escaped, f"measured above the optimistic end: {escaped}"
-
-
-def test_the_conservative_end_never_over_promises():
-    """The other half of the same argument.
-
-    `DECODE_EFFICIENCY` is at or below every efficiency observed, so the figure
-    the degraded threshold judges and the router seeds from is never optimistic.
-    Over-promising is the failure that matters here: a model marked FITS that
-    decodes unusably slowly is worse than one marked degraded that does not.
-    """
-    for name, weights, measured in MEASURED_GB10:
-        conservative = 273e9 / weights * DECODE_EFFICIENCY
-        assert conservative <= measured, f"{name} over-promised by the low end"
-
-
-def test_the_two_constants_stay_in_order():
-    """Trivial, and worth pinning: swapping them would invert every range on
-    every card while every test above still passed."""
-    assert DECODE_EFFICIENCY < DECODE_EFFICIENCY_BEST
-
-
-def test_the_efficiency_argument_defaults_to_the_conservative_one():
-    """Every caller that predates the choice must keep getting what it got.
-
-    `head_scan` ranks heads against this function and `speculative.ts::speedup`
-    divides two of its results, so a changed default would move a scan baseline
-    and a speedup multiple that nothing in this change is about.
-    """
-    assert predict_decode_tps(LLAMA_3_3_70B, 273.0, 0) == predict_decode_tps(
-        LLAMA_3_3_70B, 273.0, 0, efficiency=DECODE_EFFICIENCY
-    )
-    assert predict_decode_tps(
-        LLAMA_3_3_70B, 273.0, 0, efficiency=DECODE_EFFICIENCY_BEST
-    ) > predict_decode_tps(LLAMA_3_3_70B, 273.0, 0)
+    def test_at_the_window_there_is_nothing_more_to_offer(self):
+        result = self._result(40960, 40960)
+        assert result.reason.endswith("40960 tokens is this model's own limit.")

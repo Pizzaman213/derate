@@ -892,7 +892,7 @@ VLLM_TOOL_CALL_PARSERS: frozenset[str] = frozenset({
     "zaya_xml",
 })
 
-#: The `--hf-overrides` key YaRN goes under. transformers 5.16.1 in the pinned
+#: The `--hf-overrides` key YaRN goes under. transformers 5.25.1 in the pinned
 #: image (`python3 -c 'import transformers; print(transformers.__version__)'`);
 #: from v5 the config field is `rope_parameters`, below it `rope_scaling`.
 HF_ROPE_KEY = "rope_parameters"
@@ -927,9 +927,8 @@ def engine_options_refusal(
 ) -> str | None:
     """Why this runtime cannot be told these engine options, or None.
 
-    Refused rather than dropped, like `kv_cache_dtype_refusal`: a field the
-    template has no flag for would launch and silently not apply. A
-    non-empty `env` runs `nccl_env_refusal` too when *world_size* is given.
+    Refused rather than dropped, like `kv_cache_dtype_refusal`. A non-empty
+    `env` runs `nccl_env_refusal` too when *world_size* is given.
     """
     spec = spec_for(runtime)
     for name in engine_options_set_fields(options):
@@ -973,8 +972,12 @@ def _engine_option_items(
             "--limit-mm-per-prompt",
             _engine_json({k: int(v) for k, v in options.limit_mm_per_prompt}),
         ))
-    if options.mm_processor_cache_gb is not None:
-        items.append(("--mm-processor-cache-gb", format(float(options.mm_processor_cache_gb), "g")))
+    for flag, gib in (("--mm-processor-cache-gb", options.mm_processor_cache_gb),
+                      ("--cpu-offload-gb", options.cpu_offload_gb), ("--kv-offloading-size", options.kv_offload_gb)):
+        if gib is not None:
+            items.append((flag, format(float(gib), "g")))
+    if options.cpu_offload_experts:
+        items.append(("--cpu-offload-params", "experts"))
     if options.language_model_only:
         items.append(("--language-model-only", None))
     if options.rope_factor is not None:
@@ -983,13 +986,20 @@ def _engine_option_items(
                 "YaRN needs the model's trained window, and this config does "
                 "not state max_position_embeddings."
             )
+        if not options.rope_theta:  # vLLM would compute None ** positions
+            raise ValueError("YaRN needs the model's own rope_theta, and this launch was recorded "
+                             "without it. Plan the model again.")
+        # vLLM reads the window as already stretched. The second key lifts the
+        # tokenizer's own limit, which it applies after.
+        window = int(original_window * options.rope_factor)
         items.append((
             "--hf-overrides",
             _engine_json({HF_ROPE_KEY: {
                 "rope_type": "yarn",
+                "rope_theta": float(options.rope_theta),
                 "factor": float(options.rope_factor),
                 "original_max_position_embeddings": int(original_window),
-            }}),
+            }, "max_position_embeddings": window, "model_max_length": window}),
         ))
     if options.generation_overrides:
         items.append((

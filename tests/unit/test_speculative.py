@@ -34,6 +34,8 @@ from backend.models.Drate_infrince.flags import (
 )
 from backend.models.fit.calculator import (
     memory_breakdown,
+)
+from backend.models.fit.decode import (
     predict_decode_tps,
     speculative_decode_tps_range,
 )

@@ -7,6 +7,7 @@ import pytest
 
 from backend.contracts import Deployment, DeploymentState
 from backend.models.deploy.store import decode, encode
+from backend.models.fit.engine_room import engine_bytes
 from backend.models.fit import FitCalculator, memory_breakdown, min_nodes_required
 from backend.models.fit.qwen4_cache import qwen4_allocation
 from backend.models.resolver import ModelResolver
@@ -93,7 +94,7 @@ def test_page_boundary_and_fit_search():
     breakdown, _ = memory_breakdown(shape, plan, 8192, 3, "fp8", weight_bytes=123456789)
     assert FitCalculator().max_seqs(
         shape, plan, [fx.SPARK_01], 8192, "fp8", 8, weight_bytes=123456789,
-        allocatable={fx.SPARK_01.node_id: breakdown.total},
+        allocatable={fx.SPARK_01.node_id: breakdown.total + engine_bytes(shape, fx.SPARK_01, kv_dtype="fp8")},
     ) == 3
     assert min_nodes_required(shape, fx.SPARK_01, 8192, 3, "fp8",
                               usable=breakdown.total - 1, weight_bytes=123456789) == -1

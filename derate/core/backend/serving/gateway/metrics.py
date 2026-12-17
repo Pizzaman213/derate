@@ -11,8 +11,8 @@ import logging
 import time
 from typing import Any
 
-from backend.models.bench import measurements, metrics_scrape
-from backend.contracts import DeploymentState
+from backend.models.bench import engine_records, measurements, metrics_scrape
+from backend.contracts import DeploymentOrigin, DeploymentState
 from . import serialize
 from .settings import GatewaySettings
 from .stats import StatsRegistry
@@ -20,7 +20,7 @@ from .stats import StatsRegistry
 log = logging.getLogger("gateway.metrics")
 
 
-#: Decode tokens a scrape window must carry before its rate is written down.
+#: Decode tokens a request must carry before its rate is written down.
 #: Below this the denominator is a handful of decode steps, where graph-capture
 #: warmup and scheduler jitter dominate -- a number precise to three figures and
 #: wrong in the first.
@@ -60,6 +60,11 @@ class MetricsHub:
         # _sample_prefix_cache, which already fetches once and parses twice.
         self._load_prev: dict[str, metrics_scrape.EngineLoad] = {}
         self._load: dict[str, dict[str, Any]] = {}
+        # Each engine's counters when it was last seen idle (_remember_decode),
+        # with the scrape round it was in; and the last round each did any work.
+        self._idle: dict[str, tuple[int, metrics_scrape.EngineLoad]] = {}
+        self._busy_round: dict[str, int] = {}
+        self._round = 0
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -128,6 +133,7 @@ class MetricsHub:
         """
         targets: list[tuple[str, str]] = []
         served: dict[str, str] = {}
+        ready: dict[str, Any] = {}
         for dep in self._deployments.list():
             # Only vLLM exports these series, and only a READY backend is
             # listening. sglang and tts would answer nothing useful and cost a
@@ -137,6 +143,7 @@ class MetricsHub:
             if dep.backend_url:
                 targets.append((dep.deployment_id, dep.backend_url))
                 served[dep.deployment_id] = dep.served_name
+                ready[dep.deployment_id] = dep
 
         # Concurrently, so one slow engine costs one timeout rather than
         # delaying every engine behind it.
@@ -145,6 +152,7 @@ class MetricsHub:
             return_exceptions=True,
         )
 
+        self._round += 1
         queries = hits = 0.0
         seen: dict[str, metrics_scrape.PrefixCache] = {}
         seen_spec: dict[str, metrics_scrape.SpecDecode] = {}
@@ -192,6 +200,11 @@ class MetricsHub:
                     metrics_scrape.load_delta(previous_load, load),
                 )
 
+            if previous_load is None or not load.idle or (
+                metrics_scrape.load_delta(previous_load, load).generation_tokens
+            ):
+                self._busy_round[deployment_id] = self._round
+
             spec = metrics_scrape.spec_decode(body)
             seen_spec[deployment_id] = spec
             previous_spec = self._spec_prev.get(deployment_id)
@@ -202,12 +215,27 @@ class MetricsHub:
                 if measured is not None:
                     spec_frame[deployment_id] = measured
 
+        # After the round, when every engine's last busy reading is known.
+        for deployment_id, load in seen_load.items():
+            if not load.idle:
+                continue
+            since = self._idle.get(deployment_id)
+            if since is not None and self._alone(ready[deployment_id], since[0]):
+                self._remember_decode(
+                    ready[deployment_id], metrics_scrape.load_delta(since[1], load)
+                )
+            self._idle[deployment_id] = (self._round, load)
+
         # Rebuilt rather than updated, so an engine that stopped does not keep
         # its baseline for the life of the process.
         self._cache_prev = seen
         self._spec_prev = seen_spec
         self._spec = spec_frame
         self._load_prev = seen_load
+        # Not read this round: it may have restarted, and counters from before
+        # would be taken from counters that began again.
+        self._idle = {k: v for k, v in self._idle.items() if k in seen_load}
+        self._busy_round = {k: v for k, v in self._busy_round.items() if k in seen_load}
         self._load = load_frame
         self._prefix_hit = prefix_hit
         self._cache_hit_pct = (
@@ -250,6 +278,93 @@ class MetricsHub:
             )
         except Exception:
             log.debug("could not record the workload shape", exc_info=True)
+
+    def _alone(self, dep, since: int) -> bool:
+        """Whether nothing else derate runs on *dep*'s machine worked after
+        round *since*. A neighbour still loading, or one whose counters were
+        not read, may have: beside eight sequences of another model,
+        gpt-oss-120b was filed at 10 tok/s.
+        """
+        nodes = set(dep.plan.node_ids)
+        over = (DeploymentState.STOPPED, DeploymentState.FAILED)
+        return all(
+            self._busy_round.get(other.deployment_id, self._round) <= since
+            for other in self._deployments.list()
+            if other.deployment_id != dep.deployment_id and other.state not in over
+            and other.plan is not None and nodes & set(other.plan.node_ids)
+        )
+
+    def _remember_decode(self, dep, window) -> None:
+        """File one request's decode rate as a ``DecodeRecord``, which is what
+        the fit gate learns this machine's speed from (`fit/speed.py`).
+
+        *window* runs from one idle reading of the engine to the next, and only
+        a window holding exactly ONE finished request is kept. Its tokens and
+        its seconds are then the same request's, and it decoded alone. A fixed
+        window cut through requests at both edges, counting tokens on one side
+        and seconds on the other: one model was filed at 97 and 220 tok/s.
+
+        Nothing is written for a launch whose rate is not ordinary decode on
+        one GPU (speculating, eager, split, reading weights from host memory,
+        or carrying flags of the operator's own, which can ask for any of
+        those), on an image whose version nobody read, or whose figures are
+        not ones this launch could have made.
+
+        Best effort and never raised into the metrics loop, same as
+        :meth:`_remember_workload`.
+        """
+        try:
+            rate = window.decode_tps
+            tokens = window.generation_tokens - window.decode_count
+            if rate is None or window.decode_count != 1 or tokens < MIN_DECODE_TOKENS:
+                return
+            if window.finished_tokens != window.generation_tokens:
+                return  # an aborted request's tokens are in there too
+            if (
+                dep.speculative is not None or dep.speculative_tokens > 0
+                or dep.enforce_eager or dep.plan.world_size > 1
+                or dep.extra_args or dep.custom_command
+                or dep.engine_options.cpu_offload_gb
+                # Started by someone else, with flags nobody here has read.
+                or dep.origin is DeploymentOrigin.ADOPTED
+            ):
+                return
+            profile = next(
+                (n.profile for n in self._registry.list_nodes()
+                 if n.profile.node_id in dep.plan.node_ids), None,
+            )
+            if profile is None or not profile.gpu_name or profile.memory_bandwidth_gbps <= 0:
+                return
+
+            from backend.models.bench.kv_scrape import engine_version
+
+            version = engine_version(dep.runtime, dep.image)
+            if not version:
+                return
+            # The cache grows a token a step, so halfway through is the mean.
+            context = window.prompt_tokens + window.generation_tokens / 2
+            record = engine_records.DecodeRecord(
+                model_id=dep.shape.model_id,
+                gpu_name=profile.gpu_name,
+                memory_bandwidth_gbps=profile.memory_bandwidth_gbps,
+                runtime_version=version,
+                context_band=measurements.band(context),
+                concurrency_band=1,
+                decode_tps=round(rate, 2),
+                tokens=tokens,
+                decode_seconds=window.decode_time_s,
+                requests=window.decode_count,
+                predicted_tps=dep.fit.predicted_decode_tps if dep.fit else None,
+                measured_at=time.time(),
+                **engine_records.read_per_token(dep.shape, context, dep.kv_dtype, dep.runtime),
+            )
+            # The counters are the engine's own word. One that read more than it
+            # was launched with, or faster than its memory, measured nothing.
+            if window.prompt_tokens + window.generation_tokens > dep.context_length or not record.sample().believable:
+                return
+            engine_records.save_decode(record)
+        except Exception:
+            log.debug("could not record the decode rate", exc_info=True)
 
     @staticmethod
     def _load_window(

@@ -571,7 +571,8 @@ export interface FitResult {
   headroom: number
   /** from the fit gate. Rendered verbatim. */
   reason: string
-  limiting_term: 'weights' | 'kv_cache' | 'bandwidth' | 'combined' | string
+  /** 'host_memory': the machine's own memory cannot hold what is offloaded. */
+  limiting_term: 'weights' | 'kv_cache' | 'bandwidth' | 'combined' | 'host_memory' | string
   max_context_that_fits: number | null
   predicted_decode_tps: number | null
   warnings: string[]
@@ -601,6 +602,12 @@ export interface FitResult {
    *  Optional: absent on a gateway that predates it, in which case the card
    *  falls back to the single figure it has always shown. */
   predicted_decode_tps_empty?: number | null
+  /** Where the decode range came from: this model measured here, a fit to the
+   *  models measured on this GPU, or a wide guess from other GPUs. Rendered
+   *  verbatim under the range. Absent on a gateway that predates it. */
+  decode_basis?: string
+  /** `decode_basis` cites this model's own measured rate. */
+  decode_measured?: boolean
 }
 
 /** One speculative-decoding method a checkpoint declares, from
@@ -2206,6 +2213,8 @@ export interface MoeCapability {
   num_experts_per_token: number | null
   active_params: number | null
   active_fraction: number | null
+  /** The experts' own parameters; null when this file does not tell them apart. */
+  routed_expert_params: number | null
 }
 
 export interface MlaCapability {
@@ -3460,6 +3469,12 @@ export interface EngineOptions {
   generation_overrides?: Partial<Record<'temperature' | 'top_p' | 'top_k', number>>
   /** NCCL variables only; names checked against `nccl_tunables`. */
   env?: Record<string, string>
+  /** GiB of weights each GPU keeps in the machine's own memory. */
+  cpu_offload_gb?: number | null
+  /** Only a mixture-of-experts model's experts may go there. */
+  cpu_offload_experts?: boolean
+  /** GiB of the machine's own memory for evicted KV cache. */
+  kv_offload_gb?: number | null
 }
 
 export type LifecyclePriority = 'low' | 'normal' | 'high' | 'pinned'
@@ -3544,7 +3559,8 @@ export interface ConcurrencySeries {
 
 export interface ConcurrencyResponse {
   series: ConcurrencySeries[]
-  bandwidth_gbps: number
+  /** Null when unknown. */
+  bandwidth_gbps: number | null
   basis: 'live' | 'static'
   /** Render verbatim. */
   caveat: string

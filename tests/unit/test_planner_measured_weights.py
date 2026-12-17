@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import dataclasses
 
-from backend.contracts import FitRequest, SpeculativeMethod, SpeculativeSpec
+from backend.contracts import FitRequest, HostRoom, SpeculativeMethod, SpeculativeSpec
 from backend.models.fit import FitCalculator, GateCharges, calculator
+from backend.models.fit.engine_room import engine_bytes
 from backend.models.planner import Ask, place
 from tests.fixtures import GB10_PROFILES, QWEN3_30B_A3B, SPARK_01
 
@@ -62,6 +63,7 @@ def test_the_refusal_names_the_node_count_the_draft_needs():
     req = FitRequest(
         shape=QWEN3_30B_A3B, context_length=CTX, max_concurrent_seqs=1, kv_dtype="fp16",
         plan=None, weight_bytes=_edge_weights(), speculative=DRAFT,
+        outside_pool_bytes=engine_bytes(QWEN3_30B_A3B, SPARK_01),  # as check() hands it on
     )
     assert calculator.FitCalculator()._nodes_phrase(req, SPARK_01) == "2 nodes"
 
@@ -70,4 +72,5 @@ def test_every_charge_is_a_fit_request_field():
     gate = {f.name for f in dataclasses.fields(FitRequest)}
     charges = {f.name for f in dataclasses.fields(GateCharges)}
     assert charges <= gate, charges - gate
-    assert set(GateCharges(1, DRAFT, 2, 3, 4, 5).kwargs()) == charges
+    assert set(GateCharges(1, DRAFT, 2, 3, 4, 5, 6, 7, "a launch", 8, "sglang",
+                           9, True, 10, (HostRoom("n", 11, 12),), True).kwargs()) == charges

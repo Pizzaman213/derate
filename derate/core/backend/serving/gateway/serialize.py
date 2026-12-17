@@ -295,6 +295,7 @@ def _capabilities(shape: Any, breakdown: dict, warnings: list) -> dict:
             "num_experts": experts or None,
             "num_experts_per_token": (shape.num_experts_per_token or None) if experts else None,
             "active_params": shape.effective_active_params if experts else None,
+            "routed_expert_params": shape.routed_expert_params or None,
             # Read straight off the shape rather than divided again downstream.
             "active_fraction": (
                 (shape.effective_active_params / shape.total_params)

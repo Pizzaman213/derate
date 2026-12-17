@@ -324,3 +324,20 @@ def test_download_routes_and_activity_rows(monkeypatch):
         missing = client.post("/api/downloads/dl-abc/pause")
         assert missing.status_code == 404
         assert missing.json()["error"]["code"] == "download_not_found"
+
+
+def test_the_worker_skips_the_folders_that_hold_the_weights_again(monkeypatch, tmp_path):
+    """gpt-oss ships its weights three times: 61 GiB of them was a 182 GiB
+    download, and it ran a 35 GB disk down to 7 (3090, 2026-12-15)."""
+    import fnmatch
+
+    from backend.models.deploy import prefetch_worker
+
+    asked = {}
+    monkeypatch.setattr("huggingface_hub.snapshot_download", lambda **kw: asked.update(kw))
+    assert prefetch_worker.main(["--repo", "openai/gpt-oss-120b", "--cache-dir", str(tmp_path)]) == 0
+    skipped = lambda name: any(fnmatch.fnmatch(name, p) for p in asked["ignore_patterns"])  # noqa: E731
+    assert skipped("original/model--00001-of-00007.safetensors") and skipped("metal/model.bin")
+    # A folder an engine does load from -- a pipeline's parts -- is kept.
+    assert not skipped("text_encoder/model.safetensors")
+    assert not skipped("model-00000-of-00014.safetensors")

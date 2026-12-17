@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 
 from backend.contracts import (
     guardrail_for,
+    is_discrete,
     DeviceClass,
     NodeProfile,
     NodeState,
@@ -85,6 +86,7 @@ from .telemetry import (
     TelemetrySample,
     allocatable_bytes,
     allocatable_bytes_or_none,
+    host_budget,
     rank_allocatable_bytes_or_none,
     read_telemetry,
 )
@@ -1431,7 +1433,7 @@ class Registry:
         if (
             previous is not None
             and sample.swap_used > previous.swap_used
-            and sample.host_memory_total
+            and not is_discrete(state.profile)
         ):
             # On unified memory a model that overcommits does not fail to
             # allocate, it pushes the OS into swap and takes throughput with it.
@@ -1539,6 +1541,17 @@ class Registry:
             guardrail=guardrail,
             host_reserve=self.config.host_memory_reserve,
         )
+
+    def host_allocatable_or_none(self, node_id: str) -> tuple[int, int] | None:
+        """What this machine's own memory could give a launch that offloads to
+        it, and how much of that shared memory could hold; None when nothing
+        has read it. Linux sizes /dev/shm, which containers share (`--ipc
+        host`), at half the machine's memory."""
+        state, sample = self._members.get(node_id), self._telemetry.latest(node_id)
+        free = host_budget(sample) if state is not None and state.healthy else None
+        if free is None:
+            return None
+        return free, max(0, sample.host_memory_total // 2 - sample.host_memory_shared)
 
     def rank_allocatable_or_none(
         self,

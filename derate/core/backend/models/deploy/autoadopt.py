@@ -237,6 +237,7 @@ class ContainerAutoAdopter:
             max_concurrent_seqs=spec.max_concurrent_seqs,
             kv_dtype=_DEFAULT_KV_DTYPE,
             plan=plan,
+            runtime=spec.runtime,
         )
         try:
             nodes = self._registry.list_nodes()

@@ -485,5 +485,11 @@ def test_a_hybrid_ggufs_per_layer_heads_resolve_at_the_largest(tmp_path):
     res = ModelResolver(client=client, cache=ShapeCache(directory=tmp_path / "c")).resolve_full(
         "hf://someone/h-GGUF/h.gguf")
     assert (res.shape.num_attention_heads, res.shape.num_kv_heads) == (4, 2)
-    assert any("per layer" in w and "not at all" in w for w in res.warnings)
+    # The head-less middle layer is priced, not dropped: with no SSM sizes in
+    # the header it gets the stand-in window, and the warning says so.
+    assert res.shape.cache_layout == (("full", 2, 2, 16, 0, 0), ("stand_in", 1, 4, 16, 4096, 0))
+    assert (
+        "GGUF header lists layers with no attention heads and does not size an "
+        "SSM state; each is charged as a 4096-token window"
+    ) in res.warnings
 

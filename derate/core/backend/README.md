@@ -25,7 +25,7 @@ scrubber lives there instead of inside `providers/`, where it was written.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `node.py` | 253 | the composition root and the real entry point: one image, one process, role decided at runtime |
+| `node.py` | 441 | the composition root and the real entry point: one image, one process, role decided at runtime |
 | `core/logfiles.py` | 282 | `node.log` and `proxy.log`, in one folder, redacted at the handler |
 | `core/envspec.py` | 227 | every `DERATE_*` variable this project reads, its default, and the file that owns the read |
 | `core/paths.py` | 161 | the single resolver for the data root and for the log folder |
@@ -527,8 +527,9 @@ backend/models/            what to run and how
                            its dependencies and neither is in requirements.txt.
                            Nothing else in derate/core/backend/ imports it.
   bench/                   measured records and what produces them:
-                           measurements, metrics_scrape, head_scan,
-                           computeprobe, and the prompt sets in bench_data/
+                           measurements, engine_records (decode rates and KV
+                           cache as engines reported them), metrics_scrape,
+                           kv_scrape, head_scan, computeprobe, and the prompt sets in bench_data/
 backend/access/            who may call
   auth/                    admins (argon2id), sessions, login lockout, audit log
   keys/                    orgs and derate- API keys; keys/format.py is the key shape

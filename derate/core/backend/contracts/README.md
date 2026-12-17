@@ -27,10 +27,10 @@ into JSON rather than describing them; `tests/unit/test_single_source.py` and
 |---|---|---|
 | `constants.py` | 19 | the ten frozen numbers: GB10 memory, the viability thresholds, the buffers |
 | `hardware.py` | 161 | `DeviceClass`, `NodeProfile`, `NodeState`, `GpuProcess`, `LinkMeasurement` |
-| `model.py` | 84 | `ModelShape` — GQA, MoE, sliding window and MLA in one frozen record |
+| `model.py` | 171 | `ModelShape` — GQA, MoE, sliding window and MLA in one frozen record |
 | `quant.py` | 310 | `BYTES_PER_PARAM`: real bytes per parameter, scales included, plus 70 alias spellings |
-| `plan.py` | 110 | `ParallelismKind`, `ParallelismPlan`, `Verdict`, `MemoryBreakdown`, `FitResult`, `FitRequest` |
-| `deployment.py` | 56 | `Deployment` and the seven `DeploymentState` values |
+| `plan.py` | 287 | `ParallelismKind`, `ParallelismPlan`, `Verdict`, `MemoryBreakdown`, `FitResult`, `FitRequest` |
+| `deployment.py` | 242 | `Deployment` and the seven `DeploymentState` values |
 | `providers.py` | 57 | `Provider`, `ProviderModel`, `ProviderKind`; `api_key_ref` is a reference, never a value |
 | `routing.py` | 45 | `RoutingPolicy`, `TargetKind`, `RouteTarget`, `RoutingConfig` |
 | `modality.py` | 37 | `Modality` and `ENDPOINT_FOR_MODALITY` — which endpoint family a model answers on |
@@ -39,8 +39,8 @@ into JSON rather than describing them; `tests/unit/test_single_source.py` and
 | `manifest.py` | 220 | reflects types, enums, constants, derived facts and env into `manifest.json` |
 | `routes.py` | 144 | dumps every method+path both Starlette apps answer into `routes.json` |
 | `document.py` | 149 | renders the two manifests into one markdown lookup surface |
-| `__init__.py` | 94 | 41 re-exported names; the import path every other package uses |
-| `manifest.json` | 1732 | **generated.** 30 types, 14 constants, 8 derived facts, 63 environment variables |
+| `__init__.py` | 231 | 41 re-exported names; the import path every other package uses |
+| `manifest.json` | 3658 | **generated.** 30 types, 14 constants, 8 derived facts, 63 environment variables |
 | `routes.json` | 535 | **generated.** 77 gateway routes, 11 node-agent routes |
 
 ## `constants.py`
@@ -114,6 +114,37 @@ Four families of optional fields ride on the base shape: MoE
 `mla_rope_dim`) and `vision_params`, which is replicated per node when sharding
 and never split.
 
+**Changed 2026-12-15:** `cache_layout` and `num_loops`, both trailing and
+defaulted. `cache_layout` is what each layer keeps per sequence, as groups of
+`(kind, layers, kv_heads, head_dim, window, state_bytes)`; `fit/kv.py` prices it
+when present and the two sliding-window fields are derived from it. It exists
+because those two fields cannot say "this layer holds a fixed Mamba state",
+"this block holds nothing" or "the global layers have 4 heads of 512", and the
+fall-through priced Llama 4 at a fifth of its cache. `num_loops` is a looped
+model's passes per token: each keeps its own cache and reads every weight.
+Stored shapes decode it through `resolver/cache_layout.from_json`, which raises
+on a damaged one; the resolver cache's schema went to 15.
+
+Same day, `kv_cache_dtype` and `min_chunk_tokens`, trailing and defaulted to
+"nothing declared". The first is the cache precision the checkpoint declares,
+which vLLM uses when a launch leaves the KV dtype on `auto`; the second is the
+prefill chunk vLLM raises itself to for a model that cannot split an image or
+video across chunks. Both change how much cache a launch reserves
+(`fit/kv.py`). Schema 16.
+
+Same day, `position_table_bytes` and `intermediate_size`, trailing and defaulted
+to 0. Both size memory vLLM takes beyond the files and the cache
+(`fit/engine_room.py`): its rotary tables, and the matrix its GGUF plugin
+unpacks. `bidirectional_images` says which attention kernel vLLM can use. Schema 18.
+
+**Changed 2026-12-16:** `moe_layers`, the layers that hold experts, trailing and
+defaulted to 0: not read, and every layer is then taken for one. It is what the
+speed estimate charges expert overhead on (`fit/speed.py::moe_blocks`). Schema 19.
+
+`EngineOptions` gains `rope_theta`, trailing YaRN's `rope_factor`. The gateway fills
+it from the config and a request cannot set it. Every YaRN launch crashed without it, and then for a window
+stated unstretched: the override carries both.
+
 `effective_mla_rope_dim` is the one property with an argument in it. All KV-cache
 math must charge `mla_latent_dim + effective_mla_rope_dim`, never the latent
 alone; when the config did not carry `qk_rope_head_dim` it falls back to 64, the
@@ -174,7 +205,8 @@ it rejected is not a plan.
 
 `MemoryBreakdown` is the six terms and a `total` property; `FitResult` pairs it
 with a `Verdict`, `headroom`, a `limiting_term` drawn from
-`"weights"|"kv_cache"|"bandwidth"|"combined"|"context"`, and `ok`, which is
+`"weights"|"kv_cache"|"bandwidth"|"combined"|"context"|"host_memory"` (the last:
+the machine's own memory cannot hold what is offloaded to it), and `ok`, which is
 `verdict is not WONT_FIT` — so `FITS_DEGRADED` reads as a yes. `budget_basis`
 is trailing and defaulted to `"static"`: `Deployment.fit` is persisted, and
 without it a stored verdict could not say which budget judged it.
@@ -185,6 +217,22 @@ calculator must prefer over `total_params * bytes_per_param`.
 is not a memory question — vLLM's config validation refuses to start however
 much GPU is free — so the gate refuses before a launch reaches the runtime.
 `None` there must never be read as "no limit"; callers pass it through unclamped.
+
+**Changed 2026-12-15:** `FitRequest.measured_kv_seq_bytes`,
+`measured_kv_context` and `measured_kv_source`, trailing and defaulted to "no
+measurement". They carry a `KvRecord` (`bench/engine_records.py`): one sequence's
+KV bytes per rank as vLLM reported them for this exact model, build, KV dtype,
+context, split and options. The gate charges it in place of its estimate at that
+context. At any other it raises the estimate by the share it fell short there,
+and bounds it by the measurement.
+
+`FitRequest.load_file_bytes` is the largest safetensors file, held twice while it
+is copied on a machine whose GPU shares memory; 0 is unknown.
+`FitRequest.runtime` is the engine being planned for: it decides what is charged
+beyond the files, what an unnamed KV dtype means, and which decode rates apply.
+A caller that leaves it out is priced as vLLM. `FitResult.decode_basis` is the
+sentence under the decode range, and `decode_measured` says it cites this
+model's own rate, so no screen reads the sentence to find out.
 
 ## `deployment.py`
 

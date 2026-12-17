@@ -77,8 +77,16 @@ Three loops run under `start()`. `health_round` and `telemetry_round` prime befo
 the first sleep, so the UI does not open on a row of zeros; `refresh_round` sleeps
 first (`prime=False`), because `start_node` read the hardware moments ago and an
 immediate re-probe would shell out to nvidia-smi to re-learn it. `apply_sample`
-warns when `swap_used` rises: on unified memory an overcommitted pool does not
-fail to allocate, it swaps, and decode throughput collapses.
+warns when `swap_used` rises on unified memory, where an overcommitted pool does
+not fail to allocate: it swaps, and decode throughput collapses.
+
+A machine with a graphics card reports its own memory too (`host_memory_*`, read
+as 0 until 2026-12-15), because offloaded weights go there.
+`host_allocatable_or_none` is what the gate may spend of it: `host_budget`, the
+same figure a CPU node plans with, and the shared memory still free. A reading
+that cannot be one (more available than total, a negative total) is no reading:
+the figure is asked for every machine on every plan, and one bad worker must not
+fail them all.
 
 `nodes_payload` is **not** what `GET /api/nodes` returns, whatever its docstring
 said until it was corrected — that route builds rows with
@@ -391,8 +399,7 @@ no fallback. `read_peak_bandwidth` asks NVML for GPU 0's bus width and max
 memory clock and `peak_bandwidth_gbps` turns them into the nameplate peak
 (clock x 2 x width / 8: 3090 Ti 10501/384 -> 1008, A100 1593/5120 -> 2039,
 5090 14001/512 -> 1792). A PEAK, not a timed copy, because
-`predict_decode_tps`'s efficiency constants were fitted against the nameplate
-figure and an achieved rate would count the inefficiency twice. A card whose
+`fit/speed.py` fits measured rates against the nameplate figure and an achieved rate would count the inefficiency twice. A card whose
 NVML does not answer gets 0.0, which every consumer reads as unmeasured (the
 fit gate reports no tok/s), and a warning in node.log naming the card --
 readable without a shell at `/api/nodes/{id}/logs`.

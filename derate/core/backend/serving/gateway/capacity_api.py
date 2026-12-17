@@ -393,7 +393,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             # when any of them has none, there is no bandwidth and no tok/s.
             # Never another node's figure and never a constant: the ranking
             # below is bandwidth-free, so nothing needs one to order heads.
-            gpu, bandwidth = None, 0.0
+            gpu, bandwidth, facts = None, 0.0, None
             try:
                 gpu_nodes = [
                     n for n in ctx.deps.registry.healthy_nodes()
@@ -403,11 +403,12 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                     slowest = min(gpu_nodes, key=lambda n: n.profile.memory_bandwidth_gbps)
                     gpu = getattr(slowest.profile, "gpu_name", None)
                     bandwidth = max(0.0, slowest.profile.memory_bandwidth_gbps)
+                    facts = getattr(ctx.deps.fit, "decode_facts", lambda *_: None)(slowest.profile, "vllm", 1)
             except Exception:
                 log.exception("reading node bandwidth for the head scan failed")
                 gpu, bandwidth = None, 0.0
 
-            baseline, scored = head_scan.rank(usable + builtin, base.shape, bandwidth)
+            baseline, scored = head_scan.rank(usable + builtin, base.shape, bandwidth, facts)
 
             # What a sweep actually got, per method, on THIS hardware under
             # THIS image. `matching` does the keying and a mismatch misses --
@@ -1007,12 +1008,12 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             ]
             over_cap = []
 
-        shapes, unresolved, natives = await _resolve_many(ctx, wanted)
+        shapes, unresolved, natives, load_files = await _resolve_many(ctx, wanted)
         unresolved.extend(over_cap)
 
         plan_for = _placer(
             ctx, profiles, pinned=wanted_ids is not None, context=context,
-            concurrency=max_seqs, kv_dtype=kv, allocatable=budgets, host=host_basis,
+            concurrency=max_seqs, kv_dtype=kv, allocatable=budgets, runtime=_ENGINE[host_basis],
         )
         # The degree is a property of the model, so it is only knowable per
         # row. Reported as the set actually used rather than as the set asked
@@ -1071,7 +1072,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 largest_runnable, shapes, profiles,
                 context=context, max_seqs=max_seqs, kv_dtype=kv,
                 allocatable=allocatable, plan_for=plan_for,
-                native_context=natives,
+                native_context=natives, load_files=load_files, runtime=_ENGINE[host_basis],
             )
             return {
                 "rows": [_row_payload(r, host_note) for r in rows],
@@ -1105,6 +1106,8 @@ def create_router(ctx: GatewayContext) -> APIRouter:
     return router
 
 
+#: What serves a plan made on host memory (True) or on a GPU.
+_ENGINE = {True: "llamacpp", False: "vllm"}
 
 
 class _TTLCache:
@@ -1327,10 +1330,10 @@ def _variant_verdicts(
     across them, and the basis travels back so the caption can state it as a
     fact rather than hedge.
     """
-    import dataclasses
 
     from backend.contracts.quant import QUANT_INFO
     from backend.models.fit.capacity import (
+        at_dtype,
         _single_node_plan as _single_ladder_plan,
         ladder_context,
         largest_runnable,
@@ -1359,7 +1362,7 @@ def _variant_verdicts(
             base_shape, base_window = res.shape, getattr(res, "max_position_embeddings", None)
             own_type = getattr(res, "config_model_type", "") or None
         else:
-            base_shape, _, base_window = _resolve(ctx, model_id)
+            base_shape, _, base_window, _ = _resolve(ctx, model_id)
     except Exception:
         log.exception("could not resolve %s for variant verdicts", model_id)
         base_shape = None
@@ -1442,7 +1445,7 @@ def _variant_verdicts(
         # smaller variant may need fewer machines; the caption names these.
         placer = _placer(
             ctx, profiles, pinned=named, context=context, concurrency=concurrency,
-            kv_dtype=ctx.settings.default_kv_dtype, allocatable=allocatable, host=host_basis,
+            kv_dtype=ctx.settings.default_kv_dtype, allocatable=allocatable, runtime=_ENGINE[host_basis],
         )
         placement = placer(base_shape)
         plan_for = lambda _shape: placement  # noqa: E731 -- every row, one placement
@@ -1471,17 +1474,19 @@ def _variant_verdicts(
                 p.usable_memory() for p in placed
             )
         shapes = []
+        load_files: dict[str, int] = {}
         for index, variant in enumerate(variants):
             if _unsized(variant):
                 # Never judged, so never judged wrongly. See _unsized.
                 continue
             shapes.append(
                 (
-                    dataclasses.replace(base_shape, dtype=variant.dtype),
+                    at_dtype(base_shape, variant.dtype),
                     str(index),
                     variant.file_bytes,
                 )
             )
+            load_files[str(index)] = getattr(variant, "load_file_bytes", 0)
         # ONE context for the whole list, when the caller named none.
         #
         # `largest_runnable` is called with an empty ladder here -- each
@@ -1496,19 +1501,18 @@ def _variant_verdicts(
         if row_context is None:
             rungs = sorted(
                 (
-                    (shape, str(index), weight_bytes)
-                    for index, (shape, _label, weight_bytes) in enumerate(shapes)
+                    (shape, label, weight_bytes)
+                    for shape, label, weight_bytes in shapes
                 ),
                 key=lambda rung: -_quality(rung[0].dtype),
             )
             row_context, _rung = ladder_context(
-                rungs,
-                profiles,
-                placement,
+                rungs, profiles, placement,
                 max_seqs=concurrency,
                 kv_dtype=ctx.settings.default_kv_dtype,
                 allocatable=allocatable,
                 native_window=base_window,
+                load_files=load_files, runtime=_ENGINE[host_basis],
             )
 
         def _side(budget):
@@ -1532,6 +1536,7 @@ def _variant_verdicts(
                 allocatable=budget,
                 ladder=(),
                 plan_for=plan_for,
+                load_files=load_files, runtime=_ENGINE[host_basis],
             )
             return {row.label: row for row in rows}
 
@@ -1784,12 +1789,12 @@ def _placer(
     concurrency: int | None,
     kv_dtype: str,
     allocatable=None,
-    host: bool = False,
+    runtime: str = "vllm",
 ):
-    """shape -> the plan `/api/plan` would make for it on these machines.
+    """shape -> the plan `/api/plan` would make for it on these machines, priced
+    by estimate: a KV cache measured on a real launch is not read here.
 
-    The same `place()` the Serve verdict uses, so a row here and the verdict
-    there are judged on the same machines and the same split. ``pinned`` is
+    The same `place()` the Serve verdict uses, on the same machines. ``pinned`` is
     True when the operator named the machines: all of them are used, as
     `/api/plan` uses named machines. Named machines `place` refuses together
     (two CPU architectures) are placed as the planner would among them; a
@@ -1809,7 +1814,7 @@ def _placer(
 
     def build(shape):
         ask = Ask(
-            shape=shape, nodes=list(profiles), runtime="llamacpp" if host else "vllm",
+            shape=shape, nodes=list(profiles), runtime=runtime,
             kv_dtype=kv_dtype, context=context or MIN_USEFUL_CONTEXT,
             concurrency=max(1, concurrency or 1), pinned=pinned,
             allocatable=allocatable or None,
@@ -1958,7 +1963,8 @@ def _quant_node_check(ctx: GatewayContext, resolution: Any) -> dict:
 
 
 def _resolve(ctx: GatewayContext, model_id: str):
-    """(shape, measured weight bytes, the model's own context window).
+    """(shape, measured weight bytes, the model's own context window, its
+    largest weight file).
 
     Prefers ``resolve_full`` when the port has it -- the same preference
     internal_api's planning path applies.
@@ -1976,8 +1982,9 @@ def _resolve(ctx: GatewayContext, model_id: str):
             resolution.shape,
             resolution.effective_weight_bytes(),
             getattr(resolution, "max_position_embeddings", None),
+            getattr(resolution, "load_file_bytes", 0),
         )
-    return ctx.deps.resolver.resolve(model_id, None), None, None
+    return ctx.deps.resolver.resolve(model_id, None), None, None, 0
 
 
 def _parse_node_scope(
@@ -2079,8 +2086,9 @@ async def _resolve_many(
     wanted: list[tuple[str, str]],
     *,
     timeout: float = _CAPACITY_TIMEOUT_S,
-) -> tuple[list[tuple], list[dict], dict[str, int | None]]:
-    """(shapes for `largest_runnable`, unresolved entries, context windows).
+) -> tuple[list[tuple], list[dict], dict[str, int | None], dict[str, int]]:
+    """(shapes for `largest_runnable`, unresolved entries, context windows,
+    largest weight files).
 
     ``wanted`` is (model_id, label). Bounded fan-out, one shared deadline, and
     it degrades: whatever resolved inside the window produces rows, and
@@ -2088,12 +2096,11 @@ async def _resolve_many(
     nothing is ever dropped -- every id in goes out in exactly one of the two
     lists.
 
-    Returns each model's own context window alongside, keyed by LABEL to match
-    what ``largest_runnable`` wants: the variant ladder walks one model under
-    several labels, so the model id is not a key there.
+    The last two are keyed by LABEL to match what ``largest_runnable`` wants:
+    the variant ladder walks one model under several labels.
     """
     if not wanted:
-        return [], [], {}
+        return [], [], {}, {}
 
     gate = asyncio.Semaphore(_RESOLVE_FANOUT)
 
@@ -2112,6 +2119,7 @@ async def _resolve_many(
     shapes: list[tuple] = []
     unresolved: list[dict] = []
     natives: dict[str, int | None] = {}
+    load_files: dict[str, int] = {}
     # Iterate `wanted`, not `done`: the answer's order must be the order that
     # was asked for, whatever order the hub replied in.
     for task, (model_id, label) in tasks.items():
@@ -2133,7 +2141,7 @@ async def _resolve_many(
             )
             unresolved.append({"model_id": model_id, "reason": reason})
             continue
-        shape, weight_bytes, max_positions = task.result()
+        shape, weight_bytes, max_positions, load_file = task.result()
         # The answer is keyed by the QUESTION. A resolver that canonicalises an
         # id -- follows a hub redirect, folds case -- would otherwise return a
         # row the caller cannot find, and a client joining these rows by the id
@@ -2148,7 +2156,8 @@ async def _resolve_many(
             shape = replace(shape, model_id=model_id)
         shapes.append((shape, label, weight_bytes))
         natives[label] = max_positions
-    return shapes, unresolved, natives
+        load_files[label] = load_file
+    return shapes, unresolved, natives, load_files
 
 
 def _row_payload(row, extra_warning: str | None = None) -> dict:

@@ -75,6 +75,8 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
     deployment is audit C-1 -- a stub surface wearing a real gateway's
     clothes -- so it must never be reachable from this composition root.
     """
+    from backend.models.bench import engine_records
+    from backend.models.bench.kv_scrape import launch_version
     from backend.models.deploy.manager import DeploymentManager
     from backend.models.fit.calculator import FitCalculator
     from backend.serving.gateway.deps import GatewayDeps
@@ -122,7 +124,8 @@ def build_gateway_deps(runtime: NodeRuntime, config: RegistryConfig):
             and (choice := image_source(spec, None if isinstance(here, str) else here, pins=pins)) is not None
         }
     )
-    fit = FitCalculator()
+    fit = FitCalculator(speed_samples=lambda node, engine: engine_records.speed_samples(
+        node.gpu_name, engine, launch_version(launcher, engine, [node.node_id])))
     deployments = DeploymentManager(adapter=launcher, registry=registry, state_dir=config.data_dir)
     providers = ProviderService(data_path=config.data_dir)
     # The log files opened in main() started with a fresh Redactor, which knows

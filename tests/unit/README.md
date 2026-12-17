@@ -37,27 +37,34 @@ test are readable, and it is the one convention a new file must keep.
 | `test_contracts_manifest.py` | 90 | the generated manifests are regenerated live and compared |
 | `test_Drate_infrince.py` | 196 | the engine conformance harness, hermetic mode, every run; its drift reporter; no captured engine log carries a runtime key |
 | `test_Drate_infrince_host.py` | 696 | the launcher's node side against a scripted docker: create argv, env file, events, log followers, image jobs |
-| `test_Drate_infrince_weights.py` | 124 | `WeightJobs`: dedup on (repo, revision, patterns), the cache walk, the worker runs as the cache's owner |
-| `test_decode_measurements.py` | 299 | engine load counters, context-banded decode records, and the decode sweep's calibration arithmetic |
-| `test_deploy.py` | 4574 | deployment manager, the launcher it drives, lifecycle, Docker |
+| `test_Drate_infrince_weights.py` | 424 | `WeightJobs`: dedup on (repo, revision, patterns), the cache walk, the worker runs as the cache's owner |
+| `test_cache_layout.py` | 574 | the per-layer cache layout off real configs, and the KV bytes it charges, worked by hand |
+| `test_decode_measurements.py` | 543 | engine load counters, decode records and the one-request windows they are written from, and the decode sweep's arithmetic |
+| `test_deploy.py` | 4665 | deployment manager, the launcher it drives, lifecycle, Docker |
 | `test_enrollment.py` | 855 | enrollment tokens, the join paths they must not disturb, and `install.sh` |
-| `test_fit.py` | 1170 | the out-of-memory gate, and that every refusal names a term and a fix |
+| `test_kv_measure.py` | 371 | vLLM's KV log lines read, kept per exact launch shape, and charged at that context only |
+| `test_load_peak.py` | 117 | what loading a checkpoint holds on a shared pool, and that the gate, the searches and the ladder refuse it alike |
+| `test_kv_dtype.py` | 86 | the KV precision a checkpoint declares, which engine honours it, and what the gate then charges |
+| `test_kv_admission.py` | 113 | the request gate admits what the launch gate planned, for every kind of cache, and a draft head's own cache |
+| `test_engine_room.py` | 346 | what vLLM takes beyond the files and the cache: padded experts, their setup, position tables, one attention kernel's workspace, room to unpack an IQ GGUF, and a shared pool's host side |
+| `test_speed.py` | 160 | decode speed learned from measured models: each one predicted without itself, and what an unmeasured GPU says |
+| `test_fit.py` | 1482 | the out-of-memory gate, and that every refusal names a term and a fix |
 | `test_gateway.py` | 6227 | the composition root, routing, admission, streaming, failover |
 | `test_gateway_csrf.py` | 128 | the Origin/Host cross-site write guard |
 | `test_gateway_detail.py` | 529 | `ui_detail.py` as pure computation, then its call sites on the wire |
-| `test_gateway_models_api.py` | 1296 | the model browser's read surface; the quantization table digit for digit |
+| `test_gateway_models_api.py` | 1547 | the model browser's read surface; the quantization table digit for digit |
 | `test_gateway_restart.py` | 325 | `RestartCoordinator` on one loop, with the real backoff count |
 | `test_gateway_runtime.py` | 1631 | `app`, `deps`, `proxy`, `openai_api`, `metrics`, `stats`, `settings` |
 | `test_gateway_ui_api.py` | 225 | `GET`/`PATCH /api/settings`: a cap nobody can measure is refused |
 | `test_gpu_processes.py` | 637 | seeing and ending a process that holds GPU memory, across three layers |
 | `test_history_api.py` | 531 | the five `/api/history/*` endpoints at the wire |
-| `test_imageprobe.py` | 211 | asking the runtime image what it can load, hermetically |
+| `test_imageprobe.py` | 592 | asking the runtime image what it can load, hermetically |
 | `test_integration_kv.py` | 70 | three packages must charge the same MLA cache width |
 | `test_inventory.py` | 476 | the model registry's five-source merge and the ways it could quietly lie |
 | `test_inventory_api.py` | 167 | `GET /api/models` on the wire, and what it must not shadow |
 | `test_launch_log_lines.py` | 199 | the launch log a screen polls mid-download: the byte bar with its rate, one clean frame per bar, a step header glued onto a frame kept, a second download not erasing the first, a bar at 99.5% still one line, `buffer` before the first line, and a failure's output without the frames |
 | `test_links.py` | 930 | link measurement: a subtly wrong figure, and a figure honest about guessing |
-| `test_live_memory.py` | 806 | the live-memory budget, from the gate to the capacity answer |
+| `test_live_memory.py` | 821 | the live-memory budget, from the gate to the capacity answer |
 | `test_load.py` | 109 | three SLO guards derived from what the load harness measured |
 | `test_loadtest.py` | 609 | the `tests/load/loadtest.py` client's own gates |
 | `test_logfiles.py` | 318 | one log folder, two files, nothing leaked |
@@ -65,10 +72,12 @@ test are readable, and it is the one convention a new file must keep.
 | `test_modelcache.py` | 420 | seeing downloaded weights, and deleting them safely |
 | `test_node.py` | 491 | the composition root with every port real |
 | `test_node_naming.py` | 395 | a name is never an identity, an absence is never a zero |
+| `test_offload.py` | 411 | weights and KV cache kept in host memory: the charge on both sides, the refusals, the flags, and what an offloaded launch must not claim |
 | `test_planner.py` | 949 | the plan flips when only the measurement changes -- and greps for literals |
 | `test_providers.py` | 2815 | remote providers, headed by `test_no_key_material_in_any_output` |
-| `test_registry.py` | 3463 | registry, discovery, join and admission, health, telemetry, the agent |
+| `test_registry.py` | 3826 | registry, discovery, join and admission, health, telemetry, the agent |
 | `test_resolver.py` | 2182 | an offline half on captured configs, a network half that skips itself |
+| `test_rotary.py` | 193 | vLLM's rotary table sizes off real configs, against what its own builder made, and hostile configs |
 | `test_settings_store.py` | 233 | `None` and `0.0` stay different instructions; the file beats the environment |
 | `test_setup.py` | 450 | first-run setup, and what outranks the flag |
 | `test_shell.py` | 338 | the remote-exec hole, and the four gates that make it shippable |

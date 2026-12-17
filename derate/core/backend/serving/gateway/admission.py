@@ -65,7 +65,8 @@ class AdmissionDecision:
 
 
 def kv_bytes_per_token_fallback(shape: ModelShape, kv_dtype: str) -> float:
-    """Conservative per-token KV cost, used when the fit calculator exposes no estimator.
+    """Per-token KV cost of a shape with no `cache_layout` (MLA, or stored
+    before layouts existed); `_kv_cost` prices every other from its layers.
 
     Deliberately ignores sliding-window savings. Over-charging refuses a
     request that would have fit; under-charging OOMs the node.
@@ -243,6 +244,33 @@ class AdmissionController:
                 log.exception("fit.kv_bytes_per_token failed, using fallback")
         return kv_bytes_per_token_fallback(shape, kv_dtype)
 
+    def _kv_cost(self, deployment: Deployment, tokens: int, sequences: int) -> int:
+        """The pool bytes *tokens* spread over *sequences* take.
+
+        A share of the pool the gate approved, by the gate's own reading of
+        what each layer keeps. Counted as a rate per token instead, an idle
+        RWKV-7 deployment answered 429 to a request its plan had room for
+        sixteen of, and Nemotron 3 Nano admitted 2 of 16.
+        """
+        shape, slots = deployment.shape, deployment.max_concurrent_seqs
+        pool = getattr(getattr(deployment.fit, "breakdown", None), "kv_cache", 0) or 0
+        context = deployment.context_length
+        if not (shape.cache_layout and deployment.plan and pool and slots and context):
+            per_token = self.kv_bytes_per_token(shape, self._settings.default_kv_dtype)
+            return int(per_token * tokens / self.kv_divisor(deployment))
+        from backend.models.fit.engine_room import shared_chunk
+        from backend.models.fit.kv import effective_kv_dtype, share_of_slot
+
+        dtype = effective_kv_dtype(
+            deployment.kv_dtype or self._settings.default_kv_dtype, shape, deployment.runtime)
+        # The step the pool was sized with: 8,192 tokens on a 96 GiB card, where
+        # the small one charged each short request two slots' worth.
+        states = [self._registry.get_node(n) for n in deployment.plan.node_ids] if self._registry else []
+        chunk = shared_chunk([s.profile for s in states if s], deployment.runtime,
+                             deployment.engine_options.max_num_batched_tokens)
+        share = share_of_slot(shape, deployment.plan, dtype, context, tokens / sequences, chunk)
+        return int(pool / slots * share) * sequences
+
     def estimate_prompt_tokens(self, body: dict) -> int:
         """`limits.service.estimate_prompt_tokens` at this gateway's settings:
         one formula, so the KV commitment, the prompt cap and the figure a
@@ -366,10 +394,7 @@ class AdmissionController:
             # A batch's members are separate sequences too: no more than
             # `live` of them, each at most the longest, are resident at once.
             requested = min(requested, (sequence_tokens + per_copy) * live)
-        per_token = self.kv_bytes_per_token(
-            deployment.shape, self._settings.default_kv_dtype
-        )
-        kv_cost = int(per_token * requested / self.kv_divisor(deployment))
+        kv_cost = self._kv_cost(deployment, requested, max(1, live))
 
         budget = self.kv_budget(deployment)
         if physical:

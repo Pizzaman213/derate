@@ -129,8 +129,8 @@ def peak_bandwidth_gbps(mem_clock_mhz: float | None, bus_bits: int | None) -> fl
     ``max memory clock (MHz) x 2 x bus width (bits) / 8``: the clock NVML and
     nvidia-smi report is half the per-pin data rate on every part this was
     checked against (3090 Ti 10501 MHz/384-bit -> 1008, A100 1593/5120 ->
-    2039, 5090 14001/512 -> 1792). It is a PEAK on purpose: `predict_decode_tps`'s efficiency
-    constants were fitted as measured tok/s over the nameplate figure, so a
+    2039, 5090 14001/512 -> 1792). It is a PEAK on purpose: `fit/speed.py` fits
+    measured tok/s against the nameplate figure, so a
     timed copy -- an achieved rate -- would count the inefficiency twice.
 
     None unless both numbers are positive. Unified memory (GB10) answers a

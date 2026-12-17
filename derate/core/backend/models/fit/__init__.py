@@ -17,11 +17,11 @@ from .calculator import (
     comm_buffer_bytes,
     memory_breakdown,
     min_nodes_required,
-    predict_decode_tps,
     replicated_bytes_per_rank,
     weight_bytes_per_rank,
 )
 from .charges import GateCharges
+from .decode import predict_decode_tps
 from .kv import (
     cached_layer_tokens,
     kv_bytes_per_token,

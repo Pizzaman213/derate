@@ -170,11 +170,18 @@ _FIT_FIELDS = (
     # Qwen3.8-Flash-Next's checkpoint and its MTP head shares the model's
     # embedding, so a drift in either moves memory or the draft's cost.
     "linear_attention_layers", "ngram_embedding_params", "mtp_dedicated_embeddings",
+    # What every layer keeps per sequence (`resolver/cache_layout.py`), and what
+    # reading it had to assume: a new architecture arrives as a diff to review.
+    "cache_layout", "num_loops", "min_chunk_tokens", "cache_warnings", "position_table_bytes", "bidirectional_images",
 )
 
 
 def _fit_fields(mapped) -> dict:
-    return {name: getattr(mapped, name, None) for name in _FIT_FIELDS}
+    # JSON has no tuples: the layout is compared as the lists it is stored as.
+    return {
+        name: json.loads(json.dumps(getattr(mapped, name, None)))
+        for name in _FIT_FIELDS
+    }
 
 
 def corpus_expectations() -> dict[str, dict]:

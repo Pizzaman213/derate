@@ -44,7 +44,7 @@
       "limit_mm_per_prompt": {"engine_options": {"limit_mm_per_prompt": [["image", 2]]}},
       "mm_processor_cache_gb": {"engine_options": {"mm_processor_cache_gb": 2.5}},
       "language_model_only": {"engine_options": {"language_model_only": true}},
-      "rope_factor": {"engine_options": {"rope_factor": 4.0}, "original_window": 32768},
+      "rope_factor": {"engine_options": {"rope_factor": 4.0, "rope_theta": 500000.0}, "original_window": 32768},
       "generation_overrides": {"engine_options": {"generation_overrides": [["temperature", 0.6], ["top_k", 20]]}},
       "env": {"engine_options": {"env": [["NCCL_MIN_NCHANNELS", "2"]]}}
     }},

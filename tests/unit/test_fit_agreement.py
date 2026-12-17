@@ -102,6 +102,9 @@ CHARGES = {
     "processor-cache": {"extra_replicated_bytes": 2 * GIB},
     "prefill-chunk": {"chunk_tokens": 16384},
     "outside-pool": OutsidePool(2 * GIB, 12 * 1024).kwargs(),
+    # Big enough that on a Spark the load, not serving, is what decides for
+    # the 70B and Qwen4, and small enough that the 30B still turns on its KV.
+    "load-file": {"load_file_bytes": 62 * GIB},
 }
 
 CHARGED = [
