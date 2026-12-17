@@ -2698,6 +2698,10 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   padding: var(--space-6) 0;
   cursor: pointer;
 }
+/* Not the browser's own margin: `.mdl-engine-because` starts where the text does. */
+.mdl-engine-row input {
+  margin: 0 var(--space-3) 0 0;
+}
 .mdl-tile {
   display: inline-flex;
   align-items: center;
@@ -2739,9 +2743,10 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   display: grid;
   gap: var(--space-4);
 }
+/* One width for every control, so both edges line up; it fits "16384 tokens". */
 .mdl-fn {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 136px;
   align-items: center;
 }
 .mdl-fn label {
