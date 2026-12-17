@@ -22,8 +22,11 @@
 .appgrid > .card2 {
   margin-bottom: 0;
 }
+/* minmax(0, ...): an auto track grows to the widest line in it, and one code
+   block in an app's README then pushes the whole card past its own edge. */
 .appcard {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-8);
   min-width: 0;
 }
@@ -110,6 +113,7 @@
 /* About: the README through components/Markdown, in a bounded scroll. */
 .appabout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-10);
   max-height: 480px;
   overflow-y: auto;

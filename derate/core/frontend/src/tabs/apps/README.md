@@ -63,7 +63,7 @@ context) and answers 400 `no_model_fits` when nothing can run it -- the card
 shows that case before anyone presses anything, listing every model's reason.
 The model is changed inside the app afterwards: its key reaches every model
 `/v1` serves. That key is the app's own and renews itself (`key_rotates_at`, a
-few days before it would expire); a renewal restarts the container for a few
-seconds and keeps the app's own settings, the model it chose included. "Renew
+few days before it would expire); a renewal replaces the container, for a few
+seconds or as long as the app takes to start (OpenClaw: 90), and keeps the app's own settings, the model it chose included. "Renew
 key now" does the same on demand. `PUT /api/apps/{id}/model` remains for
 scripts; the card does not offer it.

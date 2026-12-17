@@ -7,12 +7,14 @@ fails if the rule stops refusing.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 import pytest
 
 from backend.serving.apps.catalog import builtin_root, load_catalog
+from backend.serving.apps.render import Values, render
 from backend.serving.apps.spec import SpecError, image_is_pinned, parse_text, reserved_ports
 
 ROOT = builtin_root()
@@ -146,6 +148,19 @@ def test_open_webui_is_handed_its_key_and_port_through_the_environment():
     assert spec.env["PORT"] == str(spec.ui_port)
     assert spec.has_login and spec.login_reset is False
     assert spec.needs_tools and not spec.min_context
+
+
+def test_openclaw_listens_where_derate_opens_it():
+    """Its port is in app.yaml once and in its config file twice, and there is
+    no placeholder for it: a missed one is a page that never answers, or one
+    that refuses the address the Open button uses."""
+    spec = load_catalog(ROOT, Path("/nonexistent")).specs["openclaw"]
+    values = Values("http://127.0.0.1:8088/v1", "the-key", "m", 65536)
+    text = render(spec, values, login=("derate", "pw")).files["openclaw.json"]
+    gateway = json.loads(text)["gateway"]
+    assert gateway["port"] == spec.ui_port
+    assert gateway["controlUi"]["allowedOrigins"] == [f"http://${{HOSTNAME}}:{spec.ui_port}"]
+    assert gateway["auth"]["mode"] == "password" and "the-key" not in text
 
 
 # -- the rules ----------------------------------------------------------------

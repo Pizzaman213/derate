@@ -1,0 +1,44 @@
+{
+  "gateway": {
+    "mode": "local",
+    "port": 19120,
+    "bind": "lan",
+    "auth": {
+      "mode": "password",
+      "rateLimit": { "maxAttempts": 10, "windowMs": 60000, "lockoutMs": 300000 }
+    },
+    "controlUi": { "allowedOrigins": ["http://${HOSTNAME}:19120"] }
+  },
+  "agents": {
+    "defaults": {
+      "model": { "primary": "vllm/{{model}}" },
+      "models": { "vllm/*": {} }
+    }
+  },
+  "tools": { "profile": "full" },
+  "hooks": { "internal": { "entries": { "session-memory": { "enabled": true } } } },
+  "skills": { "install": { "nodeManager": "npm" } },
+  "plugins": {
+    "entries": {
+      "anthropic": { "config": { "sessionCatalog": { "enabled": false } } },
+      "codex": { "config": { "sessionCatalog": { "enabled": false } } }
+    }
+  },
+  "models": {
+    "providers": {
+      "vllm": {
+        "baseUrl": "{{base_url}}",
+        "apiKey": "${LLM_API_KEY}",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "{{model}}",
+            "name": "{{model}}",
+            "input": ["text"],
+            "contextWindow": {{context}}
+          }
+        ]
+      }
+    }
+  }
+}

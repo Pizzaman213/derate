@@ -1,0 +1,70 @@
+# OpenClaw, as NVIDIA builds it for NemoClaw, run against this cluster's /v1.
+# Read derate/apps/README.md for what every key means.
+#
+# This is not NemoClaw. NemoClaw is a command-line tool that asks Docker for an
+# OpenShell gateway and one sandbox container per agent, and an app gets no
+# Docker socket. The agent it deploys by default is this image, and the image
+# runs alone; the sandbox, network policy and credential routing do not.
+schema: 1
+id: openclaw
+title: OpenClaw
+publisher: OpenClaw Foundation
+licence: MIT
+blurb: The personal agent NVIDIA NemoClaw deploys, with browser chat and tools, on this cluster's models. Without NemoClaw's sandbox.
+category: agent
+tags: [nemoclaw, nvidia, tools, skills, memory, dashboard]
+links:
+  homepage: https://openclaw.ai
+  docs: https://docs.openclaw.ai
+  source: https://github.com/openclaw/openclaw
+version: { tested: 2026.11.13, date: 2026-12-17 }   # OpenClaw's own, not the image tag's
+screenshots:
+  - { file: 01-chat.png, caption: "A chat in which the agent wrote a file, on a model this cluster serves" }
+  - { file: 02-models.png, caption: "The model picker, filled from the cluster's /v1/models" }
+  - { file: 03-approve.png, caption: "The one-time approval a browser on another machine asks for" }
+# Pinned. The tag is NemoClaw's release; the OpenClaw inside is 2026.11.13.
+image: ghcr.io/nvidia/nemoclaw/v1/openclaw:v0.1.1
+arch: [arm64, amd64]
+# The image has no entrypoint and its default command is a bare `python3`.
+command: [openclaw, gateway, run]
+# The image's own agent folder, owned by the user it runs as (uid 10001).
+data: /sandbox
+# OpenClaw's own default is 18789, which an operator may already run. It also
+# takes ports above this one when asked (browser control is +2, up to +110).
+# The number is in files/openclaw.json twice as well.
+ui: { port: 19120, path: / }
+# / answers as soon as the port is open; /readyz once the gateway has started.
+# That takes 7 seconds, but about 95 at a key renewal, of the 120 derate allows:
+# derate replaces the container with a hard kill, and OpenClaw waits 90 seconds
+# for the old gateway's claim on the volume to lapse. Deleting its lock files
+# first did not shorten it; stopping the container cleanly first did, to 9.
+ready: { path: /readyz, status: [200] }
+# Measured on Qwen3.5-2B: a request is about 18,500 tokens before any chat.
+# At 20,480 OpenClaw refuses every message ("Context overflow"); at 24,576 and
+# 32,768 it did two tool tasks in a row, summarising the chat as it went. 32,768
+# is asked for because 24,576 leaves 6,000 for chat, tool output and reply.
+# Without a tool-call parser vLLM answers 400 to every message.
+needs: { tools: true, min_context: 32768 }
+# An agent bursts, as Hermes does.
+key: { rpm: 600, max_concurrent: 32, expiry_days: 30 }
+# OpenClaw has a password and no user name. derate needs both variables, so the
+# first is one OpenClaw does not read. The password is read at every start.
+login:
+  user_env: OPENCLAW_LOGIN_NAME_UNUSED
+  password_env: OPENCLAW_GATEWAY_PASSWORD
+env:
+  # As NemoClaw runs it. The image's own home, /home/node, is outside `data`,
+  # so whatever the agent keeps under ~ would be lost at the next key renewal.
+  HOME: /sandbox
+  # Beside, not inside, ~/.openclaw: derate would create that folder as root,
+  # and OpenClaw (uid 10001) could then write nothing in it.
+  OPENCLAW_CONFIG_PATH: /sandbox/openclaw.json
+  LLM_API_KEY: "{{api_key}}"
+  # derate pins the version. Left on, OpenClaw announces each new release and
+  # says to run `openclaw update`, which answers "skipped" in a container.
+  OPENCLAW_NO_AUTO_UPDATE: "1"
+files:
+  # Besides the port, login and model: what `openclaw onboard --flow quickstart`
+  # writes in 2026.11.13 (tools, session memory, skills, session catalogs), so
+  # nobody has to run it. Compare again when the image moves.
+  openclaw.json: files/openclaw.json
