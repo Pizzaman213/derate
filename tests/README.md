@@ -36,9 +36,9 @@ fixture package.
 | File | Lines | What it owns |
 |---|---|---|
 | `__init__.py` | 0 | makes `tests` a package so `tests.fixtures` and `tests.load` import |
-| `Drate_infrince.py` | 360 | a script, not a test: the engine conformance harness -- every engine x every launcher function, hermetic by default, `--image REF` before a pin, `--live` against a coordinator |
-| [`Drate_infrince_data/`](#drate_infrincepy) | | the harness's case builders (`cases.py`, `live_cases.py`, `direct_cases.py`, `access.py`), `contexts.json`, `platforms.json`, `EXPECTED.json`, and the captured `engine_logs/` |
-| `ds4_models.py` | 334 | a script, not a test: `--check` holds `engines/ds4/models.json` to the ds4 image, `--prove` launches a model, fills it and writes its row |
+| `Drate_infrince.py` | 371 | a script, not a test: the engine conformance harness -- every engine x every launcher function, hermetic by default, `--image REF` before a pin, `--live` against a coordinator |
+| [`Drate_infrince_data/`](#drate_infrincepy) | | the harness's case builders (`cases.py`, `live_cases.py`, `function_cases.py`, `direct_cases.py`, `access.py`), `contexts.json`, `platforms.json`, `EXPECTED.json`, and the captured `engine_logs/` |
+| `ds4_models.py` | 523 | a script, not a test: `--check` holds `engines/ds4/models.json` to the ds4 image, `--prove` launches a model, fills it and writes its row, and with `--function` what one of ds4's functions adds |
 | `doc_sweep.py` | 175 | a script, not a test: checks every README against the folder it describes |
 | `spec_sweep.py` | 1020 | a script, not a test: measures speculative acceptance and solves for the best k; `--scan` ranks published heads without launching. Against a gated coordinator export `DERATE_CHECK_ADMIN_USER`, `DERATE_CHECK_ADMIN_PASSWORD` and `DERATE_CHECK_API_KEY` (the UI verifiers' three); `access.sign_in` installs them |
 | `model_sweep.py` | 723 | a script, not a test: the model tester -- corpus, live catalogue, architecture diff |
@@ -122,7 +122,7 @@ own line and never folded into `PASS` -- a skip is never a pass.
   `POST /api/engines/{engine}/verify` on the coordinator: the image's version
   and architectures from its own probe script, and every flag the renderer can
   emit (`RENDERED_FLAGS`) checked against the image's own argparse table.
-- **`--live [--origin URL] [--engine X] [--direct] [--nodes a,b]`**: L1-L13
+- **`--live [--origin URL] [--engine X] [--direct] [--nodes a,b]`**: L1-L14
   against a running coordinator (`DERATE_CHECK_API_KEY`,
   `DERATE_CHECK_ADMIN_USER/_PASSWORD`, `--data-dir` for the agent token). Each
   case is its own deployment, torn down in a `finally`. `--direct` starts the
@@ -222,6 +222,11 @@ that file is `slow`.
 
 ## Failure behaviour
 
+- **`--live --functions --origin URL [--record] [--model WORD]`**: L14 alone, one launch
+  per line of `function_cases.py::RUNS`, each looking for what a function *does*.
+  `--record` keeps it in `engines/<name>/proofs.json`, which the suite requires.
+  ds4's four models do not fit on one disk, so pick one with `--model`; plain
+  `--live` runs them all. It refuses the live coordinator on :8088.
 - **No node agents.** `test_deploy.py` runs the manager against `FakeLauncher`
   (the real `Launcher`'s renderer over a scripted `FakeAgentClient`); nothing
   in it reaches a node.

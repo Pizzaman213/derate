@@ -44,7 +44,7 @@ from .agentclient import (
     is_old_build,
 )
 from .command import RUNNING_STATES, WorkloadStart
-from .engines import EngineSpec, spec_for
+from .engines import EngineSpec, functions, spec_for
 from .images import ImageChoice, choice_for
 from .pins import UNPINNED
 from .platform import derive, platform_refusal
@@ -498,6 +498,11 @@ class Launcher:
         # second long, and a stepper that never showed it reads as a launch
         # that skipped a step rather than one that had nothing to do.
         weights = prepare.weights_request(shape.model_id, revision)
+        # What a chosen function loads beside the model (a draft, an encoder).
+        extras = {
+            name: (f.repo, f.revision, [f.file])
+            for name, f in functions.files(launch_ctx.engine, shape.model_id, launch_ctx.engine_options.functions)
+        }
         report.progress(
             "preparing",
             f"checking {launch_ctx.image} and {shape.model_id} on "
@@ -510,6 +515,7 @@ class Launcher:
                 self.agent, ref, launch_ctx, weights,
                 arch=self._arch(ref.node_id), deadline=deadline, report=report,
                 clock=self._clock, sleep=self._sleep, pinned_image_id=pinned_image_id,
+                extras=list(extras.values()),
             ),
             within=self.launch_timeout_s,
         )
@@ -534,20 +540,22 @@ class Launcher:
             )
 
         # 4. A GGUF's path inside the cache, the same on every node.
-        model_path = None
+        def in_container(wanted: prepare.WeightsRequest) -> str:
+            return prepare.gguf_container_path(
+                self.agent, refs, wanted, deadline=self._clock() + self.stop_timeout_s, clock=self._clock)
+
+        model_path, function_paths = None, ()
         if weights[2]:
             try:
-                model_path = prepare.gguf_container_path(
-                    self.agent, refs, weights,
-                    deadline=self._clock() + self.stop_timeout_s, clock=self._clock,
-                )
+                model_path = in_container(weights)
+                function_paths = tuple((name, in_container(wanted)) for name, wanted in extras.items())
             except (AgentError, ValueError) as exc:
                 raise LaunchError(str(exc)) from exc
 
         # 5. One start per node.
         launch_ctx = dataclasses.replace(
             launch_ctx, port=chosen_port, rendezvous=rendezvous,
-            model_path_in_container=model_path,
+            model_path_in_container=model_path, function_paths=function_paths,
         )
         try:
             starts = cluster.plan_ranks(launch_ctx)

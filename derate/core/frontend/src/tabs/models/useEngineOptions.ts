@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { EngineOptions } from '../../api/types'
 import { useRuntimes } from '../../state/resources'
-import { engineOptionsOf, reasoningOptions, usingCustomCommand, type FlagRow, type SessionKnobs } from './launchRequest'
+import { engineOptionsOf, reasoningOptions, usingCustomCommand, withOption, type FlagRow, type SessionKnobs } from './launchRequest'
 
 export interface EngineOptionControls {
   /** Typed engine knobs WITHOUT env; envRows owns that. */
@@ -43,6 +43,8 @@ export function useEngineOptions(
       return
     }
     setTrustRemoteCode(runtime === 'tts')
+    // One engine's functions mean nothing to the next, which refuses them.
+    setEngineOptions((o) => (o.functions ? withOption(o, { functions: {} }) : o))
   }, [runtime])
 
   const controls: EngineOptionControls = {

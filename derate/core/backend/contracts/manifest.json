@@ -558,7 +558,8 @@
             "env": [],
             "cpu_offload_gb": null,
             "cpu_offload_experts": false,
-            "kv_offload_gb": null
+            "kv_offload_gb": null,
+            "functions": []
           }
         },
         {
@@ -717,6 +718,12 @@
           "type": "float | None",
           "optional": true,
           "default": null
+        },
+        {
+          "name": "functions",
+          "type": "tuple[tuple[str, str], ...]",
+          "optional": true,
+          "default": []
         }
       ]
     },

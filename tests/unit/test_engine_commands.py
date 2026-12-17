@@ -459,7 +459,7 @@ def test_engine_option_flags_is_exactly_what_the_items_function_emits():
     # Every field is covered by that construction, so a new field has to
     # show up here before it can render anywhere.
     assert flags.engine_options_set_fields(everything) == [
-        f.name for f in dataclasses.fields(EngineOptions) if f.name != "env"
+        f.name for f in dataclasses.fields(EngineOptions) if f.name not in ("env", "functions")
     ]
     assert set(ENGINE_OPTION_FLAGS) <= set(engine_module("vllm").RENDERED_FLAGS)
     # SGLang takes the two parsers and nothing else of vLLM's set.

@@ -20,6 +20,8 @@ frozen; "engine" is the word for the thing itself.
 | `engines/` | the only engine table. `spec.py` is `EngineSpec` (plus `Markers`, `MultiNode`, `ContainerDefaults`); `__init__.py` is `ENGINES`, `SUPPORTED`, `spec_for`; `flagcatalog.py` reads an image's argparse table. Standard library and `contracts` only -- `tests/unit/test_engine_registry.py` enforces the firewall |
 | `engines/<name>/__init__.py` | one subpackage per engine: its `SPEC`, its `MARKERS` (the literal log lines it prints, cited to the launch they were read from) and, where it has one, its `FLAG_PROBE` |
 | `engines/<name>/releases.json` | the engine's shipped release catalog: `{"engine", "rows": [{"id", "image", "platform": {"os", "arch", "accel", "cc_min", "cc_max"}, "note"}]}`, first matching row wins. An operator's own rows go in `data_dir()/engines/<name>/releases.json`, same schema, merged after these |
+| `engines/functions.py`, `engines/<name>/functions.py` | what each engine can do: one answer for every name in `REQUIRED`, plus the engine's own. The first file also decides what a launch may be asked for, what it is charged, and which request a running engine is never sent |
+| `engines/<name>/proofs.json` | what the live check saw each function do, on which model and which image. `python3 -m tests.Drate_infrince --live --functions --record --origin <a test coordinator>` writes it |
 | `engines/ds4/models.json` | what ds4 loads: one row per file launched here, with its commit, peaks, speed and flags. `python3 -m tests.ds4_models` writes and checks it |
 | `engines/<name>/command.py` | `argv(ctx, rank)`, `env(ctx, rank)` and `RENDERED_FLAGS` for that engine: the shared composition plus what is the engine's own -- vLLM's torch rendezvous (`--nnodes/--node-rank/--master-addr/--master-port`, `--headless` off the head, the `--data-parallel-*` four), SGLang's `--dist-init-addr`, llama.cpp's `-m <container path>`, vLLM's `serve <GGUF container path> --tokenizer <base repo>`. `RENDERED_FLAGS` is derived from the spec and is what the pin-time flag check holds an image to |
 | `engines/vllm/gguf.py` | a GGUF on vLLM (vllm-gguf-plugin): `TOKENIZER` (`--tokenizer <ModelShape.base_model>`), `TOKENIZER_PATTERNS` and `tokenizer_request` (the base repository's config and tokenizer, downloaded beside the GGUF because the container is offline), and `gguf_refusal` -- a local file, no single base model, more than one rank -- which `/api/plan`, `manager.launch` and the renderer all ask. Whether the IMAGE carries the plugin is the image probe's `gguf`, answered in `resolver/support.py` |
@@ -146,6 +148,7 @@ holds every entry in `ENGINES` to the rows that can be read off the code.
 | say which models it loads, from its image or from a list of files somebody launched (`EngineSpec.proved`) | refused for the rest |
 | ask for the deployment's key on every route but health | patched, or a row in the test's `KNOWN_GAPS` |
 | load from the machine's own model cache, with no network | not added |
+| answer for every function in `engines/functions.py::REQUIRED`: it works here, it is refused, or it is not offered | a test fails: the first needs a proof, the other two a reason |
 | report metrics; split a model across machines | optional: `metrics_path=None`, `shards=False` |
 
 **An engine that cannot describe itself** has `EngineSpec.proved`: one row per
@@ -163,6 +166,38 @@ every run had, rendered on every launch. DeepSeek V4.1 is
 from disk. An 80 GB cache took 14 GiB more and replied no faster; 48 GB was 8%
 slower (spark-26af, 2026-12-16). The size is fixed because ds4's own choice
 depends on what is free that minute, and then no charge would be true twice.
+
+## What an engine can do
+
+`EngineSpec.functions` answers for every function, so nobody learns by accident
+what an engine ignores. Found on ds4 on 2026-12-16, with every test green: MTP
+never ran, because derate started ds4 in the mode that does not draft, and a JSON
+schema came back as the wrong fields with a 200.
+
+- **works** needs an entry in `proofs.json`: a live launch where the *effect* was
+  seen. A flag on the command line proves nothing. The proof names the image, and
+  the test fails when the engine's default becomes another one. A tag that moved
+  (`:latest`) is not noticed, so run the live check again after pulling one. ds4's
+  tag is local, so its proofs name the commit in `docker/ds4.Dockerfile` as well.
+- **refused** and **not_offered** need a reason, which the operator reads.
+- A function with `choices` is picked in Advanced -> Functions and travels as
+  `EngineOptions.functions`. `functions.refusal` refuses what this engine, this
+  model or this number of users cannot have, for the plan and the launch alike.
+- A proved engine's choice also needs a row for that model
+  (`models.json`, `functions`): the file it downloads, the flags, the memory it
+  added and the speed off and on, or `why_not`. The gate charges the model's peak
+  plus each added figure, so a launch with everything on has to stay under that sum.
+  `not_with` names a function the engine quietly drops beside this one, and why:
+  the pair is refused.
+- `render.serve_argv` puts every choice on the command line for every engine, and
+  a test looks for each one there. An engine with no measured models has nothing
+  to charge a choice by, so it may not have any: the same test refuses that.
+- What a function keeps on disk goes to `flags.saved_dir`, and deleting the model
+  deletes it. Every engine container on the machine can read that folder.
+- `automatic` is turned on for the operator only when nobody spoke of it, every
+  kind of answer measured got faster, and the memory is there.
+- `functions.request_refusal` answers a JSON schema with a 400 before it reaches
+  an engine that would ignore it.
 
 ## Invariants the launcher keeps
 

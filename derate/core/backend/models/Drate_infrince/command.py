@@ -488,6 +488,9 @@ class LaunchContext:
     #: Set for a GGUF after the weights job answers ``path``: the ``-m``
     #: value llama-server reads, inside the container's cache mount.
     model_path_in_container: str | None = None
+    #: (function, where its own file is) for everything turned on that loads
+    #: one (``engines/functions.py::files``), set at the same moment.
+    function_paths: tuple[tuple[str, str], ...] = ()
     #: Qwen4 on a discrete card: the n-gram PLE tables stay off the device,
     #: which is what the fit gate assumed when it left them off the card's
     #: bill (``fit/calculator.device_weight_bytes``). vLLM reads them from the
@@ -526,6 +529,8 @@ def check_context(ctx: LaunchContext) -> None:
     check_identifiers(ctx.shape.model_id, ctx.served_name)
     if ctx.model_path_in_container is not None:
         _check_command_safe(ctx.model_path_in_container, "model_path_in_container")
+    for name, path in ctx.function_paths:
+        _check_command_safe(path, f"the file of {name}")
     # extra_args and custom_command are caller-supplied CLI tokens that reach
     # the command directly. They are alternatives, not a pair -- one appends
     # to the generated command, the other replaces it, and sending both would
@@ -562,7 +567,8 @@ def check_context(ctx: LaunchContext) -> None:
         import dataclasses
 
         refusal = flags.engine_options_refusal(
-            dataclasses.replace(ctx.engine_options, env=()), ctx.engine.name
+            dataclasses.replace(ctx.engine_options, env=()), ctx.engine.name,
+            model_id=ctx.shape.model_id, sessions=ctx.max_concurrent_seqs,
         )
         if refusal is not None:
             raise ValueError(refusal)

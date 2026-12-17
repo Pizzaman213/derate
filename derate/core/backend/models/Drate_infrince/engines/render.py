@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Sequence
 
 from .. import flags
 from ..command import IFACE_SENTINEL
+from . import functions
 from .spec import EngineSpec
 
 if TYPE_CHECKING:
@@ -97,7 +98,7 @@ def _plan_flags(ctx: "LaunchContext") -> list[str]:
         if spec.context_is_shared_pool:
             context *= max(1, ctx.max_concurrent_seqs)
         out += [spec.context_arg, str(context)]
-    if spec.max_seqs_arg:
+    if spec.max_seqs_arg and (ctx.max_concurrent_seqs > 1 or not spec.max_seqs_from_two):
         out += [spec.max_seqs_arg, str(ctx.max_concurrent_seqs)]
     if spec.gpu_util_arg:
         out += [spec.gpu_util_arg, "%.2f" % float(ctx.gpu_memory_utilization)]
@@ -148,6 +149,15 @@ def _conditional_flags(ctx: "LaunchContext") -> list[str]:
     return out
 
 
+def _function_flags(ctx: "LaunchContext") -> list[str]:
+    """What this file was measured with, then the functions turned on."""
+    spec, model_id = ctx.engine, ctx.shape.model_id
+    measured = spec.proved_model(model_id)
+    return functions.merge(measured.args if measured else (), functions.args(
+        spec, model_id, ctx.engine_options.functions, paths=dict(ctx.function_paths),
+        folder=flags.saved_dir(spec, model_id, ctx.pinned_revision, ctx.engine_version)))
+
+
 def serve_argv(ctx: "LaunchContext", *, model: str, multinode: Sequence[str] = ()) -> list[str]:
     """The whole command for one rank, generated or custom.
 
@@ -187,6 +197,7 @@ def serve_argv(ctx: "LaunchContext", *, model: str, multinode: Sequence[str] = (
     out += _conditional_flags(ctx)
     out += flags.render_engine_options(
         ctx.engine_options, original_window=ctx.original_window, runtime=spec.name)
+    out += _function_flags(ctx)
     out += ctx.extra_args
     out += pins(ctx)
     return out
@@ -233,6 +244,9 @@ def rendered_flags(spec: EngineSpec, *extra: str) -> tuple[str, ...]:
         if template:
             out += [t for t in template.split() if t.startswith("-")]
     out += [t for t in spec.fixed_args if t.startswith("-")]
+    out += [t for f in spec.functions for c in f.choices for t in c.args if t.startswith("-")]
+    out += [t for m in spec.proved or () for args in (m.args, *(a for f in m.functions for _, a in f.args))
+            for t in args if t.startswith("-")]
     options = spec.engine_options_supported - {"env"}
     if options and options <= PARSER_OPTIONS:
         out += [flag for flag, name in PARSER_OPTION_FLAGS if name in options]

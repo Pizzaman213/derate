@@ -2698,6 +2698,10 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   padding: var(--space-6) 0;
   cursor: pointer;
 }
+/* Not the browser's own margin: `.mdl-engine-because` starts where the text does. */
+.mdl-engine-row input {
+  margin: 0 var(--space-3) 0 0;
+}
 .mdl-tile {
   display: inline-flex;
   align-items: center;
@@ -2739,6 +2743,37 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   display: grid;
   gap: var(--space-4);
 }
+/* One width for every control, so both edges line up; it fits "16384 tokens". */
+.mdl-fn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 136px;
+  align-items: center;
+}
+.mdl-fn label {
+  color: var(--ink);
+}
+.mdl-fn-said {
+  grid-column: 1 / -1;
+}
+/* The control is at the pane's right edge, so its menu opens inwards. */
+.mdl-fn .ddpanel {
+  left: auto;
+  right: 0;
+}
+.mdl-fn-list {
+  display: grid;
+  gap: var(--space-8);
+  margin: var(--space-8) 0 0;
+  padding-left: var(--space-16);
+}
+.mdl-fn-list dd {
+  margin: 0;
+}
+.mdl-fn-flag {
+  display: inline-block;
+  margin-right: var(--space-8);
+  white-space: nowrap;
+}
 .mdl-shapes,
 .mdl-kvgrid {
   display: grid;
@@ -2763,6 +2798,7 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 }
 .mdl-subdetails > summary {
   cursor: pointer;
+  padding: var(--space-4) 0;
 }
 .mdl-ctx {
   display: flex;

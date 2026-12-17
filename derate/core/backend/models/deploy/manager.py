@@ -464,6 +464,7 @@ class DeploymentManager:
             shape,
             plan,
             runtime,
+            max_seqs=max_seqs,
             name=name,
             extra_args=extra_args,
             custom_command=custom_command,
@@ -555,6 +556,7 @@ class DeploymentManager:
         quantization: str | None = None,
         speculative_tokens: int = 0,
         engine_options: EngineOptions = EngineOptions(),
+        max_seqs: int | None = None,
     ) -> None:
         """Every synchronous launch refusal, raised as ValueError before any
         record exists. Shared by `launch` and the command preview so both
@@ -672,7 +674,8 @@ class DeploymentManager:
                 "engine options and a custom command can't be combined: the "
                 "custom command replaces every derived flag."
             )
-        refusal = engine_options_refusal(engine_options, runtime, world_size=world)
+        refusal = engine_options_refusal(
+            engine_options, runtime, world_size=world, model_id=shape.model_id, sessions=max_seqs)
         if refusal is not None:
             raise ValueError(refusal)
         if kv_dtype and custom_command:
@@ -730,6 +733,7 @@ class DeploymentManager:
             shape,
             plan,
             runtime,
+            max_seqs=max_seqs,
             name=name,
             extra_args=extra_args,
             custom_command=custom_command,

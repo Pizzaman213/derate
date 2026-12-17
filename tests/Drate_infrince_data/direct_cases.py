@@ -22,7 +22,7 @@ import time
 from backend.models.Drate_infrince import container
 from backend.models.Drate_infrince.command import WorkloadStart, render
 from backend.models.Drate_infrince.images import image_for
-from tests.Drate_infrince_data import cases
+from tests.Drate_infrince_data import cases, function_cases
 from tests.Drate_infrince_data.access import Agent, LiveError, docker, raw
 from tests.Drate_infrince_data.cases import FAIL, PASS, SKIP, Cell
 from tests.Drate_infrince_data.live_cases import GGUF_FILE, GGUF_REPO, Live, _engine_pid, _read_cells
@@ -43,17 +43,18 @@ def _await_job(agent: Agent, job_id: str, *, timeout: float = 1800.0) -> dict:
     raise LiveError("the weights job did not finish in time")
 
 
-def direct_start(live: Live, agent: Agent, *, context: int, seqs: int) -> tuple[WorkloadStart, dict]:
+def direct_start(live: Live, agent: Agent, *, context: int, seqs: int, repo: str = GGUF_REPO,
+                 file: str = GGUF_FILE, key: str | None = None) -> tuple[WorkloadStart, dict]:
     """Render one llamacpp rank for this node and start it through the agent."""
     status, job = agent.call("/agent/weights", method="POST",
-                             body={"repo": GGUF_REPO, "revision": None, "patterns": [GGUF_FILE, "*.json"]})
+                             body={"repo": repo, "revision": None, "patterns": [file, "*.json"]})
     if status not in (200, 202):
         raise LiveError(f"POST /agent/weights answered {status}: {job}")
     _await_job(agent, job["job_id"])
-    status, found = agent.call(f"/agent/weights/path?repo={GGUF_REPO}&file={GGUF_FILE}")
+    status, found = agent.call(f"/agent/weights/path?repo={repo}&file={file}")
     host_path = (found or {}).get("path") if isinstance(found, dict) else None
     if not host_path or "/hub/" not in host_path:
-        raise LiveError(f"the node has no cached {GGUF_FILE}: {found}")
+        raise LiveError(f"the node has no cached {file}: {found}")
     status, port = agent.call("/agent/ports/free?start=8100")
     if status != 200:
         raise LiveError(f"GET /agent/ports/free answered {status}")
@@ -64,7 +65,7 @@ def direct_start(live: Live, agent: Agent, *, context: int, seqs: int) -> tuple[
                                             "served_name": "direct"}, defaults)
     container_path = container.HF_CACHE_MOUNT + "/hub/" + host_path.split("/hub/", 1)[1]
     ctx = dataclasses.replace(
-        ctx, model_path_in_container=container_path, engine_version="direct",
+        ctx, model_path_in_container=container_path, engine_version="direct", runtime_api_key=key or ctx.runtime_api_key,
         deployment_id=f"direct-{int(time.time()) % 100000}", workload_id=f"dw-{os.urandom(6).hex()}")
     start = dataclasses.replace(render(ctx, 0), needs_gpu=False, ephemeral=True)
     status, row = agent.call("/agent/workloads", method="POST", body=start.to_dict())
@@ -126,6 +127,32 @@ def run_direct(live: Live) -> dict[str, Cell]:
     rc, left = docker("ps", "-a", "--filter", f"label=io.derate.workload={start.workload_id}", "-q")
     cells["L11"] = Cell(PASS) if status == 404 and not left else Cell(
         FAIL, f"after DELETE: GET /agent/workloads/{start.workload_id} answered {status}, containers {left!r}")
+    return cells
+
+
+def run_direct_functions(live: Live) -> dict[str, Cell]:
+    """L14 for an engine the coordinator cannot place here."""
+    agent, cells = live.local_agent(), {}
+    for run in function_cases.RUNS[live.engine]:
+        if agent is None:
+            cells |= {f"L14/{c}": Cell(SKIP, "no agent token: pass --data-dir") for c in run.checks}
+            continue
+        repo, _, file = run.model.removeprefix("hf://").rpartition("/")
+        try:
+            start, _ = direct_start(live, agent, context=run.over["context"], seqs=run.over["concurrency"],
+                                    repo=repo, file=file, key=live.api_key)
+        except LiveError as exc:
+            cells |= {f"L14/{c}": Cell(FAIL, str(exc)) for c in run.checks}
+            continue
+        backend = f"http://127.0.0.1:{start.port}"
+        try:
+            _direct_wait(agent, start, backend)
+            cells |= function_cases.check(
+                function_cases.Asked(live, start.deployment_id, "direct", backend, backend), run)
+        except LiveError as exc:
+            cells |= {f"L14/{c}": Cell(FAIL, str(exc)) for c in run.checks}
+        finally:
+            agent.call(f"/agent/workloads/{start.workload_id}", method="DELETE", timeout=120)
     return cells
 
 

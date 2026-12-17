@@ -939,6 +939,7 @@ export interface PlanResponse {
   /** What this verdict was taken with, echoed for the same reason `context`
    *  and `concurrency` are. Null means one token per step. */
   speculative?: SpeculativeSpec | null
+  functions?: PlanFunctions
   /** The window the verdict was clamped to -- stretched by `rope_factor` when
    *  YaRN is on -- and the model's trained one. Absent on an older gateway. */
   native_window?: number | null
@@ -3475,6 +3476,9 @@ export interface EngineOptions {
   cpu_offload_experts?: boolean
   /** GiB of the machine's own memory for evicted KV cache. */
   kv_offload_gb?: number | null
+  /** The engine's own switches, by `EngineFunction.id`; absent is its default,
+   *  or derate's pick for an `automatic` one. */
+  functions?: Record<string, string>
 }
 
 export type LifecyclePriority = 'low' | 'normal' | 'high' | 'pinned'
@@ -3498,11 +3502,15 @@ export interface RuntimeInfo {
   image_present: boolean
   supports: {
     speculative: boolean
+    /** For one model family at least, where `speculative` is false. */
+    speculative_some?: boolean
     graph_capture: boolean
     kv_dtype: boolean
     quantization: boolean
     expert_parallel: boolean
     shards: boolean
+    /** Whether the operator's own flags may be added. Absent on an older gateway. */
+    own_flags?: boolean
   }
   kv_dtypes: string[]
   /** Bytes per cached element for each of `kv_dtypes` (`fit/kv.py`). */
@@ -3512,6 +3520,45 @@ export interface RuntimeInfo {
   tool_call_parsers: string[]
   nccl_tunables: string[]
   version: string | null
+  /** What it can do, every function answered for. Absent on an older gateway. */
+  functions?: EngineFunction[]
+}
+
+/** One row of `engines/<name>/functions.py`. */
+export interface EngineFunction {
+  id: string
+  label: string
+  state: 'works' | 'refused' | 'not_offered'
+  why: string
+  flags: string[]
+  /** What the operator picks between, the engine's default first; empty when
+   *  there is nothing to pick. */
+  choices: { value: string; label: string }[]
+  needs: string | null
+  one_user: boolean
+  automatic: boolean
+}
+
+/** What one function did with this plan's file. `why_not` stands alone. */
+export interface FunctionFacts {
+  why_not?: string
+  extra_bytes?: Record<string, number>
+  file_bytes?: number
+  file_repo?: string
+  speeds?: { asked: string; off: number; on: number }[]
+  /** Tok/s reading a prompt of 6,000 to 7,400 tokens. */
+  reads?: { off: number; on: number } | null
+  faster?: boolean
+  /** Functions the engine does not do at the same time, each with why. */
+  not_with?: Record<string, string>
+}
+
+export interface PlanFunctions {
+  /** The engine this plan was made for. */
+  engine: string
+  model: Record<string, FunctionFacts>
+  /** What the verdict has on, derate's own picks included. */
+  chosen: Record<string, string>
 }
 
 /** `POST /api/plan/command`. `env_names` is the NAMES of the container's

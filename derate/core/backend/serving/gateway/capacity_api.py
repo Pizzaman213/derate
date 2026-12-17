@@ -1202,7 +1202,7 @@ def _image_present(image: str) -> bool:
 
 def _runtimes_payload(pins: Any = None) -> list[dict]:
     from backend.models.Drate_infrince import flags
-    from backend.models.Drate_infrince.engines import ENGINES
+    from backend.models.Drate_infrince.engines import ENGINES, functions
     from backend.models.Drate_infrince.images import image_for
     from backend.models.resolver import support
 
@@ -1229,12 +1229,16 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
             "image_present": _image_present(image),
             "supports": {
                 "speculative": spec.speculative_config_arg is not None,
+                # With one model family at least (`flags.speculative_refusal`).
+                "speculative_some": flags.speculative_refusal(name, "dflash", qwen4=True) is None,
                 "graph_capture": spec.enforce_eager_arg is not None
                 or spec.cudagraph_capture_sizes_arg is not None,
                 "kv_dtype": spec.kv_cache_dtype_arg is not None,
                 "quantization": spec.quantization_arg is not None,
                 "expert_parallel": spec.expert_parallel_arg is not None,
                 "shards": bool(spec.shards),
+                # A proved engine takes derate's own flags only (`flags.own_flags_refusal`).
+                "own_flags": spec.proved is None,
             },
             "kv_dtypes": sorted(flags.VLLM_KV_CACHE_DTYPES) if is_vllm else [],
             # Bytes per cache element the fit gate charges for each listed
@@ -1252,6 +1256,7 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
             "reasoning_parsers": sorted(flags.parser_lists(name)[0]),
             "tool_call_parsers": sorted(flags.parser_lists(name)[1]),
             "nccl_tunables": sorted(flags.NCCL_TUNABLES),
+            "functions": functions.wire(spec),
             "version": current.engine_version if current is not None else None,
         })
     return out

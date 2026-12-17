@@ -1,4 +1,4 @@
-"""The live matrix of ``tests/Drate_infrince.py --live``: L1-L13, per engine,
+"""The live matrix of ``tests/Drate_infrince.py --live``: L1-L14, per engine,
 against a running coordinator. The ``--direct`` variant that drives the local
 node agent for an engine the coordinator correctly refuses to place is
 ``direct_cases.py``, built on the assertions here.
@@ -42,7 +42,7 @@ MODELS: dict[str, str] = {
 }
 GGUF_REPO, GGUF_FILE = "Qwen/Qwen2.5-0.5B-Instruct-GGUF", "qwen2.5-0.5b-instruct-q4_k_m.gguf"
 READY_TIMEOUT_S = 1800.0
-LIVE_CASES: tuple[str, ...] = tuple(f"L{i}" for i in range(1, 14))
+LIVE_CASES: tuple[str, ...] = tuple(f"L{i}" for i in range(1, 15))
 _PHASES_WANTED = ("preparing", "loading", "starting")
 #: Engines whose image is in no registry, only a tag on the machine it was built on.
 _BUILT_HERE = ("tts", "ds4")
@@ -60,6 +60,10 @@ class Live:
     agents: dict[str, Agent] = field(default_factory=dict)
     data_dir: Path | None = None
     log: list[str] = field(default_factory=list)
+    #: What this session launches, when it is not `MODELS`' (L14).
+    model_id: str = ""
+    #: Write what L14 saw to the engine's `proofs.json`.
+    record: bool = False
 
     @property
     def spec(self):
@@ -79,7 +83,7 @@ class Live:
         print(f"    {text}", flush=True)
 
     def body(self, **over) -> dict:
-        body: dict = {"model_id": MODELS[self.engine], "runtime": self.engine, "context": 2048,
+        body: dict = {"model_id": self.model_id or MODELS[self.engine], "runtime": self.engine, "context": 2048,
                       "concurrency": 1, "target": "throughput",
                       "served_name": f"drate-{self.engine}-{int(time.time()) % 100000}"}
         if self.node_ids:
@@ -98,7 +102,7 @@ class Live:
         lost (L10 kills one on purpose), so the successor would otherwise
         refuse the next case's launch as "already deployed"."""
         for row in spec_sweep._call(self.origin, "/api/deployments"):
-            if row.get("model_id") == MODELS[self.engine] and row.get("state") not in ("stopped", "failed"):
+            if row.get("model_id") == (self.model_id or MODELS[self.engine]) and row.get("state") not in ("stopped", "failed"):
                 self.say(f"stopping leftover {row['deployment_id']} ({row.get('state')})")
                 self.stop(row["deployment_id"])
 
@@ -172,7 +176,7 @@ class Live:
 # --------------------------------------------------------------------------
 
 
-def _backend_origin(row: dict) -> str:
+def backend_origin(row: dict) -> str:
     url = str(row.get("backend_url") or "")
     return url[:-3] if url.endswith("/v1") else url.rstrip("/")
 
@@ -377,7 +381,7 @@ def run_group_one(live: Live) -> dict[str, Cell]:
             cells["L1"] = Cell(FAIL, f"ready, but /api/activity never showed {missing} (saw {sorted(phases)})")
         else:
             cells["L1"] = Cell(PASS, f"phases {sorted(phases)}")
-        cells.update(_read_cells(live, _backend_origin(row), row["served_name"], lines, name, True))
+        cells.update(_read_cells(live, backend_origin(row), row["served_name"], lines, name, True))
         cells["L11"] = l11_stop(live, dep_id, found[1] if found else None)
     finally:
         spec_sweep.stop(live.origin, dep_id)
@@ -415,12 +419,12 @@ OPTION_LAUNCHES: dict[str, list[tuple[str, dict, list[str]]]] = {
     "tts": [("max_concurrent_seqs=1", {"concurrency": 1}, ["--max-num-seqs", "1"])],
     "ds4": [("max_concurrent_seqs=2", {"concurrency": 2}, ["--batched-session", "2"])],
 }
-_TOOLS = [{"type": "function", "function": {"name": "get_weather", "description": "Weather for a city",
+TOOLS = [{"type": "function", "function": {"name": "get_weather", "description": "Weather for a city",
            "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}]
 
 
 def _tool_call_works(live: Live, served: str) -> str | None:
-    body = {"model": served, "max_tokens": 128, "tools": _TOOLS, "tool_choice": "auto",
+    body = {"model": served, "max_tokens": 128, "tools": TOOLS, "tool_choice": "auto",
             "messages": [{"role": "user", "content": "What is the weather in Paris? Use the tool."}]}
     status, parsed, text = _post_json(live.origin + "/v1/chat/completions", body,
                                      {"Authorization": f"Bearer {live.api_key}"})
@@ -558,14 +562,14 @@ def run_relaunch(live: Live) -> dict[str, Cell]:
     second = None
     try:
         row = live.wait_ready(first)
-        port = _backend_origin(row).rsplit(":", 1)[-1]
+        port = backend_origin(row).rsplit(":", 1)[-1]
         live.stop(first)
         saved = spec_sweep._call(live.origin, f"/api/deployments/{first}")
         second = spec_sweep._call(live.origin, "/api/deployments", body=_profile_body(saved), method="POST")
         second_id = second.get("deployment_id") or (second.get("deployment") or {}).get("deployment_id")
         second = second_id
         again = live.wait_ready(second_id)
-        new_port = _backend_origin(again).rsplit(":", 1)[-1]
+        new_port = backend_origin(again).rsplit(":", 1)[-1]
         return {"L12": Cell(PASS, f"port {port} -> {new_port}")}
     except spec_sweep.SweepError as exc:
         return {"L12": Cell(FAIL, str(exc))}
@@ -616,10 +620,13 @@ def run_tp2(live: Live) -> dict[str, Cell]:
 
 
 def run_live(live: Live) -> dict[str, Cell]:
+    from tests.Drate_infrince_data.function_cases import run_functions  # it asks with a `Live`
+
     cells = run_group_one(live)
     cells.update(run_option_launches(live))
     cells.update(run_kill(live))
     cells.update(run_relaunch(live))
     cells.update(run_tp2(live))
+    cells.update(run_functions(live))
     return cells
 

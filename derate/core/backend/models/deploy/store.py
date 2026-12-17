@@ -40,6 +40,7 @@ from backend.contracts import (
 )
 
 from .fsm import PERSISTED, TERMINAL
+from .relaunch import PAIR_FIELDS
 
 logger = logging.getLogger(__name__)
 
@@ -371,9 +372,6 @@ def _decode_speculative(raw: dict[str, Any] | None) -> SpeculativeSpec | None:
     )
 
 
-_PAIR_FIELDS = ("limit_mm_per_prompt", "generation_overrides", "env")
-
-
 def _decode_engine_options(raw: dict[str, Any] | None) -> EngineOptions:
     """Lists back to tuples; unknown keys ignored, missing ones defaulted."""
     if not raw:
@@ -383,7 +381,7 @@ def _decode_engine_options(raw: dict[str, Any] | None) -> EngineOptions:
     for key, value in raw.items():
         if key not in known:
             continue
-        if key in _PAIR_FIELDS:
+        if key in PAIR_FIELDS:
             value = tuple(tuple(pair) for pair in (value or ()))
         data[key] = value
     return EngineOptions(**data)

@@ -128,7 +128,7 @@ def verify_image(
     architectures = 0
     script = imageprobe.SCRIPTS.get(engine)
     if script is not None:
-        out = _probe(client, node, image, script=script, gpus=False, timeout_s=timeout_s)
+        out = _probe(client, node, image, script=script, gpus=engine in imageprobe.NEEDS_GPU, timeout_s=timeout_s)
         if isinstance(out, Refusal):
             return str(out)
         found = imageprobe.parse(engine, image, str(image_id or ""), out[0])

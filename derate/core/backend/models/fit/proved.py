@@ -4,10 +4,14 @@ Such an engine (`EngineSpec.proved`, ds4 today) publishes no memory figure that
 can be trusted: ds4 plans 81 GiB for a file that takes 97. So there is no
 formula. The charge is the most that file was seen to take from the machine, in
 the smallest run that covers the request, and a request no run covers is
-refused rather than extrapolated.
+refused rather than extrapolated. A function turned on for a launch
+(`engines/functions.py`) adds the most it was measured to add, which arrives as
+the request's `extra_replicated_bytes`.
 """
 
 from __future__ import annotations
+
+import dataclasses
 
 from backend.contracts import FitRequest, FitResult, MemoryBreakdown, ModelShape, NodeProfile, Verdict
 from backend.core.humanize import binary_bytes
@@ -21,13 +25,16 @@ def proved_engine(runtime: str) -> EngineSpec | None:
     return spec if spec is not None and spec.proved is not None else None
 
 
-def largest_context(engine: EngineSpec, shape: ModelShape, sessions: int, usable: int) -> int:
-    """The longest proved context *usable* holds for *sessions*; 0 for none."""
+def largest_context(engine: EngineSpec, shape: ModelShape, sessions: int, usable: int, extra: int = 0) -> int:
+    """The longest proved context *usable* holds for *sessions*, with *extra*
+    for the functions turned on; 0 for none."""
+    usable -= extra
     model = engine.proved_model(shape.model_id)
     return max((r.context for r in model.runs if r.sessions >= sessions and r.peak_bytes <= usable), default=0) if model else 0
 
 
-def largest_sessions(engine: EngineSpec, shape: ModelShape, context: int, usable: int) -> int:
+def largest_sessions(engine: EngineSpec, shape: ModelShape, context: int, usable: int, extra: int = 0) -> int:
+    usable -= extra
     model = engine.proved_model(shape.model_id)
     return max((r.sessions for r in model.runs if r.context >= context and r.peak_bytes <= usable), default=0) if model else 0
 
@@ -121,7 +128,10 @@ def _refusal(
 def check(
     engine: EngineSpec, req: FitRequest, node: NodeProfile, usable: int, basis: str, warnings: list[str],
 ) -> FitResult:
-    name, model = engine.name, engine.proved_model(req.shape.model_id)
+    name, model, extra = engine.name, engine.proved_model(req.shape.model_id), req.extra_replicated_bytes
+    if model and extra:
+        model = dataclasses.replace(
+            model, runs=tuple(dataclasses.replace(r, peak_bytes=r.peak_bytes + extra) for r in model.runs))
     context, sessions = req.context_length, req.max_concurrent_seqs
     now = "right now" if basis == "live" else "at the most"
     refused = _refusal(name, model, context, sessions, req.plan.world_size, node, usable, now)
@@ -136,7 +146,10 @@ def check(
                             f"so it has to be on {node.node_id}'s own drive")
         if sessions > 1 and model.others_tps:
             warnings.append("while one user's long prompt is being read, the others' answers slow to about "
-                            f"{model.others_tps:g} tok/s")
+                            f"{model.others_tps:g} tok/s, measured with every function off")
+    added = f", {binary_bytes(extra)} of it for the functions turned on" if extra else ""
+    if refused and extra and model.charge(context, sessions) and peak - extra <= usable < peak:
+        refused = (f"{refused[0]} Turning off a function frees up to {binary_bytes(extra)}.", *refused[1:])
     files = min(peak, model.file_bytes - model.disk_bytes) if model else 0
     known = model is not None and node.gpu_name == model.gpu_name
     tps = model.decode_tps if known else None
@@ -146,14 +159,14 @@ def check(
             weights=files, kv_cache=0, activations=0, framework_overhead=peak - files, comm_buffers=0, replicated=0),
         usable_per_node=usable, headroom=usable - peak,
         reason=f"Won't fit: {refused[0]}" if refused else (
-            f"Fits: {name} took {binary_bytes(peak)} at its highest with this file, measured on {model.measured_on}, "
+            f"Fits: {name} took {binary_bytes(peak)} at its highest with this file{added}, measured on {model.measured_on}, "
             f"and {node.node_id} can give it {binary_bytes(usable)} {now}, {binary_bytes(usable - peak)} more. Measured "
-            f"decode about {tps:g} tok/s. Proved up to {_proved_up_to(model)}."),
+            f"decode about {tps:g} tok/s with every function off. Proved up to {_proved_up_to(model)}."),
         limiting_term=refused[2] if refused else "none",
-        max_context_that_fits=(largest_context(engine, req.shape, sessions, usable) if known else 0) or None,
+        max_context_that_fits=(largest_context(engine, req.shape, sessions, usable, extra) if known else 0) or None,
         warnings=warnings, budget_basis=basis,
         predicted_decode_tps=tps, predicted_decode_tps_empty=tps,
         decode_basis=(f"Measured: about {tps:g} tok/s on one {model.gpu_name}, one user at a time, "
-                      f"{model.measured_on}.") if known else "",
+                      f"every function off, {model.measured_on}.") if known else "",
         decode_measured=known,
     )

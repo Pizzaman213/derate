@@ -73,6 +73,10 @@ class EngineOptions:
     cpu_offload_experts: bool = False
     #: GiB of the machine's own memory for evicted KV cache, over all ranks.
     kv_offload_gb: float | None = None
+    #: What the engine itself calls for by name (`Drate_infrince/engines/
+    #: functions.py`): ("drafting", "on"). One field for every engine's own
+    #: switches, so a new one needs no field here.
+    functions: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)

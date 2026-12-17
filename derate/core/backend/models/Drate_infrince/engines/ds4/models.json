@@ -13,6 +13,13 @@
       "gpu_name": "NVIDIA GB10",
       "measured_on": "2026-12-16",
       "decode_tps": 10,
+      "speeds": {
+        "prose": 10.2,
+        "code": 9.2,
+        "JSON": 10.0,
+        "reading": 201
+      },
+      "others_tps": 0.2,
       "disk_gib": 274,
       "disk_from": "the file, less the 9.4 GiB ds4 says it keeps resident and the 56.9 GiB its expert cache holds",
       "args": [
@@ -29,19 +36,133 @@
         {
           "context": 65536,
           "sessions": 1,
-          "peak_gib": 80.0
+          "peak_gib": 81.1
         },
         {
           "context": 131072,
           "sessions": 1,
-          "peak_gib": 81.0
+          "peak_gib": 81.9
         },
         {
           "context": 65536,
           "sessions": 2,
           "peak_gib": 88.5
         }
-      ]
+      ],
+      "functions": {
+        "drafting": {
+          "measured_on": "2026-12-16",
+          "file": {
+            "repo": "kelsey1337/DeepSeek-V4.1-Flash-1214-DSpark-GGUF",
+            "file": "DeepSeek-V4.1-Flash-DSpark.gguf",
+            "revision": "3f4438f27b22a2eed3061b1b8db0c94c45620f7a",
+            "bytes": 8633942016
+          },
+          "choices": {
+            "on": {
+              "extra_gib": 7.1,
+              "args": [
+                "--dspark",
+                "--mtp-model",
+                "{file}"
+              ]
+            }
+          },
+          "tps": {
+            "prose": 9.4,
+            "code": 9.4,
+            "JSON": 9.6,
+            "reading": 223
+          },
+          "not_with": {
+            "exact_math": "ds4 stops drafting while Exact math is on."
+          }
+        },
+        "exact_sampling": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "on": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 9.4,
+            "code": 9.3,
+            "JSON": 10.2
+          }
+        },
+        "expert_cache": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "80": {
+              "extra_gib": 16.7
+            }
+          },
+          "tps": {
+            "prose": 11.3,
+            "code": 10.7,
+            "JSON": 11.1
+          }
+        },
+        "exact_math": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "on": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 9.3,
+            "code": 8.9,
+            "JSON": 9.4,
+            "reading": 124
+          }
+        },
+        "answer_length": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "1024": {
+              "extra_gib": 0.0
+            },
+            "4096": {
+              "extra_gib": 0.0
+            },
+            "16384": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 10.0,
+            "code": 9.8,
+            "JSON": 9.8
+          }
+        },
+        "saved_chats": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "4": {
+              "extra_gib": 0.0
+            },
+            "8": {
+              "extra_gib": 0.0
+            },
+            "16": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 10.2,
+            "code": 9.7,
+            "JSON": 10.1
+          }
+        },
+        "images": {
+          "why_not": "ds4 reads pictures with this model only on a Mac."
+        },
+        "power": {
+          "why_not": "ds4 does not take a power limit with this model."
+        }
+      }
     },
     {
       "target": "ds4f-q2",
@@ -52,8 +173,14 @@
       "bytes": 86720111488,
       "sha256": "ca22ae2f838e14077c22bc1c1417b71b45b5e5a3687bd96c2ac6e17fdb6261c0",
       "gpu_name": "NVIDIA GB10",
-      "measured_on": "2026-12-15",
-      "decode_tps": 20,
+      "measured_on": "2026-12-16",
+      "decode_tps": 21,
+      "speeds": {
+        "prose": 21.1,
+        "code": 21.0,
+        "JSON": 20.9,
+        "reading": 701
+      },
       "others_tps": 2,
       "disk_gib": 0,
       "runs": [
@@ -65,19 +192,139 @@
         {
           "context": 65536,
           "sessions": 1,
-          "peak_gib": 97.0
+          "peak_gib": 99.1
         },
         {
           "context": 131072,
           "sessions": 1,
-          "peak_gib": 98.5
+          "peak_gib": 99.1
         },
         {
           "context": 65536,
           "sessions": 2,
           "peak_gib": 99.9
         }
-      ]
+      ],
+      "functions": {
+        "drafting": {
+          "measured_on": "2026-12-16",
+          "file": {
+            "repo": "antirez/deepseek-v4-gguf",
+            "file": "DeepSeek-V4-Flash-DSpark-support-0731.gguf",
+            "revision": "f71f23d552d664e523b422157b2befbf74040380",
+            "bytes": 5989114272
+          },
+          "choices": {
+            "on": {
+              "extra_gib": 5.3,
+              "args": [
+                "--dspark",
+                "--mtp-model",
+                "{file}"
+              ]
+            }
+          },
+          "tps": {
+            "prose": 25.2,
+            "code": 26.9,
+            "JSON": 41.1,
+            "reading": 720
+          },
+          "not_with": {
+            "exact_math": "ds4 stops drafting while Exact math is on."
+          }
+        },
+        "exact_sampling": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "on": {
+              "extra_gib": 0.1
+            }
+          },
+          "tps": {
+            "prose": 21.7,
+            "code": 24.3,
+            "JSON": 27.0
+          }
+        },
+        "exact_math": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "on": {
+              "extra_gib": 3.7
+            }
+          },
+          "tps": {
+            "prose": 20.8,
+            "code": 20.7,
+            "JSON": 20.6,
+            "reading": 156
+          }
+        },
+        "power": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "80": {
+              "extra_gib": 0.0
+            },
+            "60": {
+              "extra_gib": 0.0
+            },
+            "40": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 8.5,
+            "code": 8.4,
+            "JSON": 8.4
+          }
+        },
+        "answer_length": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "1024": {
+              "extra_gib": 0.0
+            },
+            "4096": {
+              "extra_gib": 0.0
+            },
+            "16384": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 21.0,
+            "code": 20.7,
+            "JSON": 20.6
+          }
+        },
+        "saved_chats": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "4": {
+              "extra_gib": 0.0
+            },
+            "8": {
+              "extra_gib": 0.0
+            },
+            "16": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 21.1,
+            "code": 20.9,
+            "JSON": 20.9
+          }
+        },
+        "expert_cache": {
+          "why_not": "This model is held in memory whole, so there is nothing to cache."
+        },
+        "images": {
+          "why_not": "ds4 reads pictures only with the Vision-Exp release of this model."
+        }
+      }
     },
     {
       "target": "glm53-q2",
@@ -88,26 +335,138 @@
       "bytes": 96505816384,
       "sha256": "e81fd6241c6e55a64e1e14e47a3eab61a173fa8d7e4b5c1d1848827119705b32",
       "gpu_name": "NVIDIA GB10",
-      "measured_on": "2026-12-15",
+      "measured_on": "2026-12-16",
       "decode_tps": 16,
+      "speeds": {
+        "prose": 16.2,
+        "code": 16.1,
+        "JSON": 16.1,
+        "reading": 469
+      },
       "disk_gib": 0,
       "runs": [
         {
           "context": 8192,
           "sessions": 1,
-          "peak_gib": 102.2
+          "peak_gib": 104.1
         },
         {
           "context": 65536,
           "sessions": 1,
-          "peak_gib": 103.5
+          "peak_gib": 104.1
         },
         {
           "context": 131072,
           "sessions": 1,
           "peak_gib": 104.1
         }
-      ]
+      ],
+      "functions": {
+        "drafting": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "on": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 14.3,
+            "code": 18.4,
+            "JSON": 19.3
+          },
+          "together_gib": 0.2
+        },
+        "exact_sampling": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "on": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 15.0,
+            "code": 18.3,
+            "JSON": 19.0
+          }
+        },
+        "images": {
+          "measured_on": "2026-12-16",
+          "file": {
+            "repo": "antirez/glm-5.3-flash-gguf",
+            "file": "GLM-5.3-Flash-Vision-Encoder.gguf",
+            "revision": "b2fa29d7a6b410db11221c904973967b80b760f5",
+            "bytes": 1127280960
+          },
+          "choices": {
+            "on": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 16.7,
+            "code": 16.7,
+            "JSON": 16.7
+          }
+        },
+        "exact_math": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "on": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 16.8,
+            "code": 16.7,
+            "JSON": 16.7,
+            "reading": 368
+          }
+        },
+        "answer_length": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "1024": {
+              "extra_gib": 0.0
+            },
+            "4096": {
+              "extra_gib": 0.0
+            },
+            "16384": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 16.8,
+            "code": 16.7,
+            "JSON": 16.8
+          }
+        },
+        "saved_chats": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "4": {
+              "extra_gib": 0.0
+            },
+            "8": {
+              "extra_gib": 0.0
+            },
+            "16": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 16.8,
+            "code": 16.7,
+            "JSON": 16.7
+          }
+        },
+        "expert_cache": {
+          "why_not": "This model is held in memory whole, so there is nothing to cache."
+        },
+        "power": {
+          "why_not": "ds4 does not take a power limit with this model."
+        }
+      }
     },
     {
       "target": "qwen38-q2",
@@ -119,7 +478,13 @@
       "sha256": "b1b93fa69aca5f187b0fb813aca8f3ec1beb5cf8cf0bd38cf041b93e0b6ccac9",
       "gpu_name": "NVIDIA GB10",
       "measured_on": "2026-12-16",
-      "decode_tps": 22,
+      "decode_tps": 21,
+      "speeds": {
+        "prose": 21.0,
+        "code": 20.7,
+        "JSON": 21.8,
+        "reading": 732
+      },
       "others_tps": 2,
       "disk_gib": 95,
       "disk_from": "its n-gram tables, which ds4 never loads",
@@ -137,14 +502,120 @@
         {
           "context": 131072,
           "sessions": 1,
-          "peak_gib": 54.5
+          "peak_gib": 54.8
         },
         {
           "context": 65536,
           "sessions": 2,
-          "peak_gib": 60.0
+          "peak_gib": 61.1
         }
-      ]
+      ],
+      "functions": {
+        "drafting": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "on": {
+              "extra_gib": 0.3
+            }
+          },
+          "tps": {
+            "prose": 27.1,
+            "code": 25.7,
+            "JSON": 33.7
+          },
+          "together_gib": 0.2
+        },
+        "exact_sampling": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "on": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 23.9,
+            "code": 24.2,
+            "JSON": 29.6
+          }
+        },
+        "images": {
+          "measured_on": "2026-12-16",
+          "file": {
+            "repo": "ggml-org/Qwen3.8-Flash-Next-GGUF",
+            "file": "mmproj-Qwen3.8-Flash-Next-Q8_0.gguf",
+            "revision": "77ee938bb7015e380205e0a49760a50fe5bbb046",
+            "bytes": 616703104
+          },
+          "choices": {
+            "on": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 21.1,
+            "code": 21.3,
+            "JSON": 22.3
+          }
+        },
+        "exact_math": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "on": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 21.2,
+            "code": 21.2,
+            "JSON": 22.3,
+            "reading": 335
+          }
+        },
+        "answer_length": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "1024": {
+              "extra_gib": 0.0
+            },
+            "4096": {
+              "extra_gib": 0.0
+            },
+            "16384": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 21.5,
+            "code": 21.5,
+            "JSON": 22.7
+          }
+        },
+        "saved_chats": {
+          "measured_on": "2026-12-16",
+          "choices": {
+            "4": {
+              "extra_gib": 0.0
+            },
+            "8": {
+              "extra_gib": 0.0
+            },
+            "16": {
+              "extra_gib": 0.0
+            }
+          },
+          "tps": {
+            "prose": 21.3,
+            "code": 21.7,
+            "JSON": 22.6
+          }
+        },
+        "power": {
+          "why_not": "ds4 does not take a power limit with this model."
+        },
+        "expert_cache": {
+          "why_not": "Only this model's word tables are read from disk, and this cache does not hold them."
+        }
+      }
     }
   ]
 }

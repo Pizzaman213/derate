@@ -47,6 +47,7 @@ from backend.models.Drate_infrince.command import (
 )
 from backend.models.Drate_infrince.engines import SUPPORTED, spec_for
 from backend.models.deploy import progress
+from backend.models.deploy.relaunch import PAIR_FIELDS
 import tests.fixtures as fx
 from tests.unit.fakes import GGUF_BY_PATH, GGUF_CONTAINER_PATH, GGUF_HOST_PATH, GGUF_MODEL_ID  # noqa: F401 -- one GGUF fixture, shared with test_launcher
 
@@ -161,7 +162,7 @@ def _engine_options(raw: dict | None) -> EngineOptions:
     if not raw:
         return EngineOptions()
     kw = dict(raw)
-    for key in ("limit_mm_per_prompt", "generation_overrides", "env"):
+    for key in PAIR_FIELDS:
         if key in kw:
             kw[key] = tuple((str(k), v) for k, v in kw[key])
     return EngineOptions(**kw)

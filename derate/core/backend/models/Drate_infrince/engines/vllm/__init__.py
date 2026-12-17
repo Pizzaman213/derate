@@ -12,6 +12,7 @@ from ..spec import (
     Markers,
     MultiNode,
 )
+from .functions import FUNCTIONS
 
 
 #: Read off real launches of the pinned image. `loading` is the checkpoint
@@ -147,6 +148,7 @@ SPEC = EngineSpec(
     markers=MARKERS,
     version_probe="import vllm; print(vllm.__version__)",
     metrics_path="/metrics",
+    functions=FUNCTIONS,
 )
 
 

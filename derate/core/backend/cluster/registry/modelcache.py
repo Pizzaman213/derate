@@ -254,6 +254,13 @@ def delete(folder: str, directory: Path | str | None = None) -> dict:
     target = resolve_target(folder, directory)
     size, _, _ = _blob_bytes(target)
     try:
+        # Chats an engine saved for it first (`flags.saved_dir`): left behind,
+        # nothing in derate would ever remove them.
+        # A launch writes beside the cache as configured, which may be a link.
+        for beside in {target.parent.parent, Path(directory or cache_dir() or target.parent).absolute().parent}:
+            for saved in beside.glob(f"derate-runtime-cache/*/*/{target.name}"):
+                size += sum(f.lstat().st_size for f in saved.rglob("*") if not f.is_dir())
+                shutil.rmtree(saved)
         shutil.rmtree(target)
     except OSError as exc:
         raise DeleteRefused(

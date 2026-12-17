@@ -5,6 +5,7 @@ and its ``--ctx-size`` is a SHARED pool, not a per-sequence window.
 from __future__ import annotations
 
 from ..spec import RUNTIME_CACHE_DIR, ContainerDefaults, EngineSpec, Markers
+from .functions import FUNCTIONS
 
 
 # Every flag below was read off `llama-server --help` in the pinned image
@@ -144,4 +145,5 @@ SPEC = EngineSpec(
     # parses `version: (\S+)`.
     version_probe=None,
     metrics_path="/metrics",
+    functions=FUNCTIONS,
 )

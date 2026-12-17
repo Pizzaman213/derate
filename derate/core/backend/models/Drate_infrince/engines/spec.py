@@ -12,10 +12,13 @@ from dataclasses import dataclass
 
 from backend.contracts.deployment import EngineOptions
 
-#: Every ``EngineOptions`` field name -- what an engine that takes all of them
-#: (vLLM) declares as ``engine_options_supported``.
+from .functions import EngineFunction, ProvedFunction
+
+#: Every typed ``EngineOptions`` field name -- what an engine that takes all of
+#: them (vLLM) declares as ``engine_options_supported``. Not ``functions``, which
+#: are each engine's own (``EngineSpec.functions``).
 ALL_ENGINE_OPTIONS: frozenset[str] = frozenset(
-    f.name for f in dataclasses.fields(EngineOptions)
+    f.name for f in dataclasses.fields(EngineOptions) if f.name != "functions"
 )
 
 
@@ -125,6 +128,11 @@ class ProvedModel:
     #: Flags every one of these runs had and a launch repeats: without them the
     #: peaks above are of another launch.
     args: tuple[str, ...] = ()
+    #: What each function took and did with this file.
+    functions: tuple[ProvedFunction, ...] = ()
+
+    def function(self, name: str) -> ProvedFunction | None:
+        return next((f for f in self.functions if f.id == name), None)
 
     def charge(self, context: int, sessions: int) -> int | None:
         """The peak of the smallest run that covers this one; None when no run does."""
@@ -346,6 +354,11 @@ class EngineSpec:
     #: Sessions a launch gets when nobody named a number; None fits as many as
     #: the memory holds.
     default_max_seqs: int | None = None
+    #: It is told how many users only when there is more than one: with the
+    #: flag, ds4 serves one user in the mode that never drafts.
+    max_seqs_from_two: bool = False
+    #: What it can do, every name in `functions.REQUIRED` answered for.
+    functions: tuple[EngineFunction, ...] = ()
 
     def proved_model(self, model_id: str) -> ProvedModel | None:
         return next((m for m in self.proved or () if m.model_id == model_id), None)

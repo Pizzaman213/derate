@@ -37,6 +37,7 @@ import os
 import sys
 import time
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 from tests.Drate_infrince_data import cases
@@ -255,8 +256,8 @@ def run_image(image: str, engines: tuple[str, ...], node: str | None, origin: st
 
 
 def run_live(origin: str, engines: tuple[str, ...], *, direct: bool, nodes: list[str],
-             data_dir: Path | None) -> tuple[dict[str, dict[str, Cell]], dict[str, str]]:
-    from tests.Drate_infrince_data import access, direct_cases, live_cases
+             data_dir: Path | None, functions: bool = False, record: bool = False, model: str = "") -> tuple[dict[str, dict[str, Cell]], dict[str, str]]:
+    from tests.Drate_infrince_data import access, direct_cases, function_cases, live_cases
 
     api_key = access.sign_in(origin)
     agents = access.agents_from(data_dir)
@@ -266,10 +267,11 @@ def run_live(origin: str, engines: tuple[str, ...], *, direct: bool, nodes: list
     labels: dict[str, str] = {}
     for engine in engines:
         live = live_cases.Live(origin=origin.rstrip("/"), engine=engine, api_key=api_key,
-                               node_ids=list(nodes), agents=agents, data_dir=data_dir)
+                               node_ids=list(nodes), agents=agents, data_dir=data_dir, record=record)
         print(f"\n== {engine}{' (direct)' if direct else ''}", flush=True)
         started = time.monotonic()
-        runner = direct_cases.run_direct if direct else live_cases.run_live
+        runner = ((direct_cases.run_direct_functions if direct else partial(function_cases.run_functions, model=model)) if functions
+                  else direct_cases.run_direct if direct else live_cases.run_live)
         if direct:
             labels[engine] = f"{engine}:direct"
         try:
@@ -304,7 +306,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="rewrite tests/Drate_infrince_data/EXPECTED.json from the current renders")
     parser.add_argument("--image", help="verify this image through POST /api/engines/{engine}/verify on --origin (pre-pin check)")
     parser.add_argument("--node", help="--image: the node whose agent runs the probe (default: the coordinator's)")
-    parser.add_argument("--live", action="store_true", help="L1-L13 against a running coordinator")
+    parser.add_argument("--live", action="store_true", help="L1-L14 against a running coordinator")
+    parser.add_argument("--functions", action="store_true", help="--live: L14 alone, what each function does")
+    parser.add_argument("--model", default="", metavar="WORD", help="--functions: only the models with this in their name "
+                        "(ds4's do not all fit on one disk)")
+    parser.add_argument("--record", action="store_true", help="--live: keep what L14 saw in engines/<name>/proofs.json")
     parser.add_argument("--origin", default=os.environ.get("DERATE_CHECK_ORIGIN", "http://localhost:8088"))
     parser.add_argument("--direct", action="store_true",
                         help="--live: start the rank through the local agent (llamacpp on a GPU estate)")
@@ -312,6 +318,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-dir", default=os.environ.get("DERATE_DATA_DIR"),
                         help="the coordinator's data dir, for the agent token (default: $DERATE_DATA_DIR)")
     args = parser.parse_args(argv)
+    if (args.functions or args.record) and args.origin.endswith(":8088"):
+        parser.error("this launches one model after another: name a test coordinator with --origin, not the live one")
+    if args.model and not (args.functions and not args.direct):
+        parser.error("--model picks among what --functions launches, and --direct launches them all")
     engines = _engines(args.engine)
     data_dir = Path(args.data_dir).expanduser() if args.data_dir else None
 
@@ -331,7 +341,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.image:
                 table, labels = run_image(args.image, engines, args.node, args.origin), {}
             else:
-                table, labels = run_live(args.origin, engines, direct=args.direct, nodes=nodes, data_dir=data_dir)
+                table, labels = run_live(args.origin, engines, direct=args.direct, nodes=nodes, data_dir=data_dir,
+                                         functions=args.functions, record=args.record, model=args.model)
         except LiveError as exc:
             print(f"{mode}: {exc}", file=sys.stderr)
             return 1

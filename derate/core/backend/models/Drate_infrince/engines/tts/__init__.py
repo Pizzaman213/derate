@@ -5,6 +5,7 @@ also implements (``derate/core/backend/models/runtimes/tts.py``).
 from __future__ import annotations
 
 from ..spec import RUNTIME_CACHE_DIR, ContainerDefaults, EngineSpec, Markers
+from .functions import FUNCTIONS
 
 
 #: `fatal` is a verbatim copy of `runtimes.tts.FATAL_MARKER`, printed
@@ -98,4 +99,5 @@ SPEC = EngineSpec(
     # version a pin verifies is that image's vLLM.
     version_probe="import vllm; print(vllm.__version__)",
     metrics_path=None,
+    functions=FUNCTIONS,
 )

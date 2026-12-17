@@ -12,20 +12,25 @@ import shlex
 from dataclasses import asdict, fields
 
 from backend.contracts.deployment import Deployment, EngineOptions, Lifecycle
+from backend.models.Drate_infrince.engines.functions import said
 
 #: The `EngineOptions` fields whose wire form is a JSON object rather than
 #: the contract's tuple of pairs.
-_OBJECT_FIELDS = ("limit_mm_per_prompt", "generation_overrides", "env")
+PAIR_FIELDS = tuple(f.name for f in fields(EngineOptions) if f.default == ())
 
 
-def engine_options_wire(options: EngineOptions) -> dict:
-    """`options` in its request form, default-valued keys dropped."""
+def engine_options_wire(options: EngineOptions, as_run: bool = False) -> dict:
+    """`options` in its request form, default-valued keys dropped. What derate
+    picked by itself is in it only *as_run*: a relaunch picks again, for the
+    memory there is then."""
     out: dict = {}
     for f in fields(EngineOptions):
         value = getattr(options, f.name)
         if value == f.default or f.name == "rope_theta":  # the gateway fills it in
             continue
-        out[f.name] = dict(value) if f.name in _OBJECT_FIELDS else value
+        if f.name == "functions" and not as_run and not (value := said(value)):
+            continue
+        out[f.name] = dict(value) if f.name in PAIR_FIELDS else value
     return out
 
 

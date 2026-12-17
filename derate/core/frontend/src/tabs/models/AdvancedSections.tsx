@@ -19,6 +19,7 @@ import { profilePill } from './profiles'
 import type { ModelSession } from './useModelSession'
 import { withOption } from './launchRequest'
 import { profileFor } from '../chat/reasoning'
+import { takes } from './engineFunctions'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -130,7 +131,8 @@ export function ProfileBar({ s }: { s: ModelSession }) {
 
 // ── Engine facts ────────────────────────────────────────────────────────────
 
-const SUPPORT_LABEL: Record<keyof RuntimeInfo['supports'], string> = {
+/** Only what sets engines apart at a glance. */
+const SUPPORT_LABEL: Record<Exclude<keyof RuntimeInfo['supports'], 'own_flags' | 'speculative_some'>, string> = {
   speculative: 'speculative',
   graph_capture: 'CUDA graphs',
   kv_dtype: 'kv width',
@@ -149,7 +151,7 @@ export function RuntimeFacts({ info }: { info: RuntimeInfo }) {
           {f}
         </span>
       ))}
-      {(Object.keys(SUPPORT_LABEL) as (keyof RuntimeInfo['supports'])[])
+      {(Object.keys(SUPPORT_LABEL) as (keyof typeof SUPPORT_LABEL)[])
         .filter((k) => info.supports[k])
         .map((k) => (
           <span key={k} className="pill">
@@ -210,13 +212,13 @@ const PREFIX: SelectOption<'' | 'on' | 'off'>[] = [
   { value: 'off', label: 'Off' },
 ]
 
-export function PrefixAndShare({ s }: { s: ModelSession }) {
+export function PrefixAndShare({ s, prefix }: { s: ModelSession; prefix: boolean }) {
   const uid = useId()
   const o = s.engineOptions
   const share = s.commandPreview?.gpu_memory_utilization
   return (
     <>
-      <div className="fld">
+      {prefix || o.prefix_caching != null ? <div className="fld">
         <label htmlFor={`${uid}-prefix`}>Prefix caching</label>
         <Select
           id={`${uid}-prefix`}
@@ -230,7 +232,7 @@ export function PrefixAndShare({ s }: { s: ModelSession }) {
             s.setEngineOptions(next)
           }}
         />
-      </div>
+      </div> : null}
       <p className="unit">
         {`GPU share derate will request: ${share == null ? '—' : `${(share * 100).toFixed(1)}%`}`}
       </p>
@@ -274,7 +276,7 @@ function GibField(props: {
  *  is set, so a refusal for that engine can be cleared here. */
 export function OffloadFields({ s, info }: { s: ModelSession; info: RuntimeInfo | null }) {
   const o = s.engineOptions
-  const taken = info?.engine_options.includes('cpu_offload_gb')
+  const taken = takes(info).offload
   if (!taken && !o.cpu_offload_gb && !o.kv_offload_gb) return null
   const set = (patch: EngineOptions) => s.setEngineOptions(withOption(o, patch))
   return (
@@ -459,7 +461,7 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
   }
   return (
     <div className="mdl-stack">
-      {info?.reasoning_parsers.length ? (
+      {info?.reasoning_parsers.length || (info && o.reasoning_parser && !s.autoReasoning) ? (
         <div className="fld">
           <label htmlFor={`${uid}-reason`}>Thinking output</label>
           <Select
@@ -479,7 +481,7 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
           />
         </div>
       ) : null}
-      {info?.tool_call_parsers.length ? (
+      {info?.tool_call_parsers.length || (info && o.tool_call_parser) ? (
         <div className="fld">
           <label htmlFor={`${uid}-tools`}>Tool calls</label>
           <Select
@@ -490,7 +492,7 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
           />
         </div>
       ) : null}
-      <fieldset className="mdl-sampling">
+      {takes(info).sampling || o.generation_overrides ? <fieldset className="mdl-sampling">
         <legend className="label">Default sampling</legend>
         {SAMPLING.map((f) => (
           <div key={f.key} className="fld mdl-numfld">
@@ -511,7 +513,7 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
             />
           </div>
         ))}
-      </fieldset>
+      </fieldset> : null}
       <div className="fld">
         <label htmlFor={`${uid}-current-pw`}>Your password</label>
         <PasswordField

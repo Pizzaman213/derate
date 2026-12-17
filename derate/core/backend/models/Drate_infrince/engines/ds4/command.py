@@ -22,13 +22,11 @@ def argv(ctx: LaunchContext, rank: int) -> list[str]:
             "path, and the launcher learns that path from the node's weights job "
             "before it renders the command"
         )
-    measured = SPEC.proved_model(ctx.shape.model_id)
-    return serve_argv(ctx, model=ctx.model_path_in_container) + list(measured.args if measured else ())
+    return serve_argv(ctx, model=ctx.model_path_in_container)
 
 
 def env(ctx: LaunchContext, rank: int) -> dict[str, str]:
     return {**base_env(ctx), **NO_SPARE_COPY}
 
 
-RENDERED_FLAGS: tuple[str, ...] = rendered_flags(
-    SPEC, *dict.fromkeys(a for m in SPEC.proved or () for a in m.args if a.startswith("-")))
+RENDERED_FLAGS: tuple[str, ...] = rendered_flags(SPEC)
