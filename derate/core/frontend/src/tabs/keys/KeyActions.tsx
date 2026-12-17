@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ApiKeyRow } from '../../api/types'
 import { PasswordField } from '../../components/PasswordField'
+import { Select } from '../../components/Select'
 import { RevealModal } from '../../components/RevealModal'
 import { Verbatim } from '../../components/Verbatim'
 import { useBackend } from '../../state/backend'
@@ -159,13 +160,13 @@ export function KeyActions({ row }: { row: ApiKeyRow }) {
             <div style={{ display: 'flex', gap: 'var(--space-10)', flexWrap: 'wrap', marginTop: 'var(--space-8)' }}>
               <div className="fld">
                 <label htmlFor="ka-rtype">Limit</label>
-                <select id="ka-rtype" value={raiseType || limitTypes[0]} onChange={(e) => setRaiseType(e.target.value)}>
-                  {limitTypes.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  id="ka-rtype"
+                  aria-label="Limit"
+                  value={raiseType || limitTypes[0]!}
+                  options={limitTypes.map((t) => ({ value: t, label: t }))}
+                  onChange={setRaiseType}
+                />
               </div>
               <div className="fld">
                 <label htmlFor="ka-rvalue">New value this cycle</label>

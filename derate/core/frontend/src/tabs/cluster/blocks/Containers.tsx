@@ -7,11 +7,12 @@ import { Lamp } from '../../../components/Lamp'
 import { fmt, gbytes } from '../../../format'
 import { useMetrics } from '../../../state/metrics'
 import { useActivity } from '../../../state/resources'
-import type { DeploymentState, ProviderBackendOption } from '../../../api/types'
+import type { ProviderBackendOption } from '../../../api/types'
 import { HostTable } from '../../../components/HostTable'
 import { useBackend } from '../../../state/backend'
 import type { ProviderPin } from '../doc'
-import { clock, isArriving, launchView } from '../loading'
+import { isArriving, launchLine } from '../loading'
+import { machineSignal, modelCount, modelSignal } from '../clusterList'
 import { markProviderLogoMissing, providerLogoMissing, providerLogoUrl, providerMonogram } from '../providerLogo'
 import { rowIn, rowOut } from '../sockets'
 import { Socket, SocketLabel, socket, toneOf, useEditor } from './editor'
@@ -44,23 +45,16 @@ export function MachineBlock({ data, selected }: NodeProps<BlockNode<'machine'>>
     const model = id.includes('#') ? null : p.result?.placement?.node_ids ?? null
     return model?.includes(b.node_id) && total ? sum + total / model.length : sum
   }, 0)
-  // A launching row says which of the four slow things it is on, never a rate.
-  const arriving = (r: { deployment_id: string; model_id: string; state: DeploymentState }) => {
-    const launch = activity.data?.launches.find((l) => l.deployment_id === r.deployment_id) ?? null
-    const view = launchView(r, launch, activity.data?.downloads ?? [], Date.now() / 1000)
-    const step = view.steps.find((s) => s.state === 'now')
-    return `${step?.label ?? 'Launching'}${view.elapsed != null ? ` · ${clock(view.elapsed)}` : ''}`
-  }
   return (
     <div className="wnode wmachine">
       <Socket spec={socket(b.sockets, 'link-top')} />
       <BlockFrame
         title={b.title}
         icon="server"
-        signal={{ value: b.signal, label: `${b.title} is ${b.signal === 'live' ? 'healthy' : b.signal === 'warn' ? 'degraded' : 'unreachable'}` }}
+        signal={machineSignal(b)}
         selected={selected}
         tone={toneOf(editor.issuesFor(b.id))}
-        meta={<span className="unit">{b.rows.length === 1 ? '1 model' : `${b.rows.length} models`}</span>}
+        meta={<span className="unit">{modelCount(b.rows.length)}</span>}
         footer={
           <div className="wport">
             <Socket spec={deploy} />
@@ -93,7 +87,7 @@ export function MachineBlock({ data, selected }: NodeProps<BlockNode<'machine'>>
           return (
             <div key={r.id} className="wrow" data-rank={r.rank ? 'true' : undefined}>
               <Socket spec={inSpec} />
-              <Lamp signal={r.signal} label={`${r.title}: ${r.signal === 'live' ? 'admitting' : r.signal === 'warn' ? 'not admitting' : 'failed'}`} />
+              <Lamp signal={r.signal} label={modelSignal(r).label} />
               <span className="wrow-main">
                 <button
                   type="button"
@@ -137,7 +131,7 @@ export function MachineBlock({ data, selected }: NodeProps<BlockNode<'machine'>>
               </span>
               {r.rank ? null : isArriving(r.state) ? (
                 <span className="unit mono" title="launch step and time since it started">
-                  {arriving(r)}
+                  {launchLine(r, activity.data, Date.now() / 1000)}
                 </span>
               ) : (
                 <span className="unit mono" style={{ color: stale ? 'var(--ink-muted)' : undefined }}>

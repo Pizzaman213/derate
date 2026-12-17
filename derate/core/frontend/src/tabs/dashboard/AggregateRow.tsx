@@ -1,3 +1,4 @@
+import { PhoneNote } from '../../components/PhoneNote'
 import type { ReactNode } from 'react'
 import type { Cluster } from '../../api/types'
 import { Readout } from '../../components/Readout'
@@ -59,6 +60,7 @@ export function Tile({
       <div className="unit" style={{ marginTop: 'var(--space-4)' }}>
         {label}
       </div>
+      <PhoneNote text={title} />
     </div>
   )
 }

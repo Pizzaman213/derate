@@ -35,11 +35,14 @@ spill-on-saturation, change the one constant `LB_POLICY` in `sockets.ts`.
 | `sockets.ts` | the socket types, every block's sockets, `canConnect`, every sentence the editor says about a socket, `LB_POLICY`. Pure |
 | `doc.ts` | the document: server snapshot in, blocks/wires/ops/launches/issues out. Pure, no React, no `@xyflow` |
 | `WiringCanvas.tsx` | the `<ReactFlow>`: node and edge types, drag state, wire reconnects, double-click, Delete on a balancer, measured sizes, refusals to the `aria-live` region |
+| `ClusterList.tsx` | the phone's view: machines with what runs on them, routes, providers and apps, each a row to tap |
+| `clusterList.ts` | pure: those groups, from the same blocks the canvas draws. Pinned by `clusterList.check.mjs` |
 | `edges.tsx` | `WireEdge` and `WireConnectionLine` (square-cornered orthogonal steps via `wirePath`, the same for a placed wire and the drag preview; stroke by socket type, red on fault, label, the × on a selected editable wire) and `PathRegistry` for particles |
 | `ParticleLayer.tsx` | particles in the viewport, fed from routing and the 1 Hz frame |
 | `particles.ts` | what gets emitted, where and how fast; `useParticleField` |
 | `positions.ts` | dragged block positions in localStorage |
-| `GraphToolbar.tsx` | Add rate limit, zoom, Arrange, Discard, Save N changes |
+| `GraphToolbar.tsx` | Add rate limit, `ZoomControls`, Arrange, and `SaveControls` (Discard, Save N changes), which a phone shows on their own |
+| `PendingChanges.tsx` | the card that says what Save will do, then what the last one did |
 | `BalancerDialog.tsx` | one served name's dialog: policy, its rate limit, its live targets, Remove this load balancer |
 | `SelectionRail.tsx` | the Links card: measured pairs, Measure, reachability |
 | `loading.ts` | a launch's phase (preparing, downloading, loading, serving) and its clock |
@@ -52,6 +55,15 @@ spill-on-saturation, change the one constant `LB_POLICY` in `sockets.ts`.
 | `blocks/AppBlock.tsx` | an app (/apps): icon, state, model, the day's requests and tokens, last call, links to /apps, its key's usage and Open. Read-only |
 | `clients.ts` | pure: what an app block and its client wire say -- usage line, wire label and tone, last call. Pinned by `clients.check.mjs` |
 | `../ClusterTab.tsx` | owns `doc`, `base`, plans, dry run and Save; the four cards under the canvas |
+
+## On a phone
+
+`/cluster` opens as a list, and the canvas is a toggle. Both are drawn from the
+one `blocks()` result, so they cannot disagree about what runs where. The canvas
+there is `WiringCanvas` with `onTapBlock`: it pans, zooms and opens what is
+tapped, and nothing on it can be moved, wired, cut, deleted or typed into.
+Wiring is edited on a wider screen. A draft that already exists still shows its
+Save and Discard.
 
 ## Sockets
 

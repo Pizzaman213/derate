@@ -42,6 +42,7 @@ function NodeRow({ node }: { node: NodeStorage }) {
           <div
             style={{
               display: 'flex',
+              flexWrap: 'wrap',
               alignItems: 'baseline',
               gap: 'var(--space-8)',
               marginBottom: 'var(--space-4)',

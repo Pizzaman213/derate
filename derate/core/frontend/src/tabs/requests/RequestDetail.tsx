@@ -7,6 +7,7 @@ import { useCluster, useProviders } from '../../state/resources'
 import { plainClick, useRouter, type Route } from '../../state/router'
 import { count, money } from '../keys/rows'
 import { cachedShare, servedBy } from './servedBy'
+import { StackTable } from '../../components/StackTable'
 
 const dash = (v: string | number | null | undefined): string =>
   v == null || v === '' ? '—' : String(v)
@@ -164,7 +165,7 @@ export function RequestDetail({ requestId }: { requestId: string }) {
       <h4 className="label" style={{ marginTop: 'var(--space-12)' }}>
         Attempts
       </h4>
-      <table>
+      <StackTable>
         <thead>
           <tr>
             <th scope="col" style={{ textAlign: 'right' }}>
@@ -193,7 +194,7 @@ export function RequestDetail({ requestId }: { requestId: string }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </StackTable>
     </div>
   )
 }

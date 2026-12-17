@@ -1,5 +1,6 @@
-// Tab containment for the two modals: shell/Sheet.tsx and
-// components/RevealModal.tsx. One copy, because the boundary rules below were
+import { useEffect, useRef, type RefObject } from 'react'
+
+// Tab containment for every modal. One copy, because the boundary rules below were
 // found by getting them wrong once, and a second spelling would get them wrong
 // again independently.
 
@@ -40,4 +41,41 @@ export function containTab(e: KeyboardEvent, card: HTMLElement | null): void {
     e.preventDefault()
     ;(e.shiftKey ? last : first).focus()
   }
+}
+
+/** What an open modal does with the keyboard: focus moves to the card once, on
+ *  open, Tab stays inside it, Escape calls `onEscape` when there is one, and on
+ *  close focus goes back to what opened it unless something else took it.
+ *  Read through a ref so a re-render -- a poll landing, a parent passing a new
+ *  closure -- never re-runs the effect: it used to, and every re-run took focus
+ *  out of the field being typed in. */
+export function useModalKeys(card: RefObject<HTMLElement>, active: boolean, onEscape: (() => void) | null): void {
+  const escape = useRef(onEscape)
+  const opener = useRef<HTMLElement | null>(null)
+  escape.current = onEscape
+  useEffect(() => {
+    if (!active) return
+    const el = card.current
+    // Turning the phone can make a page a modal and back with somebody typing
+    // in it: focus already inside stays there, and the opener stays the opener.
+    if (!el?.contains(document.activeElement)) {
+      opener.current = document.activeElement as HTMLElement | null
+      el?.focus()
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      // A dialog opened over this one owns the keyboard until it closes.
+      const top = document.activeElement?.closest('[role="dialog"]')
+      if (top && top !== el) return
+      if (escape.current && e.key === 'Escape') escape.current()
+      else containTab(e, el)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      // Still on the page: it stopped being a modal, nothing closed.
+      if (el?.isConnected) return
+      const now = document.activeElement
+      if (!now || now === document.body) opener.current?.focus({ preventScroll: true })
+    }
+  }, [active, card])
 }

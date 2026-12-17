@@ -1,3 +1,5 @@
+import { PhoneNote } from '../../components/PhoneNote'
+import { usePhone } from '../../state/usePhone'
 import { useState } from 'react'
 import { Icon } from '../../components/Icon'
 import { useBackend } from '../../state/backend'
@@ -8,6 +10,8 @@ import {
   setCoordinatorBase,
   type ProbeResult,
 } from '../../api/origin'
+
+const HINT = "blank for this page's origin — or http://192.168.1.20:8080"
 
 /** Settings -> Coordinator: which gateway this browser tab talks to, and a
  *  button that finds out whether it answers.
@@ -28,6 +32,7 @@ import {
  *  fix it on.
  */
 export function CoordinatorCard() {
+  const phone = usePhone()
   // `origin` rather than calling `coordinatorBase()` here: the same value, but
   // it arrives through the store subscription, so the "In use" row re-renders
   // with the rest of the app instead of being whatever it read on the render
@@ -117,7 +122,7 @@ export function CoordinatorCard() {
             onKeyDown={(e) => {
               if (e.key === 'Enter') void test()
             }}
-            placeholder="blank for this page's origin — or http://192.168.1.20:8080"
+            placeholder={phone ? undefined : HINT}
             spellCheck={false}
             autoComplete="off"
           />
@@ -134,6 +139,7 @@ export function CoordinatorCard() {
           </button>
         ) : null}
       </div>
+      <PhoneNote text={HINT} />
 
       {malformed ? (
         <div className="label" style={{ color: 'var(--fault)', marginTop: 'var(--space-8)' }}>

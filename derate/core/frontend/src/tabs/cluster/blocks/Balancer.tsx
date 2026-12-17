@@ -3,6 +3,7 @@
 // cloud leave its flat side, and the merge mirrors it.
 import type { NodeProps } from '@xyflow/react'
 import { Icon } from '../../../components/Icon'
+import { splitState } from '../clusterList'
 import { Socket, socket, toneOf, useEditor } from './editor'
 import type { BlockNode } from './Terminals'
 
@@ -39,7 +40,7 @@ export function SplitBlock({ data, selected }: NodeProps<BlockNode<'split'>>) {
         </span>
         <span className="unit">
           <Icon name="route" size={12} decorative />{' '}
-          {b.removing ? 'removed on Save' : b.draft ? 'not served yet' : 'load balancer'}
+          {splitState(b) ?? 'load balancer'}
         </span>
       </div>
       {b.policyChip ? <span className="pill wtri-chip">{b.policyChip}</span> : null}

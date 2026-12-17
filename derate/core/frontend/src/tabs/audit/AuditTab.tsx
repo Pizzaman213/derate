@@ -1,6 +1,9 @@
+import { usePhone } from '../../state/usePhone'
 import { useState, type FormEvent } from 'react'
-import type { AuditAction, AuditEntry, AuditPage } from '../../api/types'
+import type { AuditEntry, AuditPage } from '../../api/types'
 import { Icon } from '../../components/Icon'
+import { Filters } from '../../components/Filters'
+import { Select } from '../../components/Select'
 import { Verbatim } from '../../components/Verbatim'
 import { useKeyedResource } from '../../state/backend'
 import { ActorPanel } from './ActorPanel'
@@ -59,6 +62,7 @@ export function AuditTab() {
     15000,
   )
 
+  const phone = usePhone()
   const apply = (patch: Partial<AuditFilter>) => setFilter((f) => ({ ...f, ...patch, page: patch.page ?? 1 }))
   const commitText = (e?: FormEvent) => {
     e?.preventDefault()
@@ -71,7 +75,8 @@ export function AuditTab() {
 
   return (
     <div className="card2">
-      <div className="subs" role="tablist" aria-label="Audit views">
+      {/* One tab is no choice, and on a phone it reads as a heading. */}
+      <div className="subs" role="tablist" aria-label="Audit views" style={phone && !open ? { display: 'none' } : undefined}>
         <button
           id="au-tab-log"
           type="button"
@@ -112,62 +117,47 @@ export function AuditTab() {
         {/* No title or blurb: the Settings sub-tab already says "Audit log", and
             the placeholders say what each box filters. One row -- filters on the
             left, the window in the card's top-right corner -- all controls
-            centred on one line (check/alignment.mjs). On a phone it wraps. */}
-        <form
-          onSubmit={commitText}
-          style={{ display: 'flex', gap: 'var(--space-8)', alignItems: 'center', flexWrap: 'wrap' }}
-        >
-          <input
-            aria-label="Actor"
-            value={actorDraft}
-            onChange={(e) => setActorDraft(e.target.value)}
-            onBlur={() => commitText()}
-            placeholder="any admin"
-            autoComplete="off"
-          />
-          <select
-            aria-label="Action"
-            className="mono"
-            value={filter.action}
-            onChange={(e) => apply({ action: e.target.value as AuditAction | '' })}
+            centred on one line (check/alignment.mjs). */}
+        <form onSubmit={commitText}>
+          <Filters
+            on={[filter.actor, filter.action, filter.target].filter(Boolean).length}
+            keep={
+              <span className="chips" role="group" aria-label="Audit window">
+                {AUDIT_RANGES.map((r) => (
+                  <button type="button" key={r} aria-pressed={filter.range === r} onClick={() => apply({ range: r })}>
+                    {RANGE_LABEL[r]}
+                  </button>
+                ))}
+              </span>
+            }
           >
-            <option value="">any action</option>
-            {AUDIT_ACTIONS.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
-          <input
-            aria-label="Target"
-            className="mono"
-            value={targetDraft}
-            onChange={(e) => setTargetDraft(e.target.value)}
-            onBlur={() => commitText()}
-            placeholder="key or model id"
-            autoComplete="off"
-          />
-          {/* Enter in either text field submits; the button is for a pointer. */}
-          <button type="submit">Filter</button>
-          {/* `.chips`' bottom margin is for sitting above a grid; here it would
-              hang the buttons above the inputs. */}
-          <span
-            className="chips"
-            role="group"
-            aria-label="Audit window"
-            style={{ margin: 0, marginLeft: 'auto' }}
-          >
-            {AUDIT_RANGES.map((r) => (
-              <button
-                type="button"
-                key={r}
-                aria-pressed={filter.range === r}
-                onClick={() => apply({ range: r })}
-              >
-                {RANGE_LABEL[r]}
-              </button>
-            ))}
-          </span>
+            <input
+              aria-label="Actor"
+              value={actorDraft}
+              onChange={(e) => setActorDraft(e.target.value)}
+              onBlur={() => commitText()}
+              placeholder="any admin"
+              autoComplete="off"
+            />
+            <Select
+              aria-label="Action"
+              className="mono"
+              value={filter.action}
+              options={[{ value: '', label: 'any action' }, ...AUDIT_ACTIONS.map((v) => ({ value: v, label: v }))]}
+              onChange={(v) => apply({ action: v })}
+            />
+            <input
+              aria-label="Target"
+              className="mono"
+              value={targetDraft}
+              onChange={(e) => setTargetDraft(e.target.value)}
+              onBlur={() => commitText()}
+              placeholder="key or model id"
+              autoComplete="off"
+            />
+            {/* Enter in either text field submits; the button is for a pointer. */}
+            <button type="submit">Filter</button>
+          </Filters>
         </form>
 
         <div style={{ marginTop: 'var(--space-12)' }}>
@@ -189,6 +179,9 @@ export function AuditTab() {
               onOpen={(e) => {
                 setOpen({ actor: e.actor, entry: e })
                 setView('actor')
+                // The panel takes the list's place: start at its top, not
+                // wherever in the list the row was.
+                if (phone) window.scrollTo(0, 0)
               }}
             />
           )}

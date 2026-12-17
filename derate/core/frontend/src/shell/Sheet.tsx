@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { containTab, focusables } from '../components/focusTrap'
+import { SheetBar } from '../components/SheetBar'
 import { Gone } from './Gone'
 import { useSelection, type SheetTarget } from '../state/selection'
 import { useCluster, useRouting, useSettings } from '../state/resources'
@@ -19,6 +20,14 @@ import { runners } from '../tabs/models/rows'
 // mechanics every use of the sheet needs regardless of which one is showing:
 // the scrim, the scroll lock, and a focus trap that holds even across a
 // content swap while the sheet stays open.
+
+/** What each sheet is, for the phone's bar; the sheet itself says which one. */
+const SHEET_TITLE: Record<SheetTarget['kind'], string> = {
+  node: 'Machine',
+  dep: 'Deployment',
+  app: 'App',
+  model: 'Model',
+}
 
 export function Sheet() {
   const { sheet, closeSheet } = useSelection()
@@ -120,6 +129,7 @@ export function Sheet() {
         }
         tabIndex={-1}
       >
+        <SheetBar title={SHEET_TITLE[sheet.kind]} onClose={closeSheet} />
         <SheetBody
           sheet={sheet}
           cluster={cluster.data}

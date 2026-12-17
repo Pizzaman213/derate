@@ -50,7 +50,7 @@ export function HostTable({
       {loading ? <div className="unit">Reading OpenRouter's hosts…</div> : null}
       {error ? <Verbatim text={error} size="unit" /> : null}
       <div style={{ overflowX: 'auto' }}>
-        <table>
+        <table className="pintable">
           <thead>
             <tr>
               <th>

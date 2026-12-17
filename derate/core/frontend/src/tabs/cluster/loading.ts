@@ -143,3 +143,16 @@ export function clock(seconds: number): string {
   const s = Math.max(0, Math.round(seconds))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
+
+/** A launching row in one line: the step it is on and how long it has been,
+ *  "Downloading weights · 1:42". Never a rate. */
+export function launchLine(
+  dep: { deployment_id: string; state: DeploymentState; model_id: string },
+  activity: { launches: readonly LaunchActivity[]; downloads: readonly DownloadActivity[] } | null | undefined,
+  now: number,
+): string {
+  const launch = activity?.launches.find((l) => l.deployment_id === dep.deployment_id) ?? null
+  const view = launchView(dep, launch, activity?.downloads ?? [], now)
+  const step = view.steps.find((s) => s.state === 'now')
+  return `${step?.label ?? 'Launching'}${view.elapsed != null ? ` · ${clock(view.elapsed)}` : ''}`
+}

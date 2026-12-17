@@ -23,14 +23,22 @@ few components' own neighbours — `CacheTable.tsx` takes two, and `Select.tsx`/
 | `Bars.tsx` | 301 | `SegmentBar` (the memory breakdown against the line the verdict used), its `SegmentKey`, and `ProportionBar` |
 | `segmentAt.ts` | 45 | which SegmentBar term the pointer names, slivers under a pixel included (pure; `segmentAt.check.mjs`) |
 | `OverrideGate.tsx` | 73 | a refusal the operator may overrule, and the sentence they read first |
-| `CacheTable.tsx` | 138 | one node's downloaded weights, largest first, deletable only where deletion is allowed |
+| `CacheTable.tsx` | 140 | one node's downloaded weights, largest first, deletable only where deletion is allowed |
 | `Copyable.tsx` | 86 | a command block with a copy button that works on a plain-HTTP LAN address |
 | `Panel.tsx` | 72 | `Section` and `Disclosure` — rules, not gaps and shadows |
 | `Popover.tsx` | 90 | a field-sized disclosure that hands `close` to its children |
-| `Select.tsx` | 189 | a closed-choice dropdown, styled to replace a plain `<select>` |
+| `Select.tsx` | 205 | a closed-choice dropdown, styled to replace a plain `<select>` |
 | `Combobox.tsx` | 158 | free text with filtered suggestions, styled to replace `<input list>` + `<datalist>` |
+| `SubTabs.tsx` | 61 | a pane's tab bar; past four on a phone, a `Select` |
+| `StackTable.tsx` | 44 | a table whose rows become labelled blocks on a phone |
+| `SheetBar.tsx` | 20 | Back and a title, held at the top of a full-screen sheet on a phone |
+| `TapRow.tsx` | 48 | one full-width row of a `.taplist`: the whole row is the target |
+| `Filters.tsx` | 50 | a list's filter row; on a phone it folds behind one button that counts what is on |
+| `holdTaps.ts` | 31 | swallows presses for half a second after a phone's bottom list closes, so they miss what it covered |
+| `PhoneNote.tsx` | 11 | the words of a `title`, printed under its control on a phone |
+| `focusTrap.ts` | 81 | Tab containment, and `useModalKeys`: focus in once, Tab inside, Escape out |
 | `listNav.ts` | 70 | pure index/filter arithmetic `Select` and `Combobox` share — not a component, see below |
-| `useDismiss.ts` | 54 | the pointerdown/Escape/blur trio `Select` and `Combobox` share, lifted out of `Popover.tsx` |
+| `useDismiss.ts` | 60 | the pointerdown/Escape/blur trio `Select` and `Combobox` share, lifted out of `Popover.tsx` |
 
 ## `Verbatim.tsx`
 
@@ -477,3 +485,20 @@ only a ceiling on how much of the list ever mounts.
 server sentence set at `unit` size is still content, and giving it the `.unit`
 colour would have made it look like chrome at exactly the moments it matters
 most.
+
+## On a phone
+
+Six of these exist for the 760px layout and draw what they always did, or
+nothing, above it.
+
+What each is for and when to use it is in `.omp/design/DESIGN.md`. What only the
+code needs:
+
+- **`FilterSelect`** (in `Filters.tsx`) is a named choice in a filter row.
+- **`StackTable`** copies each column's heading onto its cells as `data-label`
+  and spells out the table roles, which `display: block` would otherwise take
+  away from a screen reader. A name/value table is already
+  two columns and stays a plain `<table>`; a table read DOWN its columns
+  (benchmarks, quantizations) is a `.pintable`, which scrolls sideways with its
+  first column held still.
+- **`PhoneNote verbatim`** is for a sentence the planner or the fit gate wrote.

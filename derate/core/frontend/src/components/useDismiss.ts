@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { holdTaps } from './holdTaps'
 import type { KeyboardEvent as ReactKeyboardEvent, FocusEvent as ReactFocusEvent, RefObject } from 'react'
 
 /** The pointerdown/Escape/blur trio that closes a field-sized floating panel,
@@ -25,6 +26,9 @@ export function useDismiss(
   close: () => void,
   wrapRef: RefObject<HTMLElement | null>,
   triggerRef: RefObject<HTMLElement | null>,
+  /** The panel covers the controls under it, so the press that dismisses it
+   *  must not reach them: a phone's bottom list (`holdTaps`). */
+  absorb = false,
 ): {
   onKeyDown: (e: ReactKeyboardEvent) => void
   onBlur: (e: ReactFocusEvent) => void
@@ -32,11 +36,13 @@ export function useDismiss(
   useEffect(() => {
     if (!open) return
     const onDown = (e: PointerEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) close()
+      if (wrapRef.current?.contains(e.target as Node)) return
+      if (absorb) holdTaps(e)
+      close()
     }
     document.addEventListener('pointerdown', onDown)
     return () => document.removeEventListener('pointerdown', onDown)
-  }, [open, close, wrapRef])
+  }, [open, close, wrapRef, absorb])
 
   return {
     onKeyDown: (e) => {

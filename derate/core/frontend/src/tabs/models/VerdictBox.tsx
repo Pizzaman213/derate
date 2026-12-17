@@ -5,6 +5,7 @@ import { OverrideGate } from '../../components/OverrideGate'
 import { Verbatim } from '../../components/Verbatim'
 import { useRouter } from '../../state/router'
 import { servesOnCluster } from '../../state/runtime'
+import { usePhone } from '../../state/usePhone'
 import { gbytes } from '../../format'
 import { claimFor } from './gates'
 import { NodeBars } from './NodeBars'
@@ -24,18 +25,12 @@ function rate(n: number): string {
 const STOP_ORDER: Record<string, number> = { low: 0, normal: 1, high: 2, pinned: 3 }
 const priorityOf = (d: { lifecycle?: { priority?: string } | null }) => d.lifecycle?.priority ?? 'normal'
 
-/** The verdict, in one line, then the fit gate's own sentence under it.
- *
- *  Nothing here computes a fit. The word is `planWord` over the plan reply,
- *  the figure is the breakdown the gate sent, and every sentence the server
- *  wrote -- the reason, the refusal, the warnings, the gates -- renders
- *  through `Verbatim`. What the box adds is order: the one word somebody came
- *  for first, the button beside it, and the arguments underneath. */
 /** A speculative method as the verdict line names it. */
 const METHOD_WORD: Record<string, string> = { mtp: 'MTP', eagle: 'EAGLE', eagle3: 'EAGLE3', ngram: 'n-gram', dspark: 'DSpark' }
 
-export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTab?: () => void }) {
-  const { navigate } = useRouter()
+/** The verdict's one line: the word, where, and the memory it needs. One copy,
+ *  read by the box and by the phone's dock, so the two cannot differ. */
+function headOf(s: ModelSession) {
   const onCluster = servesOnCluster(s.runtime)
   const { result, variant, running } = s
   const fit = result?.fit ?? null
@@ -91,40 +86,77 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
         ? `${gib(shown.breakdown.total)} per node`
         : ''
 
+  return { word, where, figure, fit, live, shown, onCluster, loadable }
+}
+
+/** The button the verdict earns, or nothing when it earns none. */
+function ServeButton({ s }: { s: ModelSession }) {
+  const { navigate } = useRouter()
+  const { variant, running } = s
+  const { onCluster, loadable } = headOf(s)
   const cached = variant
     ? s.cache.complete(variant.repo_id, variant.file_bytes) === true
     : s.cache.nodes(s.subjectId).length > 0
 
-  let button: JSX.Element | null = null
-  if (s.routing) {
-    button = null
-  } else if (running) {
-    button = (
+  if (s.routing) return null
+  if (running) {
+    return (
       <button type="button" className="mdl-primary" onClick={() => navigate({ dest: 'chat' })}>
         Open in Chat
       </button>
     )
-  } else if (!onCluster) {
-    button =
-      s.canServe && s.provider ? (
-        <button type="button" className="mdl-primary" disabled={s.launching} onClick={() => void s.serve()}>
-          {s.launching ? 'Pulling…' : `Pull onto ${s.provider.display_name}`}
-        </button>
-      ) : null
-  } else if (s.canServe && loadable) {
-    button = (
-      <button type="button" className="mdl-primary" disabled={s.launching} onClick={() => void s.serve()}>
-        {s.launching
-          ? 'Launching…'
-          : s.gates.length > 0
-            ? 'Serve anyway'
-            : cached
-              ? 'Serve'
-              : 'Download and serve'}
-      </button>
-    )
   }
+  if (!onCluster) {
+    return s.canServe && s.provider ? (
+      <button type="button" className="mdl-primary" disabled={s.launching} onClick={() => void s.serve()}>
+        {s.launching ? 'Pulling…' : `Pull onto ${s.provider.display_name}`}
+      </button>
+    ) : null
+  }
+  if (!s.canServe || !loadable) return null
+  return (
+    <button type="button" className="mdl-primary" disabled={s.launching} onClick={() => void s.serve()}>
+      {s.launching
+        ? 'Launching…'
+        : s.gates.length > 0
+          ? 'Serve anyway'
+          : cached
+            ? 'Serve'
+            : 'Download and serve'}
+    </button>
+  )
+}
 
+/** The verdict's word and its button, held at the bottom of a phone's screen
+ *  while the arguments for it scroll. Draws nothing on a wider one, where the
+ *  box itself carries the button. */
+export function VerdictDock({ s }: { s: ModelSession }) {
+  const { word, figure } = headOf(s)
+  if (!usePhone()) return null
+  return (
+    <div className="mdl-dock" aria-busy={s.checking}>
+      <Lamp signal={word.signal} hollow={word.signal === 'idle'} size={10} label={word.label} />
+      <span className="mdl-dock-text">
+        <span className={`label mdl-sig-${word.signal}`}>{word.label}</span>
+        {figure ? <span className="unit mono">{figure}</span> : null}
+      </span>
+      <ServeButton s={s} />
+    </div>
+  )
+}
+
+/** The verdict, in one line, then the fit gate's own sentence under it.
+ *
+ *  Nothing here computes a fit. The word is `planWord` over the plan reply,
+ *  the figure is the breakdown the gate sent, and every sentence the server
+ *  wrote -- the reason, the refusal, the warnings, the gates -- renders
+ *  through `Verbatim`. What the box adds is order: the one word somebody came
+ *  for first, the button beside it, and the arguments underneath. */
+export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTab?: () => void }) {
+  const { navigate } = useRouter()
+  const phone = usePhone()
+  const { result, variant, running } = s
+  const { word, where, figure, fit, live, shown, onCluster, loadable } = headOf(s)
   // The gate said what to change; these are those changes, one click each.
   // Prefer the live figure: the most context that fits on an idle machine is
   // not an offer anybody can act on right now.
@@ -225,7 +257,7 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
         <span className={`mdl-word mdl-sig-${word.signal}`}>{word.label}</span>
         <span className="mdl-where">{where}</span>
         {figure ? <span className="mdl-figure mono">{figure}</span> : null}
-        {button}
+        {phone ? null : <ServeButton s={s} />}
       </div>
 
       {shown && onCluster && !s.routing && !running ? (

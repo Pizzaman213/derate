@@ -1,9 +1,10 @@
+import { useRowOpen } from './rowOpen'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { AuditEntry, AuditPage } from '../../api/types'
 import { Icon } from '../../components/Icon'
 import { Verbatim } from '../../components/Verbatim'
 import { useKeyedResource, type Resource } from '../../state/backend'
-import { AuditTable, Pager, TargetCell, rowStyle } from './AuditTable'
+import { AuditTable, Pager, TargetCell, When, rowStyle } from './AuditTable'
 import {
   ABSENT,
   AUDIT_PAGE_SIZE,
@@ -15,14 +16,11 @@ import {
   ipSummary,
   pageCount,
 } from './diff'
+import { StackTable } from '../../components/StackTable'
 
 const NOWRAP: CSSProperties = { whiteSpace: 'nowrap' }
 const SECTION: CSSProperties = { marginTop: 'var(--space-16)' }
 const HEADING: CSSProperties = { marginBottom: 'var(--space-6)' }
-
-function When({ ts }: { ts: number }) {
-  return <time dateTime={new Date(ts * 1000).toISOString()}>{new Date(ts * 1000).toLocaleString()}</time>
-}
 
 /** Loading and error states for one section's read, so each section says
  *  for itself what it is waiting on. */
@@ -54,6 +52,7 @@ export function ActorPanel({
   onSelect: (e: AuditEntry) => void
 }) {
   const [page, setPage] = useState(1)
+  const rowOpen = useRowOpen('Double-click to show this event')
   const events = useKeyedResource<AuditPage>(
     `events:${actor}:${page}`,
     (b) => b.audit(actorEventsQuery(actor, page)),
@@ -135,7 +134,7 @@ export function ActorPanel({
             return (
               <>
                 <div style={{ overflowX: 'auto' }}>
-                  <table>
+                  <StackTable>
                     <thead>
                       <tr>
                         <th scope="col">IP</th>
@@ -162,7 +161,7 @@ export function ActorPanel({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </StackTable>
                 </div>
                 {d.total > d.entries.length ? (
                   <div className="unit">
@@ -185,7 +184,7 @@ export function ActorPanel({
             return (
               <>
                 <div style={{ overflowX: 'auto' }}>
-                  <table>
+                  <StackTable>
                     <thead>
                       <tr>
                         <th scope="col">When</th>
@@ -199,20 +198,12 @@ export function ActorPanel({
                       {d.entries.map((e) => (
                         <tr
                           key={e.id}
-                          tabIndex={0}
-                          title="Double-click to show this event"
                           style={rowStyle(true, e.id === entry.id)}
                           aria-selected={e.id === entry.id || undefined}
-                          onDoubleClick={() => {
-                            window.getSelection()?.removeAllRanges()
-                            onSelect(e)
-                          }}
-                          onKeyDown={(ev) => {
-                            if (ev.key === 'Enter' && ev.target === ev.currentTarget) onSelect(e)
-                          }}
+                          {...rowOpen(() => onSelect(e))}
                         >
                           <td className="mono" style={NOWRAP}>
-                            <When ts={e.ts} />
+                            <When ts={e.ts} onOpen={() => onSelect(e)} />
                           </td>
                           <td style={NOWRAP}>
                             <TargetCell kind="key" id={e.target_id} />
@@ -227,7 +218,7 @@ export function ActorPanel({
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </StackTable>
                 </div>
                 {d.total > d.entries.length ? (
                   <div className="unit">

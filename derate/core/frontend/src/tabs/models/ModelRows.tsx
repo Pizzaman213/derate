@@ -385,14 +385,20 @@ function Row({
         {facts ? <span className="unit mdl-ellipsis mdl-facts">{facts}</span> : null}
         {liveLine ? <span className="unit mdl-ellipsis mdl-facts">{liveLine}</span> : null}
       </span>
-      <span className="unit mdl-num">{formatParams(row.total_params)}</span>
-      <span className="unit mdl-num">
+      <span className="unit mdl-num" data-label="size">
+        {formatParams(row.total_params)}
+      </span>
+      <span className="unit mdl-num" data-label="decode / seq">
         {row.predicted_decode_tps == null
           ? '—'
           : row.predicted_decode_tps.toFixed(row.predicted_decode_tps < 10 ? 1 : 0)}
       </span>
-      <span className="unit mono mdl-ellipsis">{layout}</span>
-      <span className="unit mdl-num">{running ? '—' : gib(row.needBytes)}</span>
+      <span className="unit mono mdl-ellipsis" data-label="layout">
+        {layout}
+      </span>
+      <span className="unit mdl-num" data-label="per node">
+        {running ? '—' : gib(row.needBytes)}
+      </span>
     </button>
   )
   if (!onTogglePin) return button

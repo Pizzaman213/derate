@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ServedModel } from '../../api/types'
 import { Icon } from '../../components/Icon'
+import { Select } from '../../components/Select'
 import {
   FIXED_LIMIT_TYPES,
   MODEL_LIMIT_SUFFIXES,
@@ -8,6 +9,7 @@ import {
   modelLimitType,
   type ModelLimitSuffix,
 } from './rows'
+import { StackTable } from '../../components/StackTable'
 
 const MODEL = '__model'
 
@@ -61,7 +63,7 @@ export function LimitsEditor({
       {entries.length === 0 ? (
         <div className="unit">No limits of its own.</div>
       ) : (
-        <table>
+        <StackTable>
           <thead>
             <tr>
               <th scope="col">Limit</th>
@@ -86,7 +88,7 @@ export function LimitsEditor({
               </tr>
             ))}
           </tbody>
-        </table>
+        </StackTable>
       )}
       <div
         style={{
@@ -99,41 +101,35 @@ export function LimitsEditor({
       >
         <div className="fld">
           <label htmlFor={`${idPrefix}-ltype`}>Limit type</label>
-          <select id={`${idPrefix}-ltype`} value={kind} onChange={(e) => setKind(e.target.value)}>
-            {FIXED_LIMIT_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-            <option value={MODEL}>per model…</option>
-          </select>
+          <Select
+            id={`${idPrefix}-ltype`}
+            aria-label="Limit type"
+            value={kind}
+            options={[...FIXED_LIMIT_TYPES.map((t) => ({ value: t, label: t })), { value: MODEL, label: 'per model…' }]}
+            onChange={setKind}
+          />
         </div>
         {kind === MODEL ? (
           <>
             <div className="fld">
               <label htmlFor={`${idPrefix}-lmodel`}>Model</label>
-              <select id={`${idPrefix}-lmodel`} value={model} onChange={(e) => setModel(e.target.value)}>
-                <option value="">choose…</option>
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.id}
-                  </option>
-                ))}
-              </select>
+              <Select
+                id={`${idPrefix}-lmodel`}
+                aria-label="Model"
+                value={model}
+                options={[{ value: '', label: 'choose…' }, ...models.map((m) => ({ value: m.id, label: m.id }))]}
+                onChange={setModel}
+              />
             </div>
             <div className="fld">
               <label htmlFor={`${idPrefix}-lsuffix`}>Measure</label>
-              <select
+              <Select<ModelLimitSuffix>
                 id={`${idPrefix}-lsuffix`}
+                aria-label="Measure"
                 value={suffix}
-                onChange={(e) => setSuffix(e.target.value as ModelLimitSuffix)}
-              >
-                {MODEL_LIMIT_SUFFIXES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
+                options={MODEL_LIMIT_SUFFIXES.map((v) => ({ value: v, label: v }))}
+                onChange={setSuffix}
+              />
             </div>
           </>
         ) : null}

@@ -7,6 +7,7 @@ import { useBackend, useKeyedResource, useResource } from '../state/backend'
 import { nameIndex } from '../state/names'
 import { useCluster, useProviderCatalogues, useProviders, useRouting, useTopology } from '../state/resources'
 import { useSelection } from '../state/selection'
+import { usePhone } from '../state/usePhone'
 import type { EditorApi } from './cluster/blocks/editor'
 import {
   addLimit,
@@ -36,6 +37,7 @@ import {
   takeServer,
   validate,
   wires as wiresOf,
+  type Block,
   type Doc,
   type Issue,
   type PlanState,
@@ -43,8 +45,10 @@ import {
   type Size,
   type XY,
 } from './cluster/doc'
+import { PendingChanges, type SaveRow } from './cluster/PendingChanges'
 import { BalancerDialog } from './cluster/BalancerDialog'
-import { GraphToolbar } from './cluster/GraphToolbar'
+import { ClusterList } from './cluster/ClusterList'
+import { GraphToolbar, SaveControls, ZoomControls } from './cluster/GraphToolbar'
 import { readPositions, writePositions } from './cluster/positions'
 import { SelectionRail } from './cluster/SelectionRail'
 import { LEGEND, SOCKET_TYPES, SOCKET_TYPE_ORDER, wireId, type SocketRef, type SocketSpec } from './cluster/sockets'
@@ -54,13 +58,6 @@ const PLAN_DEBOUNCE_MS = 450
 const DRY_RUN_DEBOUNCE_MS = 500
 const DETAIL_DEBOUNCE_MS = 600
 const SPEC_POLL_MS = 60000
-
-interface SaveRow {
-  key: string
-  label: string
-  status: 'done' | 'failed' | 'not applied' | 'launch requested'
-  message: string | null
-}
 
 /** The block a dry-run row belongs on. */
 function blockForOp(op: WiringOp | undefined): string | undefined {
@@ -493,26 +490,6 @@ function Editor({ active }: { active: boolean }) {
     void flow.fitView({ nodes: [{ id: block }], duration: 300, maxZoom: 1.2, padding: 0.4 })
   }
 
-  const checks: IssueRow[] = issues.map((i) => ({
-    id: i.id,
-    level: i.level,
-    message: i.message,
-    actions: [
-      ...(i.block ? [{ label: 'Focus', onClick: () => focus(i.block) }] : []),
-      ...(i.conflict && base
-        ? [
-            {
-              label: 'Take server',
-              onClick: () => {
-                edit((d) => takeServer(d, base, i.conflict!))
-                setConflicts((c) => c.filter((k) => k !== i.conflict))
-              },
-            },
-          ]
-        : []),
-    ],
-  }))
-
   // ── Links card (unchanged from the floor) ──────────────────────────────────
 
   const [measuring, setMeasuring] = useState<string | null>(null)
@@ -570,43 +547,108 @@ function Editor({ active }: { active: boolean }) {
   const name = useMemo(() => nameIndex(topology.data?.nodes ?? []), [topology.data])
   const supported = snapshot ? limitsSupported(snapshot) : false
 
+  // ── On a phone: the list first, the canvas to look at ──────────────────────
+
+  const phone = usePhone()
+  const [view, setView] = useState<'list' | 'canvas'>('list')
+  // The block tapped on the canvas, opened in the list.
+  const [opened, setOpened] = useState<string | null>(null)
+  const tapBlock = (b: Block) => {
+    if (b.kind === 'machine') openSheet({ kind: 'node', id: b.node_id })
+    else if (b.kind === 'app') openSheet({ kind: 'app', id: b.app.id })
+    else if (b.kind === 'split' || b.kind === 'merge' || b.kind === 'provider') {
+      setOpened(b.kind === 'provider' ? b.id : `split:${b.served}`)
+      setView('list')
+    }
+  }
+  const drawn = !phone || view === 'canvas'
+  const checks: IssueRow[] = issues.map((i) => ({
+    id: i.id,
+    level: i.level,
+    message: i.message,
+    actions: [
+      ...(i.block && drawn ? [{ label: 'Focus', onClick: () => focus(i.block) }] : []),
+      ...(i.conflict && base
+        ? [
+            {
+              label: 'Take server',
+              onClick: () => {
+                edit((d) => takeServer(d, base, i.conflict!))
+                setConflicts((c) => c.filter((k) => k !== i.conflict))
+              },
+            },
+          ]
+        : []),
+    ],
+  }))
+
+  const draft = {
+    onDiscard: dirty ? discard : null,
+    changes: ops.length + removedCount + relaunches.length + launches.length,
+    errors: blocking,
+    saving,
+    onSave: () => void save(),
+  }
+
   return (
     <div className="stage bare clusterstage">
-      <GraphToolbar
-        onAddLimit={supported ? addRateLimit : null}
-        onArrange={arrange}
-        onDiscard={dirty ? discard : null}
-        changes={ops.length + removedCount + relaunches.length + launches.length}
-        errors={blocking}
-        saving={saving}
-        onSave={() => void save()}
-      />
+      {phone ? (
+        <>
+          <div className="mdl-seg" role="group" aria-label="View">
+            {(['list', 'canvas'] as const).map((v) => (
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => (setOpened(null), setView(v))}>
+                {v === 'list' ? 'List' : 'Canvas'}
+              </button>
+            ))}
+          </div>
+          {dirty ? (
+            <div className="wtoolbar" role="group" aria-label="Unsaved wiring">
+              <SaveControls {...draft} />
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <GraphToolbar onAddLimit={supported ? addRateLimit : null} onArrange={arrange} {...draft} />
+      )}
       <p className="unit wlive" aria-live="polite">
         {live}
       </p>
 
-      <div className="card2 graphcard">
-        <div className="graph">
-          {active && snapshot && doc ? (
-            <WiringCanvas
-              blocks={blocks}
-              wires={wires}
-              positions={positions}
-              editor={editor}
-              routing={snapshot.routing}
-              onMoved={moved}
-              onConnect={onConnect}
-              onCut={onCut}
-              onRemove={onRemove}
-              onMeasured={measured}
-              onOpenBalancer={setDialog}
-              onRemoveServed={onRemoveServed}
-            />
-          ) : (
-            <p className="unit">{snapshot ? '' : 'Reading the cluster…'}</p>
-          )}
+      {drawn ? (
+        <div className="card2 graphcard">
+          <div className="graph">
+            {active && snapshot && doc ? (
+              <WiringCanvas
+                blocks={blocks}
+                wires={wires}
+                positions={positions}
+                editor={editor}
+                routing={snapshot.routing}
+                onMoved={moved}
+                onConnect={onConnect}
+                onCut={onCut}
+                onRemove={onRemove}
+                onMeasured={measured}
+                onOpenBalancer={setDialog}
+                onRemoveServed={onRemoveServed}
+                onTapBlock={phone ? tapBlock : undefined}
+              />
+            ) : (
+              <p className="unit">{snapshot ? '' : 'Reading the cluster…'}</p>
+            )}
+          </div>
         </div>
-      </div>
+      ) : snapshot && doc ? (
+        <ClusterList blocks={blocks} doc={doc} snapshot={snapshot} open={opened} />
+      ) : (
+        <p className="unit">Reading the cluster…</p>
+      )}
+      {phone && drawn ? (
+        <div className="wtoolbar">
+          <p className="unit">Pinch to zoom, drag to move, tap a block for details. Change the wiring on a wider screen.</p>
+          <ZoomControls />
+        </div>
+      ) : null}
 
       <div className="wcards">
         <div className="card2">
@@ -614,54 +656,15 @@ function Editor({ active }: { active: boolean }) {
           <IssueList label="Checks" issues={checks} empty="Nothing to fix." />
         </div>
 
-        <div className="card2">
-          <h3>Pending changes</h3>
-          {ops.length === 0 && stopIds.length === 0 && launches.length === 0 && saveRows.length === 0 ? (
-            <p className="unit">No changes. Wire something, then Save.</p>
-          ) : null}
-          {ops.length > 0 ? <pre className="mono wops">{JSON.stringify(ops, null, 2)}</pre> : null}
-          {stopIds.length > 0 || launches.length > 0 ? (
-            <ul className="wlaunches">
-              {(doc?.removals.deployments ?? []).map((id) => (
-                <li key={`stop:${id}`} className="unit">
-                  {stopLabel(id)}
-                </li>
-              ))}
-              {relaunches.map((r) => (
-                <li key={`relaunch:${r.deployment_id}`} className="unit">
-                  relaunch {r.model_id} on {r.node_ids.join(', ')} without {r.without.join(', ')}
-                </li>
-              ))}
-              {launches.map((l, k) => (
-                <li key={k} className="unit">
-                  launch {l.model_id} on {(l.node_ids ?? []).join(', ')}
-                  {l.parallelism?.tensor_parallel ? ` · tensor parallel ${l.parallelism.tensor_parallel}` : ''}
-                  {l.speculative_tokens ? ` · MTP ×${l.speculative_tokens}` : ''}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {saveRows.length > 0 ? (
-            <ul className="wsaved" aria-label="Last save">
-              {saveRows.map((r) => (
-                <li key={r.key} data-status={r.status}>
-                  <span className="mono">{r.label}</span> — <b>{r.status}</b>
-                  {r.message ? <span className="wsaved-msg">{r.message}</span> : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {dialog && doc && snapshot ? (
-            <BalancerDialog
-              served={dialog}
-              doc={doc}
-              snapshot={snapshot}
-              newLimitId={() => `limit:${crypto.randomUUID()}`}
-              onEdit={edit}
-              onClose={() => setDialog(null)}
-            />
-          ) : null}
-        </div>
+        {!phone || dirty || saveRows.length > 0 ? (
+          <PendingChanges
+            ops={ops}
+            stops={(doc?.removals.deployments ?? []).map((id) => ({ id, label: stopLabel(id) }))}
+            relaunches={relaunches}
+            launches={launches}
+            saved={saveRows}
+          />
+        ) : null}
 
         <div className="card2">
           <h3>Links</h3>
@@ -691,19 +694,31 @@ function Editor({ active }: { active: boolean }) {
           />
         </div>
 
-        <div className="card2">
-          <h3>Sockets</h3>
-          <div className="legend">
-            {SOCKET_TYPE_ORDER.map((t) => (
-              <span key={t}>
-                <b style={{ color: SOCKET_TYPES[t].colour }}>{t}</b> {SOCKET_TYPES[t].meaning}
-              </span>
-            ))}
-            <span>{LEGEND.shapes}</span>
-            <span>{LEGEND.colours}</span>
+        {!phone ? (
+          <div className="card2">
+            <h3>Sockets</h3>
+            <div className="legend">
+              {SOCKET_TYPE_ORDER.map((t) => (
+                <span key={t}>
+                  <b style={{ color: SOCKET_TYPES[t].colour }}>{t}</b> {SOCKET_TYPES[t].meaning}
+                </span>
+              ))}
+              <span>{LEGEND.shapes}</span>
+              <span>{LEGEND.colours}</span>
+            </div>
           </div>
-        </div>
+        ) : null}
       </div>
+      {dialog && doc && snapshot ? (
+        <BalancerDialog
+          served={dialog}
+          doc={doc}
+          snapshot={snapshot}
+          newLimitId={() => `limit:${crypto.randomUUID()}`}
+          onEdit={edit}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
     </div>
   )
 }

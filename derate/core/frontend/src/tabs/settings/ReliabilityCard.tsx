@@ -47,7 +47,7 @@ export function ReliabilityCard() {
         <span>Auto-restart crashed deployments</span>
       </label>
       {data ? (
-        <div className="unit" style={{ marginLeft: 'var(--space-24)', marginTop: 'calc(-1 * var(--space-3))' }}>
+        <div className="unit checkhint" style={{ marginLeft: 'var(--space-24)', marginTop: 'calc(-1 * var(--space-3))' }}>
           {SOURCE_LABEL[data.sources.auto_restart_crashed_deployments]}
         </div>
       ) : null}

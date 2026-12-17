@@ -146,7 +146,8 @@ is the claim `truncated` makes and this one does not.
 
 One row per *running* deployment -- name, plan, a 60-second spark of throughput,
 the live number, and how many routing targets answer to it. Single click
-selects, double-click or the hover button opens the detail sheet. "Running" is
+selects, double-click or the hover button opens the detail sheet; on a phone
+each row is a card with Stop and Details in words. "Running" is
 `runners()`, which is everything not in `TERMINAL` -- exactly `failed` and
 `stopped` -- so a `stopping` deployment is still on the strip, without its stop
 button: it is winding down and still holding its machines.

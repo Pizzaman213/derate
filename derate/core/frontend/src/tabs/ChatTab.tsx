@@ -3,7 +3,10 @@ import { ENDPOINT_FOR_MODALITY } from '../api/types'
 import type { ChatMessage, ChatTurnMeta, ThinkingChoice } from '../api/types'
 import { useBackend } from '../state/backend'
 import { useCluster, useModels } from '../state/resources'
+import { Dialog } from '../components/Dialog'
+import { Icon } from '../components/Icon'
 import { useSelection } from '../state/selection'
+import { usePhone } from '../state/usePhone'
 import { ModelList, buildRows, emptyNote } from './chat/ModelList'
 import { Transcript } from './chat/Transcript'
 import type { Turn } from './chat/turn'
@@ -64,6 +67,10 @@ export function ChatTab() {
   // `/chat?dep=<served name>` opens on that model the way `/cluster?node=` opens
   // on that machine.
   const { selDep, selectDep } = useSelection()
+  // A phone has no room for the list beside the conversation: one row names
+  // the model, and opens the same list.
+  const phone = usePhone()
+  const [picking, setPicking] = useState(false)
 
   const [turns, setTurns] = useState<Turn[]>([])
   const [streamingKey, setStreamingKey] = useState<number | null>(null)
@@ -265,16 +272,29 @@ export function ChatTab() {
     }
   }
 
+  const picker = (onSelect: (name: string) => void) => (
+    <ModelList rows={rows} selected={active} onSelect={onSelect} loading={models.loading} error={models.error} note={note} />
+  )
+
   return (
     <div className="chat">
-      <ModelList
-        rows={rows}
-        selected={active}
-        onSelect={selectDep}
-        loading={models.loading}
-        error={models.error}
-        note={note}
-      />
+      {phone ? (
+        <button type="button" className="chatpick" aria-haspopup="dialog" aria-label={`Model: ${active ?? 'none'}. Change model`} onClick={() => setPicking(true)}>
+          <span className="mono">{active ?? 'No model picked'}</span>
+          <span className="unit">Change model</span>
+          <Icon name="chevron-down" size={16} decorative />
+        </button>
+      ) : (
+        picker(selectDep)
+      )}
+      {phone && picking ? (
+        <Dialog title="Models" onClose={() => setPicking(false)}>
+          {picker((name) => {
+            setPicking(false)
+            selectDep(name)
+          })}
+        </Dialog>
+      ) : null}
 
       <div className="chatpane">
         <div className="chatbody">
@@ -288,7 +308,7 @@ export function ChatTab() {
                 POST {ENDPOINT_FOR_MODALITY[activeRow?.modality ?? 'text']} · not stored
               </span>
             </div>
-            {texting ? <span className="unit">{describeSetup(setup)}</span> : null}
+            {texting && !phone ? <span className="unit">{describeSetup(setup)}</span> : null}
             {substituted ? (
               <p className="unit" style={{ margin: 0, color: 'var(--warn)' }}>
                 The link named <span className="mono">{substituted}</span>, which this picker
@@ -322,6 +342,7 @@ export function ChatTab() {
               ? {
                   choices: THINKING_CHOICES,
                   value: thinking,
+                  about: describeSetup(setup),
                   onChange: (c) => setThinkingBy((prev) => ({ ...prev, [active]: c })),
                 }
               : undefined

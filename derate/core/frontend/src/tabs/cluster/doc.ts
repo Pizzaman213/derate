@@ -897,13 +897,15 @@ export function servedNames(doc: Doc, s: ServerSnapshot): { served: string[]; dr
   return { served, draft }
 }
 
+/** Whether the router sends requests to this target right now. */
+export const takes = (t: RouteTarget | null | undefined): boolean => t != null && t.healthy && t.admitting
+
 /** Admitting: what the router itself says, so the canvas never disagrees with
  *  where a request will actually go. */
 export function admitting(s: ServerSnapshot, d: DeploymentDTO): boolean {
-  const t = s.routing
-    .find((r) => r.served_name === d.served_name)
-    ?.targets.find((x) => x.target_id === d.deployment_id)
-  return t ? t.healthy && t.admitting : false
+  return takes(
+    s.routing.find((r) => r.served_name === d.served_name)?.targets.find((x) => x.target_id === d.deployment_id),
+  )
 }
 
 function rowSignal(s: ServerSnapshot, d: DeploymentDTO): Signal {

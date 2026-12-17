@@ -196,6 +196,28 @@ describe('define: the engine around a chart', () => {
     expect(onClick).toHaveBeenCalledWith(rows[2], 2)
     h.destroy()
   })
+  it('a tap shows the value; a touch elsewhere or a scroll hides it', () => {
+    const el = host()
+    const h = probe.render(el, rows, { animate: false })
+    const mark = el.querySelector('[data-mark="2"]')!
+    const tip = el.querySelector<HTMLElement>('.oc-tooltip')!
+    const down = (on: EventTarget) => on.dispatchEvent(Object.assign(new MouseEvent('pointerdown', { bubbles: true }), { pointerType: 'touch' }))
+    // What a browser sends for one tap: down, leave, then the click.
+    const tap = () => {
+      down(mark)
+      el.querySelector('svg')!.dispatchEvent(new MouseEvent('pointerleave'))
+      mark.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 }))
+    }
+    tap()
+    expect(tip.hidden).toBe(false)
+    expect(tip.textContent).toBe('c s1: 3')
+    down(document.body)
+    expect(tip.hidden).toBe(true)
+    tap()
+    document.dispatchEvent(new Event('scroll'))
+    expect(tip.hidden).toBe(true)
+    h.destroy()
+  })
   it('theme option, title, note and patterns', () => {
     const el = host()
     const h = probe.render(el, rows, { animate: false, theme: 'high-contrast', title: 'Quarterly', note: '2 values omitted', patterns: true })

@@ -114,7 +114,7 @@ export function ContainmentCard() {
         <span>Local only — never route to cloud providers</span>
       </label>
       {data ? (
-        <div className="unit" style={{ marginLeft: 'var(--space-24)', marginTop: 'calc(-1 * var(--space-3))' }}>
+        <div className="unit checkhint" style={{ marginLeft: 'var(--space-24)', marginTop: 'calc(-1 * var(--space-3))' }}>
           {SOURCE_LABEL[data.sources.local_only]}
         </div>
       ) : null}

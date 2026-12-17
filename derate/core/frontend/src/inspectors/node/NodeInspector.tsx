@@ -1,3 +1,4 @@
+import { usePhone } from '../../state/usePhone'
 import { useState } from 'react'
 import type { DeploymentDTO, NodeStateDTO, RoutingConfig } from '../../api/types'
 import type { SafeMetricsFrame } from '../../state/useMetrics'
@@ -126,7 +127,7 @@ export function NodeInspector({ node, deployments, routing, frame, stale, onClos
           </span>
           <span style={{ display: 'flex', gap: 'var(--space-10)', alignItems: 'center' }}>
             <WindowChips value={window} onChange={setWindow} />
-            <button type="button" onClick={onClose}>Close</button>
+            <button type="button" className="sheet-close" onClick={onClose}>Close</button>
           </span>
         </div>
         <div className="unit" style={{ marginTop: 'var(--space-4)' }}>
@@ -245,9 +246,10 @@ function Stat({
   unit: string
   stale: boolean
 }) {
+  const phone = usePhone()
   return (
     <div>
-      <Readout value={value} decimals={0} width={3} size="readout" stale={stale} />
+      <Readout value={value} decimals={0} width={3} size="readout" stale={stale} align={phone ? 'left' : 'right'} />
       <div className="unit">
         {unit} {label}
       </div>

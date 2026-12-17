@@ -375,7 +375,7 @@ kill verb to avoid and which is now that hole opened deliberately behind
 
 ## `InstanceCard.tsx`
 
-Settings → Instance: a node `<select>` and a deployment `<select>`, and below
+Settings → Instance: a node `Select` and a deployment `Select`, and below
 them, whichever of `NodeInspector`'s own panels apply — `ServingBlock`,
 `RequestsTable`, `ResidentProcesses`, `NodeRuntimeCard`, `EventsAndLogs`,
 `DeploymentLog`, and the new `NodeLogFiles` (`inspectors/node/`) — reused

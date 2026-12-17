@@ -18,7 +18,7 @@ real numbers, just about something else.
 | File | Lines | What it owns |
 |---|---|---|
 | `routes.ts` | 273 | The URL scheme. `parse`, `href`, `Dest`, `SheetRef`, `DESTINATIONS`. Pure, no React |
-| `router.tsx` | 99 | The React half: `RouterProvider`, `useRouter`, `plainClick` |
+| `router.tsx` | 108 | The React half: `RouterProvider`, `useRouter`, `plainClick` |
 | `selection.tsx` | 230 | Node, link, deployment and sheet, read and written through the URL |
 | `placement.ts` | 78 | `?on=` and `?tp=`/`?pp=` -- the shape a model is being planned at |
 | `backend.tsx` | 145 | `BackendProvider`, `useBackend`, `useResource`, `useKeyedResource` |
@@ -32,6 +32,9 @@ real numbers, just about something else.
 | `live.ts` | 131 | Whether a node's readings are live, and whether they are worrying |
 | `launchPhase.ts` | 70 | The launch ladder's captions, and the forwards-only fold |
 | `runtime.ts` | 209 | the engine list with what each one can do (memory pool, GGUF only, splits), and which one a model opens on |
+| `usePhone.ts` | 18 | whether this is a phone-width screen, off the pack's `sm` breakpoint; only for where the markup differs |
+| `useTyping.ts` | 44 | whether somebody is typing on a phone, answered only after the press that moved focus has landed |
+| `useBackCloses.ts` | 40 | on a phone Back closes the dialog that covers the screen; `navigate` takes over the history entry it pushed |
 | `policy.ts` | 9 | The two routing policies under which `weight` is a traffic share |
 | `customServes.ts` | 106 | Remembered custom serve commands, in `localStorage` |
 | `router.check.mjs` | 257 | Verifier: a route survives being written down. Hermetic |

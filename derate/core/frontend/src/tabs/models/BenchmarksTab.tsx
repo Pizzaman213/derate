@@ -107,7 +107,7 @@ export function BenchmarksTab({ s, modelId }: { s: ModelSession; modelId: string
       {!records.length ? (
         <p className="unit">No benchmarks for this model yet.</p>
       ) : (
-        <table className="mdl-bench-table">
+        <table className="pintable mdl-bench-table">
           <thead>
             <tr>
               <th scope="col">

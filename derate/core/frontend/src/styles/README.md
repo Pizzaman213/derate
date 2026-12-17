@@ -1,9 +1,10 @@
 # styles
 
-The chrome, in three sheets imported exactly once, on top of a palette that is
+The chrome, in five sheets imported exactly once, on top of a palette that is
 generated. `main.tsx` loads them in order — `.omp/design/tokens/tokens.css`,
-`base.css`, `derate.css`, `wiring.css` — and that order is the cascade: the
-palette first, the element baseline, shared chrome, then the wiring editor. No
+`base.css`, `derate.css`, `wiring.css`, `phone.css`, `phone-screens.css` — and
+that order is the cascade: the palette first, the element baseline, shared
+chrome, the wiring editor, then the phone. No
 component in this app carries a literal colour, so dark mode (and high
 contrast) is a token swap rather than a second set of components.
 
@@ -21,6 +22,31 @@ decisions below still hold and are now the `$description` of each token.
 | `base.css` | the reset, `html`/`body`/`#root` sizing, the typographic classes, and the bare control rules |
 | `derate.css` | the shared structural chrome and screen layouts, ported from the design source |
 | `wiring.css` | the cluster wiring editor's React Flow theme, blocks, sockets, wires, window controls and app rows |
+| `phone.css` | at 760px and below: touch sizes, the top and bottom bars, full-screen sheets, stacked and sideways tables, forms |
+| `phone-screens.css` | the same breakpoint, one section per tab or sheet |
+
+## The phone
+
+At `breakpoints.sm` (760px) and below the same app, at the same URLs, is drawn
+for a finger. Each phone sheet is ONE `@media` block loaded last, so nothing in
+it can reach a desktop window, and a rule for the phone is never written
+anywhere else. Where the markup has to differ, a component asks
+`state/usePhone.ts`, which reads the same token.
+
+- **44px** (`--touch-h`) is the floor for anything tapped; `--control-h` is set
+  to it here, so whatever already sized from `--control-h` follows.
+- **16px** (`--size-touch-input`) in every field. iOS zooms the page into
+  anything smaller and does not zoom back.
+- **`--bar-h`** is what the bottom bar covers. It drops to the safe area while
+  somebody types, when the bar is hidden to leave the keyboard room. That is
+  `state/useTyping.ts`, not a `:focus` rule: focus moves before a click lands,
+  and a bar that answered at once slid Send out from under the finger.
+- **A list at the bottom edge covers other controls**, so the tap that closes it
+  is held back from them (`components/holdTaps.ts`).
+- **Nothing hovers.** A `title` that carries a fact has a `PhoneNote` beside it.
+
+`shell/phone.check.mjs` opens every screen at 390 and 360px and fails on what
+these rules exist to prevent.
 
 ## `tokens.css` (now `.omp/design/tokens/`)
 
@@ -137,13 +163,15 @@ the shared card, panel and button styles they build on.
 ## The seam with the app
 
 `main.tsx` is the only importer, and it imports the four `@fontsource` files
-first, then React Flow's vendor sheet, then these four:
+first, then React Flow's vendor sheet, then these six:
 
 ```tsx
 import '../../../../.omp/design/tokens/tokens.css'
 import './styles/base.css'
 import './styles/derate.css'
 import './styles/wiring.css'
+import './styles/phone.css'
+import './styles/phone-screens.css'
 ```
 
 - **`theme.ts`** owns the `data-theme` attribute — `applyTheme` sets `light` or
@@ -237,7 +265,8 @@ so there is nothing in `base.css` to duplicate; the rule copies `base.css`'s
   wrong fallback for a column of figures. Metrics shift; nothing breaks. The
   tabular-figure feature settings are requested from whatever face resolves.
 - **A narrow window.** Nine width breakpoints, the widest at 1200px and the
-  narrowest at 760px. Below 980px the sidebar moves under the content and
+  narrowest at 760px, where the phone sheets take over and the sidebar opens
+  from the status pill. Between there and 980px it moves under the content and
   `.rail` is hidden outright, because a pull tab for a panel that is no longer
   beside you is a control that does nothing.
 

@@ -7,6 +7,9 @@ import { SelectionProvider } from '../state/selection'
 import { HoverProvider } from '../state/hover'
 import { TelemetryProvider } from '../state/telemetry'
 import { useRouter, type Dest } from '../state/router'
+import { usePhone } from '../state/usePhone'
+import { BottomNav } from './BottomNav'
+import { BAR, DESTS } from './destinations'
 import { Header } from './Header'
 import { HealthBanner } from './HealthBanner'
 import { Sheet } from './Sheet'
@@ -139,6 +142,7 @@ export function AppShell() {
 
 function Frame({ dest }: { dest: Dest }) {
   useFirstRunRedirect(dest)
+  const phone = usePhone()
   // Collapsed until somebody opens it: the rail is on demand, on every load and
   // every destination. Nothing opens it for them, and nothing remembers an
   // earlier opening across reloads.
@@ -177,25 +181,27 @@ function Frame({ dest }: { dest: Dest }) {
       <HealthBanner />
 
       <div className={sidebarOpen ? 'wrap' : 'wrap narrow'}>
-        <div className="rail">
-          <button
-            type="button"
-            className="tab"
-            aria-controls="side"
-            aria-expanded={sidebarOpen}
-            aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-            title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-            onClick={() => {
-              // An explicit toggle overrides the automatic collapse, including
-              // on the way back out: once somebody has said what they want the
-              // rail to do here, restoring an older value would fight them.
-              restore.current = null
-              setSidebar(!openRef.current)
-            }}
-          >
-            <Icon name="chevron-right" size={12} decorative />
-          </button>
-        </div>
+        {phone ? null : (
+          <div className="rail">
+            <button
+              type="button"
+              className="tab"
+              aria-controls="side"
+              aria-expanded={sidebarOpen}
+              aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+              title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+              onClick={() => {
+                // An explicit toggle overrides the automatic collapse, including
+                // on the way back out: once somebody has said what they want the
+                // rail to do here, restoring an older value would fight them.
+                restore.current = null
+                setSidebar(!openRef.current)
+              }}
+            >
+              <Icon name="chevron-right" size={12} decorative />
+            </button>
+          </div>
+        )}
 
         {/* Sections rather than tabpanels: the header's destinations are links
             to their own URLs now, not tabs, and a tabpanel with no tab pointing
@@ -203,6 +209,8 @@ function Frame({ dest }: { dest: Dest }) {
             still stays mounted while hidden, which is what keeps a destination's
             in-flight polls and scroll position across a visit elsewhere. */}
         <main>
+          {/* The bar says More for these, so the page says which. */}
+          {phone && !BAR.includes(dest) ? <h1 className="pagetitle">{DESTS.find((d) => d.id === dest)?.label}</h1> : null}
           <section aria-label="Dashboard" hidden={dest !== 'dash'}>
             <DashboardTab />
           </section>
@@ -230,12 +238,17 @@ function Frame({ dest }: { dest: Dest }) {
           </section>
         </main>
 
-        <aside id="side">
-          <div className="inner">
-            <Sidebar />
-          </div>
-        </aside>
+        {/* A phone has no room beside the page, and under it nobody finds it:
+            there the header's StatusButton opens the same sidebar as a sheet. */}
+        {phone ? null : (
+          <aside id="side">
+            <div className="inner">
+              <Sidebar />
+            </div>
+          </aside>
+        )}
       </div>
+      {phone ? <BottomNav dest={dest} /> : null}
 
       <Sheet />
       </HoverProvider>

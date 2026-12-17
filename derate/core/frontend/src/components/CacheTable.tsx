@@ -2,6 +2,7 @@ import { ProportionBar } from './Bars'
 import { Verbatim } from './Verbatim'
 import { relativeTime } from '../format'
 import type { CachedModel, NodeStorage } from '../api/types'
+import { StackTable } from './StackTable'
 
 const GiB = 1024 ** 3
 
@@ -74,7 +75,7 @@ export function CacheTable({
       </div>
 
       <div style={{ overflowX: 'auto' }}>
-        <table>
+        <StackTable>
           <thead>
             <tr>
               <th>Model</th>
@@ -132,7 +133,7 @@ export function CacheTable({
               )
             })}
           </tbody>
-        </table>
+        </StackTable>
       </div>
     </div>
   )

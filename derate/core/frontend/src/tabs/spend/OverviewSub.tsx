@@ -1,3 +1,4 @@
+import { PhoneNote } from '../../components/PhoneNote'
 import { useMemo, useState, type ReactNode } from 'react'
 import type { LimitState, Provider, RouteTarget, RoutingConfig, UsageQuery, UsageResult } from '../../api/types'
 import { ProportionBar } from '../../components/Bars'
@@ -32,6 +33,7 @@ import {
   windowTotals,
   type WindowTotals,
 } from './usage'
+import { StackTable } from '../../components/StackTable'
 
 // Two sources, two different questions.
 //
@@ -114,6 +116,14 @@ interface Row {
   /** True when unpriced traffic sits under `spend`, making it a lower bound. */
   floor: boolean
   basis: SpendBasis
+}
+
+/** Where a row's dollars came from: its tooltip, and a line under them on a phone. */
+function basisOf(r: Row): string {
+  if (r.basis === 'metered') return 'as the provider reported it charged'
+  if (r.basis === 'mixed') return 'part as the provider reported it, part estimated'
+  if (r.basis === 'unpriced') return 'this provider publishes no price for the models it served'
+  return r.kind === 'local' ? 'measured power draw at your electricity rate' : 'estimated from published rates'
 }
 
 const USAGE_POLL_MS = 60_000
@@ -313,7 +323,7 @@ export function OverviewSub() {
                 'Local cost derives from measured power draw at your electricity rate.'}
             </div>
             <div style={{ overflowX: 'auto' }}>
-              <table>
+              <StackTable>
                 <thead>
                   <tr>
                     <th>Target</th>
@@ -332,21 +342,9 @@ export function OverviewSub() {
                       <td className="unit">{r.kind}</td>
                       <td className="num">{r.requests == null ? '—' : r.requests.toLocaleString()}</td>
                       <td className="num">{r.priceLabel}</td>
-                      <td
-                        className="num"
-                        title={
-                          r.basis === 'metered'
-                            ? 'as the provider reported it charged'
-                            : r.basis === 'mixed'
-                              ? 'part as the provider reported it, part estimated'
-                              : r.basis === 'unpriced'
-                                ? 'this provider publishes no price for the models it served'
-                                : r.kind === 'local'
-                                  ? 'measured power draw at your electricity rate'
-                                  : 'estimated from published rates'
-                        }
-                      >
+                      <td className="num" title={basisOf(r)}>
                         {money(r.spend, r.floor)}
+                        <PhoneNote text={basisOf(r)} />
                       </td>
                     </tr>
                   ))}
@@ -358,7 +356,7 @@ export function OverviewSub() {
                     </tr>
                   ) : null}
                 </tbody>
-              </table>
+              </StackTable>
             </div>
           </div>
         </>
@@ -394,14 +392,19 @@ function WindowSummary({
             : `${localPct.toFixed(0)} percent local, ${cloudPct.toFixed(0)} percent cloud`
         }
       >
-        <span style={{ width: `${localPct}%`, background: 'var(--fill)', color: 'var(--on-fill)' }}>
-          {localPct >= 10 ? `local ${localPct.toFixed(0)}%` : ''}
-        </span>
-        <span style={{ width: `${cloudPct}%`, background: 'var(--warn-solid)', color: 'var(--on-signal)' }}>
-          {cloudPct >= 10 ? `cloud ${cloudPct.toFixed(0)}%` : ''}
-        </span>
+        {localPct > 0 ? (
+          <span style={{ width: `${localPct}%`, background: 'var(--fill)', color: 'var(--on-fill)' }}>
+            {localPct >= 10 ? `local ${localPct.toFixed(0)}%` : ''}
+          </span>
+        ) : null}
+        {/* Not at 0%: its padding would still draw a sliver. */}
+        {cloudPct > 0 ? (
+          <span style={{ width: `${cloudPct}%`, background: 'var(--warn-solid)', color: 'var(--on-signal)' }}>
+            {cloudPct >= 10 ? `cloud ${cloudPct.toFixed(0)}%` : ''}
+          </span>
+        ) : null}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 'var(--space-18)', marginTop: 'var(--space-14)' }}>
+      <div className="spendstats">
         <div>
           {/* `≥` whenever real traffic sits under this number unpriced: a
               total that omits some of its own inputs is a lower bound. */}
@@ -505,7 +508,7 @@ function BreakdownCard({
       </div>
       {error ? <Verbatim text={error.message} /> : null}
       <div style={{ overflowX: 'auto' }}>
-        <table aria-busy={loading}>
+        <StackTable aria-busy={loading}>
           <thead>
             <tr>
               {lead.map((h) => (
@@ -543,11 +546,13 @@ function BreakdownCard({
                   <td className="num">{count(b.tokensIn)}</td>
                   <td className="num" title={cachedTitle(b.cacheRead, b.tokensIn) ?? undefined}>
                     {count(b.cacheRead)}
+                    <PhoneNote text={cachedTitle(b.cacheRead, b.tokensIn)} />
                   </td>
                   <td className="num">{count(b.tokensOut)}</td>
                   <td className="num">{count(b.reasoning)}</td>
                   <td className="num" title={b.unpriced > 0 ? `${b.unpriced} unpriced` : undefined}>
                     {money(b.cost, floorOf(b))}
+                    <PhoneNote text={b.unpriced > 0 && `${b.unpriced} unpriced`} />
                   </td>
                   <td>
                     <ProportionBar value={s} width={80} label={shareText} />
@@ -573,7 +578,7 @@ function BreakdownCard({
               </tr>
             ) : null}
           </tbody>
-        </table>
+        </StackTable>
       </div>
     </div>
   )

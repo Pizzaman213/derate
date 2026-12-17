@@ -3,10 +3,10 @@
 // to right now, and removing it. Every control edits the draft; nothing here
 // saves -- the edits show in Pending changes like any wire.
 
-import { useEffect, useId, useRef } from 'react'
+import { useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import type { RoutingPolicy } from '../../api/types'
-import { containTab } from '../../components/focusTrap'
+import { useModalKeys } from '../../components/focusTrap'
 import { Lamp } from '../../components/Lamp'
 import { Verbatim } from '../../components/Verbatim'
 import { fmt, pct } from '../../format'
@@ -27,12 +27,16 @@ import {
   setLimit,
   rebalance,
   setRoutePolicy,
+  takes,
   setRouteShares,
   targetSplit,
   type Doc,
   type ServerSnapshot,
 } from './doc'
 import { LB_POLICY, wireId } from './sockets'
+import { Select } from '../../components/Select'
+import { SheetBar } from '../../components/SheetBar'
+import { StackTable } from '../../components/StackTable'
 
 function whole(value: string): number | undefined {
   return value.trim() === '' ? undefined : Number(value)
@@ -56,23 +60,7 @@ export function BalancerDialog({
 }) {
   const cardRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
-  const closeRef = useRef(onClose)
-  closeRef.current = onClose
-
-  useEffect(() => {
-    const card = cardRef.current
-    card?.focus()
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        closeRef.current()
-        return
-      }
-      containTab(e, card)
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [])
+  useModalKeys(cardRef, true, onClose)
 
   const routing = snapshot.routing.find((r) => r.served_name === served) ?? null
   const draft = servedNames(doc, snapshot).draft.has(served)
@@ -113,27 +101,25 @@ export function BalancerDialog({
   return createPortal(
     <div className="sheet on" role="presentation">
       <div ref={cardRef} className="card full wbalancer" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
+        <SheetBar title="Load balancer" onClose={onClose} />
         <h2 id={titleId}>{served} load balancer</h2>
         <p className="unit">
           {deployments.length} local · {cloud.length} cloud
         </p>
 
         <h3>Policy</h3>
-        <label className="wbalancer-field">
-          <select
+        <div className="wbalancer-field">
+          <Select<RoutingPolicy | 'auto'>
             aria-label="Routing policy"
             value={policy}
             disabled={draft}
-            onChange={(e) => onEdit((d) => setRoutePolicy(d, served, e.target.value as RoutingPolicy | 'auto'))}
-          >
-            <option value="auto">auto — what the router picks ({routing?.policy ?? LB_POLICY})</option>
-            {ROUTING_POLICIES.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={(p) => onEdit((d) => setRoutePolicy(d, served, p))}
+            options={[
+              { value: 'auto', label: `auto — what the router picks${routing ? ` (${routing.policy})` : ''}` },
+              ...ROUTING_POLICIES.map((p) => ({ value: p, label: p })),
+            ]}
+          />
+        </div>
         {draft ? <p className="unit">{BALANCER_SENTENCES.draft}</p> : null}
         {policy === 'auto' && routing?.auto_reason ? <Verbatim text={routing.auto_reason} size="unit" /> : null}
         {resolved === LB_POLICY ? <p className="unit">{BALANCER_SENTENCES.triangleRule}</p> : null}
@@ -182,7 +168,7 @@ export function BalancerDialog({
           ) : null}
         </p>
         {targets.length > 0 ? (
-          <table className="wbalancer-targets">
+          <StackTable className="wbalancer-targets">
             <thead>
               <tr>
                 <th>target</th>
@@ -205,8 +191,8 @@ export function BalancerDialog({
                   <td>
                     {t ? (
                       <Lamp
-                        signal={t.healthy && t.admitting ? 'live' : t.healthy ? 'warn' : 'fault'}
-                        label={`${label}: ${t.healthy && t.admitting ? 'admitting' : 'not admitting'}`}
+                        signal={takes(t) ? 'live' : t.healthy ? 'warn' : 'fault'}
+                        label={`${label}: ${takes(t) ? 'admitting' : 'not admitting'}`}
                       />
                     ) : (
                       '—'
@@ -237,7 +223,7 @@ export function BalancerDialog({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StackTable>
         ) : (
           <p className="unit">The router has no targets for {served} yet.</p>
         )}

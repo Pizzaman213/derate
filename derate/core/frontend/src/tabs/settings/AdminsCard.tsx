@@ -6,6 +6,7 @@ import { Verbatim } from '../../components/Verbatim'
 import { useAuth } from '../../state/auth'
 import { useBackend, useResource } from '../../state/backend'
 import { passwordProblem } from './accounts'
+import { StackTable } from '../../components/StackTable'
 
 const ABSENT = '\u2014'
 
@@ -66,7 +67,7 @@ export function AdminsCard() {
       ) : rows.length === 0 ? (
         <div className="unit">No admins.</div>
       ) : (
-        <table>
+        <StackTable>
           <thead>
             <tr>
               <th scope="col">Username</th>
@@ -146,7 +147,7 @@ export function AdminsCard() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </StackTable>
       )}
       {removeError ? <Verbatim text={removeError} size="unit" /> : null}
 
@@ -264,7 +265,7 @@ function AddAdminForm({ onAdded }: { onAdded: () => void }) {
             onChange={setCurrentPw}
           />
         </div>
-        <button type="submit" disabled={busy}>
+        <button type="submit" className="btn-below" disabled={busy}>
           {busy ? 'Adding…' : 'Add admin'}
         </button>
       </div>
@@ -358,7 +359,7 @@ function ChangePasswordForm({ username, onChanged }: { username: string; onChang
             onChange={setConfirm}
           />
         </div>
-        <button type="submit" disabled={busy}>
+        <button type="submit" className="btn-below" disabled={busy}>
           {busy ? 'Changing…' : 'Change password'}
         </button>
       </div>

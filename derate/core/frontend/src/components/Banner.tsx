@@ -27,9 +27,11 @@ export function Banner({ tone, children, action }: BannerProps) {
         color: `var(--${tone})`,
       }}
     >
-      <span style={{ flex: '1 1 auto' }}>{children}</span>
+      {/* An engine's error can be one unbroken token, an image digest say. */}
+      <span style={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{children}</span>
       {action ? (
         <a
+          className="banner-go"
           href={action.href}
           onClick={action.onClick}
           style={{ display: 'inline-flex', alignItems: 'center', minHeight: 'var(--space-24)', color: 'inherit', textDecoration: 'underline' }}

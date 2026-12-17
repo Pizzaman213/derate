@@ -61,15 +61,22 @@ try {
   check(true, `double-clicking ${served}'s split opens its dialog`)
 
   const select = dialog.getByRole('combobox', { name: 'Routing policy' })
-  const options = await select.locator('option').allTextContents()
+  const list = dialog.getByRole('listbox')
+  const pick = async (name) => {
+    await select.click()
+    await list.getByRole('option', { name }).first().click()
+  }
+  await select.click()
+  const options = await list.getByRole('option').allTextContents()
+  await select.click()
   check(options.length === 8, `the policy select offers auto and the seven policies (${options.length})`)
   check(/^auto — what the router picks \(.+\)$/.test(options[0] ?? ''), `auto comes first and names what it resolves to (${options[0]})`)
 
-  if ((await select.inputValue()) !== 'auto') await select.selectOption('auto')
+  if (!/^auto/.test(await select.innerText())) await pick(/^auto/)
   await dialog.getByLabel('rpm').fill('3')
   const note = dialog.getByText(D.BALANCER_SENTENCES.limitPins, { exact: true })
   check(await note.isVisible(), 'a limit under auto says it pins the policy')
-  await select.selectOption('round_robin')
+  await pick('round_robin')
   check(!(await note.isVisible()), 'and the note goes once a policy is picked')
 
   // Shares: with two or more targets, dragging one slider moves the others,

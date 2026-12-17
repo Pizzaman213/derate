@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import type { RequestsQuery } from '../../api/types'
+import { Filters, FilterSelect } from '../../components/Filters'
 import { Verbatim } from '../../components/Verbatim'
 import { useBackend, useKeyedResource, useResource } from '../../state/backend'
 import { useModels, useProviders } from '../../state/resources'
@@ -8,6 +9,7 @@ import { count } from '../keys/rows'
 import { RequestDetail } from './RequestDetail'
 import { RequestRows } from './RequestRows'
 import { windowStart } from './servedBy'
+import { withAll } from './filterOptions'
 
 const WINDOWS = ['24h', '7d', '30d'] as const
 const PAGE_SIZE = 100
@@ -41,55 +43,47 @@ function RequestList() {
   const filters = filtersForRequest(route, win)
   return (
     <div className="card2">
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-8)', alignItems: 'center' }}>
-        <label>
-          Key{' '}
-          <select value={route.fkey ?? ''} onChange={(e) => set({ fkey: e.target.value || null })}>
-            <option value="">all</option>
-            {(keys.data ?? []).map((k) => (
-              <option key={k.key_id} value={k.key_id}>
-                {k.name}
-              </option>
+      <Filters
+        on={[route.fkey, route.fmodel, route.fprovider, route.fstatus, route.fretried].filter(Boolean).length}
+        keep={
+          <span className="chips" role="group" aria-label="Window">
+            {WINDOWS.map((w) => (
+              <button type="button" key={w} aria-pressed={w === win} onClick={() => set({ win: w })}>
+                {w}
+              </button>
             ))}
-          </select>
-        </label>
-        <label>
-          Model{' '}
-          <select value={route.fmodel ?? ''} onChange={(e) => set({ fmodel: e.target.value || null, ftarget: null })}>
-            <option value="">all</option>
-            {route.fmodel && !(models.data ?? []).some((m) => m.id === route.fmodel)
-              ? <option value={route.fmodel}>{route.fmodel}</option> : null}
-            {(models.data ?? []).map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.id}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Provider{' '}
-          <select value={route.fprovider ?? ''} onChange={(e) => set({ fprovider: e.target.value || null, ftarget: null })}>
-            <option value="">all</option>
-            {route.fprovider && !(providers.data ?? []).some((p) => p.provider_id === route.fprovider)
-              ? <option value={route.fprovider}>{route.fprovider}</option> : null}
-            {(providers.data ?? []).map((p) => <option key={p.provider_id} value={p.provider_id}>{p.display_name}</option>)}
-          </select>
-        </label>
-        <label>
-          Status{' '}
-          <select
+          </span>
+        }
+      >
+        <FilterSelect
+          label="Key"
+            value={route.fkey ?? ''}
+            options={withAll((keys.data ?? []).map((k) => ({ value: k.key_id, label: k.name })), route.fkey)}
+            onChange={(v) => set({ fkey: v || null })}
+          />
+        <FilterSelect
+          label="Model"
+            value={route.fmodel ?? ''}
+            options={withAll((models.data ?? []).map((m) => ({ value: m.id, label: m.id })), route.fmodel)}
+            onChange={(v) => set({ fmodel: v || null, ftarget: null })}
+          />
+        <FilterSelect
+          label="Provider"
+            value={route.fprovider ?? ''}
+            options={withAll((providers.data ?? []).map((p) => ({ value: p.provider_id, label: p.display_name })), route.fprovider)}
+            onChange={(v) => set({ fprovider: v || null, ftarget: null })}
+          />
+        <FilterSelect<'' | 'ok' | 'failed' | '429'>
+          label="Status"
             value={route.fstatus ?? ''}
-            onChange={(e) => {
-              const v = e.target.value
-              set({ fstatus: v === 'ok' || v === 'failed' || v === '429' ? v : null })
-            }}
-          >
-            <option value="">all</option>
-            <option value="ok">ok</option>
-            <option value="failed">failed</option>
-            <option value="429">rate limited (429)</option>
-          </select>
-        </label>
+            options={[
+              { value: '', label: 'all' },
+              { value: 'ok', label: 'ok' },
+              { value: 'failed', label: 'failed' },
+              { value: '429', label: 'rate limited (429)' },
+            ]}
+            onChange={(v) => set({ fstatus: v || null })}
+          />
         <label>
           <input type="checkbox" checked={route.fretried} onChange={(e) => set({ fretried: e.target.checked })} />{' '}
           failed over only
@@ -107,17 +101,7 @@ function RequestList() {
             Open
           </button>
         </form>
-        {/* The window sits in the card's top-right corner, like the audit log's.
-            `.chips` keeps a bottom margin for its usual home above a grid; in a
-            centred row that margin hangs the buttons above the selects. */}
-        <span className="chips" role="group" aria-label="Window" style={{ margin: 0, marginLeft: 'auto' }}>
-          {WINDOWS.map((w) => (
-            <button type="button" key={w} aria-pressed={w === win} onClick={() => set({ win: w })}>
-              {w}
-            </button>
-          ))}
-        </span>
-      </div>
+      </Filters>
       {route.ftarget ? <div className="unit" style={{ marginTop: 'var(--space-8)' }}>
         Target: <span className="mono">{route.ftarget}</span>{' '}
         <button type="button" className="ghost" onClick={() => set({ ftarget: null })}>All targets</button>

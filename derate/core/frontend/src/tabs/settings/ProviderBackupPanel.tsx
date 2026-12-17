@@ -19,6 +19,7 @@ import { useMemo, useState } from 'react'
 import { useBackend, useKeyedResource } from '../../state/backend'
 import { Combobox } from '../../components/Combobox'
 import { useTopology } from '../../state/resources'
+import { StackTable } from '../../components/StackTable'
 
 /** Slow, like the models panel: the catalogue changes when the upstream
  *  publishes something, and `invalidate()` covers every edit made here. */
@@ -118,7 +119,7 @@ export function ProviderBackupPanel({ providerId }: { providerId: string }) {
 
       {aliases.length > 0 ? (
         <div style={{ overflowX: 'auto', marginBottom: 'var(--space-10)' }}>
-          <table>
+          <StackTable>
             <thead>
               <tr>
                 <th>Upstream model</th>
@@ -150,7 +151,7 @@ export function ProviderBackupPanel({ providerId }: { providerId: string }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StackTable>
         </div>
       ) : (
         <div className="unit" style={{ marginBottom: 'var(--space-10)' }}>

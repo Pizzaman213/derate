@@ -1,3 +1,4 @@
+import { PhoneNote } from '../components/PhoneNote'
 import { useState } from 'react'
 import { Icon } from '../components/Icon'
 import { isAudio } from '../api/types'
@@ -20,6 +21,7 @@ import { useActivity } from '../state/resources'
 import { LAUNCH_PHASES, phaseLabel, phaseRank } from '../state/launchPhase'
 import { DeploymentLog } from './DeploymentLog'
 import { fmt, fmtUnit, gbytes, pct, planShortFromDegrees, relativeTime, remainingLabel } from '../format'
+import { StackTable } from '../components/StackTable'
 
 interface Props {
   dep: DeploymentDTO
@@ -181,6 +183,9 @@ function deriveLocalCost(
   return (powerW * rate) / (3.6 * decodeTps)
 }
 
+const ADOPTED =
+  'This container was already running and unrecorded -- derate never launched it. The plan and fit shown below are reconstructed from its running flags, not decided in advance.'
+
 /** The deployment sheet. Ported from mockups-next/js/inspectors.js's
  *  `inspectDep()`. No dtype (not on the wire), no Change-model swap, and the
  *  targets table's Share/Strength/$/Mtok columns are wire values or a
@@ -277,10 +282,7 @@ export function DeploymentInspector({ dep, cfg, nodes, frame, stale, settings, o
             {dep.served_name}
           </span>
           {dep.origin === 'adopted' ? (
-            <span
-              className="pill"
-              title="This container was already running and unrecorded -- derate never launched it. The plan and fit shown below are reconstructed from its running flags, not decided in advance."
-            >
+            <span className="pill" title={ADOPTED}>
               Adopted
             </span>
           ) : null}
@@ -303,9 +305,10 @@ export function DeploymentInspector({ dep, cfg, nodes, frame, stale, settings, o
               {stopping ? 'Stopping…' : 'Stop'}
             </button>
           )}
-          <button type="button" onClick={onClose}>Close</button>
+          <button type="button" className="sheet-close" onClick={onClose}>Close</button>
         </span>
       </div>
+      <PhoneNote text={dep.origin === 'adopted' && ADOPTED} />
       {stopError ? (
         <p className="label" style={{ color: 'var(--fault)', fontWeight: 400, margin: 'var(--space-8) 0 0' }}>
           {stopError}
@@ -406,7 +409,7 @@ export function DeploymentInspector({ dep, cfg, nodes, frame, stale, settings, o
           <div className="unit">—</div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
-            <table>
+            <StackTable>
               <thead>
                 <tr>
                   <th>Target</th>
@@ -423,7 +426,7 @@ export function DeploymentInspector({ dep, cfg, nodes, frame, stale, settings, o
                   <TargetRow key={t.target_id} target={t} nodes={nodes} frame={frame} stale={stale} rate={rate} />
                 ))}
               </tbody>
-            </table>
+            </StackTable>
           </div>
         )}
 

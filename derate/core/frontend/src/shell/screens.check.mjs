@@ -14,8 +14,8 @@
 //   DERATE_CHECK_ORIGIN=http://localhost:18088 node src/shell/screens.check.mjs
 //
 // It writes derate/core/frontend/screens/<dest>.png -- one per destination in state/routes.ts,
-// enumerated from `DESTINATIONS` there rather than listed here, so a new screen
-// is captured and asserted the first time it exists,
+// enumerated by check/screenList.mjs rather than listed here, so a new screen is
+// captured and asserted the first time it exists,
 // which is also the point: a shape should be eyeballed, not inferred, and this
 // is that instinct applied to the whole app. The PNGs are how a person, or Claude,
 // sees what the change actually did instead of inferring it from source.
@@ -27,21 +27,21 @@
 // the cached browser's revision.
 
 // First, for its side effect: logs in, and authenticates every fetch below.
-import { sessionCookie } from '../check/auth.mjs'
-import { execFileSync } from 'node:child_process'
+import { ORIGIN, sessionCookie } from '../check/auth.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { findBrowser } from '../check/browser.mjs'
-import { load, report, PY_ROOT } from '../check/harness.mjs'
+import { report } from '../check/harness.mjs'
+import { screenList } from '../check/screenList.mjs'
+import { leaks } from '../check/secrets.mjs'
 import { alignmentAudit } from '../check/alignment.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const uiRoot = join(here, '..', '..')
 const outDir = join(uiRoot, 'screens')
 
-const ORIGIN = process.env.DERATE_CHECK_ORIGIN ?? 'http://localhost:8088'
 const captureOnly = process.argv.includes('--capture-only')
 
 const { check, note, done } = report()
@@ -53,102 +53,14 @@ if (!browser.path) {
 }
 note(`chromium: ${browser.why}`)
 
-const get = async (p) => (await fetch(`${ORIGIN}${p}`)).json()
-
 if (!sessionCookie) {
   console.error('no admin session: set DERATE_CHECK_ADMIN_USER / DERATE_CHECK_ADMIN_PASSWORD')
   process.exit(1)
 }
 
-// Ids come off the live coordinator rather than being written down here. A
-// hardcoded model id rots the moment the cluster changes, and a verifier that
-// silently walks a 404 is worse than one that does not walk it at all.
-const [models, topology, deployments, keys] = await Promise.all([
-  get('/api/models').catch(() => null),
-  get('/api/topology').catch(() => null),
-  get('/api/deployments').catch(() => null),
-  get('/api/keys').catch(() => null),
-])
-const someNode = topology?.nodes?.[0]?.node_id ?? null
-// The deployment sheet is a page in its own right -- two columns, the backend
-// log filling the right one -- and like the node sheet it is a sheet over a
-// destination rather than a destination, so neither comes from routes.ts.
-// A live row is preferred: the sheet of a stopped one is mostly dashes, and
-// asking a stopped one for its log costs a cross-node read of the agent's log.
-const depRank = (s) =>
-  s === 'ready' ? 0 : s === 'degraded' ? 1 : s === 'launching' || s === 'planned' ? 2 : 3
-const depRows = Array.isArray(deployments) ? deployments : (deployments?.deployments ?? [])
-const someDep = [...depRows].sort((a, b) => depRank(a.state) - depRank(b.state))[0]?.served_name ?? null
-// The model page plans what it opens, so a model serving here is preferred:
-// the first listed may be one no machine here has an engine image for, and its
-// plan answers a true 400 (Audio8-TTS on the 3090 bed, no amd64 tts image).
-const modelRows = models?.models ?? (Array.isArray(models) ? models : [])
-const serving = new Set(depRows.filter((d) => d.state === 'ready').map((d) => d.model_id))
-const someModel = (modelRows.find((m) => serving.has(m.model_id)) ?? modelRows[0])?.model_id ?? null
-// A key that exists on this coordinator, for its detail page. Setup always
-// leaves one (the default key).
-const someKey = Array.isArray(keys) ? (keys.find((k) => !k.is_admin_key) ?? keys[0])?.key_id : null
-
-// Whether a secret reached the screen is asked with the server's own
-// Redactor, primed with the REAL stored values -- not with a shape heuristic
-// run over the page text. The first cut of this used looks_like_secret() on
-// every long word and flagged `audeering/wav2vec2-...`: a model id is exactly
-// as long and as random-looking as a key, so a shape test over rendered text
-// can only cry wolf. Comparing against what is actually in the store cannot.
-const secretScan = (text) =>
-  JSON.parse(execFileSync('python3', ['-c', [
-    'import json, sys',
-    'from backend.serving.providers.state.secrets import Redactor, SecretStore',
-    'store = SecretStore()',
-    'values = [v for v in store._load_file().values() if v]',
-    'values += [v for k, v in __import__("os").environ.items() if k.endswith("_API_KEY") and v]',
-    // The ChatGPT sign-in tokens live in oauth.json, not secrets.json.
-    'from backend.core.paths import data_dir',
-    'from backend.serving.providers.state.oauth_store import OAuthStore',
-    'values += [v for v in OAuthStore(data_dir() / "oauth.json", redactor=Redactor()).token_values() if v]',
-    'r = Redactor()',
-    '[r.remember(v) for v in values]',
-    'text = sys.stdin.read()',
-    'print(json.dumps({"known": len(values), "leaked": r.contains_secret(text)}))',
-  ].join('\n')], { input: text, cwd: PY_ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }))
-
-/** derate's own key shape. Mirrors api/redact.ts KEY_PATTERN. Unlike a provider
- *  key this one has a fixed, unmistakable shape, so a shape test over the
- *  rendered text cannot cry wolf the way the one above did. */
-const KEY_PATTERN = /\bderate-[a-z0-9]{10}_[A-Za-z0-9_-]{32,}/
-
-// One per destination, read out of the scheme rather than written down here.
-// This was a literal array of seven paths under a header that already claimed
-// it was "one per destination in state/routes.ts", and the two disagreed the
-// moment an eighth was added: `/speech` shipped, and the only verifier that
-// opens a real browser did not know it existed. Same rule as `check.mjs`
-// discovering verifiers instead of listing them -- a list stops covering the
-// newest thing at exactly the moment somebody adds one.
-//
-// The name is the FIRST segment, so `screens/<dest>.png` keeps the filenames it
-// had -- /settings now writes its section into the path (`/settings/connection`),
-// and the whole path as a name would be a subdirectory the write fails on.
-// The panes of /usage and the sections of /settings are not destinations, so
-// the walk does not reach them; they are read out of the scheme too
-// (`USAGE_SUBS`, `SETTINGS_SUBS`), and each one's default is the bare name.
-const routes = await load(import.meta.url, '../state/routes.ts')
-const blank = routes.parse('/')
-const SCREENS = routes.DESTINATIONS.map((dest) => {
-  const path = routes.href({ ...blank, dest })
-  return [path.split(/[/?]/)[1], path]
-})
-for (const sub of routes.USAGE_SUBS) {
-  if (sub !== 'overview') SCREENS.push([`usage-${sub}`, routes.href({ ...blank, dest: 'usage', sub })])
-}
-for (const section of routes.SETTINGS_SUBS) {
-  if (section !== 'connection') {
-    SCREENS.push([`settings-${section}`, routes.href({ ...blank, dest: 'settings', section })])
-  }
-}
-if (someModel) SCREENS.push(['model-detail', `/models/${someModel}`])
-if (someNode) SCREENS.push(['node-sheet', `/cluster?open=node:${someNode}`])
-if (someDep) SCREENS.push(['dep-sheet', `/dashboard?open=dep:${encodeURIComponent(someDep)}`])
-if (someKey) SCREENS.push(['keys-detail', routes.href({ ...blank, dest: 'usage', sub: 'keys', key: someKey })])
+// One per destination, plus the panes, sections and sheets behind them:
+// check/screenList.mjs, shared with phone.check.mjs so both walk the same app.
+const { screens: SCREENS, someModel } = await screenList()
 
 mkdirSync(outDir, { recursive: true })
 
@@ -216,10 +128,10 @@ for (const [name, path] of SCREENS) {
     check(badRequests.length === 0, `${name}: the coordinator answered everything it was asked${badRequests.length ? ` -- ${badRequests[0]}` : ''}`)
     if (offsite.length) note(`${name}: ${offsite.length} off-site request(s) failed, not gated -- e.g. ${offsite[0].slice(0, 90)}`)
 
-    const scan = secretScan(text)
+    const scan = leaks(text)
     if (scan.known === 0) note(`${name}: no stored secrets on this box to look for`)
-    else check(!scan.leaked, `${name}: none of the ${scan.known} stored secrets is on the screen`)
-    check(!KEY_PATTERN.test(text), `${name}: no derate- API key is on the screen`)
+    else check(!scan.stored, `${name}: none of the ${scan.known} stored secrets is on the screen`)
+    check(!scan.derateKey, `${name}: no derate- API key is on the screen`)
     // Controls in one row share a centre line, a table row's cells one
     // baseline -- check/alignment.mjs. Every offender is listed: the first one
     // alone hides whether a fix moved the whole row or one control.

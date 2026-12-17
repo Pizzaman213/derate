@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Verbatim } from '../../components/Verbatim'
+import { Select } from '../../components/Select'
 import { relativeTime } from '../../format'
 import { DeploymentLog } from '../../inspectors/DeploymentLog'
 import { EventsAndLogs } from '../../inspectors/node/EventsAndLogs'
@@ -64,37 +65,28 @@ export function InstanceCard() {
       >
         <div className="fld">
           <label htmlFor="instance-node">Node</label>
-          <select
+          <Select
             id="instance-node"
+            aria-label="Node"
             value={route.node ?? ''}
-            onChange={(e) =>
-              navigate({ node: e.target.value || null, dep: null }, { replace: true })
-            }
-          >
-            <option value="">— choose a node —</option>
-            {nodes.map((n) => (
-              <option key={n.profile.node_id} value={n.profile.node_id}>
-                {nodeName(fromState(n))}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: '— choose a node —' },
+              ...nodes.map((n) => ({ value: n.profile.node_id, label: nodeName(fromState(n)) })),
+            ]}
+            onChange={(v) => navigate({ node: v || null, dep: null }, { replace: true })}
+          />
         </div>
 
         <div className="fld">
           <label htmlFor="instance-dep">Deployment</label>
-          <select
+          <Select
             id="instance-dep"
+            aria-label="Deployment"
             disabled={!node}
             value={route.dep ?? ''}
-            onChange={(e) => navigate({ dep: e.target.value || null }, { replace: true })}
-          >
-            <option value="">(node only)</option>
-            {here.map((d) => (
-              <option key={d.deployment_id} value={d.served_name}>
-                {d.served_name}
-              </option>
-            ))}
-          </select>
+            options={[{ value: '', label: '(node only)' }, ...here.map((d) => ({ value: d.served_name, label: d.served_name }))]}
+            onChange={(v) => navigate({ dep: v || null }, { replace: true })}
+          />
         </div>
 
         {node ? <WindowChips value={window} onChange={setWindow} /> : null}

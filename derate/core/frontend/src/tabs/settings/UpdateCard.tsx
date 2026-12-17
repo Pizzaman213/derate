@@ -70,6 +70,7 @@ export function UpdateCard() {
           ) : null}
           {s.reason ? <Verbatim text={s.reason} size="label" /> : null}
           <button
+            className="btn-below"
             type="button"
             disabled={!s.can_apply || s.applying || busy}
             aria-busy={s.applying || busy}

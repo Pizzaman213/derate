@@ -1,8 +1,12 @@
-import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react'
+import type { CSSProperties, MouseEvent } from 'react'
 import type { AuditEntry } from '../../api/types'
 import { Icon } from '../../components/Icon'
 import { plainClick, useRouter } from '../../state/router'
 import { ABSENT, changeText, diffEntry, targetDest } from './diff'
+import { StackTable } from '../../components/StackTable'
+import { PhoneNote } from '../../components/PhoneNote'
+import { usePhone } from '../../state/usePhone'
+import { useRowOpen } from './rowOpen'
 
 // The pieces the log and the actor view share: the one-line table, the
 // target link, the pager. Kept out of AuditTab.tsx so ActorPanel.tsx does not
@@ -48,13 +52,11 @@ export function AuditTable({
   showActor?: boolean
   selectedId?: number
 }) {
-  const open = (e: AuditEntry) => {
-    if (!e.actor || !onOpen) return
-    onOpen(e)
-  }
+  const rowOpen = useRowOpen('Double-click for the actor breakdown')
   return (
     <div style={{ overflowX: 'auto' }}>
-      <table>
+      <PhoneNote text={onOpen && 'Tap an event for who did it and what else they did.'} />
+      <StackTable>
         <thead>
           <tr>
             <th scope="col">When</th>
@@ -71,24 +73,12 @@ export function AuditTable({
             return (
               <tr
                 key={e.id}
-                tabIndex={onOpen ? 0 : undefined}
-                title={onOpen && e.actor ? 'Double-click for the actor breakdown' : undefined}
                 style={rowStyle(Boolean(onOpen && e.actor), e.id === selectedId)}
                 aria-selected={e.id === selectedId || undefined}
-                onDoubleClick={() => {
-                  // A double-click also selects the word under the pointer.
-                  window.getSelection()?.removeAllRanges()
-                  open(e)
-                }}
-                onKeyDown={(ev: KeyboardEvent<HTMLTableRowElement>) => {
-                  // Enter on the target link inside the row stays a link.
-                  if (ev.key === 'Enter' && ev.target === ev.currentTarget) open(e)
-                }}
+                {...rowOpen(onOpen && e.actor ? () => onOpen(e) : null)}
               >
                 <td className="mono" style={NOWRAP}>
-                  <time dateTime={new Date(e.ts * 1000).toISOString()}>
-                    {new Date(e.ts * 1000).toLocaleString()}
-                  </time>
+                  <When ts={e.ts} onOpen={onOpen && e.actor ? () => onOpen(e) : undefined} />
                 </td>
                 {showActor ? <td style={NOWRAP}>{e.actor || ABSENT}</td> : null}
                 <td className="mono" style={NOWRAP}>
@@ -118,13 +108,28 @@ export function AuditTable({
             )
           })}
         </tbody>
-      </table>
+      </StackTable>
     </div>
+  )
+}
+
+/** When it happened, and on a phone the button that opens the event: a whole
+ *  row that answers to a tap does not tell a screen reader so. */
+export function When({ ts, onOpen }: { ts: number; onOpen?: () => void }) {
+  const phone = usePhone()
+  const at = new Date(ts * 1000)
+  const time = <time dateTime={at.toISOString()}>{at.toLocaleString()}</time>
+  if (!phone || !onOpen) return time
+  return (
+    <button type="button" className="whenopen" onClick={onOpen}>
+      {time}
+    </button>
   )
 }
 
 export function TargetCell({ kind, id }: { kind: string; id: string }) {
   const { linkTo, navigate } = useRouter()
+  const phone = usePhone()
   const dest = targetDest(kind, id)
   return (
     <span>
@@ -134,7 +139,7 @@ export function TargetCell({ kind, id }: { kind: string; id: string }) {
           className="mono"
           href={linkTo(dest)}
           title={id}
-          style={clip('24ch')}
+          style={phone ? undefined : clip('24ch')}
           onClick={(ev: MouseEvent<HTMLAnchorElement>) => {
             if (!plainClick(ev)) return
             ev.preventDefault()
@@ -144,7 +149,7 @@ export function TargetCell({ kind, id }: { kind: string; id: string }) {
           {id}
         </a>
       ) : (
-        <span className="mono" title={id || undefined} style={clip('24ch')}>
+        <span className="mono" title={id || undefined} style={phone ? undefined : clip('24ch')}>
           {id || ABSENT}
         </span>
       )}

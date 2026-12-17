@@ -2,6 +2,7 @@ import type { RequestHistoryRow } from '../../api/types'
 import { Verbatim } from '../../components/Verbatim'
 import { useRequestHistory, bucketSeconds, type HistoryWindow } from '../../state/history'
 import { fmt } from '../../format'
+import { StackTable } from '../../components/StackTable'
 
 const SHOWN = 50
 
@@ -67,7 +68,7 @@ export function RequestsTable({
   return (
     <>
       <div style={{ overflowX: 'auto' }}>
-        <table>
+        <StackTable>
           <thead>
             <tr>
               <th>When</th>
@@ -100,7 +101,7 @@ export function RequestsTable({
               </tr>
             ))}
           </tbody>
-        </table>
+        </StackTable>
       </div>
       <div className="unit" style={{ marginTop: 'var(--space-6)' }}>
         One row per attempt, newest first

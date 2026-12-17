@@ -1,5 +1,6 @@
 import type { NodeStateDTO, RoutingConfig } from '../../api/types'
 import { fromState, nodeName } from '../../state/names'
+import { StackTable } from '../../components/StackTable'
 
 interface Props {
   routing: RoutingConfig[]
@@ -72,7 +73,7 @@ export function LoadSub({ routing, nodes }: Props) {
   return (
     <div>
       <div style={{ overflowX: 'auto' }}>
-        <table>
+        <StackTable>
           <thead>
             <tr>
               <th>Spark</th>
@@ -105,7 +106,7 @@ export function LoadSub({ routing, nodes }: Props) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </StackTable>
       </div>
       <p className="unit" style={{ marginTop: 'var(--space-8)' }}>
         {/* Counters run since the gateway started, not since midnight -- "today"

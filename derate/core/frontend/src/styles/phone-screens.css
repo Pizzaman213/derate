@@ -1,0 +1,456 @@
+/* derate on a phone, screen by screen: what one tab or sheet needs on top of
+   styles/phone.css, which holds the rules they all share. Same breakpoint, same
+   bargain: one media query, and nothing here reaches a wider window. */
+
+@media (max-width: 760px) {
+  /* ── Usage ──────────────────────────────────────────────────────────────── */
+  h3:has(> span > .chips) {
+    flex-wrap: wrap;
+  }
+  h3 > span:has(> .chips) {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+  h3 .chips {
+    margin: 0;
+  }
+  /* The transcript is the screen; its figures are four small ones a row. */
+  .chatstats.quad {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-8);
+  }
+  .chatstats .readout {
+    font-size: var(--size-title-sm) !important;
+  }
+  .chatstats > :has(.phonenote) {
+    grid-column: span 2;
+  }
+  .spendstats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stack td > div:has(> [role='progressbar'], > [role='img']) {
+    justify-content: flex-end;
+  }
+
+  /* ── Sheets' own content ────────────────────────────────────────────────── */
+  .bestfit {
+    flex-wrap: wrap;
+  }
+  .bestfit > :nth-child(2) {
+    flex: 1 1 60%;
+  }
+
+  /* ── First run and sign in ──────────────────────────────────────────────── */
+  .setup {
+    min-height: 100dvh;
+  }
+  .setup-main {
+    padding: var(--space-30) var(--space-20) calc(var(--space-48) + env(safe-area-inset-bottom));
+  }
+  .setup-head {
+    padding: calc(var(--space-14) + env(safe-area-inset-top)) var(--space-20) var(--space-14);
+  }
+  .setup .btn.primary {
+    width: 100%;
+    background: var(--fill) !important;
+    border-color: var(--fill);
+    color: var(--on-fill);
+    font-weight: 500;
+  }
+  .setup .btn.primary:disabled {
+    opacity: var(--opacity-45);
+  }
+
+  /* ── Apps ───────────────────────────────────────────────────────────────── */
+  .appstab-head h2 {
+    display: none;
+  }
+  .appform,
+  .appenvrow,
+  .appfilerow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .appcard .appbtns > * {
+    flex: 1 1 40%;
+    justify-content: center;
+    text-align: center;
+    border: 1px solid var(--edge);
+  }
+
+  /* ── Audit log ──────────────────────────────────────────────────────────── */
+  .whenopen {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    text-align: left;
+    text-decoration: underline;
+  }
+
+  /* ── Dashboard ──────────────────────────────────────────────────────────── */
+  /* A deployment is a card: name and speed, how it is split, its trace, then
+     what can be done to it. */
+  .deprow,
+  .deprow:last-child {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-8) var(--space-12);
+    margin-bottom: var(--space-12);
+    padding: var(--space-14);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--panel-raised);
+  }
+  .deprow.sel {
+    border-color: var(--edge);
+  }
+  .dep-name {
+    font-size: var(--size-body) !important;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .dep-plan {
+    grid-area: 2 / 1 / auto / -1;
+  }
+  .dep-plan + * {
+    display: block;
+    grid-area: 3 / 1 / auto / -1;
+    width: 100%;
+    height: var(--space-32);
+  }
+  .dep-acts {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: var(--space-10);
+  }
+  .deprow .dets {
+    flex: 1;
+    margin: 0 !important;
+    border: 1px solid var(--edge);
+    font-size: var(--size-label);
+    font-weight: 500;
+    opacity: 1;
+  }
+
+  /* ── Cluster ────────────────────────────────────────────────────────────── */
+  .clusterstage {
+    display: block;
+    min-height: 0;
+  }
+  .clusterlist {
+    margin-top: var(--space-14);
+  }
+  .clusterlist h3 {
+    margin: 0 0 var(--space-8);
+    color: var(--ink-muted);
+  }
+  .clusterstage .graph {
+    flex: none;
+    height: 60dvh;
+    min-height: 0;
+  }
+  .clusterstage > .wtoolbar {
+    margin: var(--space-12) 0;
+  }
+  .clusterstage > .wtoolbar > p {
+    flex: 1 1 100%;
+    margin: 0;
+  }
+  .wcards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* ── Chat: the conversation fills what the header and the bar leave ─────── */
+  /* Laid out and not subtracted: the health banner takes what its sentence
+     needs, and the composer still ends above the bar. */
+  #root:has(main > section:not([hidden]) .chat) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+  #root:has(main > section:not([hidden]) .chat) > .wrap {
+    flex: 1 0 240px;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  main:has(> section:not([hidden]) .chat) {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    min-height: 0;
+    padding: 0 0 var(--bar-h);
+  }
+  .chat {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    gap: 0;
+    height: 100%;
+    min-height: 0;
+  }
+  .chatpick {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    padding: var(--space-4) var(--space-16);
+    border-width: 0 0 1px;
+    border-color: var(--rule);
+    border-radius: 0;
+    background: var(--panel-recessed);
+    text-align: left;
+  }
+  .chatpick > .mono {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 500;
+  }
+  .chattop {
+    padding: var(--space-8) var(--space-16);
+  }
+  /* Said by the row above it. */
+  .chathead > .mono {
+    display: none;
+  }
+  .chatlog {
+    padding: var(--space-8) var(--space-8) 0;
+  }
+  .dialog .chatlist {
+    border: none;
+    padding: 0;
+    overflow: visible;
+  }
+  .dialog .chatlist > :is(h2, hr) {
+    display: none;
+  }
+  .dialog .chatgrouphead {
+    position: static;
+    background: none;
+  }
+  .chatlog > .unit {
+    padding: 0 var(--space-8);
+  }
+  .composer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    padding: var(--space-10) var(--space-16);
+  }
+  .composer > * {
+    flex: 1 1 100%;
+  }
+  .composer > textarea {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: var(--touch-h);
+    max-height: 30dvh;
+    padding: var(--space-10) var(--space-12);
+    field-sizing: content;
+    resize: none;
+  }
+  .composer > button {
+    flex: none;
+  }
+  .composer-more {
+    display: grid;
+    place-items: center;
+    padding: 0;
+  }
+  .composer-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-12);
+  }
+  .composer-options > .fld {
+    flex: 1;
+    margin: 0;
+  }
+  .composer-options > p {
+    margin: 0;
+  }
+
+  /* ── Models ─────────────────────────────────────────────────────────────── */
+  /* The list scrolls with the page. The open model covers it, so closing lands
+     on the same line of the list. */
+  .mdl-pane {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+  }
+  .mdl-pane.mdl-open {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    padding: 0 var(--space-16);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border: none;
+    border-radius: 0;
+    background: var(--panel-raised);
+  }
+  .mdl-head {
+    padding: 0 0 var(--space-12);
+  }
+  .mdl-foot {
+    position: static;
+    border-top: none;
+    flex-wrap: wrap;
+    margin: 0;
+    padding: var(--space-14) 0;
+    background: none;
+  }
+  .mdl-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-rail);
+    display: flex;
+    align-items: center;
+    gap: var(--space-10);
+    margin: auto calc(-1 * var(--space-16)) 0;
+    padding: var(--space-8) var(--space-16) calc(var(--space-8) + env(safe-area-inset-bottom));
+    background: var(--panel-raised);
+    border-top: 1px solid var(--rule);
+  }
+  .mdl-dock-text {
+    flex: 1;
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+    font-weight: 500;
+  }
+  .mdl-dock > button {
+    min-width: 40% !important;
+  }
+
+  /* The search field on its own line, then what narrows the list, then the two
+     doors out of it. */
+  .mdl-search {
+    position: relative;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    height: auto;
+    padding: 0;
+    border: none;
+    background: none;
+  }
+  .mdl-search > * {
+    flex: 1 1 25%;
+    justify-content: center;
+  }
+  .mdl-search > .ddwrap:first-child {
+    flex-basis: 50%;
+  }
+  .mdl-search > .mdl-search-box {
+    order: -1;
+    flex: 1 0 100%;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+    background: var(--panel-raised);
+  }
+  .mdl-search-btn,
+  .mdl-search .ddtrigger {
+    justify-content: center;
+    font-size: var(--size-label);
+  }
+  .mdl-search .ddtrigger {
+    justify-content: space-between;
+  }
+  .mdl-fmenu-groups {
+    grid-template-columns: minmax(0, 1fr);
+    width: auto;
+  }
+  .mdl-fmenu-item,
+  .mdl-suggest-item {
+    min-height: var(--touch-h);
+  }
+  .mdl-keys {
+    display: none;
+  }
+
+  /* A row: its name and verdict, then its four figures, each under its name. */
+  .mdl-list,
+  .mdl-hub {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mdl-thead {
+    display: none;
+  }
+  .mdl-row.mdl-row-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-8);
+    padding: var(--space-12) var(--space-4);
+  }
+  .mdl-row > .mdl-cell-model {
+    flex: 1 1 60%;
+  }
+  .mdl-row > .mdl-cell-verdict {
+    order: 1;
+    flex: 0 0 34%;
+    justify-content: flex-end;
+  }
+  .mdl-row-wrap .mdl-cell-verdict {
+    padding-right: var(--space-32);
+  }
+  .mdl-row > [data-label] {
+    order: 2;
+    flex: 1 1 20%;
+    min-width: 0;
+    text-align: left;
+    color: var(--ink);
+  }
+  .mdl-row > [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-muted);
+    font-family: var(--font-sans);
+  }
+  .mdl-row .mdl-ellipsis {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .mdl-row > [data-label]:empty::after {
+    content: '—';
+  }
+  .mdl-suggest-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .mdl-pin {
+    top: 0;
+    right: calc(-1 * var(--space-10));
+    height: var(--touch-h);
+    transform: none;
+    border: none;
+    background: none;
+    opacity: 1;
+  }
+  .mdl-pin[aria-pressed='true'] {
+    background: none;
+  }
+
+  /* The open model. */
+  .mdl-node,
+  .mdl-gpu {
+    grid-template-columns: var(--space-20) minmax(0, 1fr) auto;
+  }
+  .mdl-node label,
+  .mdl-gpu label {
+    display: flex;
+    align-items: center;
+    min-height: var(--touch-h);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .mdl-extlink,
+  .mdl-repo-main a {
+    align-content: center;
+    min-height: var(--touch-h);
+  }
+  .mdl-repo-main a {
+    display: grid;
+  }
+  .mdl-recipe {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

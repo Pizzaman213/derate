@@ -1,3 +1,4 @@
+import { PhoneNote } from '../../components/PhoneNote'
 import { useId, useState } from 'react'
 import type { FitResult, ParallelismPlan } from '../../api/types'
 import { SegmentBar, SegmentKey, type Segment } from '../../components/Bars'
@@ -306,6 +307,7 @@ function GpuRow({
       />
       <label htmlFor={id} className="mono" title={tile.disabledReason ?? undefined}>
         {tile.label}
+        <PhoneNote text={tile.disabledReason} verbatim />
       </label>
       <span className={short ? 'unit mdl-sig-fault' : 'unit'}>{note}</span>
       <div className="mdl-gpu-bar">

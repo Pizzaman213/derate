@@ -141,6 +141,16 @@ constants: `--gutter` 20, `--sidebar-w` 300, `--control-h` 32. Breakpoints are
 `breakpoints` in `tokens.ts` (760 / 900 / 980 / 1100 / 1200) and the only px
 allowed in `@media`.
 
+### A phone
+
+760px (`sm`) and below is a phone, at every URL. Controls are `--touch-h` (44)
+tall or more, text fields `--size-touch-input` (16) because iOS zooms the page
+into anything smaller, and the bottom bar is `--bottom-nav-h` (56) plus the
+home-bar inset. Nothing may need a hover or a double-click: what a `title` says
+is printed (PhoneNote), what a double-click opens opens on a tap. Nothing runs
+off the side except a `.pintable`, a log and a command, which scroll on their
+own. `shell/phone.check.mjs` measures sizes and overflow on every screen.
+
 ## Elevation, radius
 
 Surfaces are the ramp (`sunk → recessed → panel → raised`), not shadows;
@@ -228,11 +238,54 @@ never `--accent`, which means selected); its pressed toolbar toggles and segment
 `--toggle-on-bg/fg`, which are `--fill`/`--on-fill` under a name that says
 what they are for.
 
+### SubTabs
+
+`components/SubTabs.tsx`: a pane's sections, the `.subs` tab bar (the audit
+log's closable one is its own).
+**On a phone** four or fewer stay tabs; more become one `Select` with the same
+`aria-label`, since a wrapped or scrolled tab bar hides sections. **States:**
+the selected tab is `aria-selected` with an underline; focus ring; disabled,
+loading, error and empty n/a (a pane's sections are fixed). **Keyboard:** Tab,
+Enter. **Tokens:** Nav's.
+
+### Filters
+
+`components/Filters.tsx`: `on` (how many are set), `keep` (what never folds),
+`children`. A plain row of controls; on a phone one `Filters · N on` button with
+`aria-expanded` and the controls under it, so a filter that is on is never
+hidden without saying so. Name a choice in it with `FilterSelect`, never a
+`<label>` round a `Select`: the label's own click reopens the list. **States:** default, open; others
+belong to the controls inside. **Tokens:** Button's.
+
+### TapRow
+
+`components/TapRow.tsx`: one full-width row of a `.taplist` -- optional lamp or
+icon, a title, a line under it, a figure, and a chevron for where it goes. The
+whole row is the target: an `<a>` when it has an `href`, a button when not.
+`TapRowBody` is the same row for a disclosure's own button. **States:** default;
+active; current `aria-current`; focus ring; disabled, loading, error n/a.
+**Tokens:** `--touch-h`, `--rule`.
+
+### PhoneNote
+
+`components/PhoneNote.tsx`: `text`. A `title`'s words as a `.unit` line under
+the control, on a phone only, where nothing hovers. Pass the same string the
+`title` gets, so there is one sentence and not two. Renders nothing without
+text. `verbatim` renders a planner or fit-gate sentence through `Verbatim`, in
+full ink. No states, no keyboard.
+
 ### Nav
 
 Header `.dest`: links to the seven destinations (Dashboard, Models, Cluster, Chat, Apps, Usage, Settings). **States:** default
 `--ink-muted`; hover `--ink`; active page `aria-current="page"` with an
 underline; focus ring. **Keyboard:** Tab, Enter. **Tokens:** `--nav-fg/fg-active/underline`.
+
+**On a phone** the links move to `shell/BottomNav.tsx`: Dashboard, Models, Chat,
+Cluster, and a More button opening the rest and Sign out as TapRows. Both read
+`shell/destinations.ts`. More is marked current on a page it holds. The bar is
+hidden while somebody types, to leave the keyboard room. The roster pill is
+`shell/StatusButton.tsx`, which opens the sidebar as a sheet and says in words
+and in its lamp when there are alerts.
 
 ### Table
 
@@ -242,6 +295,12 @@ mono; `th scope="col"`; header in `--ink-muted`; rows separated by `--rule`.
 loading `aria-busy="true"`; error — `Verbatim`; hover n/a; the per-row delete
 button follows Button. **Tokens:** `--table-header-fg/row-border/cell-pad-x/cell-pad-y`.
 
+**On a phone** a list of things is a `components/StackTable.tsx`: each row is a
+block, its first cell the title and every other cell a line with its column's
+name, copied from the header. No column is dropped, and explicit roles keep it a
+table to a screen reader. Figures compared DOWN a column are a `.pintable`,
+which scrolls sideways with its first column held still.
+
 ### Sheet
 
 `shell/Sheet.tsx`, the one modal. Portalled; scrim `--panel-overlay`; body
@@ -250,6 +309,16 @@ aria-labelledby`; Tab trapped in both directions, Escape closes, focus returns
 to the opener. Hosts the node, deployment and model inspectors by `kind`.
 **States:** open/closed only; the inspector inside owns loading/error/empty.
 **Tokens:** `--sheet-scrim/bg/shadow/radius/z`.
+
+### SheetBar
+
+`components/SheetBar.tsx`: `title`, `onClose`, `disabled`. On a phone every
+sheet and dialog fills the screen, and this bar -- a back chevron
+(`aria-label="Close"`) and the title -- stays at the top while it scrolls. It is
+the only Close there, so the sheet's own carries `.sheet-close` and is hidden.
+The browser's Back closes a `Dialog` there too, and stays on the page under it.
+Renders nothing on a wider screen. `RevealModal` has none, on purpose: its one
+way out is saying the secret was saved.
 
 ### Popover
 
@@ -289,7 +358,8 @@ the main chunk. Colours come from the chart pack's `--oc-*` theme
 (`.omp/charts/theme/tokens.json`), not from `tokens.json`; series colour follows
 series order. A null value is left out and noted by the pack, never drawn as 0.
 Keyboard and ARIA are the pack's: mark navigation, a generated aria-label, a
-hidden data table. A failed load renders its message through `Verbatim`.
+hidden data table. A tap shows the value of the nearest mark; touching elsewhere
+or scrolling puts it away. A failed load renders its message through `Verbatim`.
 Adding a type is one `LOADERS` entry and a member of `PackChartType`.
 **Tokens:** none.
 

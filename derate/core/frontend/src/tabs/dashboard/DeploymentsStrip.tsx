@@ -1,8 +1,10 @@
+import { PhoneNote } from '../../components/PhoneNote'
 import { useMemo, useState } from 'react'
 import { Icon } from '../../components/Icon'
 import { isAudio } from '../../api/types'
 import type { DeploymentDTO, RoutingConfig, TopologyDeployment } from '../../api/types'
 import { useBackend } from '../../state/backend'
+import { usePhone } from '../../state/usePhone'
 import type { SelectionApi } from '../../state/selection'
 import type { SafeMetricsFrame } from '../../state/useMetrics'
 import type { TelemetrySeries } from '../../state/useTelemetry'
@@ -21,7 +23,8 @@ interface Props {
 }
 
 /** One row per *running* deployment: name, plan, a 60s spark of its
- *  throughput, the live number, and how many routing targets answer to it.
+ *  throughput, the live number, and how many routing targets answer to it; on
+ *  a phone a card, with Details and Stop spelled out and always showing.
  *  Single click selects (shared with the flow graph and the telemetry
  *  sub-tab); double-click, or the small button that only appears on
  *  hover/selection, opens the detail sheet. Ported from
@@ -45,6 +48,7 @@ export function DeploymentsStrip({
   selection,
 }: Props) {
   const { backend, invalidate } = useBackend()
+  const phone = usePhone()
   // Keyed by deployment id so one row's stop never greys another's controls.
   const [stopping, setStopping] = useState<string | null>(null)
   // What is actually up. A row stopped from this strip disappears from it on
@@ -99,6 +103,7 @@ export function DeploymentsStrip({
 
         const openDetail = () => selection.openSheet({ kind: 'dep', id: d.served_name })
 
+        const noRate = `A ${d.modality} deployment produces audio, not tokens; there is no tok/s to report.`
         return (
           <div
             key={d.deployment_id}
@@ -106,7 +111,7 @@ export function DeploymentsStrip({
             role="button"
             tabIndex={0}
             aria-pressed={sel}
-            aria-label={`${d.served_name}: select; Enter or double-click for detail`}
+            aria-label={phone ? `Select ${d.served_name}` : `${d.served_name}: select; Enter or double-click for detail`}
             onClick={() => selection.selectDep(d.served_name)}
             onDoubleClick={openDetail}
             // The row holds its own stop/detail buttons, so it cannot itself be
@@ -117,12 +122,12 @@ export function DeploymentsStrip({
               if (e.key === 'Enter') { e.preventDefault(); openDetail() }
               if (e.key === ' ') { e.preventDefault(); selection.selectDep(d.served_name) }
             }}
-            title="Double-click for detail"
+            title={phone ? undefined : 'Double-click for detail'}
           >
-            <span className="mono" style={{ fontSize: 'var(--size-label)' }}>
+            <span className="mono dep-name" style={{ fontSize: 'var(--size-label)' }}>
               {d.served_name}
             </span>
-            <span className="unit">
+            <span className="unit dep-plan">
               {planShortFromDegrees(d.plan)}
               {audio ? ` · ${d.modality}` : ''}
             </span>
@@ -131,14 +136,15 @@ export function DeploymentsStrip({
               <span
                 className="unit"
                 style={{ textAlign: 'right' }}
-                title={`A ${d.modality} deployment produces audio, not tokens; there is no tok/s to report.`}
+                title={noRate}
               >
                 —
+                <PhoneNote text={noRate} />
               </span>
             ) : (
               <Readout value={liveTps} decimals={0} width={5} unit="tok/s" align="right" />
             )}
-            <span className="unit" style={{ textAlign: 'right' }}>
+            <span className="unit dep-acts" style={{ textAlign: 'right' }}>
               {targets == null ? '—' : targets} target{targets === 1 ? '' : 's'}
               {d.state !== 'stopping' && d.state !== 'stopped' ? (
                 <button
@@ -152,7 +158,7 @@ export function DeploymentsStrip({
                   }}
                   aria-label={`stop ${d.served_name}`}
                 >
-                  {stopping === d.deployment_id ? '…' : 'stop'}
+                  {stopping === d.deployment_id ? '…' : phone ? 'Stop' : 'stop'}
                 </button>
               ) : null}
               <button
@@ -163,9 +169,9 @@ export function DeploymentsStrip({
                   e.stopPropagation()
                   openDetail()
                 }}
-                aria-label={`${d.served_name} detail`}
+                aria-label={`${phone ? 'Details' : 'Detail'}: ${d.served_name}`}
               >
-                <Icon name="external-link" size={12} decorative />
+                {phone ? 'Details' : <Icon name="external-link" size={12} decorative />}
               </button>
             </span>
           </div>
