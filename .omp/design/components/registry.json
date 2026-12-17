@@ -2782,6 +2782,250 @@
         "space-8"
       ],
       "icons": []
+    },
+    {
+      "name": "SubTabs",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/SubTabs.tsx",
+      "props": [
+        "label",
+        "tabs",
+        "value",
+        "onPick",
+        "idPrefix",
+        "style"
+      ],
+      "variants": {},
+      "states": [
+        "tabs",
+        "picker"
+      ],
+      "tokens": [
+        "edge",
+        "ink",
+        "ink-muted",
+        "panel-raised",
+        "rule",
+        "size-label",
+        "space-12",
+        "space-14",
+        "space-2",
+        "space-4",
+        "space-6"
+      ],
+      "icons": [],
+      "tests": null,
+      "spec": "DESIGN.md#subtabs",
+      "added": "2026-12-17"
+    },
+    {
+      "name": "StackTable",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/StackTable.tsx",
+      "props": [
+        "className"
+      ],
+      "variants": {},
+      "states": [
+        "table",
+        "stacked"
+      ],
+      "tokens": [
+        "font-sans",
+        "ink-muted",
+        "rule",
+        "size-body",
+        "size-unit",
+        "space-10",
+        "space-12",
+        "space-3",
+        "touch-h"
+      ],
+      "icons": [],
+      "tests": null,
+      "spec": "DESIGN.md#table",
+      "added": "2026-12-17"
+    },
+    {
+      "name": "SheetBar",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/SheetBar.tsx",
+      "props": [
+        "title",
+        "onClose",
+        "disabled"
+      ],
+      "variants": {},
+      "states": [
+        "default",
+        "disabled",
+        "hidden"
+      ],
+      "tokens": [
+        "panel-raised",
+        "rule",
+        "size-title-sm",
+        "space-14",
+        "space-16",
+        "space-4",
+        "space-6",
+        "z-rail"
+      ],
+      "icons": [
+        "chevron-left"
+      ],
+      "tests": null,
+      "spec": "DESIGN.md#sheetbar",
+      "added": "2026-12-17"
+    },
+    {
+      "name": "TapRow",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/TapRow.tsx",
+      "props": [
+        "title",
+        "sub",
+        "icon",
+        "signal",
+        "value",
+        "href",
+        "current",
+        "onClick"
+      ],
+      "variants": {},
+      "states": [
+        "default",
+        "current"
+      ],
+      "tokens": [
+        "ink",
+        "panel-raised",
+        "panel-sunk",
+        "radius-lg",
+        "rule",
+        "space-10",
+        "space-12",
+        "space-14",
+        "space-4",
+        "touch-h"
+      ],
+      "icons": [
+        "chevron-right"
+      ],
+      "tests": null,
+      "spec": "DESIGN.md#taprow",
+      "added": "2026-12-17"
+    },
+    {
+      "name": "Filters",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/Filters.tsx",
+      "props": [
+        "on",
+        "keep",
+        "children"
+      ],
+      "variants": {},
+      "states": [
+        "bar",
+        "folded",
+        "open"
+      ],
+      "tokens": [
+        "edge",
+        "radius",
+        "rule",
+        "space-10",
+        "space-12",
+        "space-6",
+        "space-8",
+        "touch-h"
+      ],
+      "icons": [
+        "chevron-down",
+        "chevron-up"
+      ],
+      "tests": null,
+      "spec": "DESIGN.md#filters",
+      "added": "2026-12-17"
+    },
+    {
+      "name": "PhoneNote",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/PhoneNote.tsx",
+      "props": [
+        "text",
+        "verbatim"
+      ],
+      "variants": {},
+      "states": [
+        "hidden",
+        "shown"
+      ],
+      "tokens": [
+        "font-sans",
+        "ink"
+      ],
+      "icons": [],
+      "tests": null,
+      "spec": "DESIGN.md#phonenote",
+      "added": "2026-12-17"
+    },
+    {
+      "name": "BottomNav",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/shell/BottomNav.tsx",
+      "props": [
+        "dest"
+      ],
+      "variants": {},
+      "states": [
+        "default",
+        "current",
+        "more-open",
+        "hidden-while-typing"
+      ],
+      "tokens": [
+        "ink",
+        "ink-muted",
+        "panel-raised",
+        "rule",
+        "size-unit",
+        "space-2",
+        "z-rail"
+      ],
+      "icons": [
+        "menu"
+      ],
+      "tests": null,
+      "spec": "DESIGN.md#nav",
+      "added": "2026-12-17"
+    },
+    {
+      "name": "StatusButton",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/shell/StatusButton.tsx",
+      "props": [
+        "nodes",
+        "healthy",
+        "serving"
+      ],
+      "variants": {},
+      "states": [
+        "default",
+        "alerts",
+        "open"
+      ],
+      "tokens": [
+        "edge",
+        "size-unit",
+        "space-8",
+        "touch-h"
+      ],
+      "icons": [],
+      "tests": null,
+      "spec": "DESIGN.md#nav",
+      "added": "2026-12-17"
     }
   ]
 }

@@ -35,7 +35,7 @@ export function ParamBreakdownTable({ detail }: { detail: ModelDetail }) {
 
   return (
     <div style={{ overflowX: 'auto' }}>
-      <table>
+      <table className="pintable">
         <tbody>
           {rows.map(([key, label]) => (
             <tr key={key}>

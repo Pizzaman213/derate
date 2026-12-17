@@ -1,8 +1,8 @@
 # check
 
 Shared machinery for the verifier suite. The verifiers here are
-`alignment.check.mjs`, which proves `alignment.mjs`, and `requires.check.mjs`,
-which pins `requires.mjs`; the rest is machinery:
+`alignment.check.mjs` and `phoneAudit.check.mjs`, which prove the audit each is
+named for, and `requires.check.mjs`, which pins `requires.mjs`; the rest is machinery:
 `harness.mjs` is the prelude a new `*.check.mjs` starts from, so writing one
 begins at its first assertion rather than at thirty lines of bundling and
 counting, and `browser.mjs` answers "where is the Chromium" without ever
@@ -16,7 +16,29 @@ and `requires.mjs`; `harness.mjs` is imported by verifiers alone.
 | `harness.mjs` | 82 | `load()` — esbuild a TS module so node can import it — and `report()`, which prints PASS/FAIL, counts, and sets the exit code |
 | `browser.mjs` | 84 | `findBrowser()`: a Chromium already on this machine, or an honest reason there is none |
 | `requires.mjs` | 29 | `parseRequires()`: a verifier's `// requires:` line as a list of requirements, every word before `--`; an empty line or a bare `fixtures` becomes an unknown word, which fails. Pinned by `requires.check.mjs` (hermetic) |
-| `alignment.mjs` | 163 | `alignmentAudit()`, run inside every page by `shell/screens.check.mjs`: controls on one line of a flex row share a centre line, and a table row's cells share a first-line baseline (1px tolerance). Its own verifier, `alignment.check.mjs` (`requires: browser`), proves it on hand-built pages: the margin-hung `.chips` group that made `/usage/requests` bounce, a centred two-line status cell, and the wrapped-line, stacked-item and checkbox cases it must leave alone |
+| `screenList.mjs` | 67 | every screen worth opening, with its URL, from the live cluster's own ids; shared by `shell/screens.check.mjs` and `shell/phone.check.mjs` |
+| `secrets.mjs` | 38 | `leaks()`: whether a stored secret or a `derate-` key is readable on a page; asked of every page both browser checks open |
+| `phoneAudit.mjs` | 165 | `phoneAudit()` and `coveredByBar()`, run inside every page by `shell/phone.check.mjs`: content cut off at the edge, a control under 44px, a field under 16px, the bottom bar over the last line. `phoneAudit.check.mjs` (`requires: browser`) proves each rule on hand-built pages, and that each leaves its look-alikes alone |
+| `alignment.mjs` | 165 | `alignmentAudit()`, run inside every page by `shell/screens.check.mjs`: controls on one line of a flex row share a centre line, and a table row's cells share a first-line baseline (1px tolerance). Its own verifier, `alignment.check.mjs` (`requires: browser`), proves it on hand-built pages: the margin-hung `.chips` group that made `/usage/requests` bounce, a centred two-line status cell, and the wrapped-line, stacked-item and checkbox cases it must leave alone |
+
+## `screenList.mjs`: derived, never written down
+
+`screenList()` is built from `routes.DESTINATIONS`, loaded out of `state/routes.ts`
+through the harness's `load()`. This was a literal array of seven paths under a
+header that already claimed it was "one per destination in `state/routes.ts`",
+and the two disagreed the moment an eighth was added: `/speech` shipped, and
+the browser check did not know it existed. The name
+is the path segment, so `screens/<dest>.png` keeps the filenames it had.
+
+Three more screens are appended when the live coordinator has the material, and
+their ids come off `/api/models`, `/api/topology` and `/api/deployments` rather
+than being written here -- a hardcoded model id rots the moment the cluster
+changes, and a verifier that silently walks a 404 is worse than one that does
+not walk it at all. `model-detail` is `/models/<id>`; `node-sheet` is
+`/cluster?open=node:<id>`; `dep-sheet` is `/dashboard?open=dep:<name>`, picked
+by `depRank` in the order ready, degraded, launching/planned, everything else,
+because the sheet of a stopped deployment is mostly dashes and asking one for
+its log costs a cross-node request to the agent holding it.
 
 ## `harness.mjs`
 

@@ -1,3 +1,4 @@
+import { PhoneNote } from '../../components/PhoneNote'
 import { useState, type ReactNode } from 'react'
 import type { HistoryEnvelope } from '../../api/types'
 import type { Resource } from '../../state/backend'
@@ -102,7 +103,7 @@ export function EventsAndLogs({
           >
             <div className="unit">
               {clock(l.ts)} · <span style={{ color: severity(l.level) }}>{l.level}</span> ·{' '}
-              {l.logger}
+              {l.logger} <PhoneNote text={typeof l.where === 'string' && l.where} />
             </div>
             {/* The record as written. A log line paraphrased is not a log line,
                 and these are already redacted by the handler that shipped them. */}

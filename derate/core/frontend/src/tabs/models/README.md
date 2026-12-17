@@ -1039,3 +1039,13 @@ pane is keyed by model so it starts empty, `applyRequest` restores it from a
 profile or relaunch, and the field renders on every plan, refused or not, with
 the last answered plan's options. A head belongs to one target; state that
 outlives the target is wrong by construction.
+
+## On a phone
+
+The open model covers the list (`.mdl-open`, a dialog there) instead of sitting
+beside it, and Back uncovers it on the line it was left. It is the SAME element
+at every width, so turning the phone does not remount the session and lose a
+launch being set up in it. `VerdictDock` holds the verdict's word and its button
+at the bottom of the screen; it reads `headOf()` and `ServeButton` like the box
+does, so the two cannot say different things. Each figure in a row carries its
+column's name as `data-label`, because the header row is not drawn.

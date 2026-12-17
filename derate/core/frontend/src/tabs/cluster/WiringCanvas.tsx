@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useMemo, useRef, useState, type ComponentType, type MouseEvent as ReactMouseEvent } from 'react'
 import {
   Background,
   BackgroundVariant,
@@ -13,6 +13,8 @@ import {
   type HandleType,
   type Node,
   type NodeChange,
+  type NodeProps,
+  type NodeTypes,
   type OnBeforeDelete,
 } from '@xyflow/react'
 import type { RoutingConfig } from '../../api/types'
@@ -43,6 +45,19 @@ const NODE_TYPES = {
   model: ModelBlock,
   app: AppBlock,
 }
+/** The same blocks with nothing in them to press: a tap lands on the block
+ *  itself. Their text leaves the accessibility tree with them, so each node
+ *  carries its title (`ariaLabel`), and the list says the rest. */
+const READ_ONLY_TYPES: NodeTypes = Object.fromEntries(
+  Object.entries(NODE_TYPES as unknown as Record<string, ComponentType<NodeProps>>).map(([kind, Drawn]) => [
+    kind,
+    (props: NodeProps) => (
+      <div {...{ inert: '' }}>
+        <Drawn {...props} />
+      </div>
+    ),
+  ]),
+)
 const EDGE_TYPES = { wire: WireEdge }
 const DELETE_KEYS = ['Backspace', 'Delete']
 
@@ -71,6 +86,9 @@ interface Props {
   onOpenBalancer: (served: string) => void
   /** Delete on a selected load balancer: confirm, then take it away. */
   onRemoveServed: (served: string) => void
+  /** Given on a phone: pan, zoom, and a tap on a block that calls this.
+   *  Nothing can be moved, wired, cut, deleted or typed into. */
+  onTapBlock?: (block: Block) => void
 }
 
 /** The hint at the top of the canvas while a wire is being dragged. */
@@ -111,7 +129,9 @@ export function WiringCanvas({
   onMeasured,
   onOpenBalancer,
   onRemoveServed,
+  onTapBlock,
 }: Props) {
+  const readOnly = onTapBlock != null
   const { selectNode, selectDep, selectLink, openSheet } = useSelection()
   const { hoverNode, hoverLink, setHoverNode, setHoverLink } = useHover()
   const registry = useRef<Record<string, PathLike>>({}).current
@@ -131,6 +151,7 @@ export function WiringCanvas({
           type: b.kind === 'input' || b.kind === 'output' ? `api-${b.kind}` : b.kind,
           position: v?.dragging ? v.position : (positions[b.id] ?? v?.position ?? { x: 0, y: 0 }),
           data: { block: b },
+          ariaLabel: readOnly ? b.title : undefined,
           // A load balancer the server knows is deletable too: Delete asks
           // first, then takes it away (onBeforeDelete below).
           deletable: b.kind === 'limit' || b.kind === 'model' || (b.kind === 'split' && b.removable),
@@ -140,8 +161,9 @@ export function WiringCanvas({
           dragging: v?.dragging,
         }
       }),
-    [blocks, positions, view, hoverNode],
+    [blocks, positions, view, hoverNode, readOnly],
   )
+  const machines = nodes.filter((n) => n.type === 'machine')
   const nodesRef = useRef(nodes)
   nodesRef.current = nodes
 
@@ -168,15 +190,15 @@ export function WiringCanvas({
         data: { wire: w, lit: w.kind === 'client' && selectedApps.has(w.to.block) },
         deletable: w.editable,
         reconnectable: w.editable,
-        selectable: w.editable || w.link != null,
-        focusable: w.editable || w.link != null,
+        selectable: (w.editable && !readOnly) || w.link != null,
+        focusable: (w.editable && !readOnly) || w.link != null,
         selected: selectedEdges.has(w.id),
         className: w.link && hoverLink === linkKey(w.link.a, w.link.b) ? 'hl' : undefined,
         ariaLabel: w.link
           ? `Link ${w.link.a} to ${w.link.b}, ${w.label ?? ''}`
           : `${w.type} wire from ${w.from.block} to ${w.to.block}`,
       })),
-    [wires, selectedEdges, hoverLink, selectedApps],
+    [wires, selectedEdges, hoverLink, selectedApps, readOnly],
   )
 
   const onNodesChange = useCallback(
@@ -317,22 +339,23 @@ export function WiringCanvas({
   const onNodeClick = useCallback(
     (_: unknown, node: BlockNodeType) => {
       const b = node.data.block
+      if (onTapBlock) return onTapBlock(b)
       if (b.kind === 'machine') selectNode(b.node_id)
       if (b.kind === 'split' || b.kind === 'merge') selectDep(b.served)
     },
-    [selectNode, selectDep],
+    [selectNode, selectDep, onTapBlock],
   )
 
   // A double-click on a control inside a block belongs to that control.
   const onNodeDoubleClick = useCallback(
     (event: ReactMouseEvent, node: BlockNodeType) => {
-      if ((event.target as Element).closest('button, input, select, textarea, label, a')) return
+      if (readOnly || (event.target as Element).closest('button, input, select, textarea, label, a')) return
       const b = node.data.block
       if (b.kind === 'split' || b.kind === 'merge') onOpenBalancer(b.served)
       if (b.kind === 'machine') openSheet({ kind: 'node', id: b.node_id })
       if (b.kind === 'app') openSheet({ kind: 'app', id: b.app.id })
     },
-    [onOpenBalancer, openSheet],
+    [onOpenBalancer, openSheet, readOnly],
   )
 
   const onEdgeClick = useCallback(
@@ -353,7 +376,9 @@ export function WiringCanvas({
           <ReactFlow
             nodes={nodes}
             edges={edges}
-            nodeTypes={NODE_TYPES}
+            nodeTypes={readOnly ? READ_ONLY_TYPES : NODE_TYPES}
+            nodesDraggable={!readOnly}
+            nodesConnectable={!readOnly}
             edgeTypes={EDGE_TYPES}
             connectionLineComponent={WireConnectionLine}
             onNodesChange={onNodesChange}
@@ -365,7 +390,7 @@ export function WiringCanvas({
             onConnect={connect}
             onConnectEnd={onConnectEnd}
             isValidConnection={isValidConnection}
-            edgesReconnectable
+            edgesReconnectable={!readOnly}
             reconnectRadius={14}
             onReconnect={onReconnect}
             onReconnectEnd={onReconnectEnd}
@@ -377,11 +402,13 @@ export function WiringCanvas({
             onEdgeMouseEnter={(_, e) => { const l = e.data?.wire.link; if (l) setHoverLink(linkKey(l.a, l.b)) }}
             onEdgeMouseLeave={() => setHoverLink(null)}
             zoomOnDoubleClick={false}
-            deleteKeyCode={DELETE_KEYS}
-            minZoom={0.25}
+            deleteKeyCode={readOnly ? null : DELETE_KEYS}
+            // A phone opens on the machines, whole and at a size that can be
+            // read; zooming out, or Fit, shows the whole drawing.
+            minZoom={readOnly ? 0.1 : 0.25}
             maxZoom={2}
             fitView
-            fitViewOptions={{ padding: 0.08 }}
+            fitViewOptions={readOnly && machines.length ? { padding: 0.1, maxZoom: 1, nodes: machines } : { padding: 0.08 }}
             colorMode="light"
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1} />

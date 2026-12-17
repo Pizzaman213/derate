@@ -4,6 +4,7 @@ import { Verbatim } from '../../components/Verbatim'
 import { useBackend, useResource } from '../../state/backend'
 import { useModels } from '../../state/resources'
 import { isPriced, parseRate, pricingRows, rateText, type PricingRow } from './pricing'
+import { StackTable } from '../../components/StackTable'
 
 /** What a local model costs, for dollar limits and the per-key cost column.
  *
@@ -41,7 +42,7 @@ export function PricingCard() {
         <div className="unit">No model is served locally yet — deploy one from Models.</div>
       ) : (
         <div style={{ overflowX: 'auto', marginTop: 'var(--space-10)' }}>
-          <table>
+          <StackTable>
             <thead>
               <tr>
                 <th scope="col">Model</th>
@@ -61,7 +62,7 @@ export function PricingCard() {
                 <PriceRow key={r.model} row={r} />
               ))}
             </tbody>
-          </table>
+          </StackTable>
         </div>
       )}
     </div>

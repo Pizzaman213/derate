@@ -24,10 +24,11 @@ import { UsersChart } from './UsersChart'
 import { RouteCard } from './RouteCard'
 import type { ModelRow, RowProvider } from './rows'
 import { useModelSession } from './useModelSession'
-import { VerdictBox } from './VerdictBox'
+import { VerdictBox, VerdictDock } from './VerdictBox'
 import { formatParams, gib } from './verdictView'
 import { BenchmarksTab } from './BenchmarksTab'
 import { ProfilesTab } from './ProfilesTab'
+import { SubTabs } from '../../components/SubTabs'
 
 type Pane = 'serve' | 'advanced' | 'profiles' | 'benchmarks' | 'history' | 'hub'
 
@@ -170,7 +171,7 @@ export function ModelPane({
           <span className="unit">{meta}</span>
           {detail ? <CapabilityChips detail={detail} /> : null}
         </div>
-        <button type="button" className="ghost" onClick={onClose} aria-label="Close">
+        <button type="button" className="ghost sheet-close" onClick={onClose} aria-label="Close">
           <Icon name="close" size={14} decorative />
         </button>
       </header>
@@ -201,19 +202,7 @@ export function ModelPane({
         </div>
       ) : null}
 
-      <div className="subs" role="tablist" aria-label="Model sections">
-        {PANES.map((p) => (
-          <button
-            type="button"
-            key={p.id}
-            role="tab"
-            aria-selected={pane === p.id}
-            onClick={() => setPane(p.id)}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
+      <SubTabs label="Model sections" tabs={PANES} value={pane} onPick={setPane} />
 
       {showVerdict ? <VerdictBox s={s} onAdvancedTab={() => setPane('advanced')} /> : null}
 
@@ -305,6 +294,7 @@ export function ModelPane({
           </span>
         </footer>
       ) : null}
+      {showVerdict ? <VerdictDock s={s} /> : null}
     </div>
   )
 }

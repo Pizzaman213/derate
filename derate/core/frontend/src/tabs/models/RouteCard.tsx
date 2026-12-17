@@ -10,6 +10,7 @@
 // `Router.rebuild`, so /v1/models, routing, /api/topology and the chat picker
 // all change together, with no restart and nothing else to press.
 
+import { PhoneNote } from '../../components/PhoneNote'
 import { useState } from 'react'
 
 import type { ProviderCatalogueModel } from '../../api/types'
@@ -80,6 +81,9 @@ export function RouteCard({
   // partial version of this edit, so without the catalogue the button is not
   // offered at all.
   const ready = catalogue != null && catalogue.length > 0
+  const waiting = ready
+    ? undefined
+    : 'Waiting for this provider’s catalogue — the switch needs every other model’s current state to write the allowlist.'
 
   const setServed = async (next: boolean) => {
     if (!catalogue) return
@@ -185,12 +189,7 @@ export function RouteCard({
           type="button"
           disabled={busy || !ready}
           onClick={() => void setServed(!served)}
-          title={
-            ready
-              ? undefined
-              : 'Waiting for this provider’s catalogue — the switch needs every ' +
-                'other model’s current state to write the allowlist.'
-          }
+          title={waiting}
         >
           {busy
             ? served
@@ -200,6 +199,7 @@ export function RouteCard({
               ? 'Stop serving'
               : 'Serve on the API'}
         </button>
+        <PhoneNote text={waiting} />
       </div>
 
       {error ? (

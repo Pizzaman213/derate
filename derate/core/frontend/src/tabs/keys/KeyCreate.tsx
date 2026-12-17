@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { KeyCreate as KeyCreateSpec, RoutingPolicy, ServedModel } from '../../api/types'
 import { KEY_EXPIRY_DAYS } from '../../api/types'
 import { containTab } from '../../components/focusTrap'
+import { Select } from '../../components/Select'
 import { Icon } from '../../components/Icon'
 import { Disclosure } from '../../components/Panel'
 import { PasswordField } from '../../components/PasswordField'
@@ -12,6 +13,7 @@ import { useBackend } from '../../state/backend'
 import { useRouter } from '../../state/router'
 import { LimitsEditor } from './LimitsEditor'
 import { ROUTING_POLICIES } from './rows'
+import { SheetBar } from '../../components/SheetBar'
 
 /** Mint a key. A "New key" button -- it sits in the API keys card's heading --
  *  opens the form as a modal over the page; Escape, the scrim and Cancel close
@@ -166,16 +168,13 @@ export function KeyCreate({ models }: { models: ServedModel[] }) {
                 aria-labelledby="kc-title"
                 tabIndex={-1}
               >
+                <SheetBar title="New API key" onClose={cancel} disabled={busy} />
                 <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'baseline',
-                    gap: 'var(--space-8)',
-                  }}
+                  className="dialog-head"
+                  style={{ alignItems: 'baseline' }}
                 >
                   <h2 id="kc-title">New API key</h2>
-                  <button type="button" onClick={cancel} disabled={busy}>
+                  <button type="button" className="sheet-close" onClick={cancel} disabled={busy}>
                     Close
                   </button>
                 </div>
@@ -207,13 +206,13 @@ export function KeyCreate({ models }: { models: ServedModel[] }) {
                     </div>
                     <div className="fld">
                       <label htmlFor="kc-expiry">Expires after</label>
-                      <select id="kc-expiry" value={expiryDays} onChange={(e) => setExpiry(Number(e.target.value))}>
-                        {KEY_EXPIRY_DAYS.map((d) => (
-                          <option key={d} value={d}>
-                            {d === 1 ? '1 day' : `${d} days`}
-                          </option>
-                        ))}
-                      </select>
+                      <Select
+                        id="kc-expiry"
+                        aria-label="Expires after"
+                        value={String(expiryDays)}
+                        options={KEY_EXPIRY_DAYS.map((d) => ({ value: String(d), label: d === 1 ? '1 day' : `${d} days` }))}
+                        onChange={(v) => setExpiry(Number(v))}
+                      />
                     </div>
                   </div>
 
@@ -267,29 +266,23 @@ export function KeyCreate({ models }: { models: ServedModel[] }) {
                       >
                         <div className="fld">
                           <label htmlFor="kc-policy">Routing policy</label>
-                          <select
+                          <Select<RoutingPolicy | ''>
                             id="kc-policy"
+                            aria-label="Routing policy"
                             value={policy}
-                            onChange={(e) => setPolicy(e.target.value as RoutingPolicy | '')}
-                          >
-                            <option value="">inherit</option>
-                            {ROUTING_POLICIES.map((p) => (
-                              <option key={p} value={p}>
-                                {p}
-                              </option>
-                            ))}
-                          </select>
+                            options={[{ value: '', label: 'inherit' }, ...ROUTING_POLICIES.map((p) => ({ value: p, label: p }))]}
+                            onChange={setPolicy}
+                          />
                         </div>
                         <div className="fld">
                           <label htmlFor="kc-fallback">Cloud fallback model</label>
-                          <select id="kc-fallback" value={fallback} onChange={(e) => setFallback(e.target.value)}>
-                            <option value="">none</option>
-                            {localModels.map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.id}
-                              </option>
-                            ))}
-                          </select>
+                          <Select
+                            id="kc-fallback"
+                            aria-label="Cloud fallback model"
+                            value={fallback}
+                            options={[{ value: '', label: 'none' }, ...localModels.map((m) => ({ value: m.id, label: m.id }))]}
+                            onChange={setFallback}
+                          />
                           <span className="unit">Served locally once a cloud limit is reached.</span>
                         </div>
                       </div>

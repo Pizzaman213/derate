@@ -10,13 +10,14 @@ import { ValidationResult } from './ValidationResult'
 import { errorLines } from './apps'
 import { blankForm, fromDraft, importUrlProblem, slug, toDraft, type FormState } from './definition'
 import { runMediaPlan, type SyncState } from './mediaSync'
+import { SubTabs } from '../../components/SubTabs'
 
 type Mode = 'form' | 'yaml' | 'import'
 
-const MODES: [Mode, string][] = [
-  ['form', 'Form'],
-  ['yaml', 'Paste YAML'],
-  ['import', 'Import from link'],
+const MODES: { id: Mode; label: string }[] = [
+  { id: 'form', label: 'Form' },
+  { id: 'yaml', label: 'Paste YAML' },
+  { id: 'import', label: 'Import from link' },
 ]
 
 /** Add an app of your own, or edit one. Three ways in -- the form, a pasted
@@ -221,22 +222,15 @@ export function AppDefinitionDialog({
         and the host network, nothing else -- but it is still an image of your choosing, so add only images you trust.
       </p>
 
-      <div className="subs" role="tablist" aria-label="How to describe the app">
-        {MODES.map(([m, label]) => (
-          <button
-            key={m}
-            type="button"
-            role="tab"
-            aria-selected={mode === m}
-            onClick={() => {
-              setMode(m)
-              setResult(null)
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <SubTabs
+        label="How to describe the app"
+        tabs={MODES}
+        value={mode}
+        onPick={(m) => {
+          setMode(m)
+          setResult(null)
+        }}
+      />
 
       {!loaded ? (
         <div className="unit" aria-busy="true">

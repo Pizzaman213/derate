@@ -15,10 +15,14 @@ destination-to-panel mapping, the sheet's mechanics, and the boundary between
 
 | File | Lines | What it owns |
 |---|---|---|
-| `AppShell.tsx` | 185 | the frame: `SelectionProvider`, the seven sections (Apps mounted only while showing), the rail's auto-collapse, `useFirstRunRedirect` |
+| `AppShell.tsx` | 258 | the frame: `SelectionProvider`, the seven sections (Apps mounted only while showing), the rail's auto-collapse, `useFirstRunRedirect` |
 | `Header.tsx` | 116 | the monogram, the roster pill, the seven nav anchors, and the stored theme |
-| `screens.check.mjs` | 215 | the only verifier that opens a browser; writes `derate/core/frontend/screens/<dest>.png` |
-| `Sheet.tsx` | 249 | the one modal: portal, scrim, scroll lock, focus trap, and the kind dispatch |
+| `destinations.ts` | 18 | the seven destinations, the order of the header, and the four the bottom bar shows |
+| `BottomNav.tsx` | 70 | the phone's bar: Dashboard, Models, Chat, Cluster, and More (Apps, Usage, Settings, Sign out) |
+| `StatusButton.tsx` | 65 | the phone's roster pill, a button that opens the sidebar as a sheet |
+| `screens.check.mjs` | 188 | opens every destination on a desktop; writes `derate/core/frontend/screens/<dest>.png` |
+| `phone.check.mjs` | 199 | opens every screen, pane, form and sheet on two phones, with touch; writes `screens/phone/<name>.png` |
+| `Sheet.tsx` | 223 | the one modal: portal, scrim, scroll lock, focus trap, and the kind dispatch |
 
 ## `AppShell.tsx`
 
@@ -142,24 +146,8 @@ dependency: it never fetches anything, and an explicit `executablePath` means
 the driver's version does not have to match the cached browser's revision. The
 page is opened at 1440x900, `reducedMotion: 'reduce'`, `colorScheme: 'dark'`.
 
-### The screen list is derived, never written down
-
-`SCREENS` is built from `routes.DESTINATIONS`, loaded out of `state/routes.ts`
-through the harness's `load()`. This was a literal array of seven paths under a
-header that already claimed it was "one per destination in `state/routes.ts`",
-and the two disagreed the moment an eighth was added: `/speech` shipped, and
-the only verifier that opens a real browser did not know it existed. The name
-is the path segment, so `screens/<dest>.png` keeps the filenames it had.
-
-Three more screens are appended when the live coordinator has the material, and
-their ids come off `/api/models`, `/api/topology` and `/api/deployments` rather
-than being written here -- a hardcoded model id rots the moment the cluster
-changes, and a verifier that silently walks a 404 is worse than one that does
-not walk it at all. `model-detail` is `/models/<id>`; `node-sheet` is
-`/cluster?open=node:<id>`; `dep-sheet` is `/dashboard?open=dep:<name>`, picked
-by `depRank` in the order ready, degraded, launching/planned, everything else,
-because the sheet of a stopped deployment is mostly dashes and asking one for
-its log costs a cross-node request to the agent holding it.
+The screens it opens, and why they are derived rather than listed, are
+`check/screenList.mjs` (`check/README.md`).
 
 ### What it asserts
 
@@ -398,3 +386,23 @@ nothing to look for.
 stopped covering the newest thing at exactly the moment somebody added one.
 `DESTINATIONS` is derived from `SEGMENT`; `check.mjs` discovers `*.check.mjs`
 files rather than listing them.
+
+## On a phone
+
+At 760px and below the header keeps the logo and the status pill, and the
+destinations move to `BottomNav`. Both bars read `destinations.ts`, so a new
+destination cannot be reachable from one and not the other. They are links to
+real URLs like the header's; More is a button, and is marked current while you
+are on a page it holds.
+
+The sidebar is not drawn under the page there: `StatusButton` opens it as a
+full-screen sheet, and is marked when there are alerts. Sheets and dialogs take
+the whole screen with `components/SheetBar.tsx` at the top.
+
+`phone.check.mjs` is the gate. A state that is a tap away rather than a URL away
+goes in its `TAPPED` list, with a selector for what the tap must show: a tap that
+misses does not throw. Add one with every new dialog or picker. Its `FAULTS`
+screens fake a cluster whose every error is one unbroken token, which once made
+the whole page wider than the phone. It emulates
+a phone in desktop Chromium, so the on-screen keyboard, the notch and Safari's
+own behaviour are NOT proved by it: those need a phone in a hand.

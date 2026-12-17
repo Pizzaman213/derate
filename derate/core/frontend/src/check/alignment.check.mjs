@@ -78,6 +78,8 @@ got = await audit(table('middle'))
 check(got.length === 1 && got[0].includes('502'), `a two-line cell centred in its row is flagged (${got.join('; ')})`)
 got = await audit(table('baseline'))
 check(got.length === 0, `the same row baseline-aligned is clean, mixed fonts and all (${got.join('; ')})`)
+got = await audit(`<style>tr, td { display: block }</style>${table('middle')}`)
+check(got.length === 0, `a row stacked into lines for a phone has no baseline to share (${got.join('; ')})`)
 
 await engine.close()
 done()

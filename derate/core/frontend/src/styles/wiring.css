@@ -305,7 +305,7 @@ button.wrow-title:focus-visible {
 .wbalancer h3 {
   margin: var(--space-16) 0 var(--space-6);
 }
-.wbalancer-field select {
+.wbalancer-field .ddtrigger {
   max-width: 100%;
 }
 .wbalancer-note {

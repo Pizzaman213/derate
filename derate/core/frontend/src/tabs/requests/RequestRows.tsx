@@ -4,6 +4,7 @@ import { useCluster, useProviders } from '../../state/resources'
 import { plainClick, useRouter } from '../../state/router'
 import { count, money } from '../keys/rows'
 import { cachedShare, servedBy } from './servedBy'
+import { StackTable } from '../../components/StackTable'
 
 /** The request table: one row per client request, each a link to its detail.
  *  Shared by the Requests screen and a key's Recent requests. */
@@ -21,7 +22,7 @@ export function RequestRows({ rows, showKey }: { rows: RequestRow[]; showKey: bo
   const cols = showKey ? 11 : 10
   return (
     <div style={{ overflowX: 'auto' }}>
-      <table>
+      <StackTable>
         <thead>
           <tr>
             <th scope="col">Time</th>
@@ -114,7 +115,7 @@ export function RequestRows({ rows, showKey }: { rows: RequestRow[]; showKey: bo
             </tr>
           ) : null}
         </tbody>
-      </table>
+      </StackTable>
     </div>
   )
 }

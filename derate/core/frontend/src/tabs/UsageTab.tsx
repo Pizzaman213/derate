@@ -5,6 +5,7 @@ import { RequestsSub } from './requests/RequestsSub'
 import { KeysSub } from './keys/KeysSub'
 import { RateLimitsSub } from './requests/RateLimitsSub'
 import { useCluster } from '../state/resources'
+import { SubTabs } from '../components/SubTabs'
 
 const SUBS: { id: UsageSub; label: string }[] = [
   { id: 'overview', label: 'Overview' },
@@ -50,21 +51,7 @@ export function UsageTab() {
 
   return (
     <div>
-      <div className="subs" role="tablist" aria-label="Usage sections">
-        {SUBS.map((s) => (
-          <button
-            key={s.id}
-            id={`us-tab-${s.id}`}
-            role="tab"
-            type="button"
-            aria-selected={sub === s.id}
-            aria-controls={`us-${s.id}`}
-            onClick={() => pick(s.id)}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
+      <SubTabs label="Usage sections" tabs={SUBS} value={sub} onPick={pick} idPrefix="us" />
 
       <div id="us-overview" role="tabpanel" aria-labelledby="us-tab-overview" hidden={sub !== 'overview'}>
         <OverviewSub />

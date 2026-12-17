@@ -99,6 +99,7 @@ export const tokens = {
     "font-mono": "'IBM Plex Mono', ui-monospace, 'SF Mono', monospace",
     "size-readout-xl": "48px",
     "size-readout": "28px",
+    "size-touch-input": "16px",
     "size-body": "15px",
     "size-label": "13px",
     "size-unit": "12px",
@@ -124,6 +125,8 @@ export const tokens = {
     "gutter": "20px",
     "sidebar-w": "300px",
     "control-h": "32px",
+    "touch-h": "44px",
+    "bottom-nav-h": "56px",
     "focus-ring-width": "2px",
     "radius-sm": "2px",
     "radius": "3px",
@@ -336,6 +339,7 @@ export const tokens = {
     "font-mono": "'IBM Plex Mono', ui-monospace, 'SF Mono', monospace",
     "size-readout-xl": "48px",
     "size-readout": "28px",
+    "size-touch-input": "16px",
     "size-body": "15px",
     "size-label": "13px",
     "size-unit": "12px",
@@ -361,6 +365,8 @@ export const tokens = {
     "gutter": "20px",
     "sidebar-w": "300px",
     "control-h": "32px",
+    "touch-h": "44px",
+    "bottom-nav-h": "56px",
     "focus-ring-width": "2px",
     "radius-sm": "2px",
     "radius": "3px",
@@ -573,6 +579,7 @@ export const tokens = {
     "font-mono": "'IBM Plex Mono', ui-monospace, 'SF Mono', monospace",
     "size-readout-xl": "48px",
     "size-readout": "28px",
+    "size-touch-input": "16px",
     "size-body": "15px",
     "size-label": "13px",
     "size-unit": "12px",
@@ -598,6 +605,8 @@ export const tokens = {
     "gutter": "20px",
     "sidebar-w": "300px",
     "control-h": "32px",
+    "touch-h": "44px",
+    "bottom-nav-h": "56px",
     "focus-ring-width": "3px",
     "radius-sm": "2px",
     "radius": "3px",
@@ -771,6 +780,7 @@ export const tokens = {
     "font-mono": "'IBM Plex Mono', ui-monospace, 'SF Mono', monospace",
     "size-readout-xl": "48px",
     "size-readout": "28px",
+    "size-touch-input": "16px",
     "size-body": "15px",
     "size-label": "13px",
     "size-unit": "12px",
@@ -796,6 +806,8 @@ export const tokens = {
     "gutter": "20px",
     "sidebar-w": "300px",
     "control-h": "32px",
+    "touch-h": "44px",
+    "bottom-nav-h": "56px",
     "radius-sm": "2px",
     "radius": "3px",
     "radius-lg": "6px",
@@ -822,5 +834,9 @@ export const tokens = {
 export type TokenName = keyof typeof tokens.light | keyof typeof tokens.static
 export const cssVar = (n: TokenName): string => `var(--${n})`
 export const breakpoints = {
-  "undefined": 1200
+  "sm": 760,
+  "md": 900,
+  "lg": 980,
+  "xl": 1100,
+  "xxl": 1200
 } as const

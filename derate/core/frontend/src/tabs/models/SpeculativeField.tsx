@@ -1,3 +1,4 @@
+import { PhoneNote } from '../../components/PhoneNote'
 import { useEffect, useId, useRef, useState } from 'react'
 import type {
   SpeculativeHead,
@@ -412,6 +413,9 @@ function Methods({
           )
         })}
       </div>
+      {chips.map((c) => (
+        <PhoneNote key={c.value || 'off'} text={c.blocked && c.option?.note && `${c.label}: ${c.option.note}`} verbatim />
+      ))}
       {chosenNote ? <Verbatim text={chosenNote} size="unit" /> : null}
       {value === EXTERNAL ? (
         <HeadField

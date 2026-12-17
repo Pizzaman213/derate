@@ -13,7 +13,7 @@ can render one.
 
 Every row is one line: the Changes cell shows the first changed leaf and
 `(+N more)`, with the full list in its tooltip. Double-clicking a row (or
-Enter on a focused one) opens that row's actor as a second sub-tab inside the
+Enter on a focused one, or a tap on a phone: `rowOpen.ts`) opens that row's actor as a second sub-tab inside the
 card -- the event in full, the addresses the actor acted from, every key it
 created (its `key_created` rows, so a key deleted since is still listed) and
 its whole history, all time. That is what you re-check after a suspected

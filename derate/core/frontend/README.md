@@ -22,7 +22,8 @@ failure, which is what to use on a box where the coordinator is actually up.
 files still run on their own -- `node src/state/router.check.mjs` -- and that is
 still the inner loop.
 
-`npm run screens` is the one that opens a browser. It drives the Chromium
+`npm run screens` opens a browser, as `src/shell/phone.check.mjs` does for a
+phone (390 and 360px, with touch; PNGs in `screens/phone/`). It drives the Chromium
 already in the Playwright cache (nothing is downloaded) over every destination
 in `state/routes.ts` and leaves a PNG per screen in `derate/core/frontend/screens/`, which is how
 you see what a change actually did rather than inferring it from the source.
@@ -260,7 +261,8 @@ hundred-press undo of something nobody thinks of as an action -- the URL still
 updates, so it is still shareable. Opening the sheet or a model's detail pane
 pushes, because those are screens and Back is how people close screens. Closing
 either one replaces, so Back from a closed sheet goes where you were before you
-opened it rather than reopening it.
+opened it rather than reopening it. A dialog has no URL, but on a phone it is a
+screen too, so there Back closes it (`state/useBackCloses.ts`).
 
 **A URL has one spelling.** A model id on a destination that has no models on
 it is never written: it would be a second URL for one screen, and two spellings

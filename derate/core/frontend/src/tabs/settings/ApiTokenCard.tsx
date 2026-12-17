@@ -1,7 +1,11 @@
+import { PhoneNote } from '../../components/PhoneNote'
+import { usePhone } from '../../state/usePhone'
 import { useState } from 'react'
 import { useBackend } from '../../state/backend'
 import { apiToken, setApiToken } from '../../api/apiToken'
 import { apiUrl } from '../../api/origin'
+
+const HINT = 'blank — this coordinator needs none'
 
 /** Settings -> API token: the credential this browser tab sends on every
  *  `/api` request, for the coordinator that was started with
@@ -17,6 +21,7 @@ import { apiUrl } from '../../api/origin'
  *  and for the same reason: it is what this tab uses to reach the
  *  coordinator, so it cannot be a setting read through that connection. */
 export function ApiTokenCard() {
+  const phone = usePhone()
   const { invalidate } = useBackend()
   const [draft, setDraft] = useState(apiToken())
   const [verifying, setVerifying] = useState(false)
@@ -81,7 +86,7 @@ export function ApiTokenCard() {
               setDraft(e.target.value)
               setResult(null)
             }}
-            placeholder="blank — this coordinator needs none"
+            placeholder={phone ? undefined : HINT}
             spellCheck={false}
           />
         </div>
@@ -92,6 +97,7 @@ export function ApiTokenCard() {
           Save
         </button>
       </div>
+      <PhoneNote text={HINT} />
 
       {result ? (
         <div

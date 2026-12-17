@@ -97,6 +97,7 @@
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', monospace;
   --size-readout-xl: 48px;
   --size-readout: 28px;
+  --size-touch-input: 16px;
   --size-body: 15px;
   --size-label: 13px;
   --size-unit: 12px;
@@ -123,6 +124,8 @@
   --gutter: 20px;
   --sidebar-w: 300px;
   --control-h: 32px;
+  --touch-h: 44px;
+  --bottom-nav-h: 56px;
   --focus-ring-width: 2px;
   --radius-sm: 2px;
   --radius: 3px;

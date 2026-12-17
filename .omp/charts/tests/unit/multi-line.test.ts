@@ -16,6 +16,19 @@ describe('multi-line options', () => {
     expect((svg.match(/stroke-dasharray/g) ?? []).length).toBeGreaterThanOrEqual(2)
     h.destroy?.()
   })
+  it('gives a joined marker label a row each when it fits on neither side of its rule', () => {
+    const parts = ['bf16: KV full at 4', 'ceiling: KV full at 4', 'a rather longer name: KV full at 4', 'your setting: 4', 'and one more name: KV full at 4', 'the last of the names: KV full at 4']
+    const texts = (label: string) => {
+      const el = host()
+      const h = chart('multi-line', el, rows, { xType: 'number', animate: false, verticalMarkers: [{ x: 4, series: 'ceiling', label }] })
+      const found = Array.from(el.querySelectorAll('text')).map((t) => t.textContent)
+      h.destroy?.()
+      return found
+    }
+    const split = texts(parts.join(' · '))
+    for (const part of parts) expect(split).toContain(part)
+    expect(texts('your setting: 4 · KV full')).toContain('your setting: 4 · KV full')
+  })
   it('draws pointsOnly series as dots with no line', () => {
     const el = host()
     const h = chart('multi-line', el, rows, { xType: 'number', animate: false, pointsOnly: ['measured'] })

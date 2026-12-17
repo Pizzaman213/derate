@@ -314,13 +314,19 @@ export function drawLines(ctx: DrawContext<LineRow[], LineOptions>, cfg: { curve
     marks.push({ type: 'line', key: `vm:${s.name}:${vm.x}`, x1: px, x2: px, y1: f.plot.y, y2: f.plot.y + f.plot.height, stroke: color, strokeWidth: 1.5, dash: '4 3', series: sk, inert: true })
     if (!vm.label) continue
     // Measured at the label's size; +6% for the 600 weight the measure does not model.
-    const w = ctx.measure(vm.label, SIZES.tick) * 1.06
-    const leftwards = px + 4 + w > f.plot.x + f.plot.width
-    const left = leftwards ? px - 4 - w : px + 4
-    let row = rowEnds.findIndex((end) => end + 6 <= left)
-    if (row < 0) row = rowEnds.length
-    rowEnds[row] = left + w
-    marks.push({ type: 'text', layer: 'labels', key: `vml:${s.name}:${vm.x}`, x: leftwards ? px - 4 : px + 4, y: f.plot.y + 2 + row * lineH, text: vm.label, anchor: leftwards ? 'end' : 'start', baseline: 'hanging', size: SIZES.tick, weight: 600, fill: color, series: sk })
+    const wide = (t: string) => ctx.measure(t, SIZES.tick) * 1.06
+    const room = Math.max(px - f.plot.x, f.plot.x + f.plot.width - px) - 4
+    // A label that names several things (" · ") and fits on neither side of its rule takes a row each.
+    const lines = wide(vm.label) > room ? vm.label.split(' · ') : [vm.label]
+    lines.forEach((text, i) => {
+      const w = wide(text)
+      const leftwards = px + 4 + w > f.plot.x + f.plot.width
+      const left = leftwards ? px - 4 - w : px + 4
+      let row = rowEnds.findIndex((end) => end + 6 <= left)
+      if (row < 0) row = rowEnds.length
+      rowEnds[row] = left + w
+      marks.push({ type: 'text', layer: 'labels', key: `vml:${s.name}:${vm.x}${i ? `:${i}` : ''}`, x: leftwards ? px - 4 : px + 4, y: f.plot.y + 2 + row * lineH, text, anchor: leftwards ? 'end' : 'start', baseline: 'hanging', size: SIZES.tick, weight: 600, fill: color, series: sk })
+    })
   }
   const placed = wantEnd ? endLabels(ends, f.plot, lineH) : null
   for (const l of placed ?? []) {

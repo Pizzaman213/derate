@@ -1,3 +1,4 @@
+import { PhoneNote } from '../../components/PhoneNote'
 import { useState } from 'react'
 import type { AppEntry } from '../../api/appsTypes'
 import { AppIcon } from '../../components/AppIcon'
@@ -68,6 +69,7 @@ export function AppCard({
           </span>
         ) : null}
         {app.source === 'custom' ? <span className="pill">custom</span> : null}
+        <PhoneNote text={version && app.version.date && `tested ${app.version.date}`} />
         {app.overrides ? <span className="pill">replaces built-in</span> : null}
       </div>
       {app.blurb ? <div className="unit">{app.blurb}</div> : null}

@@ -5,6 +5,7 @@ import { gbytes, relativeTime, shortGpu } from '../../format'
 import { fromState, nodeName } from '../../state/names'
 import { PasswordField } from '../../components/PasswordField'
 import { Verbatim } from '../../components/Verbatim'
+import { StackTable } from '../../components/StackTable'
 
 /** Replace the cluster token, behind the signed-in admin's password -- the
  *  same confirm step an admin key's rotate uses. Nothing is revealed: every
@@ -132,7 +133,7 @@ export function NodesCard() {
         Nodes on the local subnet are discovered automatically.
       </div>
       <div style={{ overflowX: 'auto' }}>
-        <table>
+        <StackTable>
           <thead>
             <tr>
               <th>Node</th>
@@ -194,7 +195,7 @@ export function NodesCard() {
               )
             })}
           </tbody>
-        </table>
+        </StackTable>
       </div>
       <div
         className="unit"

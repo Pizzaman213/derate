@@ -4,17 +4,10 @@ import { useAuth } from '../state/auth'
 import { plainClick, useRouter, type Dest } from '../state/router'
 import { useCluster, useRouting, useSettings } from '../state/resources'
 import { useMetrics } from '../state/metrics'
+import { usePhone } from '../state/usePhone'
 import { applyTheme, loadTheme } from '../theme'
-
-const DESTS: { id: Dest; label: string }[] = [
-  { id: 'dash', label: 'Dashboard' },
-  { id: 'models', label: 'Models' },
-  { id: 'cluster', label: 'Cluster' },
-  { id: 'chat', label: 'Chat' },
-  { id: 'apps', label: 'Apps' },
-  { id: 'usage', label: 'Usage' },
-  { id: 'settings', label: 'Settings' },
-]
+import { DESTS } from './destinations'
+import { StatusButton, rosterLine, type Roster } from './StatusButton'
 
 interface Props {
   dest: Dest
@@ -34,8 +27,10 @@ export function Header({ dest }: Props) {
   const { stream } = useMetrics()
   const { state: auth, logout } = useAuth()
   const stale = stream.status === 'stale'
+  const phone = usePhone()
 
   const nodes = cluster.data?.nodes ?? []
+  const healthy = nodes.filter((n) => n.healthy).length
   const deployments = cluster.data?.deployments ?? []
   const serving = deployments.filter(
     (d) => d.state === 'ready' || d.state === 'degraded',
@@ -46,6 +41,7 @@ export function Header({ dest }: Props) {
   const servingNames = routing.data
     ? routing.data.filter((c) => c.targets.some((t) => t.healthy)).length
     : null
+  const roster: Roster | null = cluster.data ? { nodes: nodes.length, healthy, serving: servingNames ?? serving } : null
 
   return (
     <header className={stale ? 'stream-fault' : undefined}>
@@ -60,11 +56,10 @@ export function Header({ dest }: Props) {
         derate
       </span>
 
-      {cluster.data ? (
-        <span className="pill mono">
-          {nodes.length} nodes · {nodes.filter((n) => n.healthy).length} healthy ·{' '}
-          {servingNames ?? serving} serving
-        </span>
+      {phone ? (
+        <StatusButton roster={roster} />
+      ) : roster ? (
+        <span className="pill mono">{rosterLine(roster)}</span>
       ) : null}
       {settings.data?.local_only ? <span className="pill mono">cloud off</span> : null}
 
@@ -74,27 +69,29 @@ export function Header({ dest }: Props) {
           Models in a second tab, hover to see where a tab goes. The click
           handler takes plain clicks so the app navigates without a reload; a
           modified click falls through to the browser, which is the whole
-          point. */}
-      <nav className="dest" aria-label="Destination">
-        {DESTS.map((d) => (
-          <a
-            key={d.id}
-            href={linkTo({ dest: d.id })}
-            aria-current={dest === d.id ? 'page' : undefined}
-            onClick={(e) => {
-              if (!plainClick(e)) return
-              e.preventDefault()
-              navigate({ dest: d.id })
-            }}
-          >
-            {d.label}
-          </a>
-        ))}
-      </nav>
+          point. On a phone they, and Sign out, are in BottomNav. */}
+      {phone ? null : (
+        <nav className="dest" aria-label="Destination">
+          {DESTS.map((d) => (
+            <a
+              key={d.id}
+              href={linkTo({ dest: d.id })}
+              aria-current={dest === d.id ? 'page' : undefined}
+              onClick={(e) => {
+                if (!plainClick(e)) return
+                e.preventDefault()
+                navigate({ dest: d.id })
+              }}
+            >
+              {d.label}
+            </a>
+          ))}
+        </nav>
+      )}
 
       {/* Who is signed in, and the way out. The session is a cookie the page
           cannot read, so the name comes from /api/auth/state. */}
-      {auth?.username ? (
+      {auth?.username && !phone ? (
         <button
           type="button"
           className="ghost"

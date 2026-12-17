@@ -1,5 +1,6 @@
 import type { LinkMeasurement, LinkTuning, ReachReport, TopologyEdge } from '../../api/types'
 import { useSelection } from '../../state/selection'
+import { usePhone } from '../../state/usePhone'
 import { fmt, fmtUnit, relativeTime } from '../../format'
 import { linkMeasured } from '../models/board'
 
@@ -135,14 +136,16 @@ function DefaultRail({
   name: (id: string) => string
 }) {
   const { selectLink } = useSelection()
+  const phone = usePhone()
   const measured = edges.filter(linkMeasured).length
 
   return (
     <div>
       <p className="unit" style={{ marginBottom: 'var(--space-8)' }}>
-        Double-click a machine, or click a pair below, for detail. {edges.length} node pairs ·{' '}
+        {phone ? 'Tap a pair below for detail.' : 'Double-click a machine, or click a pair below, for detail.'} {edges.length}{' '}
+        node pairs ·{' '}
         {measured} measured · {edges.length - measured} never measured.
-        {crowded
+        {crowded && !phone
           ? ' Every measured link is on the graph; click a machine to see its unmeasured pairs there too.'
           : ''}
       </p>

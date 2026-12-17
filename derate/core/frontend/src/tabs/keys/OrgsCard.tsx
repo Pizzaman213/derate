@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ApiKeyRow, OrgRow } from '../../api/types'
 import { Verbatim } from '../../components/Verbatim'
 import { useBackend, useResource } from '../../state/backend'
+import { StackTable } from '../../components/StackTable'
 
 /** One row per org, with the containment step for it: disable every active
  *  key at once (`POST /api/orgs/<id>/keys/disable`), admin keys included.
@@ -55,7 +56,7 @@ export function OrgsCard() {
         )
       ) : (
         <div style={{ overflowX: 'auto' }}>
-          <table>
+          <StackTable>
             <thead>
               <tr>
                 <th scope="col">Name</th>
@@ -97,7 +98,7 @@ export function OrgsCard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StackTable>
         </div>
       )}
       {open ? (

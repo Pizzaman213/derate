@@ -3,6 +3,7 @@ import { Lamp } from '../../components/Lamp'
 import { Verbatim } from '../../components/Verbatim'
 import { relativeTime } from '../../format'
 import type { CollectorCursor } from '../../api/types'
+import { StackTable } from '../../components/StackTable'
 
 const MiB = 1024 ** 2
 
@@ -67,7 +68,7 @@ export function CollectionCard() {
       </div>
 
       <div style={{ overflowX: 'auto' }}>
-        <table>
+        <StackTable>
           <thead>
             <tr>
               <th></th>
@@ -104,7 +105,7 @@ export function CollectionCard() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </StackTable>
       </div>
 
       {cursors

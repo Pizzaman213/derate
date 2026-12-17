@@ -1,0 +1,601 @@
+/* derate on a phone: every rule that applies at the pack's `sm` breakpoint and
+   below, and nowhere else. Loaded last (main.tsx). The desktop layout is the
+   other sheets; nothing here may change it, which is why this whole file is one
+   media query. Where the MARKUP differs a component asks state/usePhone.ts,
+   which reads the same breakpoint. What only one screen needs is in
+   phone-screens.css.
+
+   shell/phone.check.mjs opens every screen at 390 and 360px and fails on what
+   this file exists to prevent: content cut off at the edge, a control too small
+   to hit, a field iOS zooms into, the bottom bar over the last line. */
+
+@media (max-width: 760px) {
+  :root {
+    --control-h: var(--touch-h);
+    --bar-h: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom));
+  }
+
+  /* ── Touch ──────────────────────────────────────────────────────────────── */
+  button,
+  .btnlike,
+  summary,
+  .ddopt,
+  input:not([type='checkbox'], [type='radio'], [type='range']) {
+    min-height: var(--touch-h);
+  }
+  input[type='file'] {
+    align-content: center;
+  }
+  button {
+    min-width: var(--touch-h) !important;
+  }
+  /* Disclosure's own floor is the pointer's. */
+  button[aria-expanded] {
+    min-height: var(--touch-h) !important;
+  }
+  /* A link that stands alone -- a CSV, a key's name, an app's page -- rather
+     than one read in a sentence. */
+  :is(h3, h4, td, .wapp, .apppills, .row) a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: var(--touch-h);
+    min-height: var(--touch-h);
+  }
+  :is(h3, h4, td, .row) a {
+    justify-content: flex-end;
+  }
+  td:first-child a,
+  .wapp a {
+    justify-content: flex-start;
+  }
+  :where(main, .card) a {
+    color: var(--ink);
+  }
+  summary {
+    align-content: center;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: var(--space-20);
+    height: var(--space-20);
+    flex: none;
+  }
+  label:has(> input[type='checkbox'], > input[type='radio']) {
+    min-height: var(--touch-h);
+  }
+  /* Every text field, whatever size its own rule asks for: iOS zooms the page
+     into anything smaller and does not zoom back out. */
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']),
+  textarea {
+    font-size: var(--size-touch-input) !important;
+    max-width: 100%;
+  }
+  /* The chart pack sizes its own legend for a pointer. */
+  .oc-root .oc-legend button {
+    min-height: var(--touch-h);
+    padding: 0 var(--space-8);
+  }
+  /* A finger has no hover to take away, and a tap would leave one behind. */
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  /* ── The frame ──────────────────────────────────────────────────────────── */
+  header {
+    padding: calc(var(--space-8) + env(safe-area-inset-top)) var(--space-16) var(--space-8);
+    gap: var(--space-8);
+    flex-wrap: nowrap;
+  }
+  #root > header {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-rail);
+    background: var(--panel);
+  }
+  .statuspill {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-8);
+    border-color: var(--edge);
+    border-radius: calc(var(--touch-h) / 2);
+    font-size: var(--size-unit);
+    white-space: nowrap;
+  }
+  .wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  main {
+    padding: var(--space-14) var(--space-16) calc(var(--bar-h) + var(--space-20));
+    border: none;
+    min-height: 0;
+    /* Not `hidden`: a sticky child has to see the page as its scroller. */
+    overflow: clip;
+  }
+  .pagetitle {
+    margin: 0 0 var(--space-10);
+    font-size: var(--size-title);
+    font-weight: 500;
+  }
+  .bottomnav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: var(--z-rail);
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    height: var(--bar-h);
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--panel-raised);
+    border-top: 1px solid var(--rule);
+  }
+  .bottomnav > * {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: var(--space-2);
+    padding: 0;
+    border: none;
+    border-top: var(--space-2) solid transparent;
+    border-radius: 0;
+    color: var(--ink-muted);
+    font-size: var(--size-unit);
+    text-decoration: none;
+  }
+  .bottomnav > [aria-current='page'],
+  .bottomnav > [data-current] {
+    color: var(--ink);
+    font-weight: 500;
+    border-top-color: var(--ink);
+  }
+  /* While typing, the keyboard needs the room more than the bar does. Never
+     keyed on :focus here: a press moves focus before it clicks, and a bar that
+     answered at once would move the button being pressed (state/useTyping.ts). */
+  body:has(.bottomnav[data-typing]) {
+    --bar-h: env(safe-area-inset-bottom);
+
+    .bottomnav {
+      display: none;
+    }
+  }
+  /* components/TapRow.tsx: the whole row is the target. */
+  .taplist {
+    display: grid;
+    margin-bottom: var(--space-14);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--panel-raised);
+    overflow: hidden;
+  }
+  .taprow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    width: 100%;
+    min-height: calc(var(--touch-h) + var(--space-12));
+    padding: var(--space-10) var(--space-14);
+    border-width: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--ink);
+    text-align: left;
+    text-decoration: none;
+    list-style: none;
+  }
+  .taplist > * + * {
+    border-top: 1px solid var(--rule);
+  }
+  .taprow::-webkit-details-marker {
+    display: none;
+  }
+  .taprow[aria-current='page'] {
+    background: var(--panel-sunk);
+  }
+  .taprow-text {
+    display: grid;
+    gap: var(--space-4);
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  details[open] > .taprow > svg:last-child {
+    transform: rotate(180deg);
+  }
+  .taprow-more {
+    display: grid;
+    gap: var(--space-10);
+    padding: 0 var(--space-14) var(--space-14);
+  }
+  .taprow-more p {
+    display: grid;
+    gap: var(--space-4);
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  /* A tap leaves the button "hovered", which would grey out what it chose. */
+  .mdl-seg button[aria-pressed='true'],
+  .chips button[aria-pressed='true'],
+  .mdl-search-btn:is([aria-pressed='true'], [aria-expanded='true']),
+  .mdl-primary:not(:disabled) {
+    background: var(--fill) !important;
+  }
+  .mdl-primary:disabled {
+    background: none;
+    border-color: var(--rule);
+    color: var(--ink-muted);
+  }
+  /* The one at the top of a page: half the width each. */
+  .clusterstage > .mdl-seg {
+    display: flex;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+    border-color: var(--edge);
+  }
+  .clusterstage > .mdl-seg button {
+    flex: 1;
+    justify-content: center;
+    border-radius: 0;
+    font-size: var(--size-label);
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .clusterstage > .mdl-seg button[aria-pressed='true'] {
+    color: var(--toggle-on-fg);
+  }
+  /* One-line chrome on a desktop; here it wraps, and at line-height 1 its
+     lines touch. */
+  .unit {
+    line-height: 1.4;
+  }
+
+  /* ── Sheets and dialogs: the whole screen ───────────────────────────────── */
+  .sheet {
+    align-items: stretch;
+  }
+  .card,
+  .card.wide,
+  .card.full {
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border: none;
+    border-radius: 0;
+    padding: 0 var(--space-16) calc(var(--space-24) + env(safe-area-inset-bottom));
+  }
+  .card.reveal {
+    padding-top: calc(var(--space-24) + env(safe-area-inset-top));
+  }
+  .sheetbar {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-rail);
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    margin: 0 calc(-1 * var(--space-16)) var(--space-14);
+    padding: calc(var(--space-6) + env(safe-area-inset-top)) var(--space-16) var(--space-6) var(--space-4);
+    background: var(--panel-raised);
+    border-bottom: 1px solid var(--rule);
+    font-size: var(--size-title-sm);
+    font-weight: 500;
+  }
+  .sheetbar > button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+  }
+  .sheet-close,
+  .sheetbar + .dialog-head {
+    display: none !important;
+  }
+  .nodehead {
+    position: static;
+    margin: 0;
+    padding: 0 0 var(--space-10);
+    background: none;
+  }
+  /* The name, then the two ids it may stand in front of, then the windows. */
+  .nodehead > div:first-child,
+  .nodehead > div:first-child > span {
+    flex-wrap: wrap;
+  }
+  .nodehead > div:first-child > span {
+    flex: 1 1 100%;
+  }
+  .nodehead .chips {
+    display: flex;
+    flex: 1;
+  }
+  .nodehead .chips button {
+    flex: 1;
+  }
+  .quad {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .nodegrid > *,
+  .depgrid > * {
+    min-width: 0;
+  }
+  /* components/PhoneNote.tsx */
+  .phonenote {
+    display: block;
+    clear: both;
+    font-family: var(--font-sans);
+    font-weight: 400;
+    text-align: left;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .banner-go,
+  .appsheetbtns > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-h) !important;
+  }
+  .statussheet {
+    overflow-wrap: anywhere;
+  }
+  .statussheet aside,
+  .statussheet aside > section > div,
+  .statussheet aside > section > div > div,
+  .statussheet .node-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .statussheet aside {
+    display: grid;
+    gap: var(--space-15);
+    max-height: none;
+    border: none;
+    background: none;
+    overflow: visible;
+  }
+
+  /* ── Panels that open off a control ─────────────────────────────────────── */
+  /* A pick list comes up from the bottom edge: whole width, under the thumb,
+     and never half off the screen because its trigger sat near the side. A
+     Combobox keeps its list under the field, where the keyboard leaves it. */
+  .ddtrigger + .ddpanel,
+  .mdl-fmenu-panel,
+  .pop {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: var(--z-overlay);
+    width: auto;
+    max-width: none;
+    max-height: 60dvh;
+    overscroll-behavior: contain;
+    padding: var(--space-8) var(--space-8) calc(var(--space-8) + env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+  }
+  .ddwrap {
+    min-width: 0;
+  }
+  .ddpanel {
+    max-width: 100%;
+  }
+  .ddpanel .ddopt {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ddtrigger > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ── Sub-tabs ───────────────────────────────────────────────────────────── */
+  .subs button {
+    flex: 1 1 auto;
+    padding: var(--space-6) var(--space-4);
+  }
+  .subspick {
+    margin-bottom: var(--space-14);
+  }
+  .subspick .ddtrigger {
+    padding: 0 var(--space-12);
+    border-color: var(--edge);
+    background: var(--panel-raised);
+    font-weight: 500;
+  }
+
+  /* ── Tables ─────────────────────────────────────────────────────────────── */
+  /* components/StackTable.tsx: a row is a block, its first cell the title, and
+     every other cell a line that starts with its column's name. */
+  table.stack,
+  .stack > tbody,
+  .stack > tbody > tr,
+  .stack > tbody > tr > * {
+    display: block;
+    width: auto !important;
+  }
+  .stack > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .stack > tbody > tr {
+    padding: var(--space-10) 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .stack > tbody > tr:last-child {
+    border-bottom: none;
+  }
+  .stack > tbody > tr > * {
+    display: flow-root;
+    padding: var(--space-3) 0;
+    border: none;
+    text-align: right !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  .stack > tbody > tr > :first-child,
+  .stack > tbody > tr > [colspan] {
+    text-align: left !important;
+  }
+  .stack > tbody > tr > :first-child:not([colspan]) {
+    font-weight: 500;
+    font-size: var(--size-body);
+  }
+  .stack > tbody > tr > :first-child > span {
+    white-space: normal !important;
+  }
+  .stack > tbody > tr > :empty {
+    display: none;
+  }
+  .stack > tbody > tr > [data-label]:not([data-label=''], :first-child)::before {
+    content: attr(data-label);
+    float: left;
+    margin-right: var(--space-12);
+    font-family: var(--font-sans);
+    font-size: var(--size-unit);
+    color: var(--ink-muted);
+  }
+  /* A drawn value (a share bar) and a note go to the value's side; a long note
+     still reads from the left. */
+  .stack > tbody > tr > [data-label] > div:only-child,
+  .stack .phonenote {
+    margin-left: auto;
+  }
+  .stack .phonenote {
+    width: fit-content;
+  }
+  /* Figures compared down a column scroll sideways, with the column that names
+     the row held still. */
+  .pintable th:first-child,
+  .pintable td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--panel-recessed);
+  }
+
+  /* An image name, a path or an id has nowhere to break of its own accord. */
+  main,
+  .card {
+    overflow-wrap: break-word;
+
+    .mono {
+      overflow-wrap: anywhere;
+    }
+  }
+  /* ── Shared rows and forms ──────────────────────────────────────────────── */
+  .row {
+    gap: var(--space-2) var(--space-12);
+    flex-wrap: wrap;
+  }
+  .row > :first-child:not(:last-child, button) {
+    flex-shrink: 0;
+    max-width: 45%;
+    overflow-wrap: anywhere;
+  }
+  .row > :last-child:not(:first-child, button, a) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .card2 {
+    padding: var(--space-14);
+  }
+  /* One field to a line. */
+  .fld {
+    width: 100%;
+    max-width: none !important;
+  }
+  .fld textarea {
+    font: inherit;
+    color: inherit;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    padding: var(--space-5) var(--space-8);
+  }
+  .stack td > input:not([type='checkbox'], [type='radio']) {
+    width: 100%;
+  }
+  /* A submit button right under the line that says what it will do. */
+  .card2 > div + .phonenote,
+  .btn-below {
+    margin-top: var(--space-8);
+  }
+  .checkhint {
+    margin-left: var(--space-36) !important;
+  }
+  .cmd {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  /* A sliver of a proportion bar has no room for its name; the line under the
+     bar says it. */
+  .phase span {
+    display: block;
+    align-content: center;
+    text-overflow: ellipsis;
+  }
+  .filters {
+    gap: var(--space-10);
+  }
+  .filters > button {
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-6);
+    border-color: var(--edge);
+    font-weight: 500;
+  }
+  .filters-keep {
+    flex: 1 1 auto;
+    margin: 0;
+  }
+  .filters-keep > button,
+  .filters-keep > .chips > button {
+    flex: 1;
+    width: 100%;
+  }
+  .filters-keep > button {
+    background: var(--fill);
+    color: var(--on-fill);
+  }
+  .filters-fields {
+    flex: 1 1 100%;
+    display: grid;
+    gap: var(--space-10);
+    padding: var(--space-12);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+  }
+  .filters-fields input:not([type='checkbox']) {
+    width: 100%;
+    min-width: 0;
+  }
+  .filters-fields button {
+    flex: none;
+  }
+  .filters-fields label:has(> input[type='checkbox']) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-height: var(--touch-h);
+  }
+  .filter {
+    display: grid;
+    grid-template-columns: calc(var(--space-16) * 5) minmax(0, 1fr);
+  }
+
+  /* A heading or a row's label beside a link: the link is a target tall, so
+     both sit on its centre line. */
+  h4:has(> a) {
+    align-items: center;
+  }
+  .stack > tbody > tr > [data-label]:has(> a, > button, > :is(span, div) > :is(a, button))::before {
+    line-height: var(--touch-h);
+  }
+}

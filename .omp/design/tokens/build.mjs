@@ -196,7 +196,7 @@ export function build(tokens) {
   // tokens.ts
   const perTheme = (theme) => Object.fromEntries(named.map((n) => [n.css.slice(2), resolved.get(n.key)[theme]]))
   const staticObj = Object.fromEntries(staticNames.map((n) => [n.css.slice(2), resolved.get(n.key).light]))
-  const bp = Object.fromEntries(leaves(tokens.breakpoint).map((l) => [l.path[1], parseInt(l.leaf.$value, 10)]))
+  const bp = Object.fromEntries(leaves(tokens.breakpoint).map((l) => [l.path[0], parseInt(l.leaf.$value, 10)]))
   // JSON is valid TS; keys stay quoted because many contain '-'.
   const lit = (o) => JSON.stringify(o, null, 2)
   const ts = [

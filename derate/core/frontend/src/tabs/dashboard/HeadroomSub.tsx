@@ -1,9 +1,12 @@
+import { PhoneNote } from '../../components/PhoneNote'
 import { useCapacity, useMemoryReport } from '../../state/resources'
 import type { CapacityRow, MemoryReport } from '../../api/types'
 import { Lamp } from '../../components/Lamp'
 import { Readout } from '../../components/Readout'
 import { Verbatim } from '../../components/Verbatim'
 import { gbNum } from '../../format'
+import { StackTable } from '../../components/StackTable'
+import { usePhone } from '../../state/usePhone'
 
 /** What can actually run here, right now.
  *
@@ -117,6 +120,7 @@ function Best({
   const b = side.best
   return (
     <div
+      className="bestfit"
       style={{
         display: 'flex',
         alignItems: 'baseline',
@@ -138,9 +142,10 @@ function Best({
 }
 
 function CapacityTable({ rows }: { rows: CapacityRow[] }) {
+  const phone = usePhone()
   if (rows.length === 0) return null
   return (
-    <table style={{ width: '100%', marginTop: 'var(--space-8)' }}>
+    <StackTable style={{ width: '100%', marginTop: 'var(--space-8)' }}>
       <thead>
         <tr>
           <th style={{ textAlign: 'left' }}>Model</th>
@@ -153,8 +158,9 @@ function CapacityTable({ rows }: { rows: CapacityRow[] }) {
       <tbody>
         {rows.map((r) => (
           // Dimmed, not reddened: a model that does not fit is excluded, not
-          // faulted, and red here would compete with the real fault lamps.
-          <tr key={r.model_id} style={{ opacity: r.fits ? 1 : 'var(--opacity-62)' }}>
+          // faulted, and red here would compete with the real fault lamps. Not on
+          // a phone, where the row also carries the sentence that says why.
+          <tr key={r.model_id} style={{ opacity: r.fits || phone ? 1 : 'var(--opacity-62)' }}>
             <td className="mono">{r.label}</td>
             <td className="mono">
               {r.dtype ?? '—'}
@@ -168,11 +174,12 @@ function CapacityTable({ rows }: { rows: CapacityRow[] }) {
             </td>
             <td>
               <span title={r.reason}>{r.verdict.replace('_', ' ')}</span>
+              <PhoneNote text={r.reason} verbatim />
             </td>
           </tr>
         ))}
       </tbody>
-    </table>
+    </StackTable>
   )
 }
 

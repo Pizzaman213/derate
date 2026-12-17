@@ -1,11 +1,14 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { containTab } from './focusTrap'
+import { useBackCloses } from '../state/useBackCloses'
+import { usePhone } from '../state/usePhone'
+import { useModalKeys } from './focusTrap'
 import { Icon } from './Icon'
+import { SheetBar } from './SheetBar'
 
 /** A modal that closing loses nothing in: a portal over the Sheet's scrim, a
  *  titled head with Close, focus moved in on open and kept inside, and Escape
- *  as a second way out unless `escape` is false.
+ *  as a second way out unless `escape` is false. On a phone, Back is one too.
  *
  *  RevealModal is deliberately NOT one of these: it has no Close and ignores
  *  Escape, because a reveal dismissed by a stray key is a secret nobody wrote
@@ -27,26 +30,8 @@ export function Dialog({
 }) {
   const cardRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
-  // Read through refs so a re-render -- a poll landing, a parent passing a new
-  // `onClose` closure -- never re-runs the effect below. It used to, and every
-  // re-run moved focus back to the card: the viewer's buttons and the edit
-  // form's inputs lost focus every few seconds.
-  const close = useRef(onClose)
-  const escapes = useRef(escape)
-  close.current = onClose
-  escapes.current = escape
-
-  useEffect(() => {
-    const card = cardRef.current
-    // Once, on open: focus is the user's from here on.
-    card?.focus()
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (escapes.current && e.key === 'Escape') close.current()
-      else containTab(e, card)
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [])
+  useModalKeys(cardRef, true, escape ? onClose : null)
+  useBackCloses(usePhone(), onClose)
 
   return createPortal(
     <div className="sheet on" role="presentation">
@@ -58,9 +43,10 @@ export function Dialog({
         aria-labelledby={titleId}
         tabIndex={-1}
       >
+        <SheetBar title={title} onClose={onClose} />
         <div className="dialog-head">
           <h2 id={titleId}>{title}</h2>
-          <button type="button" className="ghost" aria-label="Close" onClick={onClose}>
+          <button type="button" className="ghost sheet-close" aria-label="Close" onClick={onClose}>
             <Icon name="close" size={16} decorative />
           </button>
         </div>

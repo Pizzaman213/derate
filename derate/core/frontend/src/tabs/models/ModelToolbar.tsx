@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Icon } from '../../components/Icon'
 import { Lamp } from '../../components/Lamp'
+import { holdTaps } from '../../components/holdTaps'
 import { Select } from '../../components/Select'
 import type { SelectOption } from '../../components/Select'
 import { SORTS } from './rows'
@@ -11,6 +12,7 @@ import type { FilterMenuSection, SuggestNode, Suggestion } from './query'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf } from './owner'
 import { bandWord } from './verdictView'
+import { usePhone } from '../../state/usePhone'
 import { LIST_VIEWS } from './useModelList'
 import type { ListView } from './useModelList'
 
@@ -83,6 +85,7 @@ function FilterMenu({
   sections: FilterMenuSection[]
 }) {
   const [open, setOpen] = useState(false)
+  const phone = usePhone()
   const wrap = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const items = () => [
@@ -93,11 +96,13 @@ function FilterMenu({
     if (!open) return
     items()[0]?.focus()
     const outside = (e: PointerEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
+      if (wrap.current?.contains(e.target as Node)) return
+      if (phone) holdTaps(e)
+      setOpen(false)
     }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
-  }, [open])
+  }, [open, phone])
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!open) return
@@ -120,14 +125,14 @@ function FilterMenu({
       <button
         ref={button}
         type="button"
-        className="mdl-search-btn mono"
+        className={phone ? 'mdl-search-btn' : 'mdl-search-btn mono'}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        fits: on: quant:
+        {phone ? 'Filters' : 'fits: on: quant:'}
         {active.length ? <span className="mdl-badge">{active.length}</span> : null}
-        <Icon name="chevron-down" size={12} decorative />
+        <Icon name={phone && open ? 'chevron-up' : 'chevron-down'} size={12} decorative />
       </button>
       {open ? (
         <div role="menu" aria-label="Filters" className="mdl-fmenu-panel">
@@ -191,6 +196,7 @@ export function ModelToolbar({
   pins,
   onAddProvider,
 }: ModelToolbarProps) {
+  const phone = usePhone()
   const inputRef = useRef<HTMLInputElement>(null)
   const blurTimer = useRef<number | null>(null)
   const [open, setOpen] = useState(false)
@@ -210,6 +216,9 @@ export function ModelToolbar({
       inputRef.current?.focus()
       return
     }
+    // The model covers the list there, and closing it hands focus back: to the
+    // page, not to a box that answers by opening its suggestions again.
+    if (phone) inputRef.current?.blur()
     onOpen(item.action.modelId, item.action.quant, item.kind === 'link')
     setOpen(false)
     setActive(-1)
@@ -289,7 +298,9 @@ export function ModelToolbar({
             autoComplete="off"
             value={query}
             placeholder={
-              view === 'hub'
+              phone
+                ? 'Search, or paste a link'
+                : view === 'hub'
                 ? 'Search Hugging Face, paste a link, or type task:vision'
                 : 'Search, paste a huggingface.co link, or type  fits  on:<node>  quant:q4'
             }
@@ -365,7 +376,7 @@ export function ModelToolbar({
                   })}
                 </div>
               ))}
-              <div className="mdl-suggest-foot" aria-hidden="true">
+              <div className="mdl-suggest-foot mdl-keys" aria-hidden="true">
                 ↑↓ move · Tab complete filter · Enter open · Esc close · Paste a huggingface.co
                 link to open any model
               </div>

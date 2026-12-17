@@ -37,7 +37,7 @@ export function AppInspector({ id, onClose }: { id: string; onClose: () => void 
           <div>
             <div className="appsheethead">
               <span className="label mono">{id}</span>
-              <button type="button" onClick={onClose}>
+              <button type="button" className="sheet-close" onClick={onClose}>
                 Close
               </button>
             </div>
@@ -96,7 +96,7 @@ export function AppInspector({ id, onClose }: { id: string; onClose: () => void 
                 Apps →
               </a>
             ) : null}
-            <button type="button" onClick={onClose}>
+            <button type="button" className="sheet-close" onClick={onClose}>
               Close
             </button>
           </span>

@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon'
 import { Verbatim } from '../../components/Verbatim'
 import { useAuth } from '../../state/auth'
 import { useBackend, useResource } from '../../state/backend'
+import { StackTable } from '../../components/StackTable'
 
 const ABSENT = '\u2014'
 
@@ -56,7 +57,7 @@ export function SessionsCard() {
         <div className="unit">No live sessions.</div>
       ) : (
         <div style={{ overflowX: 'auto' }}>
-          <table>
+          <StackTable>
             <thead>
               <tr>
                 <th scope="col">Admin</th>
@@ -136,7 +137,7 @@ export function SessionsCard() {
                 )
               })}
             </tbody>
-          </table>
+          </StackTable>
         </div>
       )}
       {error ? <Verbatim text={error} size="unit" /> : null}

@@ -14,6 +14,7 @@ import {
   series,
   type Breakdown,
 } from './rows'
+import { StackTable } from '../../components/StackTable'
 
 const WINDOWS = ['24h', '7d', '30d'] as const
 type StatsWindow = (typeof WINDOWS)[number]
@@ -175,7 +176,7 @@ function BreakdownTable({
       {res.error ? <Verbatim text={res.error.message} size="unit" /> : null}
       {res.data && rows.length === 0 ? <div className="unit">No requests in this window.</div> : null}
       {rows.length ? (
-        <table>
+        <StackTable>
           <thead>
             <tr>
               <th scope="col">{dim}</th>
@@ -208,7 +209,7 @@ function BreakdownTable({
               </tr>
             ))}
           </tbody>
-        </table>
+        </StackTable>
       ) : null}
     </div>
   )

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { href, parse, type Route } from './routes'
+import { leaveCover, onCover } from './useBackCloses'
 
 // The React half of the URL scheme. What the scheme *is* -- which path names
 // which screen, which selection rides in the query -- lives in `routes.ts`,
@@ -64,7 +65,15 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     // silently revert whatever happened in between.
     const next = href({ ...parse(here()), ...patch })
     if (next === here()) return
-    if (opts?.replace) window.history.replaceState(null, '', next)
+    if (opts?.replace && onCover()) {
+      // Replaces the page the cover is over, not the cover.
+      leaveCover(() => {
+        window.history.replaceState(null, '', next)
+        setLoc(next)
+      })
+      return
+    }
+    if (opts?.replace || onCover()) window.history.replaceState(null, '', next)
     else window.history.pushState(null, '', next)
     setLoc(next)
   }, [])

@@ -1,4 +1,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { usePhone } from '../state/usePhone'
+import { PhoneNote } from './PhoneNote'
+import { holdTaps } from './holdTaps'
 import { firstIndex, lastIndex, moveActive, typeaheadIndex } from './listNav'
 import { useDismiss } from './useDismiss'
 
@@ -69,7 +72,8 @@ export function Select<T extends string>({
   const current = currentIndex >= 0 ? options[currentIndex] : null
 
   const close = () => setOpen(false)
-  const dismiss = useDismiss(open, close, wrapRef, triggerRef)
+  const phone = usePhone()
+  const dismiss = useDismiss(open, close, wrapRef, triggerRef, phone)
 
   const openList = () => {
     setOpen(true)
@@ -185,9 +189,13 @@ export function Select<T extends string>({
               title={o.title ?? o.label}
               onMouseEnter={() => setActiveIndex(i)}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => commit(i)}
+              onClick={(e) => {
+                if (phone && !o.disabled) holdTaps(e)
+                commit(i)
+              }}
             >
               {o.label}
+              <PhoneNote text={o.title !== o.label && o.title} />
             </div>
           ))}
         </div>

@@ -1,6 +1,9 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { LaunchRequest, Profile } from '../api/types'
+import { useModalKeys } from '../components/focusTrap'
+import { SheetBar } from '../components/SheetBar'
 import { useRouter } from '../state/router'
+import { usePhone } from '../state/usePhone'
 import { useBackend } from '../state/backend'
 import { useCluster, useMemoryReport } from '../state/resources'
 import { useMetrics } from '../state/metrics'
@@ -131,6 +134,15 @@ export function ModelsTab() {
   }, [])
 
   const selected = route.model
+  // Replace, so Back leaves the tab rather than reopening what you just closed.
+  const closeModel = () => navigate({ model: null }, { replace: true })
+  // On a phone the open model covers the list instead of sitting beside it.
+  // Same element either way, so turning the phone keeps the session (and the
+  // launch being set up in it), and the list keeps its place underneath.
+  const phone = usePhone()
+  const paneRef = useRef<HTMLDivElement>(null)
+  const over = phone && selected != null && route.dest === 'models'
+  useModalKeys(paneRef, over, closeModel)
 
   /** Adopt the numbers a curated entry is normally served at, so the verdict
    *  is taken at something sensible. One navigation, not three: the model and
@@ -315,7 +327,12 @@ export function ModelsTab() {
                 debounced numbers, not the raw URL: the same pair the capacity
                 walk is asked for, so the list's bands and this pane's verdict
                 answer one question. */}
-            <div className="card2 mdl-pane">
+            <div
+              ref={paneRef}
+              className="card2 mdl-pane mdl-open"
+              {...(over ? { role: 'dialog', 'aria-modal': true, 'aria-label': selected, tabIndex: -1 } : {})}
+            >
+              <SheetBar title="Model" onClose={closeModel} />
               <ModelPane
                 key={`${selected}#${pendingRequest?.seq ?? 0}`}
                 modelId={selected}
@@ -336,9 +353,7 @@ export function ModelsTab() {
                     : undefined
                 }
                 row={list.rows.find((r) => r.model_id === selected) ?? null}
-                // Replace, so Back leaves the tab rather than reopening what you
-                // just closed.
-                onClose={() => navigate({ model: null }, { replace: true })}
+                onClose={closeModel}
               />
             </div>
           </>

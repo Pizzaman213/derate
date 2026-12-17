@@ -4,6 +4,7 @@ import { useCapacity, useCluster, useTopology } from '../state/resources'
 import { useMetrics } from '../state/metrics'
 import { useSelection } from '../state/selection'
 import { useHover } from '../state/hover'
+import { usePhone } from '../state/usePhone'
 import { nodeLive, nodeSignal, utilKind } from '../state/live'
 import { fromState, nodeName } from '../state/names'
 import { windowLabel, type HistoryWindow } from '../state/history'
@@ -92,6 +93,7 @@ function NodeCard({
   const { frame, stale } = useMetrics()
   const { openSheet, selectNode, selNode } = useSelection()
   const { hoverNode, setHoverNode } = useHover()
+  const phone = usePhone()
   const { window } = useSidebarWindow()
   const total = n.profile.addressable_memory
   const series = useNodeSeries(n.profile.node_id, window, total)
@@ -137,7 +139,8 @@ function NodeCard({
     <button
       type="button"
       onClick={(e) => {
-        if (e.detail === 0) openSheet({ kind: 'node', id })
+        // A phone has no second click: a double tap there is the browser's zoom.
+        if (phone || e.detail === 0) openSheet({ kind: 'node', id })
         else selectNode(id)
       }}
       onDoubleClick={() => openSheet({ kind: 'node', id })}
@@ -145,8 +148,8 @@ function NodeCard({
       onPointerLeave={() => setHoverNode(null)}
       onFocus={() => setHoverNode(id)}
       onBlur={() => setHoverNode(null)}
-      aria-label={`${name}: Enter or double-click for detail`}
-      aria-pressed={selNode === id}
+      aria-label={phone ? `${name}: open its detail` : `${name}: Enter or double-click for detail`}
+      aria-pressed={phone ? undefined : selNode === id}
       data-hl={hoverNode === id ? 'true' : undefined}
       data-open={open ? 'true' : undefined}
       className="node-card"

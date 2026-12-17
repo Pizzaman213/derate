@@ -19,6 +19,7 @@ import {
   raised,
   untilText,
 } from './rows'
+import { StackTable } from '../../components/StackTable'
 
 /** `/usage/keys/<id>`: who the key is, where it stands against every limit, what
  *  can be done to it, and thirty days of what it did. A deleted or expired
@@ -135,7 +136,7 @@ export function KeyDetail({ keyId }: { keyId: string }) {
         {states.length === 0 ? (
           <div className="unit">No limits apply to this key.</div>
         ) : (
-          <table>
+          <StackTable>
             <thead>
               <tr>
                 <th scope="col">Limit</th>
@@ -155,7 +156,7 @@ export function KeyDetail({ keyId }: { keyId: string }) {
                 <LimitRow key={`${s.scope}:${s.limit_type}`} s={s} now={now} />
               ))}
             </tbody>
-          </table>
+          </StackTable>
         )}
       </div>
 

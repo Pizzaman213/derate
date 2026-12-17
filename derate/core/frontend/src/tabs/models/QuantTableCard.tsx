@@ -45,7 +45,7 @@ export function QuantTableCard() {
         </p>
       ) : (
         <div style={{ overflowX: 'auto', marginTop: 'var(--space-10)' }}>
-          <table>
+          <table className="pintable">
             <thead>
               <tr>
                 <th>Scheme</th>

@@ -17,7 +17,8 @@ number instead.
 | File | Lines | What it owns |
 |---|---|---|
 | `Sidebar.tsx` | 26 | the composition, and the folder's only export anything outside imports |
-| `RosterSection.tsx` | 113 | one row per machine: lamp, watts, memory bar, deployments, utilisation |
+| `RosterSection.tsx` | 268 | one row per machine: lamp, watts, memory bar, deployments, utilisation |
+| `useAlertRows.ts` | 36 | the rows the Alerts section draws, shared with the phone's status pill so it can say there are some |
 | `ActivitySection.tsx` | 91 | the drawing of the arriving rows, and the screen-reader wording for a bar with no number |
 | `activity.ts` | 137 | those rows as data: `activityRows`, `downloadValue`, `launchValue` |
 | `activity.check.mjs` | 236 | the hermetic verifier that pins every rule in `activity.ts` |
@@ -48,7 +49,7 @@ deployments touch it and `useMetrics()` for what it is drawing right now.
 has aged past `SAMPLE_STALE_S` (30 s) goes hollow and stops claiming its state
 is fresh without pretending the state changed, while an unreachable one stays a
 solid `fault` — hollowing that lamp would express doubt about the one thing
-here we are certain of. A double-click calls `openSheet({ kind: 'node', id })`,
+here we are certain of. A double-click (on a phone, a tap) calls `openSheet({ kind: 'node', id })`,
 which is the `?open=node:` query in the URL scheme.
 
 **The slots model did not survive the port.** The mockup gave each node a fixed

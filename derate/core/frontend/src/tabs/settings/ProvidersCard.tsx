@@ -13,6 +13,7 @@ import { Icon } from '../../components/Icon'
 import { ProviderSignIn } from './ProviderSignIn'
 import { ProviderBackupPanel } from './ProviderBackupPanel'
 import { ProviderAddForm } from '../../components/ProviderAddForm'
+import { StackTable } from '../../components/StackTable'
 
 // Ported from mockups-next/js/settings.js `settings()`'s `provTable` block.
 // One row per provider, same as the mockup -- a provider's own accounting
@@ -198,7 +199,7 @@ export function ProvidersCard() {
         you change it.
       </div>
       <div style={{ overflowX: 'auto' }}>
-        <table>
+        <StackTable>
           <thead>
             <tr>
               <th>Provider</th>
@@ -431,7 +432,7 @@ export function ProvidersCard() {
                             ...rows, [p.provider_id]: !modelStatesOpen,
                           }))}
                         >
-                          <table aria-label={`Model status for ${p.display_name}`}>
+                          <StackTable aria-label={`Model status for ${p.display_name}`}>
                             <thead><tr><th>Model</th><th>State</th><th>Upstream error</th><th>History</th></tr></thead>
                             <tbody>
                               {p.models.map((m) => {
@@ -464,7 +465,7 @@ export function ProvidersCard() {
                                 )
                               })}
                             </tbody>
-                          </table>
+                          </StackTable>
                         </Disclosure>
                       </td>
                     </tr>
@@ -554,7 +555,7 @@ export function ProvidersCard() {
               )
             })}
           </tbody>
-        </table>
+        </StackTable>
       </div>
       <ProviderAddForm providers={list} kinds={specs} knownRefs={knownRefs} />
 

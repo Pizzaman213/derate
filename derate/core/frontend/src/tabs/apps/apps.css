@@ -252,15 +252,6 @@
   object-fit: cover;
   background: var(--panel-sunk);
 }
-@media (max-width: 640px) {
-  .appform {
-    grid-template-columns: 1fr;
-  }
-  .appenvrow,
-  .appfilerow {
-    grid-template-columns: 1fr;
-  }
-}
 /* A refused file's own sentence, on its row (AppMedia RowProblem). */
 .appshotfield {
   display: grid;

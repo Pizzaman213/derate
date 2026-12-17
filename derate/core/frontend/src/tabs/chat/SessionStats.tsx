@@ -1,3 +1,4 @@
+import { PhoneNote } from '../../components/PhoneNote'
 import { Readout } from '../../components/Readout'
 import { sessionFigures } from './stats'
 import type { Turn } from './turn'
@@ -54,6 +55,7 @@ function Tile({
       <div className="unit" style={{ marginTop: 'var(--space-4)' }}>
         {label}
       </div>
+      <PhoneNote text={title} />
     </div>
   )
 }

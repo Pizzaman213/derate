@@ -451,3 +451,10 @@ away.
 The answer's markdown renderer (`Markdown`, `parseMarkdown`) and its verifier moved to
 `components/Markdown.tsx` and `components/markdown.check.mjs` on 2026-12-01, when the Apps
 screen's README panel became its second user.
+
+## On a phone
+
+The model list is behind a button that names the picked model, the thinking and
+speech controls are behind Message options, and the bottom bar hides while the
+composer has focus. Enter starts a new line there: a phone's keyboard has no
+Shift+Enter, so Send is the button.

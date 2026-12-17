@@ -1,6 +1,9 @@
+import { PhoneNote } from '../../components/PhoneNote'
 import { useEffect, useState, type MouseEvent } from 'react'
 import type { KeyFilter, KeyStatus } from '../../api/types'
 import { Lamp } from '../../components/Lamp'
+import { Filters } from '../../components/Filters'
+import { Select } from '../../components/Select'
 import { Verbatim } from '../../components/Verbatim'
 import { useKeyedResource, useResource } from '../../state/backend'
 import { plainClick, useRouter } from '../../state/router'
@@ -8,6 +11,7 @@ import { KeyCreate } from './KeyCreate'
 import { KeyDetail } from './KeyDetail'
 import { OrgsCard } from './OrgsCard'
 import { tableRow } from './rows'
+import { StackTable } from '../../components/StackTable'
 
 const STATUSES: KeyStatus[] = ['active', 'disabled', 'expired']
 const EXPIRING = [1, 7, 30] as const
@@ -45,81 +49,55 @@ function KeyList() {
   return (
     <div>
       <div className="card2">
-        <div
-          role="search"
-          style={{
-            display: 'flex',
-            gap: 'var(--space-10)',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            margin: '0 0 var(--space-8)',
-          }}
-        >
-          {/* Same shape as the audit log's row: the placeholder and first
-              option say what each box filters, so the controls (and New key)
-              share one centre line instead of hanging under labels. */}
-          <input
-            id="kf-q"
-            type="search"
-            aria-label="Search keys"
-            placeholder="search keys"
-            value={qDraft}
-            onChange={(e) => setQDraft(e.target.value)}
-          />
-          <select
-            id="kf-status"
-            aria-label="Status"
-            value={filter.status ?? ''}
-            onChange={(e) =>
-              setFilter((f) => ({
-                ...f,
-                status: (e.target.value || undefined) as KeyStatus | undefined,
-              }))
-            }
+        <div role="search" style={{ margin: '0 0 var(--space-8)' }}>
+          <Filters
+            on={[filter.q, filter.status, filter.expiring_days, filter.near_limit].filter(Boolean).length}
+            // No heading: the nav already says Keys. New key takes the row's
+            // right end, the corner the heading used to give it.
+            keep={<KeyCreate models={models.data ?? []} />}
           >
-            <option value="">any status</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-          <select
-            id="kf-exp"
-            aria-label="Expiring within"
-            value={filter.expiring_days ?? ''}
-            onChange={(e) =>
-              setFilter((f) => ({
-                ...f,
-                expiring_days: e.target.value ? Number(e.target.value) : undefined,
-              }))
-            }
-          >
-            <option value="">expiring any time</option>
-            {EXPIRING.map((d) => (
-              <option key={d} value={d}>
-                {d === 1 ? 'expiring within 1 day' : `expiring within ${d} days`}
-              </option>
-            ))}
-          </select>
-          <label className="sw">
+            {/* Same shape as the audit log's row: the placeholder and first
+                option say what each box filters, so the controls (and New key)
+                share one centre line instead of hanging under labels. */}
             <input
-              type="checkbox"
-              checked={!!filter.near_limit}
-              onChange={(e) =>
-                setFilter((f) => ({
-                  ...f,
-                  near_limit: e.target.checked || undefined,
-                }))
-              }
+              id="kf-q"
+              type="search"
+              aria-label="Search keys"
+              placeholder="search keys"
+              value={qDraft}
+              onChange={(e) => setQDraft(e.target.value)}
             />
-            <span>Near a limit</span>
-          </label>
-          {/* No heading: the nav already says Keys. New key takes the row's
-              right end, the corner the heading used to give it. */}
-          <span style={{ marginLeft: 'auto' }}>
-            <KeyCreate models={models.data ?? []} />
-          </span>
+            <Select
+              id="kf-status"
+              aria-label="Status"
+              value={filter.status ?? ''}
+              options={[{ value: '', label: 'any status' }, ...STATUSES.map((v) => ({ value: v, label: v }))]}
+              onChange={(v) => setFilter((f) => ({ ...f, status: v || undefined }))}
+            />
+            <Select
+              id="kf-exp"
+              aria-label="Expiring within"
+              value={String(filter.expiring_days ?? '')}
+              options={[
+                { value: '', label: 'expiring any time' },
+                ...EXPIRING.map((d) => ({ value: String(d), label: d === 1 ? 'expiring within 1 day' : `expiring within ${d} days` })),
+              ]}
+              onChange={(v) => setFilter((f) => ({ ...f, expiring_days: v ? Number(v) : undefined }))}
+            />
+            <label className="sw">
+              <input
+                type="checkbox"
+                checked={!!filter.near_limit}
+                onChange={(e) =>
+                  setFilter((f) => ({
+                    ...f,
+                    near_limit: e.target.checked || undefined,
+                  }))
+                }
+              />
+              <span>Near a limit</span>
+            </label>
+          </Filters>
         </div>
         <div className="unit" style={{ marginBottom: 'var(--space-8)' }}>
           Usage columns cover the last 30 days.
@@ -127,7 +105,7 @@ function KeyList() {
 
         {keys.error ? <Verbatim text={keys.error.message} /> : null}
         <div style={{ overflowX: 'auto' }} aria-busy={keys.loading}>
-          <table>
+          <StackTable>
             <thead>
               <tr>
                 <th scope="col">Name</th>
@@ -175,6 +153,7 @@ function KeyList() {
                   <td className="unit">{r.limitText ?? ''}</td>
                   <td className="unit" title={r.expiresAbs}>
                     {r.expires}
+                    <PhoneNote text={r.expiresAbs !== r.expires && r.expiresAbs !== '—' && r.expiresAbs} />
                   </td>
                   <td className="unit">{r.lastUsed}</td>
                   <td className="num">{r.usage.requests}</td>
@@ -198,7 +177,7 @@ function KeyList() {
                 </tr>
               ) : null}
             </tbody>
-          </table>
+          </StackTable>
         </div>
       </div>
       <OrgsCard />

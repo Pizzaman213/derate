@@ -132,7 +132,9 @@ export function alignmentAudit(tolerance = 1) {
     return walk.nextNode()
   }
   for (const tr of document.querySelectorAll('tr')) {
-    if (!shown(tr)) continue
+    // Stacked on a phone (StackTable), a row is a block and its cells are lines
+    // of it: there is no shared baseline to keep.
+    if (!shown(tr) || getComputedStyle(tr).display !== 'table-row') continue
     const lines = []
     for (const cell of tr.cells) {
       if (cell.colSpan > 1 && tr.cells.length === 1) continue

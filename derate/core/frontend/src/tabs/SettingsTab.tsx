@@ -22,6 +22,7 @@ import { ModelCacheCard } from './storage/ModelCacheCard'
 import { EstateCard } from './storage/EstateCard'
 import { CollectionCard } from './storage/CollectionCard'
 import { AuditTab } from './audit/AuditTab'
+import { SubTabs } from '../components/SubTabs'
 
 // The ids and their order are `SETTINGS_SUBS` in state/routes.ts, which is
 // what the path is parsed against; a Record so a section added there without a
@@ -95,21 +96,13 @@ export function SettingsTab() {
 
   return (
     <div>
-      <div className="subs" role="tablist" aria-label="Settings sections">
-        {SUBS.map((s) => (
-          <button
-            key={s.id}
-            id={`st-tab-${s.id}`}
-            role="tab"
-            type="button"
-            aria-selected={sub === s.id}
-            aria-controls={`st-${s.id}`}
-            onClick={() => navigate({ dest: 'settings', section: s.id })}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
+      <SubTabs
+        label="Settings sections"
+        tabs={SUBS}
+        value={sub}
+        onPick={(section) => navigate({ dest: 'settings', section })}
+        idPrefix="st"
+      />
 
       {/* Where requests go, beside what answers them. Two cards, and the
           second is the proof the first is right: an address that resolves

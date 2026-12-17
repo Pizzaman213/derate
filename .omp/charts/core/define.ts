@@ -142,9 +142,9 @@ export function defineChart<D, O extends Record<string, unknown>>(def: ChartDef<
 
     // listeners, all tracked so destroy() leaves none behind
     const offs: Array<() => void> = []
-    const on = <E extends Event>(target: EventTarget, type: string, fn: (e: E) => void) => {
-      target.addEventListener(type, fn as EventListener)
-      offs.push(() => target.removeEventListener(type, fn as EventListener))
+    const on = <E extends Event>(target: EventTarget, type: string, fn: (e: E) => void, capture = false) => {
+      target.addEventListener(type, fn as EventListener, capture)
+      offs.push(() => target.removeEventListener(type, fn as EventListener, capture))
     }
 
     const size = () => {
@@ -300,10 +300,13 @@ export function defineChart<D, O extends Record<string, unknown>>(def: ChartDef<
       if (!t || !svg.contains(t)) return (e.target as Element | null)?.closest?.('[data-full]') ? -1 : nearestX(e)
       return dataIdx.indexOf(Number(t.getAttribute('data-mark')))
     }
-    /** `hover: 'nearest-x'`: over the plot, the data mark closest in x (ties: closest in y). */
+    let touched = false
+    /** `hover: 'nearest-x'`: over the plot, the data mark closest in x (ties: closest in y). On a
+     *  touch every chart answers this way within a fingertip, because a day's bar is thinner than one. */
     const nearestX = (e: PointerEvent | MouseEvent): number => {
       const p = lastResult?.plot
-      if (def.hover !== 'nearest-x' || !p) return -1
+      const nearest = def.hover === 'nearest-x'
+      if ((!nearest && !touched) || !p) return -1
       const r = svg.getBoundingClientRect()
       const px = e.clientX - r.left, py = e.clientY - r.top
       if (px < p.x - 8 || px > p.x + p.width + 8 || py < p.y - 8 || py > p.y + p.height + 8) return -1
@@ -315,7 +318,7 @@ export function defineChart<D, O extends Record<string, unknown>>(def: ChartDef<
         const dx = Math.abs(ax + tx - px), dy = Math.abs(ay + ty - py)
         if (dx < bx - 0.5 || (dx <= bx + 0.5 && dy < by)) { best = i; bx = dx; by = dy }
       }
-      return best
+      return nearest || bx <= 24 ? best : -1
     }
     /** Ring the hovered mark when it may be invisible (hidden dots); keyboard focus keeps the ring. */
     const hoverRing = (m: Mark | null) => {
@@ -329,7 +332,7 @@ export function defineChart<D, O extends Record<string, unknown>>(def: ChartDef<
       ring.setAttribute('height', String(b.height + 4))
       ring.setAttribute('visibility', 'visible')
     }
-    on<PointerEvent>(svg, 'pointermove', (e) => {
+    const hoverAt = (e: PointerEvent | MouseEvent) => {
       const i = indexFromEvent(e)
       if (i >= 0) {
         const m = markAt(i)!
@@ -351,14 +354,25 @@ export function defineChart<D, O extends Record<string, unknown>>(def: ChartDef<
       tip.hidden = true
       highlight(null)
       hoverRing(null)
-    })
-    on(svg, 'pointerleave', () => {
+    }
+    const unhover = () => {
       tip.hidden = true
       highlight(null)
       hoverRing(null)
       opts.onHover?.(null, -1)
+    }
+    on<PointerEvent>(svg, 'pointermove', hoverAt)
+    on(svg, 'pointerleave', unhover)
+    // A finger leaves the chart before its tap arrives, so a tap has to show the value itself;
+    // touching anything else, or scrolling the tip away from its mark, puts it down again.
+    on<PointerEvent>(svg.ownerDocument, 'pointerdown', (e) => {
+      const inside = svg.contains(e.target as Node)
+      if (touched && !inside) unhover()
+      touched = inside && e.pointerType === 'touch'
     })
+    on(svg.ownerDocument, 'scroll', () => { if (touched) { touched = false; unhover() } }, true)
     on<MouseEvent>(svg, 'click', (e) => {
+      if (touched) hoverAt(e)
       const i = indexFromEvent(e)
       if (i >= 0) opts.onClick?.(markAt(i)!.datum, i)
     })

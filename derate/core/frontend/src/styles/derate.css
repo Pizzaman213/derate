@@ -147,17 +147,6 @@ header.stream-fault {
     display: none;
   }
 }
-@media (max-width: 760px) {
-  .quad {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .deprow {
-    grid-template-columns: 1fr 72px 58px;
-  }
-  .deprow svg {
-    display: none;
-  }
-}
 
 main {
   padding: var(--space-20) var(--space-22);
@@ -762,6 +751,32 @@ svg text.m {
   overflow-x: auto;
   margin-top: var(--space-8);
 }
+.spendstats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-18);
+  margin-top: var(--space-14);
+}
+/* components/Filters.tsx: a list's filters on one centred line, and what stays
+   in view at its right end. `.chips` has a bottom margin for sitting above a
+   grid, which would hang the buttons above the fields here. */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+.filters .chips {
+  margin: 0;
+}
+.filters-keep {
+  margin-left: auto;
+}
+.filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+}
 /* RevealModal: the secret must be wholly visible to be written down, so it
    wraps (anywhere: a token_urlsafe secret has no spaces) instead of scrolling. */
 .reveal .cmd {
@@ -1352,20 +1367,6 @@ svg text.m {
   align-items: baseline;
   gap: var(--space-12);
   flex-wrap: wrap;
-}
-@media (max-width: 760px) {
-  .speechrow {
-    flex-wrap: wrap;
-  }
-  .chat {
-    grid-template-columns: 1fr;
-    grid-template-rows: 160px minmax(0, 1fr);
-  }
-  .chatlist {
-    border-right: none;
-    border-bottom: 1px solid var(--rule);
-    padding-right: 0;
-  }
 }
 
 /* A field-sized disclosure panel. `--panel-raised` was already reserved for

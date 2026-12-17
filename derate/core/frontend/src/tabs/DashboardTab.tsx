@@ -10,6 +10,7 @@ import { LoadSub } from './dashboard/LoadSub'
 import { HeadroomSub } from './dashboard/HeadroomSub'
 import { UsageCard, UsageWindow } from './dashboard/UsageCard'
 import { DEFAULT_DAYS, type UsageDays } from './dashboard/usageSummary'
+import { SubTabs } from '../components/SubTabs'
 
 type Sub = 'overview' | 'headroom' | 'telemetry'
 
@@ -52,13 +53,7 @@ export function DashboardTab() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--space-16)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-12)', flexWrap: 'wrap' }}>
-        <div className="subs" role="tablist" aria-label="Dashboard sections" style={{ flex: 1, margin: 0 }}>
-          {SUBS.map((s) => (
-            <button type="button" key={s.id} role="tab" aria-selected={sub === s.id} onClick={() => setSub(s.id)}>
-              {s.label}
-            </button>
-          ))}
-        </div>
+        <SubTabs label="Dashboard sections" tabs={SUBS} value={sub} onPick={setSub} style={{ flex: 1, margin: 0 }} />
         {sub === 'overview' ? <UsageWindow days={usageDays} onChange={setUsageDays} /> : null}
       </div>
 

@@ -1,6 +1,9 @@
 import { useState, type KeyboardEvent } from 'react'
 import type { SpeechFormat, ThinkingChoice, VoiceLibrary } from '../../api/types'
 import { OWN_VOICE, VoiceFields, resolveVoice } from './VoiceFields'
+import { Icon } from '../../components/Icon'
+import { Select } from '../../components/Select'
+import { usePhone } from '../../state/usePhone'
 import { DEFAULT_LANGUAGE, UploadFields, type Upload } from './UploadFields'
 
 /** What a send carries beyond the text, when the endpoint takes more than
@@ -34,7 +37,14 @@ interface Props {
   transcribing?: boolean
   /** The per-request thinking control, for a text model that has one. The
    *  choices come from tabs/chat/reasoning.ts; an empty list draws nothing. */
-  thinking?: { choices: readonly ThinkingChoice[]; value: ThinkingChoice; onChange: (c: ThinkingChoice) => void }
+  thinking?: {
+    choices: readonly ThinkingChoice[]
+    value: ThinkingChoice
+    onChange: (c: ThinkingChoice) => void
+    /** How this model thinks, in a sentence: beside the choice on a phone,
+     *  above the conversation on a wider screen (ChatTab). */
+    about: string
+  }
 }
 
 export function Composer({
@@ -59,6 +69,10 @@ export function Composer({
   const [voice, setVoice] = useState<string>(OWN_VOICE)
   const [format, setFormat] = useState<SpeechFormat>('mp3')
   const [upload, setUpload] = useState<Upload>({ file: null, language: DEFAULT_LANGUAGE })
+  const phone = usePhone()
+  // On a phone the voice, the thinking choice and Clear wait behind a button,
+  // so the conversation keeps the room.
+  const [options, setOptions] = useState(false)
 
   /** What the button sends, or null when it cannot send yet. One function,
    *  so the disabled state and the payload cannot disagree about whether this
@@ -102,7 +116,8 @@ export function Composer({
     // multi-line input in the product, so it says so under the field rather
     // than assuming the convention is obvious. Not while an IME is composing:
     // that Enter commits the candidate, and sending on it eats the message.
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    // Not on a phone, whose keyboard has no Shift+Enter to break a line with.
+    if (e.key === 'Enter' && !phone && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       send()
     } else if (e.key === 'Escape' && busy) {
@@ -111,13 +126,29 @@ export function Composer({
     }
   }
 
+  const thinks = !speaking && !transcribing && thinking != null && thinking.choices.length > 0
+  const clear = (
+    <button type="button" onClick={onClear} disabled={!canClear || busy}>
+      Clear
+    </button>
+  )
+  const submit = busy ? (
+    <button type="button" onClick={onStop}>
+      Stop
+    </button>
+  ) : (
+    <button type="button" className={phone ? 'mdl-primary' : undefined} onClick={send} disabled={ready() === null}>
+      {transcribing ? 'Transcribe' : speaking ? 'Speak' : 'Send'}
+    </button>
+  )
+
   return (
     <div className="composer">
       {/* Only for a model that answers in audio. A voice and a container are
           meaningless for a chat completion, and two dead selects above the
           composer would be the same kind of dead end that keeping speech
           models out of this picker used to be. */}
-      {speaking ? (
+      {speaking && (!phone || options) ? (
         <VoiceFields
           disabled={disabled}
           library={library}
@@ -151,49 +182,65 @@ export function Composer({
             placeholder={
               disabled ? 'Pick a model first' : speaking ? 'Something to say' : 'Say something'
             }
-            rows={3}
+            rows={phone ? 1 : 3}
           />
         </>
       )}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
-        {!speaking && !transcribing && thinking && thinking.choices.length > 0 ? (
-          <>
-            <span className="unit">Thinking</span>
-            {/* `margin: 0`: `.chips`' bottom margin is for sitting above a
-                grid, and in this row it would hang the chips off-centre. */}
-            <span className="chips" role="group" aria-label="Thinking" style={{ margin: 0 }}>
-              {thinking.choices.map((c) => (
-                <button
-                  type="button"
-                  key={c}
-                  aria-pressed={c === thinking.value}
-                  onClick={() => thinking.onChange(c)}
-                >
-                  {c}
-                </button>
-              ))}
-            </span>
-          </>
-        ) : null}
-        <span className="unit">
-          {transcribing
-            ? 'The file is the request — there is no message on this endpoint'
-            : `${speaking ? 'Enter speaks' : 'Enter sends'} · Shift+Enter for a new line${busy ? ' · Esc stops' : ''}`}
-        </span>
-        <span style={{ flex: 1 }} />
-        <button type="button" onClick={onClear} disabled={!canClear || busy}>
-          Clear
-        </button>
-        {busy ? (
-          <button type="button" onClick={onStop}>
-            Stop
+      {phone ? (
+        <>
+          <button type="button" className="composer-more" aria-label="Message options" aria-expanded={options} onClick={() => setOptions(!options)}>
+            <Icon name={options ? 'close' : 'settings'} size={20} decorative />
           </button>
-        ) : (
-          <button type="button" onClick={send} disabled={ready() === null}>
-            {transcribing ? 'Transcribe' : speaking ? 'Speak' : 'Send'}
-          </button>
-        )}
-      </div>
+          {submit}
+          {options ? (
+            <div className="composer-options">
+              {thinks ? (
+                <div className="fld">
+                  <span className="unit">Thinking</span>
+                  <Select
+                    aria-label="Thinking"
+                    value={thinking.value}
+                    options={thinking.choices.map((c) => ({ value: c, label: c }))}
+                    onChange={thinking.onChange}
+                  />
+                </div>
+              ) : null}
+              {clear}
+              {thinks ? <p className="unit">{thinking.about}</p> : null}
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+          {thinks ? (
+            <>
+              <span className="unit">Thinking</span>
+              {/* `margin: 0`: `.chips`' bottom margin is for sitting above a
+                  grid, and in this row it would hang the chips off-centre. */}
+              <span className="chips" role="group" aria-label="Thinking" style={{ margin: 0 }}>
+                {thinking.choices.map((c) => (
+                  <button
+                    type="button"
+                    key={c}
+                    aria-pressed={c === thinking.value}
+                    onClick={() => thinking.onChange(c)}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </span>
+            </>
+          ) : null}
+          <span className="unit">
+            {transcribing
+              ? 'The file is the request — there is no message on this endpoint'
+              : `${speaking ? 'Enter speaks' : 'Enter sends'} · Shift+Enter for a new line${busy ? ' · Esc stops' : ''}`}
+          </span>
+          <span style={{ flex: 1 }} />
+          {clear}
+          {submit}
+        </div>
+      )}
     </div>
   )
 }

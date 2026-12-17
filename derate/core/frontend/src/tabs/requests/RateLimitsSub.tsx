@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { RequestsQuery } from '../../api/types'
+import { Filters, FilterSelect } from '../../components/Filters'
 import { PackChart } from '../../components/PackChart'
 import { Verbatim } from '../../components/Verbatim'
 import { useBackend, useKeyedResource } from '../../state/backend'
@@ -8,6 +9,8 @@ import { plainClick, useRouter } from '../../state/router'
 import { REQUEST_WINDOWS } from '../../state/routes'
 import { breakdown } from '../keys/rows'
 import { rateLimitAttempt } from './servedBy'
+import { withAll } from './filterOptions'
+import { StackTable } from '../../components/StackTable'
 
 /** Current admission and durable request failures are separate facts. A ready
  *  model must not erase yesterday's 429, nor turn a historical 503 into one. */
@@ -52,21 +55,27 @@ export function RateLimitsSub() {
   const set = (patch: Parameters<typeof navigate>[0]) => navigate(patch, { replace: true })
 
   return <div className="card2">
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-8)', alignItems: 'center', marginBottom: 'var(--space-12)' }}>
-      <label>Model{' '}<select value={model ?? ''} onChange={(e) => set({ dep: e.target.value || null, fmodel: null, ftarget: null })}>
-        <option value="">all</option>
-        {modelNames.map((name) => <option key={name} value={name}>{name}</option>)}
-      </select></label>
-      <label>Provider{' '}<select value={route.fprovider ?? ''} onChange={(e) => set({ fprovider: e.target.value || null, ftarget: null })}>
-        <option value="">all</option>
-        {route.fprovider && !(providers.data ?? []).some((p) => p.provider_id === route.fprovider)
-          ? <option value={route.fprovider}>{route.fprovider}</option> : null}
-        {(providers.data ?? []).map((p) => <option key={p.provider_id} value={p.provider_id}>{p.display_name}</option>)}
-      </select></label>
-      <span className="chips" role="group" aria-label="Rate limit window" style={{ margin: 0, marginLeft: 'auto' }}>
-        {REQUEST_WINDOWS.map((w) => <button key={w} type="button" aria-pressed={w === win} onClick={() => set({ win: w })}>{w}</button>)}
-      </span>
-    </div>
+    <div style={{ marginBottom: 'var(--space-12)' }}><Filters
+      on={[model, route.fprovider].filter(Boolean).length}
+      keep={
+        <span className="chips" role="group" aria-label="Rate limit window">
+          {REQUEST_WINDOWS.map((w) => <button key={w} type="button" aria-pressed={w === win} onClick={() => set({ win: w })}>{w}</button>)}
+        </span>
+      }
+    >
+      <FilterSelect
+        label="Model"
+        value={model ?? ''}
+        options={withAll(modelNames.map((name) => ({ value: name, label: name })))}
+        onChange={(v) => set({ dep: v || null, fmodel: null, ftarget: null })}
+      />
+      <FilterSelect
+        label="Provider"
+        value={route.fprovider ?? ''}
+        options={withAll((providers.data ?? []).map((p) => ({ value: p.provider_id, label: p.display_name })), route.fprovider)}
+        onChange={(v) => set({ fprovider: v || null, ftarget: null })}
+      />
+    </Filters></div>
     {route.ftarget ? <div className="unit" style={{ marginTop: 'var(--space-8)' }}>
       Target: <span className="mono">{route.ftarget}</span>{' '}
       <button type="button" className="ghost" onClick={() => set({ ftarget: null })}>All targets</button>
@@ -95,19 +104,19 @@ export function RateLimitsSub() {
     {failures.error ? <Verbatim text={failures.error.message} size="unit" /> : null}
     {providers.error ? <Verbatim text={providers.error.message} size="unit" /> : null}
     <h4 className="label">Current model state</h4>
-    <div style={{ overflowX: 'auto' }}><table aria-label="Current model rate limits">
+    <div style={{ overflowX: 'auto' }}><StackTable aria-label="Current model rate limits">
       <thead><tr><th>Provider</th><th>Model</th><th>State now</th><th>Upstream error</th></tr></thead>
       <tbody>{current.map(({ provider: p, model: m }) => <tr key={`${p.provider_id}:${m.upstream_id}`}>
         <td>{p.display_name}</td><td className="mono">{m.served_name}</td>
         <td style={{ color: m.last_error ? 'var(--warn)' : 'var(--ink-muted)' }}>{m.admission_block ?? (m.admitting == null ? 'state unknown' : m.admitting ? 'admitting' : 'not admitting')}</td>
         <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{m.last_error ?? '—'}</td>
       </tr>)}{current.length === 0 ? <tr><td colSpan={4} className="unit">{providers.loading ? 'Reading model state…' : 'No currently configured target for this selection. Historical records remain below.'}</td></tr> : null}</tbody>
-    </table></div>
+    </StackTable></div>
     <h4 className="label" style={{ marginTop: 'var(--space-12)', display: 'flex', justifyContent: 'space-between' }}>
       <span>Recorded rate-limit log</span><a href={backend.requestsCsvUrl({ ...query, status: 429 })} download>CSV</a>
     </h4>
     {limits.error ? <Verbatim text={limits.error.message} size="unit" /> : null}
-    <div style={{ overflowX: 'auto' }}><table aria-label="Recorded rate limits">
+    <div style={{ overflowX: 'auto' }}><StackTable aria-label="Recorded rate limits">
       <thead><tr><th>Time / request</th><th>Provider</th><th>Model</th><th>Retry delay</th><th>Recorded upstream error</th></tr></thead>
       <tbody>{(limits.data?.rows ?? []).map((r) => {
         const attempt = rateLimitAttempt(r)
@@ -122,7 +131,7 @@ export function RateLimitsSub() {
           <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{attempt?.error_message ?? 'Not recorded for this request.'}</td>
         </tr>
       })}{limits.data?.total === 0 ? <tr><td colSpan={5} className="unit">No recorded 429s for this selection in the last {win}.</td></tr> : null}</tbody>
-    </table></div>
+    </StackTable></div>
     {!limits.data && limits.loading ? <div className="unit">Reading recorded rate limits…</div> : null}
     {pages > 1 ? <div style={{ display: 'flex', gap: 'var(--space-8)', alignItems: 'center', marginTop: 'var(--space-8)' }}>
       <button type="button" disabled={page <= 1} onClick={() => setPaging({ identity, page: page - 1 })}>Newer</button>

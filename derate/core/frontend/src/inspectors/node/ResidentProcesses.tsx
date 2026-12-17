@@ -1,3 +1,4 @@
+import { PhoneNote } from '../../components/PhoneNote'
 import { useState } from 'react'
 import { Icon } from '../../components/Icon'
 import type { GpuProcessDTO } from '../../api/types'
@@ -5,6 +6,7 @@ import { Verbatim } from '../../components/Verbatim'
 import { useBackend } from '../../state/backend'
 import { useNodeProcesses } from '../../state/resources'
 import { useSelection } from '../../state/selection'
+import { usePhone } from '../../state/usePhone'
 import { gbytes } from '../../format'
 
 /** What is actually holding the GPU, whether or not we launched it.
@@ -21,6 +23,7 @@ import { gbytes } from '../../format'
  *  would see 502s with nothing connecting them to their own click. Those rows
  *  point at the deployment instead, whose Stop drains first. */
 export function ResidentProcesses({ nodeId }: { nodeId: string }) {
+  const phone = usePhone()
   const { backend, invalidate } = useBackend()
   const { data, loading } = useNodeProcesses(nodeId)
   const selection = useSelection()
@@ -68,6 +71,15 @@ export function ResidentProcesses({ nodeId }: { nodeId: string }) {
           <div key={proc.pid} className="row">
             <span className="mono" title={proc.command ?? undefined}>
               {proc.name}
+              <PhoneNote text={!proc.killable && proc.not_killable_reason} verbatim />
+              {/* Opened on purpose: somebody else's command line can carry
+                  their token, and a screen gets screenshotted. */}
+              {phone && proc.command ? (
+                <details className="unit">
+                  <summary>Command</summary>
+                  {proc.command}
+                </details>
+              ) : null}
             </span>
             <span style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-8)' }}>
               <span className="unit">
