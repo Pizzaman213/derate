@@ -19,16 +19,26 @@ from .functions import FUNCTIONS
 _GIB = 2**30
 
 
-def _function(name: str, row: dict) -> ProvedFunction:
+#: Beside the kinds of answer in models.json: tok/s reading a long prompt.
+READING = "reading"
+#: Functions measured on top of another: what each was compared with.
+_NEEDS = {f.id: f.needs for f in FUNCTIONS if f.needs}
+
+
+def _function(name: str, row: dict, model: dict) -> ProvedFunction:
     if "why_not" in row:
         return ProvedFunction(name, why_not=row["why_not"])
     file = row.get("file")
+    without = model["functions"][_NEEDS[name]]["tps"] if name in _NEEDS else model["speeds"]
+    # What a launch with everything on took beyond the sum, kept on one of them.
+    together = row.get("together_gib", 0)
     return ProvedFunction(
         name,
-        extra=tuple((value, int(c["extra_gib"] * _GIB)) for value, c in row["choices"].items()),
+        extra=tuple((value, int(round(c["extra_gib"] + together, 1) * _GIB)) for value, c in row["choices"].items()),
         args=tuple((value, tuple(c["args"])) for value, c in row["choices"].items() if "args" in c),
         file=ExtraFile(file["repo"], file["file"], file["revision"], file["bytes"]) if file else None,
-        speeds=tuple((asked, off, on) for asked, (off, on) in row.get("tps", {}).items()),
+        speeds=tuple((asked, without[asked], on) for asked, on in row["tps"].items() if asked != READING),
+        reads=(without[READING], row["tps"][READING]) if READING in without and READING in row["tps"] else None,
         not_with=tuple(row.get("not_with", {}).items()),
     )
 
@@ -47,7 +57,7 @@ def _proved() -> tuple[ProvedModel, ...]:
             disk_bytes=int(row["disk_gib"] * _GIB),
             args=tuple(row.get("args", ())),
             others_tps=row.get("others_tps", 0),
-            functions=tuple(_function(name, f) for name, f in row.get("functions", {}).items()),
+            functions=tuple(_function(name, f, row) for name, f in row.get("functions", {}).items()),
         )
         for row in rows
     )
@@ -103,6 +113,6 @@ SPEC = EngineSpec(
     # until it is read: `others_tps` in models.json, where it was measured.
     default_max_seqs=1,
     max_seqs_from_two=True,
-    engine_options_supported=frozenset({"env", "functions"}),
+    engine_options_supported=frozenset({"env"}),
     functions=FUNCTIONS,
 )

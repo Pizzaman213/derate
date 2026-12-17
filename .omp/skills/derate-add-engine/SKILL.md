@@ -66,7 +66,10 @@ A flag the engine lacks is `None` in the spec, with the reason beside it. Then
 Then `functions.py`, the engine's answer for every name in
 `engines/functions.py::REQUIRED` and for each setting of its own. Read the
 engine's whole `--help`: a setting nobody answered for is how ds4 shipped with
-drafting that never ran. Write `works` only for what step 5 will show working.
+drafting that never ran (only ds4's is compared with its list, by `ds4_models
+--check`; for another engine the reading is on you). Set it as `functions=FUNCTIONS`
+in the `SPEC`. Write `works` only for what step 5 will show working. `choices` are
+for an engine with measured models (`proved`): the gate charges what each added.
 
 ## 4. Everywhere else that names an engine
 
@@ -77,6 +80,7 @@ Work down this table, then cross-check with `grep -rln llamacpp derate tests`
 |---|---|
 | `resolver/support.py::RUNTIMES` | the engine loads nothing, or claims a model it cannot load |
 | `fit/` charges (`engine_room.py`) | vLLM's overheads are charged, or none are |
+| `tests/Drate_infrince_data/function_cases.py::RUNS` | nothing looks for what it can do, and a test fails |
 | `deploy/adopt.py` | after a restart its container is read as another engine's |
 | `flags.py::sharding_refusal` | the refusal describes the wrong engine |
 | `core/envspec.py`, then regenerate the contracts (CLAUDE.md, "Commands") | `DERATE_<NAME>_IMAGE` is undeclared and a test fails |
@@ -95,11 +99,11 @@ Work down this table, then cross-check with `grep -rln llamacpp derate tests`
 3. On a bed (skill `derate-testbed`), launch through derate with the engine
    named. READY, a streamed chat, a tool call, a 401 without the key, and the
    memory trough at or under what the gate charged.
-4. `python3 -m tests.Drate_infrince --live --functions --record --engine <name>`
-   launches it and looks for each function's *effect*: a reply that fits the
-   schema, a picture's colour named, a faster answer with drafting on. Add a
-   check to `tests/Drate_infrince_data/function_cases.py` for a function that has
-   none. It writes `proofs.json`, and the requirements test fails without it.
+4. `python3 -m tests.Drate_infrince --live --functions --record --engine <name>
+   --origin <the bed>` launches it and looks for each function's *effect*: a reply that fits the
+   schema, a picture's colour named, a faster answer with drafting on. Add the
+   engine's launches to `RUNS` in `tests/Drate_infrince_data/function_cases.py`, and
+   a check there for a function that has none. It writes `proofs.json`, and the requirements test fails without it.
 5. Launch a model another engine already serves, naming none. It must land
    where it did before.
 6. Ask for what it cannot do: an unsupported model, a machine with no image, a
@@ -126,8 +130,12 @@ user's answer slowed to in the row's `others_tps`: without it nothing is said.
 downloads one. It launches with each choice and writes the memory it added and
 the speeds. `--together ID=CHOICE ...` launches them all at once, and where
 that takes more than the sum it raises the charge of the one that takes most.
-Check pairs too: exact math stops DeepSeek's drafting with no error, so its row
-says `not_with`, and derate refuses the two together. What a model cannot do gets a
+The speeds cover reading a long prompt too: exact math left ds4's answers as fast
+and made some prompts take several times as long to read.
+Measure drafting beside each other function too: exact math stops DeepSeek's with
+no error, only the speed of an ordinary launch. `DS4_DSPARK_SPEC_LOG=1` in the
+container logs each draft, so no `proposed=` line means it stopped. Such a pair
+gets `not_with` in its row, by hand, and derate refuses it. What a model cannot do gets a
 `why_not` in its row: the words the operator reads beside the greyed-out control.
 
 **Moving ds4 to a newer commit.**

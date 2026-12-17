@@ -633,7 +633,7 @@ def deployment_payload(deployment: Deployment, *, error_chars: int | None = None
         "image": getattr(deployment, "image", "") or "",
         "image_id": getattr(deployment, "image_id", "") or "",
         "engine_options": relaunch.engine_options_wire(
-            getattr(deployment, "engine_options", EngineOptions())
+            getattr(deployment, "engine_options", EngineOptions()), as_run=True
         ),
         "lifecycle": asdict(getattr(deployment, "lifecycle", Lifecycle())),
         "original_window": getattr(deployment, "original_window", None),

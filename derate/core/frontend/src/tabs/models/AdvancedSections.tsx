@@ -131,8 +131,8 @@ export function ProfileBar({ s }: { s: ModelSession }) {
 
 // ── Engine facts ────────────────────────────────────────────────────────────
 
-/** Only what sets engines apart at a glance; `own_flags` is said by the section it hides. */
-const SUPPORT_LABEL: Record<Exclude<keyof RuntimeInfo['supports'], 'own_flags'>, string> = {
+/** Only what sets engines apart at a glance. */
+const SUPPORT_LABEL: Record<Exclude<keyof RuntimeInfo['supports'], 'own_flags' | 'speculative_some'>, string> = {
   speculative: 'speculative',
   graph_capture: 'CUDA graphs',
   kv_dtype: 'kv width',
@@ -276,7 +276,7 @@ function GibField(props: {
  *  is set, so a refusal for that engine can be cleared here. */
 export function OffloadFields({ s, info }: { s: ModelSession; info: RuntimeInfo | null }) {
   const o = s.engineOptions
-  const taken = info?.engine_options.includes('cpu_offload_gb')
+  const taken = takes(info).offload
   if (!taken && !o.cpu_offload_gb && !o.kv_offload_gb) return null
   const set = (patch: EngineOptions) => s.setEngineOptions(withOption(o, patch))
   return (
@@ -461,7 +461,7 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
   }
   return (
     <div className="mdl-stack">
-      {info?.reasoning_parsers.length ? (
+      {info?.reasoning_parsers.length || (info && o.reasoning_parser && !s.autoReasoning) ? (
         <div className="fld">
           <label htmlFor={`${uid}-reason`}>Thinking output</label>
           <Select
@@ -481,7 +481,7 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
           />
         </div>
       ) : null}
-      {info?.tool_call_parsers.length ? (
+      {info?.tool_call_parsers.length || (info && o.tool_call_parser) ? (
         <div className="fld">
           <label htmlFor={`${uid}-tools`}>Tool calls</label>
           <Select

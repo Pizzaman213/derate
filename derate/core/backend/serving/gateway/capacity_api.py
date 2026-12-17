@@ -1229,6 +1229,8 @@ def _runtimes_payload(pins: Any = None) -> list[dict]:
             "image_present": _image_present(image),
             "supports": {
                 "speculative": spec.speculative_config_arg is not None,
+                # With one model family at least (`flags.speculative_refusal`).
+                "speculative_some": flags.speculative_refusal(name, "dflash", qwen4=True) is None,
                 "graph_capture": spec.enforce_eager_arg is not None
                 or spec.cudagraph_capture_sizes_arg is not None,
                 "kv_dtype": spec.kv_cache_dtype_arg is not None,

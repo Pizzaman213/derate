@@ -176,7 +176,7 @@ class Live:
 # --------------------------------------------------------------------------
 
 
-def _backend_origin(row: dict) -> str:
+def backend_origin(row: dict) -> str:
     url = str(row.get("backend_url") or "")
     return url[:-3] if url.endswith("/v1") else url.rstrip("/")
 
@@ -381,7 +381,7 @@ def run_group_one(live: Live) -> dict[str, Cell]:
             cells["L1"] = Cell(FAIL, f"ready, but /api/activity never showed {missing} (saw {sorted(phases)})")
         else:
             cells["L1"] = Cell(PASS, f"phases {sorted(phases)}")
-        cells.update(_read_cells(live, _backend_origin(row), row["served_name"], lines, name, True))
+        cells.update(_read_cells(live, backend_origin(row), row["served_name"], lines, name, True))
         cells["L11"] = l11_stop(live, dep_id, found[1] if found else None)
     finally:
         spec_sweep.stop(live.origin, dep_id)
@@ -419,12 +419,12 @@ OPTION_LAUNCHES: dict[str, list[tuple[str, dict, list[str]]]] = {
     "tts": [("max_concurrent_seqs=1", {"concurrency": 1}, ["--max-num-seqs", "1"])],
     "ds4": [("max_concurrent_seqs=2", {"concurrency": 2}, ["--batched-session", "2"])],
 }
-_TOOLS = [{"type": "function", "function": {"name": "get_weather", "description": "Weather for a city",
+TOOLS = [{"type": "function", "function": {"name": "get_weather", "description": "Weather for a city",
            "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}]
 
 
 def _tool_call_works(live: Live, served: str) -> str | None:
-    body = {"model": served, "max_tokens": 128, "tools": _TOOLS, "tool_choice": "auto",
+    body = {"model": served, "max_tokens": 128, "tools": TOOLS, "tool_choice": "auto",
             "messages": [{"role": "user", "content": "What is the weather in Paris? Use the tool."}]}
     status, parsed, text = _post_json(live.origin + "/v1/chat/completions", body,
                                      {"Authorization": f"Bearer {live.api_key}"})
@@ -562,14 +562,14 @@ def run_relaunch(live: Live) -> dict[str, Cell]:
     second = None
     try:
         row = live.wait_ready(first)
-        port = _backend_origin(row).rsplit(":", 1)[-1]
+        port = backend_origin(row).rsplit(":", 1)[-1]
         live.stop(first)
         saved = spec_sweep._call(live.origin, f"/api/deployments/{first}")
         second = spec_sweep._call(live.origin, "/api/deployments", body=_profile_body(saved), method="POST")
         second_id = second.get("deployment_id") or (second.get("deployment") or {}).get("deployment_id")
         second = second_id
         again = live.wait_ready(second_id)
-        new_port = _backend_origin(again).rsplit(":", 1)[-1]
+        new_port = backend_origin(again).rsplit(":", 1)[-1]
         return {"L12": Cell(PASS, f"port {port} -> {new_port}")}
     except spec_sweep.SweepError as exc:
         return {"L12": Cell(FAIL, str(exc))}

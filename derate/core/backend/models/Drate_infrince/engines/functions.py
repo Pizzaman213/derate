@@ -10,7 +10,8 @@ A function with `choices` is one the operator picks on the model page. On an
 engine with a proved list it can be picked only where somebody measured that
 file with it (`ProvedModel.functions`): the gate charges what it added.
 
-Standard library only, like `spec.py`, which imports this.
+`render.serve_argv` puts every choice on the command line, so an engine only
+lists them. Standard library only, like `spec.py`, which imports this.
 """
 
 from __future__ import annotations
@@ -24,6 +25,9 @@ if TYPE_CHECKING:  # pragma: no cover - annotations only
 
 WORKS, REFUSED, NOT_OFFERED = "works", "refused", "not_offered"
 OFF, ON = "off", "on"
+#: On, by derate's own pick. Kept apart from a choice, so a relaunch (a crash, a
+#: boot, "Roll back to this") picks again for the memory there is then.
+AUTO = "auto"
 
 #: The functions an engine is asked about, and what the screen calls them.
 REQUIRED: dict[str, str] = {
@@ -104,6 +108,8 @@ class ProvedFunction:
     file: ExtraFile | None = None
     #: (what was asked for, tok/s without it, tok/s with it).
     speeds: tuple[tuple[str, float, float], ...] = ()
+    #: Tok/s reading a prompt of 6,000 to 7,400 tokens, without it and with it.
+    reads: tuple[float, float] | None = None
     #: (another function, why the engine does not do both with this file).
     not_with: tuple[tuple[str, str], ...] = ()
     #: Set when this file cannot use it, in place of everything above.
@@ -120,9 +126,31 @@ Chosen = Iterable[tuple[str, str]]
 
 def on(spec: "EngineSpec", chosen: Chosen) -> list[tuple[EngineFunction, str]]:
     """The functions set away from the engine's default, in the spec's order."""
-    picked = dict(chosen)
+    picked = {name: ON if value == AUTO else value for name, value in dict(chosen).items()}
     return [(f, picked[f.id]) for f in spec.functions
             if f.id in picked and f.choices and picked[f.id] != f.choices[0].value]
+
+
+def said(chosen: Chosen) -> dict[str, str]:
+    """*chosen* without what derate picked."""
+    return {name: value for name, value in dict(chosen).items() if value != AUTO}
+
+
+def with_needed(spec: "EngineSpec", chosen: Chosen) -> dict[str, str]:
+    """*chosen* less what derate picks by itself, plus what one of them needs on
+    that nobody spoke of. Said to be off, it stays off, and `refusal` answers;
+    so does it to an `AUTO` for what derate never picks."""
+    ours = {f.id for f in spec.functions if f.automatic}
+    picked = {name: value for name, value in dict(chosen).items() if value != AUTO or name not in ours}
+    for f, _ in on(spec, picked.items()):
+        if f.needs:
+            picked.setdefault(f.needs, AUTO)
+    return picked
+
+
+def one_user(spec: "EngineSpec", chosen: Chosen) -> bool:
+    """Whether something in *chosen* works for one user at a time."""
+    return any(f.one_user for f, _ in on(spec, chosen))
 
 
 def refusal(spec: "EngineSpec", model_id: str | None, chosen: Chosen, sessions: int | None = None) -> str | None:
@@ -136,8 +164,8 @@ def refusal(spec: "EngineSpec", model_id: str | None, chosen: Chosen, sessions: 
         if f.state != WORKS:
             return f"{f.name} cannot be turned on for {spec.name}: {f.why}"
         if not f.choices:
-            return f"{f.name} is not something a {spec.name} launch is told: {f.why or 'it is always on.'}"
-        if f.choice(value) is None:
+            return f"{f.name} is not something a {spec.name} launch is told: {f.why or 'It is always on.'}"
+        if f.choice(value) is None and not (value == AUTO and f.automatic):
             return f"{f.name} takes {', '.join(c.value for c in f.choices)}, not {value!r}."
     model = spec.proved_model(model_id) if model_id is not None else None
     active = on(spec, chosen)
@@ -149,7 +177,7 @@ def refusal(spec: "EngineSpec", model_id: str | None, chosen: Chosen, sessions: 
         if spec.proved is not None and model_id is not None:
             proved = model.function(f.id) if model else None
             if proved is None or proved.why_not or value not in dict(proved.extra):
-                why = proved.why_not if proved and proved.why_not else "nobody has measured it with this file."
+                why = proved.why_not if proved and proved.why_not else "Nobody has measured it with this file."
                 return f"{f.name} cannot be turned on for this model on {spec.name}: {why}"
             for other, why in proved.not_with:
                 if other in {g.id for g, _ in active}:
@@ -218,18 +246,22 @@ def automatic(spec: "EngineSpec", model_id: str, chosen: Chosen, *, sessions: in
             continue
         needs = dict(proved.extra).get(ON, 0)
         if needs <= room:
-            picked[f.id], room = ON, room - needs
+            picked[f.id], room = AUTO, room - needs
     return picked
 
 
 def wants_schema(body: Mapping) -> bool:
-    """Whether a request asks for an answer held to JSON, in any spelling an
-    engine here reads."""
+    """Whether a request asks for an answer held to a form, in any spelling an
+    engine here reads. An empty one asks for nothing."""
     asked = body.get("response_format")
-    kind = asked.get("type") if isinstance(asked, Mapping) else None
-    return kind not in (None, "text") or any(
-        body.get(name) is not None
-        for name in ("structured_outputs", "guided_json", "guided_regex", "guided_choice", "guided_grammar", "json_schema", "grammar"))
+    if isinstance(asked, Mapping):
+        asked = asked.get("type") or ("no type" if asked else None)
+    elif asked not in ("json", "json_object", "json_schema"):
+        asked = None  # speech and transcription name a file format here
+    return asked not in (None, "text") or any(
+        body.get(name) not in (None, "", False, [])
+        for name in ("structured_outputs", "guided_json", "guided_regex", "guided_choice", "guided_grammar", "json_schema", "grammar",
+                     "regex", "ebnf", "structural_tag"))
 
 
 def request_refusal(spec: "EngineSpec", body: Mapping) -> str | None:
@@ -246,7 +278,9 @@ def model_rows(model: "ProvedModel | None") -> dict[str, dict]:
     return {p.id: {"why_not": p.why_not} if p.why_not else {
         "extra_bytes": dict(p.extra),
         "file_bytes": p.file.bytes if p.file else 0,
+        "file_repo": p.file.repo if p.file else "",
         "speeds": [{"asked": a, "off": x, "on": y} for a, x, y in p.speeds],
+        "reads": {"off": p.reads[0], "on": p.reads[1]} if p.reads else None,
         "faster": p.faster,
         "not_with": dict(p.not_with),
     } for p in model.functions}

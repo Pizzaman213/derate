@@ -176,6 +176,15 @@ def test_the_rows_are_of_the_commit_the_image_is_built_from():
     pinned = re.search(r"^ARG DS4_REF=(\w+)$", (root / "docker/ds4.Dockerfile").read_text(), re.M).group(1)
     assert {row["target"]: row["commit"] for row in rows["models"]} == {r["target"]: pinned for r in rows["models"]}
     for model in SPEC.proved:
+        # `ds41_session_speculate` and `ds4_session_eval_speculative_argmax` skip the
+        # draft under `--quality`, with no line in the log. A row proved again has to keep it.
+        drafting = model.function("drafting")
+        assert ("--dspark" in dict(drafting.args).get("on", ())) == ("exact_math" in dict(drafting.not_with))
+        # It left answers as fast and read a long prompt up to eight times slower,
+        # which nobody had looked for.
+        assert model.function("exact_math").reads
+        # Nothing was said of V4.1, where the other user's answer all but stops.
+        assert model.others_tps or not any(r.sessions > 1 for r in model.runs)
         assert SHA_RE.match(model.revision) and model.file_bytes and model.runs
         # More context or more users never took less: a row that says so was mismeasured.
         for a in model.runs:

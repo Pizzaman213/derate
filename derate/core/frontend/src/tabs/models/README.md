@@ -17,7 +17,7 @@
 | `NodeBars.tsx` | 254 | "Where it runs": one row per machine (tick, name, free/left/short), the split select, Why X? |
 | `QuantSection.tsx` | 244 | Recommended picks, precision tiers, format filter; selecting re-plans |
 | `LivePanel.tsx` | 143 | a running deployment's engine metrics and log tail |
-| `AdvancedTab.tsx` | 519 | engine, speed, memory, context, parallelism, API name, custom flags |
+| `AdvancedTab.tsx` | 521 | engine, speed, memory, context, parallelism, API name, custom flags |
 | `HistoryTab.tsx` | 130 | this model's deployments, their events, "Serve again with these settings" |
 | `HubTab.tsx` | 223 | hub stats, the repos on the hub, About, the quantization table |
 | `gates.ts` | 118 | launch permissions: `gatesOf`, `canServeWith`, `claimFor`, `refusalCode` |
@@ -40,8 +40,8 @@
 | `ParamBreakdownTable.tsx` | 82 | where the parameters are, and why two totals differ |
 | `QuantTableCard.tsx` | 86 | the quantization table exactly as the gateway reports it |
 | `DegreeFields.tsx` | 78 | TP and PP, owned as a pair; `null` means the planner picks |
-| `EngineFunctions.tsx` | 72 | Advanced → Functions: what this engine can be told to do, and what it cannot, with reasons |
-| `engineFunctions.ts` | 162 | the decisions behind it, and which of vLLM's own controls an engine takes |
+| `EngineFunctions.tsx` | 79 | Advanced → Functions: what this engine can be told to do, and what it cannot, with reasons |
+| `engineFunctions.ts` | 176 | the decisions behind it, and which of vLLM's own controls an engine takes |
 | `MachinesSplit.tsx` | 120 | Advanced → Machines & split: the plan's reason, TP/PP, links the plan crosses |
 | `speculative.ts` | 180 | the speculative field's pure decisions |
 | `SpeculativeField.tsx` | 697 | which speculative method to serve with; `null` means one token per step |
@@ -53,7 +53,7 @@
 | `quantPicks.check.mjs` | 310 | tiers, picks and the default variant against a trimmed live ladder |
 | `verdictView.check.mjs` | 35 | every `planWord` rule, every band, `formatParams` |
 | `speculative.check.mjs` | 205 | the speculative field's decisions |
-| `engineFunctions.check.mjs` | 82 | the Functions section's rows, reasons and heading |
+| `engineFunctions.check.mjs` | 92 | the Functions section's rows, reasons and heading |
 | `ollamaTarget.check.mjs` | 150 | the target string and the ladder partition |
 
 ## `rows.ts`

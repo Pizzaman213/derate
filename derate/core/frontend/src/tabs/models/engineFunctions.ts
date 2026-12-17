@@ -14,7 +14,7 @@ export interface FunctionRow {
   /** It is at its default: the engine's, or derate's pick. */
   off: boolean
   options: { value: string; label: string }[]
-  /** Why it cannot be turned on now; null when it can. */
+  /** Why it cannot be on now; null when it can. */
   blocked: string | null
   why: string
   /** What was measured, one sentence each. */
@@ -30,13 +30,18 @@ const first = (f: EngineFunction): string => f.choices[0]?.value ?? ''
 export const picked = (info: RuntimeInfo | null): EngineFunction[] =>
   (info?.functions ?? []).filter((f) => f.state === 'works' && f.choices.length)
 
-/** What cannot be had on this engine, each with its reason. */
-export const unavailable = (info: RuntimeInfo | null): EngineFunction[] =>
-  (info?.functions ?? []).filter((f) => f.state !== 'works')
+/** What derate refuses on this engine, or never offers, each with its reason. */
+export const unavailable = (info: RuntimeInfo | null, state: 'refused' | 'not_offered'): EngineFunction[] =>
+  (info?.functions ?? []).filter((f) => f.state === state)
 
 /** What it does without being asked, or through a control elsewhere. */
 export const builtIn = (info: RuntimeInfo | null): EngineFunction[] =>
   (info?.functions ?? []).filter((f) => f.state === 'works' && !f.choices.length)
+
+/** *plan*, unless it was made for another engine: the last one answered stays
+ *  on screen while the next is asked for, and vLLM's says nothing about ds4. */
+export const planFor = (info: RuntimeInfo | null, plan: PlanFunctions | null): PlanFunctions | null =>
+  plan && plan.engine === info?.name ? plan : null
 
 /** One row per function. *plan* is the last one answered for this model; null
  *  while nothing has answered, and then nothing is said to be unmeasured. */
@@ -62,20 +67,20 @@ export function functionRows(
     }
     return null
   }
+  const blockedBy = (f: EngineFunction): string | null => {
+    const facts = plan?.model[f.id]
+    if (!plan) return null
+    if (facts?.why_not) return facts.why_not
+    if (!facts) return 'Nobody has measured it with this file.'
+    if (f.one_user && users > 1) return `It works for one user at a time, and Sequences is ${users}.`
+    // Picking this turns on what it needs, unless somebody turned that off.
+    const needed = f.needs ? all.find((x) => x.id === f.needs) : undefined
+    if (needed && chosen[needed.id] === first(needed)) return `Turn on ${needed.label} first.`
+    return clash(f) ?? (needed ? blockedBy(needed) : null)
+  }
   return all.map((f) => {
     const facts = plan?.model[f.id]
-    const needed = f.needs ? all.find((x) => x.id === f.needs) : undefined
-    const blocked = !plan
-      ? null
-      : facts?.why_not
-        ? facts.why_not
-        : !facts
-          ? 'Nobody has measured it with this file.'
-          : f.one_user && users > 1
-            ? `It works for one user at a time, and Sequences is ${users}.`
-            : needed && !on(needed)
-              ? `Turn on ${needed.label} first.`
-              : clash(f)
+    const blocked = blockedBy(f)
     const auto = f.automatic ? [{ value: AUTO, label: autoLabel(f, plan) }] : []
     const value = chosen[f.id] ?? (f.automatic ? AUTO : first(f))
     // This file never has it, so the engine's default (a cache size) is not true of it.
@@ -91,7 +96,7 @@ export function functionRows(
       options: known.some((o) => o.value === value) ? known : [...known, { value, label: value }],
       blocked,
       why: f.why,
-      facts: blocked && !on(f) ? [] : measured(f, facts, value),
+      facts: blocked && !on(f) ? [] : measured(f, facts, value === AUTO ? (plan?.chosen[f.id] ?? first(f)) : value),
     }
   })
 }
@@ -104,18 +109,26 @@ function autoLabel(f: EngineFunction, plan: PlanFunctions | null): string {
 
 function measured(f: EngineFunction, facts: PlanFunctions['model'][string] | undefined, value: string): string[] {
   if (!facts) return []
-  const extras = Object.values(facts.extra_bytes ?? {})
+  // At the default it costs nothing, so what a choice would cost names it.
+  const off = value === first(f)
+  const most = f.choices.reduce((a, b) => ((facts.extra_bytes?.[b.value] ?? 0) > (facts.extra_bytes?.[a.value] ?? 0) ? b : a))
+  const extra = facts.extra_bytes?.[off ? most.value : value] ?? 0
   // The last choice is the one launched; the others take no more than it did.
   const said = `${f.choices[0]?.label} → ${f.choices.at(-1)?.label}`.replace(/\bO(ff|n)\b/g, 'o$1')
-  const extra = facts.extra_bytes?.[value] ?? Math.max(0, ...extras)
   return [
     // A tenth either way is two runs of the same launch. One there for speed
     // says it all the same: no faster is what somebody has to know.
     facts.speeds?.length && (f.automatic || facts.speeds.some((s) => Math.abs(s.on / s.off - 1) > 0.1))
       ? `Measured, ${said}: ${facts.speeds.map((s) => `${s.asked} ${Math.round(s.off)} → ${Math.round(s.on)}`).join(', ')} tok/s.`
       : '',
-    extra > 0 ? `Takes ${gib(extra)} more memory.` : '',
-    facts.file_bytes ? `Downloads ${gib(facts.file_bytes)}.` : '',
+    // No function reads faster; one that seems to was launched on a warmer disk.
+    facts.reads && facts.reads.on < 0.9 * facts.reads.off
+      ? `Reading a long prompt, ${said}: ${facts.reads.off} → ${facts.reads.on} tok/s, so replies start later.`
+      : '',
+    extra > 0 ? `${off ? `${most.label} takes` : 'Takes'} ${gib(extra)} more memory.` : '',
+    facts.file_bytes
+      ? `${off ? `${f.choices.at(-1)?.label} downloads` : 'Downloads'} ${gib(facts.file_bytes)} from ${facts.file_repo} the first time.`
+      : '',
   ].filter(Boolean)
 }
 
@@ -147,8 +160,7 @@ export function functionsSummary(rows: FunctionRow[], plan: PlanFunctions | null
 export function takes(info: RuntimeInfo | null) {
   const option = (name: string) => !info || info.engine_options.includes(name)
   return {
-    // SGLang speculates for one model family and says so when refused.
-    speculative: !info || info.supports.speculative || info.name === 'sglang',
+    speculative: !info || info.supports.speculative || info.supports.speculative_some === true,
     scheduler: option('max_num_batched_tokens'),
     graphs: !info || info.supports.graph_capture,
     kvWidth: !info || info.kv_dtypes.length > 0,
@@ -158,5 +170,7 @@ export function takes(info: RuntimeInfo | null) {
     multimodal: option('limit_mm_per_prompt'),
     sampling: option('generation_overrides'),
     ownFlags: info?.supports.own_flags !== false,
+    // Hidden, not shown, while the list loads: few engines take it.
+    offload: info?.engine_options.includes('cpu_offload_gb') === true,
   }
 }

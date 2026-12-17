@@ -3,6 +3,7 @@
   "_": "What tests/Drate_infrince.py --live --record saw each function do.",
   "image": "ghcr.io/pizzaman213/derate/ds4:latest",
   "version": "cb9475da44b5",
+  "commit": "812770d85a35bcaa402cfd99bc2f35589131f011",
   "seen": {
     "answer_length": {
       "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
@@ -52,7 +53,7 @@
     "power": {
       "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
       "on": "2026-12-16",
-      "what": "8.5 tok/s on prose at 40%, 21.1 at 100%"
+      "what": "8.1 tok/s on prose at 40%, 21.1 at 100%"
     },
     "prompt_reuse": {
       "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
@@ -60,9 +61,9 @@
       "what": "2749 of 2756 tokens reused by a follow-up"
     },
     "saved_chats": {
-      "model": "GLM-5.3-Flash-Q2.gguf",
+      "model": "DeepSeek-V4.1-Flash-1214-IQ2_XXS-Q2_K-imatrix.gguf",
       "on": "2026-12-16",
-      "what": "2048 of 2458 tokens reused after another chat"
+      "what": "1844 of 1844 tokens reused after another chat"
     },
     "stop": {
       "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
@@ -72,7 +73,7 @@
     "streaming": {
       "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",
       "on": "2026-12-16",
-      "what": "a reply in 174 pieces"
+      "what": "a reply in 110 pieces"
     },
     "thinking": {
       "model": "DeepSeek-V4-Flash-IQ2XXS-w2Q2K-AProjQ8-SExpQ8-OutQ8-chat-v2-imatrix-0731.gguf",

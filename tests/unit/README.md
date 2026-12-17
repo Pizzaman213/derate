@@ -48,9 +48,9 @@ test are readable, and it is the one convention a new file must keep.
 | `test_kv_admission.py` | 113 | the request gate admits what the launch gate planned, for every kind of cache, and a draft head's own cache |
 | `test_engine_room.py` | 346 | what vLLM takes beyond the files and the cache: padded experts, their setup, position tables, one attention kernel's workspace, room to unpack an IQ GGUF, and a shared pool's host side |
 | `test_speed.py` | 160 | decode speed learned from measured models: each one predicted without itself, and what an unmeasured GPU says |
-| `test_ds4.py` | 312 | ds4 in the gate: charged what it was measured to take, refused past it, launched with the flags it was measured with |
-| `test_engine_functions.py` | 221 | an engine's own functions: refused where nobody measured them, charged, and on the command line |
-| `test_engine_requirements.py` | 165 | every engine in the table held to the written requirements, its functions among them, with the gaps named |
+| `test_ds4.py` | 321 | ds4 in the gate: charged what it was measured to take, refused past it, launched with the flags it was measured with |
+| `test_engine_functions.py` | 281 | an engine's own functions: refused where nobody measured them, charged, and on the command line |
+| `test_engine_requirements.py` | 214 | every engine in the table held to the written requirements, its functions among them, with the gaps named |
 | `test_fit.py` | 1482 | the out-of-memory gate, and that every refusal names a term and a fix |
 | `test_gateway.py` | 6227 | the composition root, routing, admission, streaming, failover |
 | `test_gateway_csrf.py` | 128 | the Origin/Host cross-site write guard |
@@ -61,7 +61,7 @@ test are readable, and it is the one convention a new file must keep.
 | `test_gateway_ui_api.py` | 225 | `GET`/`PATCH /api/settings`: a cap nobody can measure is refused |
 | `test_gpu_processes.py` | 637 | seeing and ending a process that holds GPU memory, across three layers |
 | `test_history_api.py` | 531 | the five `/api/history/*` endpoints at the wire |
-| `test_imageprobe.py` | 592 | asking the runtime image what it can load, hermetically |
+| `test_imageprobe.py` | 606 | asking the runtime image what it can load, hermetically |
 | `test_integration_kv.py` | 70 | three packages must charge the same MLA cache width |
 | `test_inventory.py` | 476 | the model registry's five-source merge and the ways it could quietly lie |
 | `test_inventory_api.py` | 167 | `GET /api/models` on the wire, and what it must not shadow |
@@ -72,7 +72,7 @@ test are readable, and it is the one convention a new file must keep.
 | `test_loadtest.py` | 609 | the `tests/load/loadtest.py` client's own gates |
 | `test_logfiles.py` | 318 | one log folder, two files, nothing leaked |
 | `test_model_corpus.py` | 349 | every captured config, every run, compared against the record |
-| `test_modelcache.py` | 420 | seeing downloaded weights, and deleting them safely |
+| `test_modelcache.py` | 423 | seeing downloaded weights, and deleting them safely |
 | `test_node.py` | 491 | the composition root with every port real |
 | `test_node_naming.py` | 395 | a name is never an identity, an absence is never a zero |
 | `test_offload.py` | 411 | weights and KV cache kept in host memory: the charge on both sides, the refusals, the flags, and what an offloaded launch must not claim |

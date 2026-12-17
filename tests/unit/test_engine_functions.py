@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from backend.contracts import FitRequest
 from backend.contracts.deployment import EngineOptions
+from backend.cluster.registry.modelcache import delete as modelcache_delete, folder_for
 from backend.models.deploy import relaunch
 from backend.models.deploy.store import _decode_engine_options
 from backend.models.Drate_infrince import flags
@@ -28,7 +29,8 @@ from tests import fixtures as fx
 from tests.unit.fakes import GGUF_CONTAINER_PATH, launch_ctx
 from tests.unit.test_ds4 import FLASH, GIB, SPARK, shape
 from tests.unit.test_fit import make_plan
-from tests.unit.test_gateway import FakeBackend, FakeDeployments, RunningBackend, build_deps, make_deployment
+from tests.unit.test_gateway import (
+    FakeBackend, FakeDeployments, FakeProviders, RunningBackend, build_deps, make_deployment, make_provider)
 from tests.unit.test_launcher import _launcher
 
 DRAFT = ExtraFile("o/draft", "d.gguf", "a" * 40, 5 * GIB)
@@ -72,7 +74,7 @@ def argv(users=1, paths=(), **chosen) -> list[str]:
     (dict(expert_cache="100"), 1, "In-memory cache takes 64, 80, not '100'."),
     (dict(nonsense="on"), 1, "ds4 has no function 'nonsense'"),
     (dict(images="on"), 1, "cannot be turned on for this model on ds4: ds4 reads pictures with another release"),
-    (dict(exact_math="on"), 1, "nobody has measured it with this file"),
+    (dict(exact_math="on"), 1, "Nobody has measured it with this file"),
     (dict(drafting="on"), 2, "works for one user at a time on ds4. Set the users to 1"),
     (dict(exact_sampling="on"), 1, "Keep normal randomness needs Faster replies (drafting) on as well."),
     (dict(drafting="on", power="80"), 1,
@@ -81,6 +83,15 @@ def argv(users=1, paths=(), **chosen) -> list[str]:
 ])
 def test_what_a_launch_cannot_have_is_refused(chosen, users, said):
     assert said in refusal(users, **chosen)
+
+
+def test_what_a_choice_needs_is_turned_on_unless_somebody_turned_it_off():
+    """The screen offered "Keep normal randomness" with drafting on by derate's
+    own pick, and the plan refused it: nobody had *said* drafting."""
+    spec = ENGINES["ds4"]
+    assert functions.with_needed(spec, {"exact_sampling": "on"}.items()) == {"exact_sampling": "on", "drafting": "auto"}
+    assert functions.with_needed(spec, {"exact_sampling": "on", "drafting": "off"}.items())["drafting"] == "off"
+    assert functions.with_needed(spec, {"exact_sampling": "off"}.items()) == {"exact_sampling": "off"}
 
 
 def test_what_was_measured_is_taken():
@@ -117,8 +128,28 @@ def test_one_user_is_not_served_in_the_mode_that_never_drafts():
 
 def test_saved_chats_are_apart_for_each_model_and_outlive_the_container():
     folder = argv(saved_chats="4")[argv(saved_chats="4").index("--kv-disk-dir") + 1]
-    assert folder == ds4_command.chat_folder(MODEL.model_id, "0.11.0") != ds4_command.chat_folder("another", "0.11.0")
-    assert folder.startswith("/cache/huggingface/derate-runtime-cache/ds4/")
+    assert folder.startswith("/cache/huggingface/derate-runtime-cache/ds4/0.11.0/models--antirez--deepseek-v4-gguf/")
+    spec = ENGINES["ds4"]
+    # A long name cut short put two releases of one file in one folder.
+    apart = {flags.saved_dir(spec, f"o/r/{file}", commit, "1") for file in ("a" * 80 + "-0731.gguf", "a" * 80 + "-0901.gguf")
+             for commit in ("a" * 40, "b" * 40)}
+    assert len(apart) == 4
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_deleting_a_model_deletes_the_chats_saved_for_it(tmp_path, linked):
+    hub = tmp_path / "hub"
+    if linked:  # to another drive, say: the chats stay beside the link
+        (tmp_path / "drive" / "models").mkdir(parents=True)
+        hub.symlink_to(tmp_path / "drive" / "models")
+    for repo in ("o/r", "o/other"):
+        (hub / folder_for(repo) / "blobs").mkdir(parents=True)
+        saved = flags.saved_dir(ENGINES["ds4"], f"{repo}/m.gguf", "a" * 40, "1")
+        saved = tmp_path / saved.removeprefix("/cache/huggingface/")
+        saved.mkdir(parents=True)
+        (saved / "chat.kv").write_text("hello")
+    assert modelcache_delete(folder_for("o/r"), hub)["bytes_freed"] == 5
+    assert [p.parts[-4] for p in tmp_path.rglob("chat.kv")] == [folder_for("o/other")]
 
 
 def test_a_file_nobody_placed_is_refused_not_passed_on_empty():
@@ -156,11 +187,11 @@ def test_the_gate_charges_what_each_function_added():
 
 
 @pytest.mark.parametrize("users, room, said, want", [
-    (1, 10, (), {"drafting": "on"}),
+    (1, 10, (), {"drafting": "auto"}),
     (2, 10, (), {}),
     (1, 5, (), {}),
     (1, 10, (("drafting", "off"),), {"drafting": "off"}),
-    (1, 10, (("saved_chats", "4"),), {"drafting": "on", "saved_chats": "4"}),
+    (1, 10, (("saved_chats", "4"),), {"drafting": "auto", "saved_chats": "4"}),
     (1, 10, (("power", "80"),), {"power": "80"}),
 ])
 def test_drafting_is_turned_on_only_where_it_can_only_help(users, room, said, want):
@@ -173,6 +204,29 @@ def test_a_kind_of_answer_that_got_slower_is_not_chosen_for_you(measured, monkey
     slower = dataclasses.replace(MODEL.functions[0], speeds=(("prose", 17, 14), ("JSON", 17, 20)))
     spec = dataclasses.replace(measured, proved=(dataclasses.replace(MODEL, functions=(slower,)),))
     assert functions.automatic(spec, MODEL.model_id, (), sessions=1, room=99 * GIB) == {}
+
+
+def test_what_derate_picked_is_picked_again_at_a_relaunch(measured):
+    """Saved as a choice, it kept a crashed launch down: 5 GiB less was free,
+    and the restart was refused for drafting nobody had asked for."""
+    usable = MODEL.charge(65536, 1) + 10 * GIB
+    ran = _with_automatic_functions(
+        EngineOptions(functions=(("saved_chats", "4"),)), "ds4", MODEL.model_id, 65536, 1, usable)
+    chosen = dict(ran.functions)
+    assert "--mtp-model" in argv(paths=[("drafting", "/cache/d.gguf")], **chosen)
+    assert functions.extra_bytes(measured, MODEL.model_id, chosen.items()) == 6 * GIB
+    assert refusal(**chosen) is None and "Set the users to 1" in refusal(2, **chosen)
+    assert relaunch.engine_options_wire(ran) == {"functions": {"saved_chats": "4"}}
+    # The deployment's own page still says what is running, and whose pick it was.
+    assert relaunch.engine_options_wire(ran, as_run=True) == {"functions": {"drafting": "auto", "saved_chats": "4"}}
+    assert relaunch.engine_options_wire(EngineOptions(functions=(("drafting", "auto"),))) == {}
+    # It means nothing for what derate never picks, so it is refused there, not dropped.
+    for name in ("nonsense", "images", "json_schema"):
+        assert functions.refusal(measured, None, functions.with_needed(measured, {name: "auto"}))
+    # Sent by hand it means the same as saying nothing.
+    assert functions.with_needed(measured, chosen.items()) == {"saved_chats": "4"}
+    assert "takes off, on, not 'auto'" not in (refusal(drafting="auto") or "")
+    assert "'auto'" in refusal(exact_math="auto")
 
 
 def test_a_choice_survives_the_wire_the_record_and_a_relaunch():
@@ -191,7 +245,7 @@ SCHEMA = {"type": "json_schema", "json_schema": {"name": "p", "schema": {"type":
 
 @pytest.mark.parametrize("asked", [
     {"response_format": SCHEMA}, {"response_format": {"type": "json_object"}}, {"guided_json": {}},
-    {"structured_outputs": {"regex": "a"}}])
+    {"structured_outputs": {"regex": "a"}}, {"regex": "a"}, {"response_format": "json"}, {"response_format": {"schema": {}}}])
 def test_a_schema_the_engine_would_ignore_is_refused(asked):
     """ds4 answered with the wrong fields and a 200."""
     with RunningBackend(backend := FakeBackend()) as running:
@@ -206,8 +260,24 @@ def test_a_schema_the_engine_would_ignore_is_refused(asked):
             assert refused.status_code == 400
             assert "served by ds4. JSON schema: ds4 ignores the schema" in refused.json()["error"]["message"]
             assert ask("vllm", **asked).status_code == 200
-            assert ask("ds4").status_code == ask("ds4", response_format={"type": "text"}).status_code == 200
-    assert backend
+            for nothing in ({}, {"response_format": {"type": "text"}}, {"response_format": {}}, {"grammar": ""},
+                            {"guided_json": False}, {"guided_choice": []}):
+                assert ask("ds4", **nothing).status_code == 200
+
+
+def test_the_next_target_of_the_name_answers_and_no_retry_is_spent():
+    """Each refusal took from the gateway's retry budget: from the fourth JSON
+    request on the provider was never asked, and no other model failed over."""
+    with RunningBackend(FakeBackend()) as ours, RunningBackend(FakeBackend()) as theirs:
+        ds4 = make_deployment("d-1", "m", backend_url=ours.base_url)
+        ds4.runtime = "ds4"
+        deps = build_deps(deployments=FakeDeployments([ds4]), providers=FakeProviders(
+            [make_provider(served_name="m", base_url=theirs.base_url)]))
+        with TestClient(create_app(deps)) as client:
+            answers = [client.post("/v1/chat/completions", json={
+                "model": "m", "messages": [{"role": "user", "content": f"hello {i}"}], "response_format": SCHEMA})
+                for i in range(12)]
+    assert [a.status_code for a in answers] == [200] * 12
 
 
 def test_the_runtimes_list_says_what_each_engine_can_do():

@@ -5,7 +5,7 @@ because it was also told to serve several users. So each check here looks at
 the answer -- the colour named, the schema met, the tokens reused -- through
 the coordinator, the way an agent asks.
 
-`--live --record` writes what was seen to `engines/<name>/proofs.json`, with
+`--live --record --origin <a test coordinator>` writes what was seen to `engines/<name>/proofs.json`, with
 the image it was seen on, and `test_engine_requirements.py` fails for a
 function that works with no such line, or with one from another image.
 """
@@ -28,8 +28,10 @@ from backend.models.bench import metrics_scrape
 from backend.models.Drate_infrince.engines import ENGINES, functions
 from backend.models.Drate_infrince.images import image_for
 from tests import spec_sweep
+from tests.Drate_infrince_data import live_cases
 from tests.Drate_infrince_data.access import docker, raw
 from tests.Drate_infrince_data.cases import FAIL, PASS, Cell
+from tests.ds4_models import PROMPTS, built_from
 
 ENGINES_DIR = Path(functions.__file__).parent
 LONG = " ".join(f"item{i}" for i in range(900)) + "\nHow many lists is that? Answer in one word."
@@ -178,33 +180,34 @@ def usage(a: Asked) -> str:
 
 
 def tools(a: Asked) -> str:
-    tool = {"type": "function", "function": {"name": "get_weather", "description": "Weather for a city", "parameters": {
-        "type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}
     first = [{"role": "user", "content": "What is the weather in Paris? Use the tool."}]
-    call = a.ask(first, tools=[tool])["choices"][0]["message"]
+    call = a.ask(first, tools=live_cases.TOOLS)["choices"][0]["message"]
     calls = call.get("tool_calls") or []
     if not calls or "paris" not in calls[0]["function"]["arguments"].lower():
         raise Unmet(f"no call for Paris: {str(call)[:200]}")
     done = a.ask([*first, {"role": "assistant", "content": call.get("content") or "", "tool_calls": calls},
-                  {"role": "tool", "tool_call_id": calls[0]["id"], "content": "31 degrees and sunny"}], tools=[tool])
+                  {"role": "tool", "tool_call_id": calls[0]["id"], "content": "31 degrees and sunny"}], tools=live_cases.TOOLS)
     if "31" not in done["said"]:
         raise Unmet(f"it did not use the tool's answer: {done['said'][:120]!r}")
     return "called the tool and used its answer"
 
 
 def thinking(a: Asked) -> str:
-    off = {"think": False} if a.live.engine == "ds4" else {"chat_template_kwargs": {"enable_thinking": False}}
     text = "Is 91 a prime number? Answer yes or no."
     if not _thought(a.ask(text)):
         raise Unmet("it did not think when left to itself")
-    if thought := _thought(a.ask(text, **off)):
+    if thought := _thought(a.ask(text, **_unthinking(a))):
         raise Unmet(f"it thought after being told not to: {thought[:80]!r}")
     return "thought, and stopped when told to"
 
 
+def _unthinking(a: Asked) -> dict:
+    """How this engine is told not to think."""
+    return {"think": False} if a.live.engine == "ds4" else {"chat_template_kwargs": {"enable_thinking": False}}
+
+
 def stop(a: Asked) -> str:
-    off = {"think": False} if a.live.engine == "ds4" else {"chat_template_kwargs": {"enable_thinking": False}}
-    answer = a.ask("Write the numbers 1 to 10 separated by spaces, nothing else.", stop=["5"], **off)
+    answer = a.ask("Write the numbers 1 to 10 separated by spaces, nothing else.", stop=["5"], **_unthinking(a))
     if "5" in answer["said"] or "4" not in answer["said"] or answer["choices"][0]["finish_reason"] != "stop":
         raise Unmet(f"told to stop at 5, it said {answer['said'][:80]!r}")
     return "stopped before the word it was given"
@@ -244,6 +247,12 @@ def images(a: Asked) -> str:
     return "named the colour of a red square"
 
 
+def _rate(a: Asked, kind: str) -> float:
+    """Tokens a second, answering one of the prompts the rows were timed with."""
+    started, answer = time.monotonic(), a.ask(PROMPTS[kind], max_tokens=600)
+    return answer["usage"]["completion_tokens"] / (time.monotonic() - started)
+
+
 def drafting(a: Asked) -> str:
     if a.live.engine == "ds4":
         # ds4 reports no count of drafted tokens, so it is told by its speed
@@ -253,20 +262,14 @@ def drafting(a: Asked) -> str:
             raise Unmet("started for several users, where ds4 never drafts")
         model = ENGINES["ds4"].proved_model(a.live.model_id.removeprefix("hf://"))
         kind, off, _ = max(model.function("drafting").speeds, key=lambda s: s[2] / s[1])
-        started, answer = time.monotonic(), a.ask(
-            "Return a JSON array of 15 objects for a shop's products with fields id, name, price, stock, tags. "
-            "Output only JSON.", max_tokens=600)
-        rate = answer["usage"]["completion_tokens"] / (time.monotonic() - started)
-        if rate <= off:
+        if (rate := _rate(a, kind)) <= off:
             raise Unmet(f"{rate:.1f} tok/s with drafting, {off} without")
         return f"{rate:.0f} tok/s on {kind}, {off:g} without it"
     a.ask("Repeat this list five times: " + " ".join(f"word{i}" for i in range(30)), max_tokens=600)
     _, _, text = raw(a.backend + a.live.spec.metrics_path, headers=a.auth, timeout=30)
-    took = [line for line in text.decode().splitlines()
-            if line.startswith("vllm:spec_decode_num_accepted_tokens_total") and float(line.rsplit(" ", 1)[1]) > 0]
-    if not took:
+    if not (took := metrics_scrape.spec_decode(text.decode()).accepted_tokens):
         raise Unmet("no drafted word was accepted")
-    return f"{float(took[0].rsplit(' ', 1)[1]):.0f} drafted tokens accepted"
+    return f"{took:.0f} drafted tokens accepted"
 
 
 def exact_sampling(a: Asked) -> str:
@@ -383,11 +386,10 @@ def power(a: Asked) -> str:
     argv = a.argv()
     if argv[argv.index("--power") + 1] != "40":
         raise Unmet("it was not told to")
-    model = ENGINES["ds4"].proved_model(a.live.model_id.removeprefix("hf://"))
-    kind, off, on = model.function("power").speeds[0]
-    if on >= 0.9 * off:
-        raise Unmet(f"{on} tok/s at 40%, {off} at 100%")
-    return f"{on:g} tok/s on {kind} at 40%, {off:g} at 100%"
+    kind, off, _ = ENGINES["ds4"].proved_model(a.live.model_id.removeprefix("hf://")).function("power").speeds[0]
+    if (rate := _rate(a, kind)) >= 0.9 * off:
+        raise Unmet(f"{rate:.1f} tok/s at 40%, {off} at 100%")
+    return f"{rate:.1f} tok/s on {kind} at 40%, {off:g} at 100%"
 
 
 def answer_length(a: Asked) -> str:
@@ -413,12 +415,17 @@ def record(live, model: str, seen: dict[str, str]) -> None:
     """Write *seen* beside the engine. Another image or version starts the
     list again: what an older one did says nothing about this one."""
     spec = live.spec
-    version = image_version(image_for(spec, live.arch))
+    if (image := image_for(spec, live.arch)) != spec.default_image:
+        live.say(f"not recorded: this machine runs {image}, and the proofs are of {spec.default_image}")
+        return
+    version = image_version(image)
     old = proofs(spec.name)
-    same = (old.get("image"), old.get("version")) == (spec.default_image, version)
+    same = (old.get("image"), old.get("version")) == (image, version)
     today = datetime.date.today().isoformat()
     out = {"engine": spec.name, "_": "What tests/Drate_infrince.py --live --record saw each function do.",
-           "image": spec.default_image, "version": version,
+           "image": image, "version": version,
+           # What a proved engine was built from: its tag is local, and moves.
+           **({"commit": built_from(image)} if spec.proved is not None else {}),
            "seen": {**(old.get("seen", {}) if same else {}),
                     **{f: {"model": model.split("/")[-1], "on": today, "what": what} for f, what in seen.items()}}}
     out["seen"] = dict(sorted(out["seen"].items()))
@@ -453,8 +460,7 @@ def run_functions(live, model: str = "") -> dict[str, Cell]:
         try:
             row = live.wait_ready(dep_id)
             time.sleep(2.0)  # the gateway's list of what is serving is up to a second old
-            url = str(row.get("backend_url") or "")
-            cells |= check(Asked(live, dep_id, row["served_name"], url.removesuffix("/v1").rstrip("/"), live.origin), run)
+            cells |= check(Asked(live, dep_id, row["served_name"], live_cases.backend_origin(row), live.origin), run)
         except spec_sweep.SweepError as exc:
             cells |= {f"L14/{c}": Cell(FAIL, str(exc)) for c in run.checks}
         finally:

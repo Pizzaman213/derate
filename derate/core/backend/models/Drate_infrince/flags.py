@@ -489,10 +489,15 @@ def kv_cache_dtype_refusal(
     return None
 
 
-def cache_slug(model_id: str) -> str:
-    """One model's folder name in the runtime cache."""
-    text = "".join(c if c.isalnum() else "-" for c in model_id.lower())
-    return text.strip("-")[:64] or "model"
+def saved_dir(spec: EngineSpec, model_id: str, revision: str | None, engine_version: str) -> str:
+    """Where a function keeps what outlives its container (ds4's saved chats):
+    apart for each pinned engine version, like `cache_env_for` (ds4 has no pin,
+    so its builds share one), and for each file at each commit. It holds the
+    repository's own cache folder name, so `modelcache.delete` finds it. Every
+    engine container on the machine mounts this cache as the same user."""
+    repo, file = model_id.split("/")[:2], model_id.split("/")[2:]
+    return "/".join((RUNTIME_CACHE_DIR, spec.name, engine_version or "unpinned", "models--" + "--".join(repo),
+                     *file, (revision or "unpinned")[:12]))
 
 
 def cache_env_for(
@@ -513,7 +518,8 @@ def cache_env_for(
     if not spec.cache_per_model:
         return spec.cache_env
     version = engine_version or "unpinned"
-    slug = cache_slug(model_id)
+    text = "".join(c if c.isalnum() else "-" for c in model_id.lower())
+    slug = text.strip("-")[:64] or "model"
     prefix = RUNTIME_CACHE_DIR + "/"
     out = []
     for name, path in spec.cache_env:
@@ -957,9 +963,11 @@ def engine_options_refusal(
     """
     spec = spec_for(runtime)
     for name in engine_options_set_fields(options):
-        if name not in spec.engine_options_supported:
-            return (f"{spec.name} has no functions to choose between." if name == "functions"
-                    else f"{name} is a vLLM option; {runtime} launches do not take it.")
+        if name == "functions":
+            if not any(f.choices for f in spec.functions):
+                return f"{spec.name} has no functions to choose between."
+        elif name not in spec.engine_options_supported:
+            return f"{name} is a vLLM option; {runtime} launches do not take it."
     if options.functions and (why := functions.refusal(spec, model_id, options.functions, sessions)):
         return why
     if options.env and world_size is not None:

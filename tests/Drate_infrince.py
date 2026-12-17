@@ -318,6 +318,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-dir", default=os.environ.get("DERATE_DATA_DIR"),
                         help="the coordinator's data dir, for the agent token (default: $DERATE_DATA_DIR)")
     args = parser.parse_args(argv)
+    if (args.functions or args.record) and args.origin.endswith(":8088"):
+        parser.error("this launches one model after another: name a test coordinator with --origin, not the live one")
+    if args.model and not (args.functions and not args.direct):
+        parser.error("--model picks among what --functions launches, and --direct launches them all")
     engines = _engines(args.engine)
     data_dir = Path(args.data_dir).expanduser() if args.data_dir else None
 

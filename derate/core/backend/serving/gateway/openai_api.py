@@ -1202,22 +1202,31 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 breaker claim, which is what lets a single half-open probe be
                 safe without a lock. Keep it that way.
                 """
-                selection = ctx.router.select(
-                    model,
-                    # Only the first attempt uses the cache-affinity hash. A
-                    # retry is by definition going somewhere the prefix is not
-                    # cached, and re-hashing over the smaller ring left by the
-                    # exclusion would only repin the prefix somewhere new.
-                    prefix_key=prefix_key if attempt_no == 0 else None,
-                    exclude=tried,
-                    # A key's or org's routing override; omitted when there is
-                    # none, so a router double without the kwarg still works.
-                    **policy_kw,
-                )
-                if selection is None:
-                    return None
-                target = selection.target
-                tried.add(target.target_id)
+                while True:
+                    selection = ctx.router.select(
+                        model,
+                        # Only the first attempt uses the cache-affinity hash. A
+                        # retry is by definition going somewhere the prefix is not
+                        # cached, and re-hashing over the smaller ring left by the
+                        # exclusion would only repin the prefix somewhere new.
+                        prefix_key=prefix_key if attempt_no == 0 else None,
+                        exclude=tried,
+                        # A key's or org's routing override; omitted when there is
+                        # none, so a router double without the kwarg still works.
+                        **policy_kw,
+                    )
+                    if selection is None:
+                        return None
+                    target = selection.target
+                    tried.add(target.target_id)
+                    why = functions.request_refusal(spec_for(selection.deployment.runtime), body) if (
+                        target.kind is TargetKind.LOCAL and selection.deployment is not None and body is not None) else None
+                    if why is None:
+                        break
+                    # Its engine would ignore what was asked. Nothing is sent, so
+                    # offering it to another target is no retry and costs none.
+                    if not declined:
+                        declined.append(errors.error_response(400, why, "invalid_request_error", "invalid_request"))
                 # Which evidence set this target's strength -- measured decode
                 # rate, the fit calculator's prediction, raw bandwidth, or a
                 # default. It lives on the index, not on RouteTarget, and it is
@@ -1320,15 +1329,6 @@ def create_router(ctx: GatewayContext) -> APIRouter:
 
                 if target.kind is TargetKind.LOCAL:
                     deployment = selection.deployment
-                    if deployment is not None and body is not None and (
-                        why := functions.request_refusal(spec_for(deployment.runtime), body)
-                    ):
-                        # Another target of the name may serve it.
-                        ctx.breaker.abandon(target.target_id)
-                        if not declined:
-                            declined.append(errors.error_response(
-                                400, why, "invalid_request_error", "invalid_request"))
-                        return None
                     # Admission is KV-cache arithmetic end to end, and a KV
                     # cache is not what a speech or transcription server has.
                     # Charging one a budget that does not describe it would

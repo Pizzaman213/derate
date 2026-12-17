@@ -18,8 +18,8 @@ refuses it until it is proved.
 written: the same launches with it on, what they took beyond the row's own
 peaks, and what each kind of answer sped up to. Its last choice is the one
 launched, and the others, which take no more, are charged the same.
-`--together` launches several at once and fails when they took more than the
-gate would charge.
+`--together` launches several at once. What they took beyond the sum the gate
+charges is written to the row, and charged from then on.
 
 `--prove` needs the file in this machine's Hugging Face cache and the machine
 to itself: it reads what the launch takes off `MemAvailable`, which moves by a
@@ -53,7 +53,7 @@ from pathlib import Path
 from backend.cluster.registry.modelcache import cache_dir, folder_for
 from backend.cluster.registry.telemetry import read_host_memory
 from backend.models.Drate_infrince.engines import functions
-from backend.models.Drate_infrince.engines.ds4 import SPEC
+from backend.models.Drate_infrince.engines.ds4 import READING, SPEC
 from backend.models.Drate_infrince.engines.ds4 import command as ds4_command
 
 MODELS = Path(ds4_command.__file__).parent / "models.json"
@@ -209,9 +209,19 @@ def fill(context: int, sessions: int) -> None:
 
 
 def speeds() -> dict[str, float]:
-    """tok/s for each kind of answer, sampled as a client that says nothing gets it."""
-    return {kind: round(statistics.mean(chat(text, 300, temperature=None)["tps"] for _ in range(2)), 1)
+    """tok/s for each kind of answer, sampled as a client that says nothing
+    gets it, and for reading about 6,000 tokens, which every window holds."""
+    made = {kind: round(statistics.mean(chat(text, 300, temperature=None)["tps"] for _ in range(2)), 1)
             for kind, text in PROMPTS.items()}
+    return {**made, READING: reading()}
+
+
+def reading() -> int:
+    """tok/s from sending 6,000 tokens to the first word back, over two of them.
+    Tokenizers differ, so a short one is counted first."""
+    count = 6000 * 200 // chat(words(6, 200), 1)["prompt"]
+    started = time.monotonic()
+    return round(sum(chat(words(i, count), 1)["prompt"] for i in (7, 8)) / (time.monotonic() - started))
 
 
 def serve_command(model: str, context: int, sessions: int, args: Sequence[str]) -> list[str]:
@@ -344,17 +354,16 @@ def prove_function(target: str, name: str, image: str, args: list[str] | None, f
         print(f"{target} {name}={last.value} {context}: {got[0] / GIB:.1f} GiB, {got[2] or ''}", flush=True)
         if not first:
             break
-    off = row["functions"][known.needs]["tps"] if known.needs else row["speeds"]
     old = row.get("functions", {}).get(name, {})
     entry = {
         "measured_on": datetime.date.today().isoformat(),
         **({"file": extra} if extra else {}),
         "choices": {c.value: {"extra_gib": round(over, 1), **({"args": args} if args else {})}
                     for c in known.choices[1:]},
-        # The launch it is compared with had only what it needs on.
-        "tps": {kind: [off[kind][1] if known.needs else off[kind], on] for kind, on in kinds.items()},
-        # Read off ds4's draft log by hand, and true until its commit moves.
-        **({"not_with": old["not_with"]} if "not_with" in old else {}),
+        # With it on. Without it is the row's `speeds`, or what it needs on.
+        "tps": kinds,
+        # Read off ds4's source and draft log by hand, and what `together` found.
+        **{k: old[k] for k in ("not_with", "together_gib") if k in old},
     }
     row["functions"] = {**row.get("functions", {}), name: entry}
     MODELS.write_text(json.dumps(data, indent=2) + "\n")
@@ -363,10 +372,18 @@ def prove_function(target: str, name: str, image: str, args: list[str] | None, f
 
 
 def together(target: str, image: str, chosen: dict[str, str]) -> int:
-    """Every one of *chosen* at once, at the longest window it fits at, against the charge."""
-    hub, rows = cache_dir(), json.loads(MODELS.read_text())["models"]
-    row = next(r for r in rows if r["target"] == target)
-    extra = sum(row["functions"][f]["choices"][v]["extra_gib"] for f, v in chosen.items())
+    """Every one of *chosen* at once, at the longest window it fits at. What
+    it took beyond the sum the gate charges is written down, and charged."""
+    hub, data = cache_dir(), json.loads(MODELS.read_text())
+    row = next((r for r in data["models"] if r["target"] == target), {})
+    unmeasured = [f"{f}={v}" for f, v in chosen.items()
+                  if v not in row.get("functions", {}).get(f, {}).get("choices", {})]
+    if hub is None or unmeasured:
+        print("FAIL: no Hugging Face cache here" if hub is None else
+              f"FAIL: nobody has measured {', '.join(unmeasured)} on {target}; --function it first")
+        return 1
+    measured = {f: row["functions"][f] for f in chosen}
+    extra = sum(m["choices"][chosen[f]]["extra_gib"] + m.get("together_gib", 0) for f, m in measured.items())
     model = str(in_cache(hub, row["repo"], row["file"], row["revision"]).relative_to(hub))
     for window in sorted((r for r in row["runs"] if r["sessions"] == 1), key=lambda r: -r["context"]):
         got = run(image, model, hub, window["context"], 1, chosen_args(row, chosen), timed=True)
@@ -374,12 +391,10 @@ def together(target: str, image: str, chosen: dict[str, str]) -> int:
         if got is not None:
             print(f"{target} {window['context']} {chosen}: {got[0] / GIB:.1f} GiB of the {charge:.1f} the gate charges, {got[2]}")
             if (short := round(gib(got[0]) - charge, 1)) > 0:
-                # Together they took more than each alone. The one that takes most carries it, so the sum covers this launch.
-                most = max(chosen, key=lambda f: row["functions"][f]["choices"][chosen[f]]["extra_gib"])
-                doc = json.loads(MODELS.read_text())
-                live = next(r for r in doc["models"] if r["target"] == target)["functions"][most]["choices"][chosen[most]]
-                live["extra_gib"] = round(live["extra_gib"] + short, 1)
-                MODELS.write_text(json.dumps(doc, indent=2) + "\n")
+                # The one that takes most carries it, so the sum covers this launch.
+                most = max(chosen, key=lambda f: measured[f]["choices"][chosen[f]]["extra_gib"])
+                measured[most]["together_gib"] = round(measured[most].get("together_gib", 0) + short, 1)
+                MODELS.write_text(json.dumps(data, indent=2) + "\n")
                 print(f"charged the {short} GiB over to {most}")
             return 0
         print(f"{target} with {chosen} does not fit at {window['context']}", flush=True)
@@ -437,8 +452,9 @@ def prove(
                      "peak_gib": max(gib(max(t[0] for t in tries)),
                                      seen.get((context, sessions), 0))})
         tps += [t[1] for t in tries]
-    if not runs:
-        print(f"FAIL: {target} fits at none of {CASES}; no row written")
+    if not runs or not kinds and not (same and old.get("speeds")):
+        print(f"FAIL: {target} fits at none of {CASES}; no row written" if not runs else
+              f"FAIL: {target} was not timed for one user; --prove it without --users")
         return 1
     # What somebody read off ds4's startup lines, or at least what cannot have
     # been in memory when the launch took less than the file.
@@ -452,7 +468,7 @@ def prove(
         "revision": found.relative_to(hub).parts[2], "bytes": size,
         "sha256": sha256,
         "gpu_name": gpu, "measured_on": datetime.date.today().isoformat(),
-        "decode_tps": round(min(tps)), "speeds": kinds,
+        "decode_tps": round(min(tps)) if kinds else old["decode_tps"], "speeds": kinds or old["speeds"],
         **({"others_tps": old["others_tps"]} if same and "others_tps" in old else {}),
         **disk,
         **({"args": args} if args else {}),

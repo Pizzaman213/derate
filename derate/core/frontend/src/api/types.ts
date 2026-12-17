@@ -3502,6 +3502,8 @@ export interface RuntimeInfo {
   image_present: boolean
   supports: {
     speculative: boolean
+    /** For one model family at least, where `speculative` is false. */
+    speculative_some?: boolean
     graph_capture: boolean
     kv_dtype: boolean
     quantization: boolean
@@ -3542,13 +3544,18 @@ export interface FunctionFacts {
   why_not?: string
   extra_bytes?: Record<string, number>
   file_bytes?: number
+  file_repo?: string
   speeds?: { asked: string; off: number; on: number }[]
+  /** Tok/s reading a prompt of 6,000 to 7,400 tokens. */
+  reads?: { off: number; on: number } | null
   faster?: boolean
   /** Functions the engine does not do at the same time, each with why. */
   not_with?: Record<string, string>
 }
 
 export interface PlanFunctions {
+  /** The engine this plan was made for. */
+  engine: string
   model: Record<string, FunctionFacts>
   /** What the verdict has on, derate's own picks included. */
   chosen: Record<string, string>

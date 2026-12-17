@@ -146,7 +146,7 @@ def check(
                             f"so it has to be on {node.node_id}'s own drive")
         if sessions > 1 and model.others_tps:
             warnings.append("while one user's long prompt is being read, the others' answers slow to about "
-                            f"{model.others_tps:g} tok/s")
+                            f"{model.others_tps:g} tok/s, measured with every function off")
     added = f", {binary_bytes(extra)} of it for the functions turned on" if extra else ""
     if refused and extra and model.charge(context, sessions) and peak - extra <= usable < peak:
         refused = (f"{refused[0]} Turning off a function frees up to {binary_bytes(extra)}.", *refused[1:])

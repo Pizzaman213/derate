@@ -120,6 +120,9 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
   const scheduler = can.scheduler || !!s.engineOptions.max_num_batched_tokens || !!s.engineOptions.async_scheduling
   const speculative = can.speculative || s.spec !== null
   const kvWidth = can.kvWidth || s.kvDtype !== ''
+  const o = s.engineOptions
+  const multimodal = can.multimodal || !!o.limit_mm_per_prompt || o.mm_processor_cache_gb != null || !!o.language_model_only
+  const memory = can.ownFlags || kvWidth || o.prefix_caching != null || !!o.cpu_offload_gb || !!o.kv_offload_gb || !!s.forcedQuant
   const flagRows = can.ownFlags || s.customCommand || s.flags.some((f) => f.k.trim())
 
   return (
@@ -241,7 +244,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
         </Disclosure>
       ) : null}
 
-      {onCluster && (can.ownFlags || kvWidth) ? (
+      {onCluster && memory ? (
         <Disclosure
           summary={memorySummary(s)}
           open={open.memory === true}
@@ -368,7 +371,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                 : 'The coordinator picks the largest window that fits, capped at this model’s own.'
               : 'Every verdict on this screen is taken at these numbers.'}
           </p>
-          {!s.customCommand && can.yarn ? <YarnField s={s} /> : null}
+          {!s.customCommand && (can.yarn || s.engineOptions.rope_factor) ? <YarnField s={s} /> : null}
         </Disclosure>
       ) : null}
 
@@ -376,7 +379,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
         <MachinesSplit s={s} open={open.parallel === true} onToggle={() => flip('parallel')} />
       ) : null}
 
-      {onCluster && can.multimodal ? (
+      {onCluster && multimodal ? (
         <Disclosure summary="Multimodal" open={open.multimodal === true} onToggle={() => flip('multimodal')}>
           <MultimodalFields s={s} />
         </Disclosure>

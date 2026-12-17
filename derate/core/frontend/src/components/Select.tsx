@@ -13,6 +13,7 @@ export interface SelectOption<T extends string> {
 interface Props<T extends string> {
   id?: string
   'aria-label'?: string
+  'aria-describedby'?: string
   value: T
   options: readonly SelectOption<T>[]
   onChange: (value: T) => void
@@ -48,6 +49,7 @@ const TYPEAHEAD_IDLE_MS = 500
 export function Select<T extends string>({
   id,
   'aria-label': ariaLabel,
+  'aria-describedby': describedBy,
   value,
   options,
   onChange,
@@ -162,6 +164,7 @@ export function Select<T extends string>({
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open && activeIndex >= 0 ? `${listId}-opt-${activeIndex}` : undefined}
         aria-label={ariaLabel}
+        aria-describedby={describedBy}
         onClick={() => (open ? close() : openList())}
       >
         <span>{current?.label ?? value}</span>

@@ -986,6 +986,7 @@
       "path": "derate/core/frontend/src/components/Select.tsx",
       "props": [
         "id",
+        "aria-describedby",
         "value",
         "options",
         "onChange",

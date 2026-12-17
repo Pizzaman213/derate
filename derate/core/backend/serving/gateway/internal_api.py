@@ -1647,6 +1647,12 @@ def _launch_options(payload: dict) -> dict:
     return out
 
 
+def _extra_replicated(options: EngineOptions, runtime: str, model_id: str) -> int:
+    """What *options* hold on every rank beside the model."""
+    return int((options.mm_processor_cache_gb or 0) * 2**30) + functions.extra_bytes(
+        spec_for(runtime), model_id, options.functions)
+
+
 def _with_automatic_functions(
     options: EngineOptions, runtime: str, model_id: str, context: int, sessions: int, usable: int,
 ) -> EngineOptions:
@@ -1749,6 +1755,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     # Absences filled before anything is priced: a Qwen4 shape has one recipe.
     kv_dtype, engine_options = qwen4_defaults(
         shape, requested_kv_dtype, engine_options, ctx.settings.default_kv_dtype, runtime)
+    engine_options = dataclasses.replace(engine_options, functions=tuple(sorted(
+        functions.with_needed(spec_for(runtime), engine_options.functions).items())))
     forced = str(dtype or "").lower()
     quantized_online = (
         runtime == "vllm" and forced in forceable_quantizations() and render_quantization(forced) is not None)
@@ -1874,11 +1882,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         nodes, gpu_ids = _restrict_to_gpus(nodes, requested_gpus, requested_nodes, runtime)
 
 
-    extra_replicated = (
-        int(engine_options.mm_processor_cache_gb * 2**30)
-        if engine_options.mm_processor_cache_gb
-        else 0
-    ) + functions.extra_bytes(spec_for(runtime), shape.model_id, engine_options.functions)
+    extra_replicated = _extra_replicated(engine_options, runtime, shape.model_id)
     # Everything the gate charges beyond the shape, built once: the placement,
     # both derivations, the gate itself and the users chart all take this.
     # What the engine holds beyond the pool it is told to fill -- SGLang's on
@@ -2042,8 +2046,8 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     engine_options = _with_automatic_functions(
         engine_options, runtime, shape.model_id, context_length, concurrency, min(budgets.values(), default=0))
     if engine_options.functions != asked:
-        billed = dataclasses.replace(billed, extra_replicated_bytes=functions.extra_bytes(
-            spec_for(runtime), shape.model_id, engine_options.functions))
+        billed = dataclasses.replace(
+            billed, extra_replicated_bytes=_extra_replicated(engine_options, runtime, shape.model_id))
     req = FitRequest(
         shape=shape,
         context_length=context_length,
@@ -4525,8 +4529,10 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 # The engine's own functions: what each did with this file,
                 # and what this verdict has on, the automatic ones included.
                 "functions": {
+                    "engine": out.runtime,
                     "model": functions.model_rows(spec_for(out.runtime).proved_model(out.shape.model_id)),
-                    "chosen": dict(out.engine_options.functions),
+                    "chosen": {f.id: value for f, value in functions.on(
+                        spec_for(out.runtime), out.engine_options.functions)},
                 },
             }
         )
@@ -4714,11 +4720,15 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 # judged this plan with, SGLang's outside-pool room included.
                 # `kv_seq` is what a step reads; a windowed or hybrid model
                 # reserves more than that, and reads as holding more users.
+                # What derate turned on for one user gives way to a second.
+                picks = tuple(functions.said(out.engine_options.functions).items())
+                charges = dataclasses.replace(out.charges, extra_replicated_bytes=_extra_replicated(
+                    dataclasses.replace(out.engine_options, functions=picks), out.runtime, shape.model_id))
                 wall = await asyncio.to_thread(partial(
                     ctx.deps.fit.max_seqs, shape, plan, profiles, context, out.kv_dtype,
-                    max_users,
+                    1 if functions.one_user(spec_for(out.runtime), picks) else max_users,
                     allocatable={node_id: fit.usable_per_node for node_id in plan.node_ids},
-                    **out.charges.kwargs(),
+                    **charges.kwargs(),
                 ))
             users = set()
             n = 1

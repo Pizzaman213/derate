@@ -16,8 +16,10 @@
       "speeds": {
         "prose": 10.2,
         "code": 9.2,
-        "JSON": 10.0
+        "JSON": 10.0,
+        "reading": 201
       },
+      "others_tps": 0.2,
       "disk_gib": 274,
       "disk_from": "the file, less the 9.4 GiB ds4 says it keeps resident and the 56.9 GiB its expert cache holds",
       "args": [
@@ -67,18 +69,10 @@
             }
           },
           "tps": {
-            "prose": [
-              10.2,
-              9.4
-            ],
-            "code": [
-              9.2,
-              9.4
-            ],
-            "JSON": [
-              10.0,
-              9.6
-            ]
+            "prose": 9.4,
+            "code": 9.4,
+            "JSON": 9.6,
+            "reading": 223
           },
           "not_with": {
             "exact_math": "ds4 stops drafting while Exact math is on."
@@ -92,18 +86,9 @@
             }
           },
           "tps": {
-            "prose": [
-              9.4,
-              9.4
-            ],
-            "code": [
-              9.4,
-              9.3
-            ],
-            "JSON": [
-              9.6,
-              10.2
-            ]
+            "prose": 9.4,
+            "code": 9.3,
+            "JSON": 10.2
           }
         },
         "expert_cache": {
@@ -114,18 +99,9 @@
             }
           },
           "tps": {
-            "prose": [
-              10.2,
-              11.3
-            ],
-            "code": [
-              9.2,
-              10.7
-            ],
-            "JSON": [
-              10.0,
-              11.1
-            ]
+            "prose": 11.3,
+            "code": 10.7,
+            "JSON": 11.1
           }
         },
         "exact_math": {
@@ -136,18 +112,10 @@
             }
           },
           "tps": {
-            "prose": [
-              10.2,
-              9.3
-            ],
-            "code": [
-              9.2,
-              8.9
-            ],
-            "JSON": [
-              10.0,
-              9.4
-            ]
+            "prose": 9.3,
+            "code": 8.9,
+            "JSON": 9.4,
+            "reading": 124
           }
         },
         "answer_length": {
@@ -164,18 +132,9 @@
             }
           },
           "tps": {
-            "prose": [
-              10.2,
-              10.0
-            ],
-            "code": [
-              9.2,
-              9.8
-            ],
-            "JSON": [
-              10.0,
-              9.8
-            ]
+            "prose": 10.0,
+            "code": 9.8,
+            "JSON": 9.8
           }
         },
         "saved_chats": {
@@ -192,18 +151,9 @@
             }
           },
           "tps": {
-            "prose": [
-              10.2,
-              10.2
-            ],
-            "code": [
-              9.2,
-              9.7
-            ],
-            "JSON": [
-              10.0,
-              10.1
-            ]
+            "prose": 10.2,
+            "code": 9.7,
+            "JSON": 10.1
           }
         },
         "images": {
@@ -228,7 +178,8 @@
       "speeds": {
         "prose": 21.1,
         "code": 21.0,
-        "JSON": 20.9
+        "JSON": 20.9,
+        "reading": 701
       },
       "others_tps": 2,
       "disk_gib": 0,
@@ -274,18 +225,10 @@
             }
           },
           "tps": {
-            "prose": [
-              21.1,
-              25.2
-            ],
-            "code": [
-              21.0,
-              26.9
-            ],
-            "JSON": [
-              20.9,
-              41.1
-            ]
+            "prose": 25.2,
+            "code": 26.9,
+            "JSON": 41.1,
+            "reading": 720
           },
           "not_with": {
             "exact_math": "ds4 stops drafting while Exact math is on."
@@ -299,18 +242,9 @@
             }
           },
           "tps": {
-            "prose": [
-              25.2,
-              21.7
-            ],
-            "code": [
-              26.9,
-              24.3
-            ],
-            "JSON": [
-              41.1,
-              27.0
-            ]
+            "prose": 21.7,
+            "code": 24.3,
+            "JSON": 27.0
           }
         },
         "exact_math": {
@@ -321,18 +255,10 @@
             }
           },
           "tps": {
-            "prose": [
-              21.1,
-              20.8
-            ],
-            "code": [
-              21.0,
-              20.7
-            ],
-            "JSON": [
-              20.9,
-              20.6
-            ]
+            "prose": 20.8,
+            "code": 20.7,
+            "JSON": 20.6,
+            "reading": 156
           }
         },
         "power": {
@@ -349,18 +275,9 @@
             }
           },
           "tps": {
-            "prose": [
-              21.1,
-              8.5
-            ],
-            "code": [
-              21.0,
-              8.4
-            ],
-            "JSON": [
-              20.9,
-              8.4
-            ]
+            "prose": 8.5,
+            "code": 8.4,
+            "JSON": 8.4
           }
         },
         "answer_length": {
@@ -377,18 +294,9 @@
             }
           },
           "tps": {
-            "prose": [
-              21.1,
-              21.0
-            ],
-            "code": [
-              21.0,
-              20.7
-            ],
-            "JSON": [
-              20.9,
-              20.6
-            ]
+            "prose": 21.0,
+            "code": 20.7,
+            "JSON": 20.6
           }
         },
         "saved_chats": {
@@ -405,22 +313,13 @@
             }
           },
           "tps": {
-            "prose": [
-              21.1,
-              21.1
-            ],
-            "code": [
-              21.0,
-              20.9
-            ],
-            "JSON": [
-              20.9,
-              20.9
-            ]
+            "prose": 21.1,
+            "code": 20.9,
+            "JSON": 20.9
           }
         },
         "expert_cache": {
-          "why_not": "this model is held in memory whole, so there is nothing to cache."
+          "why_not": "This model is held in memory whole, so there is nothing to cache."
         },
         "images": {
           "why_not": "ds4 reads pictures only with the Vision-Exp release of this model."
@@ -441,7 +340,8 @@
       "speeds": {
         "prose": 16.2,
         "code": 16.1,
-        "JSON": 16.1
+        "JSON": 16.1,
+        "reading": 469
       },
       "disk_gib": 0,
       "runs": [
@@ -466,23 +366,15 @@
           "measured_on": "2026-12-16",
           "choices": {
             "on": {
-              "extra_gib": 0.2
+              "extra_gib": 0.0
             }
           },
           "tps": {
-            "prose": [
-              16.2,
-              14.3
-            ],
-            "code": [
-              16.1,
-              18.4
-            ],
-            "JSON": [
-              16.1,
-              19.3
-            ]
-          }
+            "prose": 14.3,
+            "code": 18.4,
+            "JSON": 19.3
+          },
+          "together_gib": 0.2
         },
         "exact_sampling": {
           "measured_on": "2026-12-16",
@@ -492,18 +384,9 @@
             }
           },
           "tps": {
-            "prose": [
-              14.3,
-              15.0
-            ],
-            "code": [
-              18.4,
-              18.3
-            ],
-            "JSON": [
-              19.3,
-              19.0
-            ]
+            "prose": 15.0,
+            "code": 18.3,
+            "JSON": 19.0
           }
         },
         "images": {
@@ -520,18 +403,9 @@
             }
           },
           "tps": {
-            "prose": [
-              16.2,
-              16.7
-            ],
-            "code": [
-              16.1,
-              16.7
-            ],
-            "JSON": [
-              16.1,
-              16.7
-            ]
+            "prose": 16.7,
+            "code": 16.7,
+            "JSON": 16.7
           }
         },
         "exact_math": {
@@ -542,18 +416,10 @@
             }
           },
           "tps": {
-            "prose": [
-              16.2,
-              16.8
-            ],
-            "code": [
-              16.1,
-              16.7
-            ],
-            "JSON": [
-              16.1,
-              16.7
-            ]
+            "prose": 16.8,
+            "code": 16.7,
+            "JSON": 16.7,
+            "reading": 368
           }
         },
         "answer_length": {
@@ -570,18 +436,9 @@
             }
           },
           "tps": {
-            "prose": [
-              16.2,
-              16.8
-            ],
-            "code": [
-              16.1,
-              16.7
-            ],
-            "JSON": [
-              16.1,
-              16.8
-            ]
+            "prose": 16.8,
+            "code": 16.7,
+            "JSON": 16.8
           }
         },
         "saved_chats": {
@@ -598,22 +455,13 @@
             }
           },
           "tps": {
-            "prose": [
-              16.2,
-              16.8
-            ],
-            "code": [
-              16.1,
-              16.7
-            ],
-            "JSON": [
-              16.1,
-              16.7
-            ]
+            "prose": 16.8,
+            "code": 16.7,
+            "JSON": 16.7
           }
         },
         "expert_cache": {
-          "why_not": "this model is held in memory whole, so there is nothing to cache."
+          "why_not": "This model is held in memory whole, so there is nothing to cache."
         },
         "power": {
           "why_not": "ds4 does not take a power limit with this model."
@@ -634,7 +482,8 @@
       "speeds": {
         "prose": 21.0,
         "code": 20.7,
-        "JSON": 21.8
+        "JSON": 21.8,
+        "reading": 732
       },
       "others_tps": 2,
       "disk_gib": 95,
@@ -658,7 +507,7 @@
         {
           "context": 65536,
           "sessions": 2,
-          "peak_gib": 60.0
+          "peak_gib": 61.1
         }
       ],
       "functions": {
@@ -666,23 +515,15 @@
           "measured_on": "2026-12-16",
           "choices": {
             "on": {
-              "extra_gib": 0.5
+              "extra_gib": 0.3
             }
           },
           "tps": {
-            "prose": [
-              21.0,
-              27.1
-            ],
-            "code": [
-              20.7,
-              25.7
-            ],
-            "JSON": [
-              21.8,
-              33.7
-            ]
-          }
+            "prose": 27.1,
+            "code": 25.7,
+            "JSON": 33.7
+          },
+          "together_gib": 0.2
         },
         "exact_sampling": {
           "measured_on": "2026-12-16",
@@ -692,18 +533,9 @@
             }
           },
           "tps": {
-            "prose": [
-              27.1,
-              23.9
-            ],
-            "code": [
-              25.7,
-              24.2
-            ],
-            "JSON": [
-              33.7,
-              29.6
-            ]
+            "prose": 23.9,
+            "code": 24.2,
+            "JSON": 29.6
           }
         },
         "images": {
@@ -720,18 +552,9 @@
             }
           },
           "tps": {
-            "prose": [
-              21.0,
-              21.1
-            ],
-            "code": [
-              20.7,
-              21.3
-            ],
-            "JSON": [
-              21.8,
-              22.3
-            ]
+            "prose": 21.1,
+            "code": 21.3,
+            "JSON": 22.3
           }
         },
         "exact_math": {
@@ -742,18 +565,10 @@
             }
           },
           "tps": {
-            "prose": [
-              21.0,
-              21.2
-            ],
-            "code": [
-              20.7,
-              21.2
-            ],
-            "JSON": [
-              21.8,
-              22.3
-            ]
+            "prose": 21.2,
+            "code": 21.2,
+            "JSON": 22.3,
+            "reading": 335
           }
         },
         "answer_length": {
@@ -770,18 +585,9 @@
             }
           },
           "tps": {
-            "prose": [
-              21.0,
-              21.5
-            ],
-            "code": [
-              20.7,
-              21.5
-            ],
-            "JSON": [
-              21.8,
-              22.7
-            ]
+            "prose": 21.5,
+            "code": 21.5,
+            "JSON": 22.7
           }
         },
         "saved_chats": {
@@ -798,25 +604,16 @@
             }
           },
           "tps": {
-            "prose": [
-              21.0,
-              21.3
-            ],
-            "code": [
-              20.7,
-              21.7
-            ],
-            "JSON": [
-              21.8,
-              22.6
-            ]
+            "prose": 21.3,
+            "code": 21.7,
+            "JSON": 22.6
           }
         },
         "power": {
           "why_not": "ds4 does not take a power limit with this model."
         },
         "expert_cache": {
-          "why_not": "this model is held in memory whole, so there is nothing to cache."
+          "why_not": "Only this model's word tables are read from disk, and this cache does not hold them."
         }
       }
     }

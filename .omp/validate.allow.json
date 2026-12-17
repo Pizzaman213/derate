@@ -62,7 +62,7 @@
       "reason": "min_nodes_required charges what the gate charges (speculative, extra_replicated_bytes, chunk_tokens): +3 keywords, +5 docstring, +3 forward by keyword; _nodes_phrase passes the same three (+3) so \"needs N nodes\" agrees; PR D, PLE tables off a discrete card (+35): device_weight_bytes, the one rule for what the card is charged, applied by check() with a warning, by the node-count search, and by max_context/max_seqs so the searches charge what check() charges; the node hint says its weights are already the card's (weights_on_card) so the tables come off once; PR E, SGLang's outside-pool memory and one bill (-37 net, back under dev's size): outside_pool_bytes and outside_pool_bytes_per_token charged as framework overhead in memory_breakdown and min_nodes_required; check() and both searches now price through one _bill(request), so every charge the request carries reaches all three, and that removed more than the charge added; ds4 (+6, one over): check, max_context and max_seqs hand an engine with a proved list to fit/proved.py; and the machine and budget it picked, so fit/proved.py calls nothing private (+2); engine functions: a proved charge carries the functions' extra (+2); the sentence is fit/proved.py"
     },
     "derate/core/backend/serving/gateway/capacity_api.py": {
-      "max": 2213,
+      "max": 2215,
       "reason": "/api/models/variants places the ladder with the planner (_ladder_placement, ~45 lines with its grouped fallback), sized_on.pipeline_parallel (+2), budget_is_live only when every placed node is sampled (+3), docstring fix (+1); Drate_infrince cutover: the engine table and the image rule are two imports where recipes.container_image was one (+1); GGUF on vLLM (+4): GET /api/models/variants carries gguf_runtimes (support.gguf_runtimes, the image probe's answer) so the Models screen offers GGUF rows under vllm when its image has vllm-gguf-plugin; read per response, never cached with the rows; +6 (2026-12-10): each variants row carries which runtimes read its GGUF (gguf_runtimes) and, when vLLM will not, the gate's own sentence (vllm_refusal), keyed by support.gguf_base_type off the one resolve the rows are already sized on -- the screen offered a Nemotron-3-Super GGUF on vLLM that the plan refused; +19 (breaker, round two): each row is judged on its own repository's base and projector (row_base_type), not the asked model's -- a Qwen3.5 GGUF whose repo names no base read \"vllm reads it\" while its plan refused; +9 (2026-12-15): each variant's largest weight file reaches the gate (load_files, +8), so a rung that peaks over budget while loading is refused like any launch, and the head scan ranks on the gate's own decode facts (+1); ds4 (+2): its label, and the file's own id handed to gguf_readers; (+8) a file on an engine's proved list is priced and placed for that engine, as the plan does: V4.1 'needs 4 nodes' beside a plan that fits on one, and is judged at the context that engine would serve it at (+15); engine functions: /api/runtimes carries each engine's list and own_flags (+3)"
     },
     "tests/unit/test_gateway_models_api.py": {
@@ -70,8 +70,8 @@
       "reason": "The ladder tests follow the planner: never pairs ws-3090 by default, pools what was named, and its placement is one the Verdict ranked (+19); GGUF on vLLM (+6): the remote-GGUF launchable test runs on the RESOLVED spelling too, which has no hf:// and was refused for every hub GGUF; +36 (2026-12-15): a YaRN factor is refused over a model's own RoPE scaling, on this file's DetailResolver"
     },
     "derate/core/backend/models/Drate_infrince/flags.py": {
-      "max": 1109,
-      "reason": "YaRN repeats the model's rope_theta, states the stretched window and refuses a launch recorded without the theta (+7). PR A, Qwen4 parsers (+6): the 14 tool-call parser names the f8d35134 nightly registers, qwen4 among them, and where they were read; PR E, SGLang parsers (+66): SGLang's own reasoning and tool-call lists read off lmsysorg/sglang:qwen4, parser_lists and the per-runtime render check, and the Qwen4-only DFlash and fp8 exceptions in the two refusals; ds4 (+6): sharding_refusal's last clause is tts's and would be false of an engine with a proved list, and the host-RAM refusal does not offer such an engine as the way out; own_flags_refusal (+12): such an engine's peaks were measured with derate's flags, so it takes no others; engine functions: engine_options_refusal takes the model and the users and asks engines/functions.py, and cache_slug is shared with ds4's saved chats (+10)"
+      "max": 1117,
+      "reason": "YaRN repeats the model's rope_theta, states the stretched window and refuses a launch recorded without the theta (+7). PR A, Qwen4 parsers (+6): the 14 tool-call parser names the f8d35134 nightly registers, qwen4 among them, and where they were read; PR E, SGLang parsers (+66): SGLang's own reasoning and tool-call lists read off lmsysorg/sglang:qwen4, parser_lists and the per-runtime render check, and the Qwen4-only DFlash and fp8 exceptions in the two refusals; ds4 (+6): sharding_refusal's last clause is tts's and would be false of an engine with a proved list, and the host-RAM refusal does not offer such an engine as the way out; own_flags_refusal (+12): such an engine's peaks were measured with derate's flags, so it takes no others; engine functions: engine_options_refusal takes the model and the users and asks engines/functions.py, and saved_dir says where saved chats go (+18)"
     },
     ".omp/design/tokens/tokens.ts": {
       "max": 826,
@@ -102,8 +102,8 @@
       "reason": "engine functions: a JSON schema an engine ignores is a 400 (+11); which engine ignores what is engines/functions.py"
     },
     "tests/Drate_infrince.py": {
-      "max": 367,
-      "reason": "--functions and --model pick the function checks (+7); the checks are function_cases.py"
+      "max": 371,
+      "reason": "--functions and --model pick the function checks (+7), and are refused on the live coordinator or where they do nothing (+4); the checks are function_cases.py"
     }
   }
 }
