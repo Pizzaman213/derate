@@ -9,7 +9,7 @@ A second, disposable derate cluster on the same two Sparks, made of containers.
 It runs the code in this checkout, so a Python change is live after
 `testbed.sh restart`, with no image build. It has its own data volume, its own
 admin and its own ports, and it never touches the live coordinator, its data
-directory or its containers.
+directory or its containers. Apps are the one exception: see below.
 
 Everything goes through `.omp/skills/derate-testbed/testbed.sh`. Run it from
 anywhere: it finds the repo from its own path.
@@ -42,6 +42,10 @@ The state lives in `~/.cache/derate-testbed/<name>/`, mode 0700:
   to the operator or to peer sessions. The bed labels everything
   `derate.testbed=<name>` and touches nothing else. To run a second bed beside
   it, set `TESTBED_NAME` and `TESTBED_PORT`, and pick another 18xxx port.
+- **Apps are shared with every derate on the machine.** An app's container is
+  named after the app, so a bed lists the live coordinator's apps as running,
+  and Stop and Remove on its Apps screen act on the real ones. Install and
+  remove apps only through the skill `derate-add-app`.
 - **Memory is shared with everything else on the box.** The gate plans against
   live MemAvailable, so a launch that fit ten minutes ago can be refused now
   because a peer started a model. That refusal is correct, not a bed bug. Read

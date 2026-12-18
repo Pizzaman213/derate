@@ -1,11 +1,11 @@
 # serving/apps
 
-Apps that run **against** `/v1`: Hermes Agent and Open WebUI today, anything with an
-OpenAI-compatible client tomorrow. The definitions are data in
+Apps that run **against** `/v1`: anything with an OpenAI-compatible client. The definitions are data in
 `derate/apps/<id>/app.yaml` (built in) and `data_dir()/apps/<id>/app.yaml` (the
 operator's own); this package reads them, runs them as sibling Docker
 containers on the coordinator host, and gives each one a key of its own.
-`derate/apps/README.md` is the format.
+`derate/apps/README.md` is the format, and the skill `derate-add-app` is how one
+is added and proved.
 
 | File | Owns |
 |---|---|

@@ -24,7 +24,7 @@ WORKER=${TESTBED_WORKER:-192.168.0.71}
 PORT=${TESTBED_PORT:-18690}
 AGENT_PORT=$((PORT + 1))
 NAME=${TESTBED_NAME:-derate-testbed}
-IMAGE=${TESTBED_IMAGE:-ghcr.io/pizzaman213/derate/node:prodcheck}
+IMAGE=${TESTBED_IMAGE:-derate/node:local}
 WORKER_IMAGE=${TESTBED_WORKER_IMAGE:-}   # default: whatever derate node image the worker already has
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 # Where `sync-code` puts this checkout's `derate/` on the worker, and what
@@ -224,6 +224,11 @@ case ${1:-} in
   status) cmd_status ;;
   restart) docker restart "$NAME" >/dev/null && wait_up && cmd_login && echo restarted ;;
   down)
+    # Apps are not the bed's own containers: taken down with one installed, it
+    # would be left running with no derate that owns it.
+    for a in "$STATE"/app-*.container; do
+      [ ! -e "$a" ] || die "an app is still installed (${a##*/app-}); 'try-app.sh remove' it first (skill derate-add-app)"
+    done
     # The launched workloads first, through derate, so the node agents remove
     # their containers on both hosts; removing derate's own would orphan them.
     if curl -s -m2 "$URL/healthz" >/dev/null && [ -s "$STATE/creds" ] && cmd_login 2>/dev/null; then
