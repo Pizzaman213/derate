@@ -24,6 +24,7 @@ so an app cannot starve the models that share this machine's memory.
 from __future__ import annotations
 
 import json
+from typing import NamedTuple
 
 from backend.cluster.links.runner import CommandResult
 from backend.cluster.registry.dockercli import (
@@ -36,6 +37,8 @@ from backend.cluster.registry.dockercli import (
 from .spec import AppSpec
 
 LABEL = "io.derate.app"
+#: Which install created the container (`ownership.stamp`).
+STAMP_LABEL = "io.derate.app.install"
 #: The confinement every app gets. Not configurable from a definition.
 HARDENING = (
     "--cap-drop", "NET_RAW",
@@ -45,6 +48,12 @@ HARDENING = (
 )
 PULL_TIMEOUT_S = 1800.0
 STOP_GRACE_S = 20
+
+
+class AppState(NamedTuple):
+    state: str
+    status: str | None  # docker's own status line
+    stamp: str = ""  # empty on a container made before stamps
 
 
 class DockerError(RuntimeError):
@@ -98,11 +107,12 @@ class Docker:
 
     # -- containers -----------------------------------------------------------
 
-    def create(self, spec: AppSpec, env: dict[str, str], command: tuple[str, ...]) -> None:
+    def create(self, spec: AppSpec, env: dict[str, str], command: tuple[str, ...], stamp: str) -> None:
         args = [
             "create",
             "--name", spec.container,
             "--label", f"{LABEL}={spec.id}",
+            "--label", f"{STAMP_LABEL}={stamp}",
             "--network", "host",
             "--restart", "unless-stopped",
             *HARDENING,
@@ -141,23 +151,23 @@ class Docker:
         if not result.ok and "no such volume" not in result.stderr.lower():
             raise DockerError(last_line(result))
 
-    def states(self) -> dict[str, tuple[str, str]] | None:
-        """``app id -> (state, docker's own status line)`` for every app
-        container, or ``None`` when docker cannot be asked."""
+    def states(self) -> dict[str, AppState] | None:
+        """``app id -> AppState`` for every app container, or ``None`` when
+        docker cannot be asked."""
         result = self._run(
             [
                 "ps", "-a", "--no-trunc",
                 "--filter", f"label={LABEL}",
-                "--format", '{{.Label "' + LABEL + '"}}\t{{.State}}\t{{.Status}}',
+                "--format", '{{.Label "' + LABEL + '"}}\t{{.State}}\t{{.Status}}\t{{.Label "' + STAMP_LABEL + '"}}',
             ]
         )
         if not result.ok:
             return None
-        out: dict[str, tuple[str, str]] = {}
+        out: dict[str, AppState] = {}
         for line in result.stdout.splitlines():
             parts = line.split("\t")
-            if len(parts) == 3 and parts[0]:
-                out[parts[0]] = (parts[1].strip(), parts[2].strip())
+            if len(parts) == 4 and parts[0]:
+                out[parts[0]] = AppState(*(p.strip() for p in parts[1:]))
         return out
 
     def env_of(self, spec: AppSpec) -> dict[str, str]:

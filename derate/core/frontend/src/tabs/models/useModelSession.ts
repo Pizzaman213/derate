@@ -1,5 +1,5 @@
 import type { ModelDetail } from '../../api/modelDetail'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   Cluster,
   CommandPreview,
@@ -45,7 +45,9 @@ import {
   type LaunchInputs,
   type SpecRef,
 } from './launchRequest'
-import { changedKeys, preloadChoice } from './profiles'
+import { changedKeys, newestFirst, preloadChoice } from './profiles'
+import { machinesOwner, sizeOwnerOf, type LoadedFrom, type SizeFacts } from './sizes'
+import { useMemoryDrift, useReplan } from './useReplan'
 import { useEngineOptions, type EngineOptionControls } from './useEngineOptions'
 import {
   cacheIndex,
@@ -66,7 +68,7 @@ export type { FlagRow } from './launchRequest'
  *  of them would let the verdict describe one launch while Serve started
  *  another. So this hook is the only owner, and the components below it only
  *  read and set. */
-export interface ModelSession extends EngineOptionControls {
+export interface ModelSession extends EngineOptionControls, SizeFacts {
   // ── What is being served ──────────────────────────────────────────────────
   detail: ModelDetail | null
   detailError: string | null
@@ -151,7 +153,7 @@ export interface ModelSession extends EngineOptionControls {
    *  preload), or null for planner defaults. */
   profileBase: LaunchRequest | null
   /** How `profileBase` arrived. */
-  profileSource: 'loaded' | 'default' | 'last-run' | null
+  profileSource: LoadedFrom
   /** `changedKeys(profileBase, currentRequest())`. */
   changed: string[]
   modified: boolean
@@ -524,7 +526,7 @@ export function useModelSession(p: {
   const [lifecycle, setLifecycle] = useState<Partial<Lifecycle> | null>(null)
   const [activeProfile, setActiveProfile] = useState<Profile | null>(null)
   const [profileBase, setProfileBase] = useState<LaunchRequest | null>(null)
-  const [profileSource, setProfileSource] = useState<'loaded' | 'default' | 'last-run' | null>(null)
+  const [profileSource, setProfileSource] = useState<LoadedFrom>(null)
   const [wantPreview, setWantPreview] = useState(false)
   const [commandPreview, setCommandPreview] = useState<CommandPreview | null>(null)
   const [commandPreviewError, setCommandPreviewError] = useState<string | null>(null)
@@ -586,7 +588,8 @@ export function useModelSession(p: {
 
   const noLocalVerdict = detailError != null && servedBy.length > 0
   const planSeq = useRef(0)
-  useEffect(() => {
+  const re = useReplan(planBody)
+  useLayoutEffect(() => { // before paint: the old answer is never drawn as the new one's
     const mine = ++planSeq.current
     // Nothing to plan under a provider runtime: no machine here carries it,
     // and a verdict from this gate would be about the wrong memory pool while
@@ -626,8 +629,7 @@ export function useModelSession(p: {
         })
     }, 450)
     return () => window.clearTimeout(id)
-  }, [backend, planBody, runtime, noLocalVerdict])
-
+  }, [backend, planBody, runtime, noLocalVerdict, re.again])
 
   // A ticked machine can leave the cluster. Drop it rather than planning
   // against a name nothing answers to. The `every` short-circuit is not an
@@ -685,17 +687,10 @@ export function useModelSession(p: {
     const ids = new Set([modelId, ...(ladder?.variants ?? []).map(launchId)])
     return (cluster?.deployments ?? [])
       .filter((d) => ids.has(d.model_id))
-      .sort((a, b) =>
-        a.started_at == null
-          ? b.started_at == null
-            ? 0
-            : -1
-          : b.started_at == null
-            ? 1
-            : b.started_at - a.started_at,
-      )
+      .sort(newestFirst)
   }, [cluster, ladder, modelId])
   const running = deployments.find((d) => !TERMINAL.has(d.state)) ?? null
+  useMemoryDrift({ result, rows: board.rows, paused: launching || checking || running != null || !onCluster, replan: re.replan })
   const lastFailure = running ? null : (deployments.find((d) => d.state === 'failed') ?? null)
 
   // A 409 whose code names an override is a permission to ask for, not an
@@ -704,6 +699,7 @@ export function useModelSession(p: {
   const refused = (e: unknown): boolean => {
     const param = e instanceof ApiError && e.status === 409 ? refusalCode(e) : null
     if (!param) return false
+    if (param === 'allow_over_live_memory') return re.refused()
     const reason = e instanceof Error ? e.message : String(e)
     setExtraGates((gs) => [...gs.filter((g) => g.param !== param), { param, reason }])
     setGranted((g) => ({ ...g, [param]: false }))
@@ -819,6 +815,7 @@ export function useModelSession(p: {
     }
     setLaunching(true)
     setError(null)
+    re.launching()
     try {
       const dep = await backend.launch(
         buildLaunchRequest(
@@ -908,15 +905,15 @@ export function useModelSession(p: {
     route.context != null || route.concurrency != null || route.on != null || route.tp != null || spec != null
   const ladderSettled = ladder != null || ladderError != null || (!loadingLadder && detail != null)
   useEffect(() => {
-    if (preloaded.current || !ladderSettled) return
+    if (preloaded.current) return
     const given = initialRequest.current
+    // Noted before the list settles: choosing a size clears it from the URL, and
+    // the last run would then replace the choice just made.
+    if (!given && urlNamesSetup) preloaded.current = true
+    if (preloaded.current || !ladderSettled) return
     if (given) {
       preloaded.current = true
       applyRequest(given.request, given.profile)
-      return
-    }
-    if (urlNamesSetup) {
-      preloaded.current = true
       return
     }
     if (profilesRes.data == null && profilesRes.error == null) return
@@ -978,7 +975,8 @@ export function useModelSession(p: {
     setDestination,
     routing,
     result,
-    checking,
+    // From the moment the size changes, not once the typing delay is over.
+    checking: checking || context !== route.context || concurrency !== route.concurrency,
     error,
     gates,
     granted,
@@ -1013,6 +1011,10 @@ export function useModelSession(p: {
     cluster,
     liveContext,
     liveConcurrency,
+    sizeOwner: sizeOwnerOf(route, profileBase, profileSource),
+    nodesOwner: machinesOwner(nodeIds, profileBase?.node_ids, profileSource),
+    resized: re.resized && !checking,
+    cacheKnown: storage.data != null,
     deployments,
     running,
     lastFailure,

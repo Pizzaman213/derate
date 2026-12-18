@@ -115,6 +115,10 @@ export interface AppEntry {
    *  broken): `refusal` says why, `models` is empty, `title` may be only the
    *  id, and only Stop, Start and Remove are offered. */
   orphan: boolean
+  /** A container another derate on this machine made: this one has no record of
+   *  installing it, refuses every action on it, and `refusal` says so. Absent
+   *  on an older gateway. */
+  foreign?: boolean
   refusal: string | null
   state: AppState
   /** The server's words for `state` ("Not installed", "Running", "Dead"...).

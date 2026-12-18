@@ -351,8 +351,8 @@ class EngineSpec:
     #: The files this engine is known to load, where launching them is the only
     #: way to know. None for an engine whose image can be asked.
     proved: tuple[ProvedModel, ...] | None = None
-    #: Sessions a launch gets when nobody named a number; None fits as many as
-    #: the memory holds.
+    #: Sessions a launch gets when nobody named a number; None lets
+    #: ``fit/sizing.py`` choose from the memory.
     default_max_seqs: int | None = None
     #: It is told how many users only when there is more than one: with the
     #: flag, ds4 serves one user in the mode that never drafts.

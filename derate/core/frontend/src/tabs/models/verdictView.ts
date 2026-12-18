@@ -5,6 +5,7 @@
 // Nothing here judges a fit. Every word is read off a server verdict.
 
 import type { PlanResponse, QuantVariant } from '../../api/types'
+import { gatesOf } from './gates'
 import { fitLamp } from './ladder'
 import type { Band } from './rows'
 
@@ -38,6 +39,27 @@ export function bandWord(band: Band, checking: boolean): Word {
   }
 }
 
+/** Refused for something that is not memory, with no override: an architecture
+ *  no engine here loads, code nobody trusted, a file the engine cannot read. */
+export function cannotRun(r: Pick<PlanResponse, 'fit' | 'serve'>): boolean {
+  return r.serve?.allowed === false && r.fit != null && r.fit.verdict !== 'wont_fit' && gatesOf(r.serve).length === 0
+}
+
+/** The words that say Serve would be refused as things stand. */
+export const REFUSED_WORDS: readonly string[] = ['Won’t fit', 'Not now', 'Can’t run']
+
+/** The selected variant's lamp: the plan's verdict, so its row cannot say one
+ *  thing under a heading that says another. */
+export function planLamp(result: PlanResponse): Word {
+  const w = planWord({ running: false, routing: false, providerRuntime: false, variant: null, result, checking: false })
+  return { ...w, label: w.label.toLowerCase() }
+}
+
+/** Whether the weights are here, or null while nothing has read the disks. */
+export function diskWord(known: boolean, whole: boolean | null, some: boolean): string | null {
+  return known ? ((whole ?? some) ? 'on disk' : 'not downloaded') : null
+}
+
 /** The detail pane's verdict word. First rule wins, and the order matters:
  *  reality (running) outranks any prediction, and the STATIC verdict refusing
  *  is a fault while only the live one refusing is "free a node". */
@@ -61,6 +83,9 @@ export function planWord(i: {
   const fit = i.result.fit
   if (fit == null) return { label: 'Not checked', signal: 'idle' }
   if (fit.verdict === 'wont_fit') return { label: 'Won’t fit', signal: 'fault' }
+  // Refused with nothing to tick, by hardware that holds it: no engine here
+  // loads it. Before the live verdict, whose "Not now" says waiting will help.
+  if (cannotRun(i.result)) return { label: 'Can’t run', signal: 'fault' }
   const live = i.result.fit_live
   if (live?.verdict === 'wont_fit') return { label: 'Not now', signal: 'warn' }
   if ((live ?? fit).verdict === 'fits_degraded') return { label: 'Slow', signal: 'warn' }

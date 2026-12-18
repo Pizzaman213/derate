@@ -14,7 +14,7 @@ FUNCTIONS: tuple[EngineFunction, ...] = (
     EngineFunction("json_schema", WORKS),
     EngineFunction("images", NOT_OFFERED, why="derate does not give llama.cpp the picture file (mmproj) it needs. Use vLLM."),
     EngineFunction("drafting", REFUSED, why="derate has not run llama.cpp with a draft model. Use vLLM."),
-    EngineFunction("concurrency", WORKS, why="Set by Sequences.", flags=("--parallel",)),
+    EngineFunction("concurrency", WORKS, why="Set by Requests at once.", flags=("--parallel",)),
     EngineFunction("prompt_reuse", WORKS, why="One chat per user is kept in memory."),
     EngineFunction("saved_chats", NOT_OFFERED, why="llama.cpp saves a chat only when a request asks it to by name, and derate sends none."),
     EngineFunction("key", WORKS),

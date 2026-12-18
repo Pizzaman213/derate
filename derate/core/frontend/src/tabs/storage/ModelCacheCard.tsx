@@ -3,16 +3,8 @@ import { useStorage, useCluster } from '../../state/resources'
 import { useBackend } from '../../state/backend'
 import { CacheTable } from '../../components/CacheTable'
 import type { CachedModel } from '../../api/types'
+import { sizeLabel } from '../../format'
 import { folderFor } from '../../api/modelcache'
-
-const GiB = 1024 ** 3
-
-function sizeLabel(b: number | null | undefined): string {
-  if (b == null) return '—'
-  if (b >= GiB) return `${(b / GiB).toFixed(1)} GB`
-  if (b >= 1024 ** 2) return `${(b / 1024 ** 2).toFixed(0)} MB`
-  return `${(b / 1024).toFixed(0)} KB`
-}
 
 /** Downloaded weights, per node, and the only way to get rid of them.
  *

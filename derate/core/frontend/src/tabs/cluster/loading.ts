@@ -1,3 +1,4 @@
+import { LAUNCH_PHASE_LABEL } from '../../state/launchPhase'
 import type { DeploymentState, DownloadActivity, LaunchActivity } from '../../api/types'
 import { gbytes } from '../../format'
 
@@ -8,36 +9,22 @@ import { gbytes } from '../../format'
  *  the cluster, it is the part of this that can be wrong in a way types cannot
  *  catch, and `loading.check.mjs` pins every rule below.
  *
- *  **This file will not invent a step the wire cannot see.** The setup screen
- *  tells download from GPU-load by polling `/api/storage` every two seconds
- *  and watching the model cache grow (`SetupTab.tsx`); the floor cannot --
- *  that endpoint fans out to every node and walks a directory on each, which
- *  is why it is polled at thirty seconds, and a phase split made from a
- *  thirty-second sample would be a guess wearing a tick mark. So `launching`
- *  holds at "Downloading weights", which is where a launch spends its time and
- *  is the one of the two that stays true either way, and "Loading onto the
- *  GPU" is only ever ticked in retrospect, when the deployment reports ready.
- *  A real pull -- a provider download, which reports genuine bytes against a
- *  genuine total -- advances it, because then there is something to advance
- *  on. Same rule as `activity.ts`'s launch bar, which is null and always will
+ *  **This file will not invent a step the wire cannot see.** The step is the
+ *  server's `LaunchActivity.phase`, read off what the launcher and the engine
+ *  print (`models/deploy/progress.py`), or a pull reporting real bytes. With
+ *  neither it is "Preparing": it used to say "Downloading weights", which is
+ *  false for a model already on disk. Same rule as `activity.ts`'s launch bar, which is null and always will
  *  be: no percentage exists here, so none is drawn.
  */
 
-export type LaunchPhase = 'preparing' | 'downloading' | 'loading' | 'serving'
+export type StepPhase = 'preparing' | 'downloading' | 'loading' | 'serving'
 
-export const PHASE_ORDER: readonly LaunchPhase[] = [
+export const PHASE_ORDER: readonly StepPhase[] = [
   'preparing',
   'downloading',
   'loading',
   'serving',
 ]
-
-export const PHASE_LABEL: Record<LaunchPhase, string> = {
-  preparing: 'Preparing',
-  downloading: 'Downloading weights',
-  loading: 'Loading onto the GPU',
-  serving: 'Serving',
-}
 
 /** The states `/api/activity` calls arriving, and the only ones that get the
  *  loading form. DEGRADED is deliberately not one: it is up and serving badly,
@@ -50,14 +37,14 @@ export function isArriving(state: DeploymentState): boolean {
 }
 
 export interface LaunchStep {
-  phase: LaunchPhase
+  phase: StepPhase
   label: string
   /** Reached, current, or still ahead. Exactly one step is `now` until the
    *  deployment is serving, at which point every step is `done` -- a stepper
    *  with two current steps says nothing, and one with none has stalled. */
   state: 'done' | 'now' | 'todo'
   /** The right-hand column: a real size, or ''. Never a placeholder figure --
-   *  a `0.0 GB` beside a step nothing has measured reads as a measurement. */
+   *  a `0.0 GiB` beside a step nothing has measured reads as a measurement. */
   detail: string
 }
 
@@ -74,12 +61,24 @@ export interface LaunchView {
   error: string | null
 }
 
-/** Which step a launch is on, from the deployment's state and -- only when one
- *  exists -- a pull actually reporting bytes for it. */
-export function phaseOf(state: DeploymentState, pull: DownloadActivity | null): LaunchPhase {
+/** The server's step names as this stepper's. The weights are on the GPU or on
+ *  their way there from `loading` until the engine answers. */
+const SERVER_PHASE: Record<string, StepPhase> = {
+  preparing: 'preparing',
+  downloading: 'downloading',
+  loading: 'loading',
+  starting: 'loading',
+}
+
+/** Which step a launch is on: the server's word, else a pull reporting bytes
+ *  for it, else the one step that claims nothing. */
+export function phaseOf(state: DeploymentState, pull: DownloadActivity | null, said: string | null = null): StepPhase {
   if (state === 'planned') return 'preparing'
-  if (state === 'launching') return pull != null && pull.done ? 'loading' : 'downloading'
-  return 'serving'
+  if (state !== 'launching') return 'serving'
+  const told = said == null ? undefined : SERVER_PHASE[said]
+  if (told) return told
+  if (pull == null) return 'preparing'
+  return pull.done ? 'loading' : 'downloading'
 }
 
 /** The pull backing this deployment, if any is running.
@@ -101,7 +100,7 @@ export function pullFor(
 
 function pullDetail(pull: DownloadActivity | null): string {
   if (pull == null || pull.total == null || pull.total <= 0) return ''
-  return `${gbytes(pull.completed)} / ${gbytes(pull.total)} GB`
+  return `${gbytes(pull.completed)} / ${gbytes(pull.total)} GiB`
 }
 
 /** The stepper, and the clock under it.
@@ -115,13 +114,15 @@ export function launchView(
   now: number,
 ): LaunchView {
   const pull = pullFor(downloads, dep.model_id)
-  const phase = phaseOf(dep.state, pull)
+  const phase = phaseOf(dep.state, pull, launch?.phase)
   const at = PHASE_ORDER.indexOf(phase)
   const serving = phase === 'serving'
 
   const steps = PHASE_ORDER.map((p, i) => ({
     phase: p,
-    label: PHASE_LABEL[p],
+    // One step here, two on the server: past the load it says so, or the
+    // stepper contradicts the caption beside it for a minute of every launch.
+    label: p === 'loading' && phase === p && launch?.phase === 'starting' ? LAUNCH_PHASE_LABEL.starting : LAUNCH_PHASE_LABEL[p],
     state: serving || i < at ? ('done' as const) : i === at ? ('now' as const) : ('todo' as const),
     detail: p === 'downloading' ? pullDetail(pull) : '',
   }))

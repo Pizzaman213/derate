@@ -194,8 +194,6 @@ export interface ModelRow {
 
   /** The curated one-liner. Only a catalog contributor sets one. */
   detail: string
-  default_context?: number
-  default_concurrency?: number
 
   /** `where` is exactly `['provider']`: nothing here can resolve, cache or
    *  launch it, so there is no local verdict to have and never will be. It
@@ -441,8 +439,6 @@ export function catalogRows(catalog: CuratedModel[] | null | undefined): ModelRo
   return (catalog ?? []).map((m) => ({
     ...base(m.model_id, m.label, 'catalog'),
     detail: m.detail,
-    default_context: m.default_context,
-    default_concurrency: m.default_concurrency,
   }))
 }
 
@@ -626,10 +622,6 @@ export function registryRows(
     where: m.where as Facet[],
     servedNames: m.served_names,
     detail: m.detail,
-    ...(m.default_context != null ? { default_context: m.default_context } : {}),
-    ...(m.default_concurrency != null
-      ? { default_concurrency: m.default_concurrency }
-      : {}),
     deployments: m.deployments,
     providers: m.providers,
     offers: m.offers,
@@ -704,8 +696,6 @@ export function mergeRows(lists: ModelRow[][]): ModelRow[] {
         // would file the row somewhere surprising.
         label: row.where.includes('catalog') ? row.label : prev.label,
         detail: prev.detail || row.detail,
-        default_context: prev.default_context ?? row.default_context,
-        default_concurrency: prev.default_concurrency ?? row.default_concurrency,
         servedNames: [...prev.servedNames, ...row.servedNames],
         deployments: [...prev.deployments, ...row.deployments],
         providers: [...prev.providers, ...row.providers],

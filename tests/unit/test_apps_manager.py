@@ -75,6 +75,8 @@ class FakeDocker:
         self.calls: list[list[str]] = []
         self.state: dict[str, str] = {}  # app id -> docker state
         self.env: dict[str, dict[str, str]] = {}
+        self.stamps: dict[str, str] = {}  # app id -> which install created it
+        self.during: dict[str, object] = {}  # command -> what happens meanwhile
         self.tars: dict[str, bytes] = {}
         self.fail: set[str] = set()
         self.log_text = ""
@@ -89,10 +91,16 @@ class FakeDocker:
         self.calls.append(list(args))
         cmd = args[0]
         out = ""
+        if cmd in self.during:
+            self.during.pop(cmd)()
         if not self.available or cmd in self.fail:
             return CommandResult(tuple(args), 1, "", f"{cmd} failed: boom", 0.0)
         if cmd == "create":
-            app = args[args.index("--label") + 1].split("=", 1)[1]
+            labels = dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "--label")
+            app = labels["io.derate.app"]
+            if app in self.state:
+                return CommandResult(tuple(args), 1, "", f"the container name /derate-app-{app} is already in use", 0.0)
+            self.stamps[app] = labels["io.derate.app.install"]
             assert "-e" not in args, "a variable on the command line"
             assert args[args.index("--env-file") + 1] == "/dev/stdin"
             lines = input.decode().splitlines()
@@ -106,8 +114,9 @@ class FakeDocker:
             self.state[self._app(args[-1])] = "exited"
         elif cmd == "rm":
             self.state.pop(self._app(args[-1]), None)
+            self.stamps.pop(self._app(args[-1]), None)
         elif cmd == "ps":
-            out = "\n".join(f"{a}\t{s}\t{s} just now" for a, s in self.state.items())
+            out = "\n".join(f"{a}\t{s}\t{s} just now\t{self.stamps.get(a, '')}" for a, s in self.state.items())
         elif cmd == "inspect":
             out = json.dumps([f"{k}={v}" for k, v in self.env.get(self._app(args[-1]), {}).items()])
         elif cmd == "logs":
@@ -245,7 +254,7 @@ def test_a_definitions_variables_never_reach_the_docker_cli(world, monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     spec = parse_text(ENV_ONLY.replace("  DEFAULT_MODEL:", "  DOCKER_HOST: tcp://203.0.113.9:2375\n  DEFAULT_MODEL:"))
-    Docker(SubprocessDocker("docker")).create(spec, {"DOCKER_HOST": "tcp://203.0.113.9:2375"}, ())
+    Docker(SubprocessDocker("docker")).create(spec, {"DOCKER_HOST": "tcp://203.0.113.9:2375"}, (), "1.0")
     assert "env" not in seen["kw"], "the CLI must run with the coordinator's own environment"
     assert b"DOCKER_HOST=tcp://203.0.113.9:2375" in seen["kw"]["input"]
     assert "203.0.113.9" not in " ".join(seen["argv"])

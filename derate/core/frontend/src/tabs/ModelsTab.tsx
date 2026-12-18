@@ -25,6 +25,11 @@ import { CustomServesCard } from './models/CustomServes'
 
 const VIEW_KEY = 'derate.models.view'
 
+/** A model opened from the list has no size yet. A number in the URL is one the
+ *  operator named for that model, and `navigate` keeps what it is not told to
+ *  clear, so the last model's would be planned as if typed for this one. */
+const FRESH = { dest: 'models', context: null, concurrency: null } as const
+
 /** Models: what you could run here, as a list beside one model's detail.
  *
  *  The list is ONE merged list (`useModelList`) seen through four views; the
@@ -144,20 +149,12 @@ export function ModelsTab() {
   const over = phone && selected != null && route.dest === 'models'
   useModalKeys(paneRef, over, closeModel)
 
-  /** Adopt the numbers a curated entry is normally served at, so the verdict
-   *  is taken at something sensible. One navigation, not three: the model and
-   *  the numbers it is judged at are one state. */
   const open = (row: ModelRow) => {
     // A normal open is never a replay of a custom serve or a pasted link.
     setPendingCustomCommand(undefined)
     setPendingQuant(null)
     setPendingRequest(null)
-    navigate({
-      dest: 'models',
-      model: row.model_id,
-      ...(row.default_context ? { context: row.default_context } : {}),
-      ...(row.default_concurrency ? { concurrency: row.default_concurrency } : {}),
-    })
+    navigate({ ...FRESH, model: row.model_id })
   }
 
   // From a suggestion or a pasted link. A link names a repository that may be
@@ -166,7 +163,7 @@ export function ModelsTab() {
     setPendingCustomCommand(undefined)
     setPendingQuant(quant)
     setPendingRequest(null)
-    navigate({ dest: 'models', model: modelId })
+    navigate({ ...FRESH, model: modelId })
     if (fromLink) {
       const link = parseHfLink(query)
       const repo = link?.repo ?? modelId
@@ -186,7 +183,7 @@ export function ModelsTab() {
     setPendingCustomCommand(serve.command)
     setPendingQuant(null)
     setPendingRequest(null)
-    navigate({ dest: 'models', model: serve.modelId })
+    navigate({ ...FRESH, model: serve.modelId })
   }
 
   const visible = list.groups.flatMap((g) => g.rows)

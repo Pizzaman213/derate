@@ -27,7 +27,7 @@ const changed = M.changedKeys(base, {
   context: 8192,
   engine_options: { ...base.engine_options, max_num_batched_tokens: 8192 },
 })
-check(changed.join(',') === 'context,kv type,tokens per step', `labels in LABELS order: ${changed.join(',')}`)
+check(changed.join(',') === 'conversation length,kv type,tokens per step', `labels in LABELS order: ${changed.join(',')}`)
 check(
   M.changedKeys(base, { ...base, engine_options: { ...base.engine_options, functions: { drafting: 'on' } } }).join(',') === 'functions',
   'a function picked is named in words',

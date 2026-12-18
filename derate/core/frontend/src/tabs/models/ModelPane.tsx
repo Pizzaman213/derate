@@ -10,6 +10,7 @@ import { Icon } from '../../components/Icon'
 import { Lamp } from '../../components/Lamp'
 import { Verbatim } from '../../components/Verbatim'
 import { useBackend } from '../../state/backend'
+import { servesOnCluster } from '../../state/runtime'
 import { AdvancedTab } from './AdvancedTab'
 import { BackendPicker } from './BackendPicker'
 import { CapabilityChips } from './CapabilityChips'
@@ -20,12 +21,13 @@ import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf } from './owner'
 import { QuantSection } from './QuantSection'
 import { ServeActions } from './ServeActions'
-import { UsersChart } from './UsersChart'
 import { RouteCard } from './RouteCard'
 import type { ModelRow, RowProvider } from './rows'
 import { useModelSession } from './useModelSession'
+import { SizeChoices } from './SizeChoices'
 import { VerdictBox, VerdictDock } from './VerdictBox'
-import { formatParams, gib } from './verdictView'
+import { requestsAtOnce, tokensEach } from './sizes'
+import { cannotRun, diskWord, formatParams, gib } from './verdictView'
 import { BenchmarksTab } from './BenchmarksTab'
 import { ProfilesTab } from './ProfilesTab'
 import { SubTabs } from '../../components/SubTabs'
@@ -113,9 +115,11 @@ export function ModelPane({
     row?.downloads != null ? `${row.downloads.toLocaleString()} downloads` : null,
     // The footer's and the Serve button's question: is THIS variant there, and
     // whole? A repository of many GGUFs has blobs when any one of them is.
-    (variant ? s.cache.complete(variant.repo_id, variant.file_bytes) : s.cache.nodes(modelId).length > 0)
-      ? 'on disk'
-      : 'not downloaded',
+    diskWord(
+      s.cacheKnown && !s.loadingLadder,
+      variant ? s.cache.complete(variant.repo_id, variant.file_bytes) : null,
+      s.cache.nodes(variant?.repo_id ?? modelId).length > 0,
+    ),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -129,17 +133,17 @@ export function ModelPane({
     running
       ? [
           running.runtime,
-          `${running.context_length.toLocaleString()} context`,
-          `${running.max_concurrent_seqs} sequences`,
+          tokensEach(running.context_length),
+          requestsAtOnce(running.max_concurrent_seqs),
           running.kv_dtype ? `kv ${running.kv_dtype}` : null,
           running.served_name,
         ]
       : [
           s.runtime,
-          `${s.result?.context?.toLocaleString() ?? '—'} context`,
-          `${s.result?.concurrency ?? '—'} sequences`,
+          s.result?.context ? tokensEach(s.result.context) : null,
+          s.result?.concurrency ? requestsAtOnce(s.result.concurrency) : null,
           s.kvDtype ? `kv ${s.kvDtype}` : null,
-          variant && s.cache.complete(variant.repo_id, variant.file_bytes) !== true
+          variant && s.cacheKnown && s.cache.complete(variant.repo_id, variant.file_bytes) !== true
             ? `downloads ${gib(variant.file_bytes)} from ${variant.repo_id}`
             : null,
         ]
@@ -244,8 +248,10 @@ export function ModelPane({
             {s.servedBy.length ? <ProviderFacts rows={s.servedBy} /> : null}
             {s.lastFailure ? <FailureBanner dep={s.lastFailure} onDetails={() => setPane('history')} /> : null}
             {running ? <LivePanel dep={running} /> : null}
+            {/* Sizes for a launch: nothing to pick while it runs, or for a
+                model nothing here loads or a provider would run. */}
+            {running || !servesOnCluster(s.runtime) || (s.result && cannotRun(s.result)) ? null : <SizeChoices s={s} />}
             <QuantSection s={s} />
-            <UsersChart s={s} />
           </>
         )
       ) : pane === 'advanced' ? (

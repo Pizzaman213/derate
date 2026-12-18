@@ -1235,8 +1235,7 @@ In the other direction the gateway imports `contracts`, `registry`, `providers`,
 `telemetry`, `inventory`, `planner`, `humanize`, `redaction`, `procmatch`,
 `fsutil`, `logfiles`, `paths` and `version` at module scope, and `resolver` only
 lazily, inside the handlers that reach the hub. It imports
-`backend.models.fit.capacity`'s `context_for` at module scope in
-`internal_api.py` and everything else from `fit` lazily inside the handler that
+`backend.models.fit`'s `Sizer` at module scope in `internal_api.py` and everything else from `fit` lazily inside the handler that
 needs it. It **never** imports
 `backend.models.deploy` at module scope: `states.py` exists so it does not have
 to, and `_sharding_refusal` reaches for `Drate_infrince.flags` inside a `try` at call

@@ -15,6 +15,7 @@ import { planShortFromDegrees } from '../../format'
 import { useBackend } from '../../state/backend'
 import { linkMeasured } from './board'
 import { DegreeFields } from './DegreeFields'
+import { OWNER_SAYS } from './sizes'
 import type { ModelSession } from './useModelSession'
 
 export function MachinesSplit({ s, open, onToggle }: { s: ModelSession; open: boolean; onToggle: () => void }) {
@@ -71,11 +72,7 @@ export function MachinesSplit({ s, open, onToggle }: { s: ModelSession; open: bo
     ? ''
     : s.modified || !s.profileSource
       ? ', your degrees'
-      : s.profileSource === 'last-run'
-        ? ', from your last run'
-        : s.profileSource === 'default'
-          ? ', from your starred default'
-          : ', from the loaded setup'
+      : `, ${OWNER_SAYS[s.profileSource === 'last-run' ? 'last-run' : 'saved']}`
   return (
     <Disclosure
       summary={`Machines & split — ${shape}${whose}`}

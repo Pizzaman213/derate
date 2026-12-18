@@ -109,7 +109,7 @@ export function AppCard({
           <AppAbout id={app.id} version={version} />
         </Disclosure>
       ) : null}
-      {app.installed || app.state !== 'absent' ? (
+      {!app.foreign && (app.installed || app.state !== 'absent') ? (
         <Disclosure summary="Recent log lines" open={logsOpen} onToggle={() => setLogsOpen((o) => !o)}>
           <AppLogs id={app.id} />
         </Disclosure>

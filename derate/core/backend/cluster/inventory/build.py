@@ -126,10 +126,6 @@ def _add_curated(out: dict[str, ModelRecord], curated: Sequence[Any], now: float
             out, model_id, getattr(entry, "label", "") or model_id, "catalog", now, curated=True
         )
         record.detail = getattr(entry, "detail", "") or record.detail
-        if record.default_context is None:
-            record.default_context = getattr(entry, "default_context", None)
-        if record.default_concurrency is None:
-            record.default_concurrency = getattr(entry, "default_concurrency", None)
 
 
 def _add_providers(

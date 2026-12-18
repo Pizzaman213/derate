@@ -252,6 +252,11 @@ FALLBACK_CONTEXT = 8192
 #: still leaves a context somebody could work in.
 MIN_USEFUL_CONTEXT = 4096
 
+#: The context a size is worked out from when nobody named one
+#: (``sizing.Sizer``): room for an agent's instructions, tools and history
+#: before a second request is added. The operator's decision, 2026-12-18.
+TARGET_CONTEXT = 65_536
+
 
 #: Most concurrent sequences derived for a request that named none.
 #:
@@ -355,7 +360,9 @@ def _clamp_context(largest: int, native_window: int | None) -> int:
     asked for. Without the fit figure it is not a measurement at all.
     """
     ceiling = native_window if native_window and native_window > 0 else FALLBACK_CONTEXT
-    return min(ceiling, largest) if largest > 0 else ceiling
+    # Nothing fits, so this is only the size the refusal is priced at. The whole
+    # window priced Llama 4 Scout's at 10 million tokens, 553 GiB and 14 machines.
+    return min(ceiling, largest if largest > 0 else TARGET_CONTEXT)
 
 
 def context_for(
@@ -370,6 +377,7 @@ def context_for(
     allocatable: Mapping[str, int] | None = None,
     native_window: int | None = None,
     charges: Mapping[str, Any] | None = None,
+    held_back: Mapping[str, int] | None = None,
 ) -> int:
     """The context to judge one model at, when the caller named none.
 
@@ -386,6 +394,11 @@ def context_for(
     time. A signature probe and not ``try/except TypeError``, which would also
     swallow a genuine TypeError raised inside the port.
 
+    ``held_back`` is the budget less what the choice should leave free
+    (``sizing.SPARE_BYTES``). It is asked first, and ``allocatable`` only where
+    that leaves no context worth having: a model that fits just barely is
+    served, not refused for the sake of the spare.
+
     Falls back to ``FALLBACK_CONTEXT`` when the port cannot answer at all --
     never to 0, which would be a refusal dressed as a choice.
     """
@@ -400,15 +413,19 @@ def context_for(
         # fit gate at all; that refusal is not this function's to pre-empt.
         return _clamp_context(0, native_window)
 
-    kwargs = _offered(solve, weight_bytes, allocatable, charges)
-
     try:
-        largest = solve(shape, plan, nodes, max_seqs, kv_dtype, **kwargs)
+        largest = 0
+        if held_back:
+            largest = solve(shape, plan, nodes, max_seqs, kv_dtype,
+                            **_offered(solve, weight_bytes, held_back, charges))
+        if largest < MIN_USEFUL_CONTEXT:
+            largest = solve(shape, plan, nodes, max_seqs, kv_dtype,
+                            **_offered(solve, weight_bytes, allocatable, charges))
     except Exception:
         log.exception("context derivation failed for %s", shape.model_id)
         return FALLBACK_CONTEXT
 
-    # A zero comes back as the model's own window rather than as 0: there is
+    # A zero comes back as a size worth refusing rather than as 0: there is
     # no lower rung to fall to on this path, so the gate must be allowed to
     # refuse with its own sentence -- naming the term and the overflow --
     # rather than being handed a number invented here that pretends to be a
@@ -462,8 +479,8 @@ def ladder_context(
       for.
 
     A rung that does not fit AT ALL is skipped outright, before either clamp.
-    ``max_context`` returns 0 for it, and ``_clamp_context`` maps that 0 to the
-    model's own window -- correct on the single-model path, where there is no
+    ``max_context`` returns 0 for it, and ``_clamp_context`` maps that 0 to a
+    size for the gate to refuse -- correct on the single-model path, where there is no
     lower rung to fall to and the gate must be left to refuse in its own words,
     but wrong here, where the loop exists precisely to fall further. Without
     the skip the first rung always wins: a bf16 rung refused for its weights

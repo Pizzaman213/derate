@@ -126,7 +126,7 @@ const FIRST_RUN_MODELS = [
 const GB = 1024 ** 3
 
 function gib(bytes: number): string {
-  return `${(bytes / GB).toFixed(1)} GB`
+  return `${(bytes / GB).toFixed(1)} GiB`
 }
 
 /** Rows to offer, and the side of the report they came from.
@@ -1018,8 +1018,8 @@ function LaunchProgress({
   const phaseRef = useRef<Phase>('preparing')
   phaseRef.current = phase
 
-  const gb = (n: number) => `${(n / 1024 ** 3).toFixed(1)} GB`
-  const mbs = (n: number) => `${(n / 1024 ** 2).toFixed(0)} MB/s`
+  const gb = (n: number) => `${(n / 1024 ** 3).toFixed(1)} GiB`
+  const mbs = (n: number) => `${(n / 1e6).toFixed(0)} MB/s`
   const clock = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`
 
   if (error || phase === 'failed') {

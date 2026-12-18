@@ -65,9 +65,9 @@ export function claimFor(
   if (gate.param === 'allow_over_live_memory') {
     return live
       ? `Serve anyway. I am overriding the live fit gate, which measured ` +
-          `${gbytes(live.usable_per_node, 1)} GB allocatable and refused` +
+          `${gbytes(live.usable_per_node, 1)} GiB allocatable and refused` +
           (staticCeiling != null
-            ? `. The ${gbytes(staticCeiling, 1)} GB static ceiling is not reachable right now.`
+            ? `. The ${gbytes(staticCeiling, 1)} GiB static ceiling is not reachable right now.`
             : '.')
       : `Serve anyway. There is no live memory reading, so nothing has checked ` +
           `whether this fits on the machine as it is right now — only on idle hardware.`

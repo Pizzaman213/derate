@@ -76,7 +76,7 @@ export function AppActions({
   return (
     <>
       <div className="appbtns">
-        {!app.installed && view.state !== 'working' ? (
+        {!app.installed && view.state !== 'working' && view.state !== 'foreign' ? (
           <button
             type="button"
             disabled={!view.can.install || busy}
@@ -110,7 +110,8 @@ export function AppActions({
             Edit definition
           </button>
         ) : null}
-        {view.can.remove && !confirming ? (
+        {view.can.remove && app.foreign ? ghost('Clear old record', () => backend.removeApp(app.id, false)) : null}
+        {view.can.remove && !app.foreign && !confirming ? (
           <button ref={removeRef} type="button" className="ghost" disabled={busy} onClick={() => setConfirming(true)}>
             Remove
           </button>

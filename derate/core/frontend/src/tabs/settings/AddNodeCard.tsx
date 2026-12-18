@@ -244,7 +244,7 @@ export function AddNodeCard() {
               <span className="mono">{nodeName(fromState(n))}</span>
               <span className="unit">
                 {shortGpu(n.profile.gpu_name)} ·{' '}
-                {gbytes(n.profile.addressable_memory, 0)} GB · {n.profile.address}
+                {gbytes(n.profile.addressable_memory, 0)} GiB · {n.profile.address}
               </span>
             </div>
           ))}
@@ -266,7 +266,7 @@ export function AddNodeCard() {
               <span className="pill">discovered</span>
               <span className="mono">{c.hostname}</span>
               <span className="unit">
-                {shortGpu(c.gpu_name)} · {gbytes(c.addressable_memory, 0)} GB · {c.address}
+                {shortGpu(c.gpu_name)} · {gbytes(c.addressable_memory, 0)} GiB · {c.address}
               </span>
               {c.eligible === false && c.ineligible_reason ? (
                 <span className="unit">{c.ineligible_reason}</span>

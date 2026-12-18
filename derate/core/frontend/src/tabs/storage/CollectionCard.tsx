@@ -9,9 +9,9 @@ const MiB = 1024 ** 2
 
 function bytesLabel(b: number | null | undefined): string {
   if (b == null) return '—'
-  if (b >= 1024 ** 3) return `${(b / 1024 ** 3).toFixed(2)} GB`
-  if (b >= MiB) return `${(b / MiB).toFixed(1)} MB`
-  return `${(b / 1024).toFixed(0)} KB`
+  if (b >= 1024 ** 3) return `${(b / 1024 ** 3).toFixed(2)} GiB`
+  if (b >= MiB) return `${(b / MiB).toFixed(1)} MiB`
+  return `${(b / 1024).toFixed(0)} KiB`
 }
 
 /** A node is behind when rows are queued that the coordinator has not taken.

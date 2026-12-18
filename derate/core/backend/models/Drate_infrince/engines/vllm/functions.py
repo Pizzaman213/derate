@@ -15,7 +15,7 @@ FUNCTIONS: tuple[EngineFunction, ...] = (
     EngineFunction("json_schema", WORKS),
     EngineFunction("images", WORKS, why="On a model that takes them."),
     EngineFunction("drafting", WORKS, why="Set by Speculative decoding.", flags=("--speculative-config",)),
-    EngineFunction("concurrency", WORKS, why="Set by Sequences.", flags=("--max-num-seqs",)),
+    EngineFunction("concurrency", WORKS, why="Set by Requests at once.", flags=("--max-num-seqs",)),
     EngineFunction("prompt_reuse", WORKS, why="Set by Prefix caching.", flags=("--enable-prefix-caching",)),
     EngineFunction("saved_chats", NOT_OFFERED, why="vLLM needs a separate cache service for it. Keeping chats in this "
                    "machine's memory is offered instead, on a machine whose graphics card has its own."),

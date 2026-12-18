@@ -17,6 +17,7 @@ is added and proved.
 | `draft.py` | the form's JSON shape of a definition, the YAML it becomes, and the form's defaults |
 | `login.py` | the generated dashboard login: `LOGIN_USER`, a new one, and whether a recreate may replace it (`login.reset`) |
 | `definitions.py` | the Add app form's work: validate, import, read, save, delete |
+| `ownership.py` | whose app a container is: this derate's `apps.json` says, and every action refuses without a record |
 | `store.py` | `apps.json` (installed apps) and the custom definition folder |
 | `importer.py` | fetching a definition from a URL, and checking a registry host, without becoming a proxy into the LAN |
 | `media.py` | an app's icon, screenshots, README and CHANGELOG: found by name, checked from their bytes, dimensions read from their own headers |
@@ -26,6 +27,28 @@ is added and proved.
 | `manager.py` | `AppManager`: jobs and lifecycle, the one object `gateway/apps_api.py` calls |
 
 ## Rules that are not style
+
+**A container is ours only if this derate's own install made it.** Containers are
+named by app, so two derates on one machine see the same ones, and a test
+coordinator's Stop and Remove could reach the operator's live Hermes and its data
+volume. Ours means a record in `apps.json` whose stamp the container carries
+(`io.derate.app.install`). A container without a stamp is claimed only by a
+record from before stamps. Anything
+else refuses every action and the logs with `not_ours`, has no actions on its
+card, and is left off the Cluster tab. The one exception is a record whose own
+container is gone: Remove then drops that record and its key and leaves the
+other derate's app alone.
+
+One case this cannot tell apart: a coordinator started on a **copy** of another's
+data dir has the same records and the same stamps, so it manages the live apps.
+Never copy `apps.json` into a test data dir.
+
+**An install never removes a container, and undoes only its own.** A pull takes
+minutes, and another derate can take the name meanwhile; docker then refuses the
+second `create`. If undoing fails, the record stays, so Remove still works.
+
+**An `apps.json` that cannot be read is an error, not an empty list.** Read as
+empty it disowned every installed app, and the next write lost the records.
 
 **The format is the sandbox.** There is no key for a host mount, a device, a
 capability, `privileged`, ports or networks, and an unknown key is refused,

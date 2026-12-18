@@ -136,7 +136,7 @@ function Best({
       {b?.predicted_decode_tps != null ? (
         <Readout value={b.predicted_decode_tps} decimals={0} width={4} unit="tok/s" />
       ) : null}
-      {budget != null ? <span className="unit">against {gbNum(budget).toFixed(1)} GB</span> : null}
+      {budget != null ? <span className="unit">against {gbNum(budget).toFixed(1)} GiB</span> : null}
     </div>
   )
 }
@@ -167,7 +167,7 @@ function CapacityTable({ rows }: { rows: CapacityRow[] }) {
               {r.requantized ? <span className="unit"> requantized</span> : null}
             </td>
             <td style={{ textAlign: 'right' }}>
-              {r.total != null ? `${gbNum(r.total).toFixed(1)} GB` : '—'}
+              {r.total != null ? `${gbNum(r.total).toFixed(1)} GiB` : '—'}
             </td>
             <td style={{ textAlign: 'right' }}>
               {r.predicted_decode_tps != null ? `${r.predicted_decode_tps.toFixed(0)} tok/s` : '—'}
@@ -186,7 +186,7 @@ function CapacityTable({ rows }: { rows: CapacityRow[] }) {
 function NodeCard({ report }: { report: MemoryReport }) {
   const sev = report.memory_severity ?? null
   const signal = sev === 'critical' ? 'fault' : sev === 'warning' ? 'warn' : 'live'
-  const g = (v: number | null | undefined) => (v == null ? '—' : `${gbNum(v).toFixed(1)} GB`)
+  const g = (v: number | null | undefined) => (v == null ? '—' : `${gbNum(v).toFixed(1)} GiB`)
 
   // A node that reports no addressable memory has no budget to break down,
   // and four rows of 0.0 GB read as a measurement rather than an absence.

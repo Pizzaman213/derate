@@ -106,9 +106,6 @@ import type {
   BenchRecord,
   BenchRequest,
   CommandPreview,
-  ConcurrencyRequest,
-  ConcurrencyResponse,
-  ComputeRecord,
   HubDownload,
   Lifecycle,
   Profile,
@@ -251,14 +248,6 @@ export interface Backend extends AppsBackend {
   /** The serve command and container a launch with this body would run. Launches
    *  nothing; refuses exactly as the launch would. */
   planCommand(body: PlanRequest): Promise<CommandPreview>
-  /** The "how many users" curve: KV wall plus a bandwidth ceiling. */
-  planConcurrency(body: ConcurrencyRequest): Promise<ConcurrencyResponse>
-  /** The best plan of each kind for this body, each with its own verdict. */
-  /** Every stored matmul measurement. */
-  computeRecords(): Promise<{ records: ComputeRecord[] }>
-  /** Time bf16 matmuls on the coordinator's own GPU, in the serving image.
-   *  Seconds to a few minutes; 409 while one is running. */
-  measureCompute(): Promise<ComputeRecord>
   profiles(modelId?: string): Promise<{ profiles: Profile[] }>
   createProfile(body: ProfileCreate): Promise<Profile>
   patchProfile(profileId: string, patch: ProfilePatch): Promise<Profile>
@@ -1446,9 +1435,6 @@ export const httpBackend: Backend = {
     }),
   runtimes: () => req<RuntimeInfo[]>('/api/runtimes'),
   planCommand: (body) => req<CommandPreview>('/api/plan/command', post(body)),
-  planConcurrency: (body) => req<ConcurrencyResponse>('/api/plan/concurrency', post(body)),
-  computeRecords: () => req<{ records: ComputeRecord[] }>('/api/compute'),
-  measureCompute: () => req<ComputeRecord>('/api/compute/measure', post({})),
   profiles: (modelId) =>
     req<{ profiles: Profile[] }>(
       query('/api/profiles', modelId ? [`model_id=${encodeURIComponent(modelId)}`] : []),
