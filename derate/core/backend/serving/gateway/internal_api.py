@@ -234,7 +234,7 @@ class _PlanOutcome:
     #: The window the plan sized against: the trained one, times rope_factor.
     native_window: int | None = None
     #: What the gate charged beyond the shape (`GateCharges`), so a caller
-    #: that asks the gate a second question -- the users chart -- asks it of
+    #: that asks the gate a second question -- the users curve -- asks it of
     #: the same request rather than re-reading the weights.
     charges: GateCharges = GateCharges()
     #: What the size was worked out with, for the sizes `/api/plan` offers
@@ -1886,7 +1886,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
 
     extra_replicated = _extra_replicated(engine_options, runtime, shape.model_id)
     # Everything the gate charges beyond the shape, built once: the placement,
-    # both derivations, the gate itself and the users chart all take this.
+    # both derivations, the gate itself and the users curve all take this.
     # What the engine holds beyond the pool it is told to fill -- SGLang's on
     # one discrete card -- is among it, so an approved plan leaves its pool
     # room for the weights (engines/sglang::outside_pool).

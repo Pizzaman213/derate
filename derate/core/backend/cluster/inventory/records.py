@@ -106,8 +106,6 @@ class ModelRecord:
     facets: list[str] = field(default_factory=list)
     served_names: list[str] = field(default_factory=list)
     detail: str = ""
-    default_context: int | None = None
-    default_concurrency: int | None = None
     deployments: list[RowDeployment] = field(default_factory=list)
     providers: list[RowProvider] = field(default_factory=list)
     cached: list[RowCache] = field(default_factory=list)

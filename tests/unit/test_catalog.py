@@ -45,8 +45,6 @@ def test_every_entry_is_fully_populated():
     for m in CURATED_MODELS:
         assert "/" in m.model_id, f"{m.model_id} is not an owner/name repo id"
         assert m.label and m.detail
-        assert m.default_context > 0
-        assert m.default_concurrency > 0
 
 
 def test_the_shortlist_is_not_all_the_same_kind_of_model():
@@ -63,10 +61,5 @@ def test_the_payload_carries_every_field_the_picker_reads():
     payload = catalog_payload()
     assert len(payload) == len(CURATED_MODELS)
     for row in payload:
-        assert set(row) >= {
-            "model_id",
-            "label",
-            "detail",
-            "default_context",
-            "default_concurrency",
-        }
+        # No size: one typed here was planned as if the operator had named it.
+        assert set(row) == {"model_id", "label", "detail"}

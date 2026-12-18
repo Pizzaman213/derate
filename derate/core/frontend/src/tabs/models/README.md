@@ -2,7 +2,7 @@
 
 | File | Lines | What it owns |
 |---|---|---|
-| `rows.ts` | 1034 | the row model: facets, bands, the joins, sorting, search |
+| `rows.ts` | 1038 | the row model: facets, bands, the joins, sorting, search |
 | `useModelList.ts` | 446 | the list's data: registry, capacity, hub search, auto-check, the four views |
 | `query.ts` | 234 | the search box: Hugging Face links, typed filters, suggestions |
 | `ModelToolbar.tsx` | 355 | view select, search combobox, filter chips, sort, Downloads, Provider |
@@ -12,14 +12,15 @@
 | `DownloadsPanel.tsx` | 103 | launches and pulls in flight, read-only, plus the pull form |
 | `SplitHandle.tsx` | 94 | the resizable split between list and detail |
 | `useModelSession.ts` | 1047 | the ONE owner of everything the plan request and the launch request share |
-| `ModelPane.tsx` | 300 | one model: header, Serve / Advanced / History / Hugging Face, sticky footer |
+| `ModelPane.tsx` | 354 | one model: header, Serve / Advanced / History / Hugging Face, sticky footer |
 | `VerdictBox.tsx` | 328 | the verdict word, where, per-node GiB, the primary button, both budgets |
 | `NodeBars.tsx` | 254 | "Where it runs": one row per machine (tick, name, free/left/short), the split select, Why X? |
 | `QuantSection.tsx` | 244 | Recommended picks, precision tiers, format filter; selecting re-plans |
 | `LivePanel.tsx` | 143 | a running deployment's engine metrics and log tail |
 | `AdvancedTab.tsx` | 449 | engine, speed, memory, context, parallelism, API name, custom flags |
-| `SizeSection.tsx` | 125 | Advanced → Size: the three choices, the memory bar, the two number boxes |
-| `sizes.ts` | 91 | conversation length and requests at once in words, and whose they and the machines are |
+| `SizeChoices.tsx` | 49 | the sizes the planner offers, one box each, on the Serve tab |
+| `SizeSection.tsx` | 102 | Advanced → Size: the memory bar, the two number boxes, and why |
+| `sizes.ts` | 102 | conversation length and requests at once in words, and whose they and the machines are |
 | `memoryDrift.ts` | 44 | when free memory has moved enough to ask again, and what a plan leaves on a machine |
 | `useReplan.ts` | 52 | taking the same plan again because the machine moved |
 | `HistoryTab.tsx` | 130 | this model's deployments, their events, "Serve again with these settings" |
@@ -53,6 +54,7 @@
 | `rows.check.mjs` | 947 | the browser-side fold against the live coordinator's real payloads |
 | `registry.check.mjs` | 215 | `GET /api/models`, the fold that moved to the server, and the boundary |
 | `serve.check.mjs` | 123 | launch permissions from `gates.ts`, including branches a live cluster cannot reach |
+| `openRow.check.mjs` | 76 | a click on a model sends no size, and the size boxes say and do what they show |
 | `query.check.mjs` | 55 | link parsing, typed filters, suggestion sections |
 | `quantPicks.check.mjs` | 310 | tiers, picks and the default variant against a trimmed live ladder |
 | `verdictView.check.mjs` | 35 | every `planWord` rule, every band, `formatParams` |
@@ -351,9 +353,8 @@ not ranked on. It mints its `DegreeFields` `idPrefix` with `useId`: the pane is 
 while `AppShell` keeps every destination mounted, so a hardcoded id would focus
 the other pane's field.
 
-**Size** (`SizeSection.tsx`) is `/api/plan`'s `sizes` as three buttons and its
-`size_reason` verbatim. Balanced clears `ctx` and `seq` from the URL, because it
-is what derate chooses; the others write theirs. The reason is not drawn for
+**Size** (`SizeSection.tsx`) is the memory bar, the two numbers and `/api/plan`'s
+`size_reason` verbatim. The ready-made sizes are on the Serve tab. The reason is not drawn for
 numbers that came from the last run or a saved setup, which nobody chose here.
 
 **Functions** (`EngineFunctions.tsx`) is drawn for an engine with something to pick.
@@ -399,15 +400,15 @@ Runs `/api/benchmarks` with `currentRequest()` after a confirm: a temporary copy
 launches, is measured at each user count and is stopped. Ticking two rows shows
 compare bars; failed records show `error` through Verbatim.
 
-## `UsersChart.tsx`, `usersChart.ts`
+## `SizeChoices.tsx`
 
-"How many users" on the Serve tab, from `/api/plan/concurrency`: By quant (one
-request per recommended pick) or By context. A `multi-line` pack chart with a
-dashed wall marker per series and the newest matching benchmark as points. The
-line is a bandwidth CEILING per user; at one user it equals the card's tok/s.
-The server's `caveat` renders through Verbatim. Hidden for a provider runtime or
-when no series has room for a user, and until the curve for the verdict on
-screen arrives.
+The planner's sizes on the Serve tab, one box each: what it is for, its requests
+at once, its length, and its memory as a share of what the verdict used. They are
+`/api/plan`'s `sizes`, so a box and the verdict it leads to are one calculation.
+Balanced is derate's own choice: picking it clears `ctx` and `seq`. Hidden while
+the model runs, on a provider runtime, and where nothing here loads the model.
+It replaced the "How many users" chart, which answered the same question with a
+curve to read. `/api/plan/concurrency` still serves that curve.
 
 ## `launchRequest.ts`, `profiles.ts`, `folders.ts`
 

@@ -6,4 +6,6 @@ export interface SizeChoice {
   context: number
   concurrency: number
   total_bytes: number
+  /** What the gate judged it against, which is the machine that binds at this size. */
+  usable_bytes: number
 }

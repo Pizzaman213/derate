@@ -5,26 +5,24 @@ import { Verbatim } from '../../components/Verbatim'
 import { sizeLabel } from '../../format'
 import { useRouter } from '../../state/router'
 import { YarnField } from './AdvancedSections'
-import { choiceOf, choiceTitle, inWords, ofWhat, OWNER_SAYS, requestsAtOnce, slices } from './sizes'
+import { inWords, ofWhat, OWNER_SAYS, requestsAtOnce, slices } from './sizes'
 import type { ModelSession } from './useModelSession'
 
 /** How long a conversation may be and how many run at once.
  *
- *  The choices and the reason are the coordinator's; the bar is the gate's own
- *  charge, the cache divided evenly because that is how it is reserved. The
- *  two boxes stay for an exact number. */
+ *  The bar is the gate's own charge, the cache divided evenly because that is
+ *  how it is reserved. The ready-made sizes are on the Serve tab
+ *  (`SizeChoices`); this is for an exact number, and for why. */
 export function SizeSection({ s, open, onToggle, yarn }: { s: ModelSession; open: boolean; onToggle: () => void; yarn: boolean }) {
   const { route, navigate } = useRouter()
   const uid = useId()
   const { result, sizeOwner } = s
   // Null until somebody named it or a plan answered: a placeholder here, or the
   // last plan's number while the next is worked out, would read as a size derate
-  // chose. The choices and the bar stay, so nothing jumps under the pointer.
+  // chose. The bar stays, so nothing jumps under the pointer.
   const answer = s.checking ? null : result
   const context = route.context ?? answer?.context ?? null
   const concurrency = route.concurrency ?? answer?.concurrency ?? null
-  const sizes = result?.sizes ?? []
-  const picked = context && concurrency ? choiceOf(sizes, context, concurrency) : null
   const fit = result ? (result.fit_live ?? result.fit) : null
   const cut = slices(fit, result?.concurrency ?? 0)
   const set = (next: { context?: number | null; concurrency?: number | null }) => navigate(next, { replace: true })
@@ -56,27 +54,6 @@ export function SizeSection({ s, open, onToggle, yarn }: { s: ModelSession; open
       onToggle={onToggle}
     >
       <div className="mdl-stack">
-        {sizes.length > 1 ? (
-          <div className="mdl-picks" role="group" aria-label="Size">
-            {sizes.map((c) => (
-              <button
-                key={c.names.join()}
-                type="button"
-                className="mdl-pick"
-                aria-pressed={c === picked}
-                // Balanced is what derate chooses, so picking it hands the choice back.
-                onClick={() =>
-                  set(c.names.includes('balanced') ? { context: null, concurrency: null } : { context: c.context, concurrency: c.concurrency })
-                }
-              >
-                <span className="label">{choiceTitle(c.names)}</span>
-                <span className="unit">{`${c.context.toLocaleString()} tokens`}</span>
-                <span className="unit">{requestsAtOnce(c.concurrency)}</span>
-                <span className="unit">{sizeLabel(c.total_bytes)}</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
         {fit && cut ? (
           <div className="mdl-say">
             <SegmentBar segments={segments} usable={fit.usable_per_node} height={32} format={sizeLabel} />

@@ -2070,8 +2070,6 @@ export interface CuratedModel {
   model_id: string
   label: string
   detail: string
-  default_context: number
-  default_concurrency: number
 }
 
 /** One deployment of a model.
@@ -2164,8 +2162,6 @@ export interface RegistryModel {
   model_id: string
   label: string
   detail: string
-  default_context: number | null
-  default_concurrency: number | null
   /** Deduplicated, in canonical order, never empty. */
   where: ModelFacet[]
   served_names: string[]
@@ -3576,61 +3572,6 @@ export interface CommandPreview {
   kv_cache_memory_bytes: number | null
   nccl_env: Record<string, string>
   notes: string[]
-}
-
-/** `POST /api/plan/concurrency`: the `/api/plan` body plus the curve's axes. */
-export interface ConcurrencyRequest extends PlanRequest {
-  /** 1..4 entries, each 512..native_window. */
-  contexts: number[]
-  /** 1..256, default 64. */
-  max_users?: number
-}
-
-export interface ConcurrencyPoint {
-  users: number
-  /** Null when the serving node's memory bandwidth is unknown (a card not in
-   *  the probe's table reports 0): a ceiling from 0 GB/s is no ceiling, so
-   *  the server sends none rather than a number. */
-  ceiling_tps_each: number | null
-  ceiling_tps_total: number | null
-  /** Past the KV wall: these users wait for a slot. */
-  queued: boolean
-  /** Seconds before the first token, as a FLOOR: every user sends a prompt of
-   *  `prompt_tokens` at once and only the weights' matmuls are counted, on
-   *  compute measured here. Null past the wall or with no compute record. */
-  ttft_floor_s: number | null
-}
-
-export interface ConcurrencySeries {
-  context: number
-  wall_users: number
-  /** The prompt length the first-token floor assumes: the series' context. */
-  prompt_tokens: number
-  points: ConcurrencyPoint[]
-}
-
-export interface ConcurrencyResponse {
-  series: ConcurrencySeries[]
-  /** Null when unknown. */
-  bandwidth_gbps: number | null
-  basis: 'live' | 'static'
-  /** Render verbatim. */
-  caveat: string
-  /** The measured matmul rate the first-token floor used; null when this
-   *  plan's GPU has no record for this image. */
-  compute: { tflops: number; gpu_name: string; measured_at: number } | null
-  /** Render verbatim. */
-  ttft_caveat: string
-}
-
-/** `POST /api/compute/measure` and `GET /api/compute`. */
-export interface ComputeRecord {
-  gpu_name: string
-  image: string
-  dtype: string
-  tflops: number
-  node_id: string
-  measured_at: number
 }
 
 export interface PlanDegrees {

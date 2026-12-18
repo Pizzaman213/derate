@@ -11,9 +11,19 @@ check(S.inWords(4096).includes('3,100 English words'), 'a short context is round
 check(S.inWords(19).includes('roughly 14 English') && S.inWords(195).includes('roughly 150 English'), 'a very short one is not rounded up to 100 words')
 check(!S.inWords(1).includes('roughly 0 '), 'never "0 English words"')
 check(S.requestsAtOnce(1) === '1 request at once' && S.requestsAtOnce(16) === '16 requests at once', 'one request is singular')
-check(S.choiceTitle(['balanced']) === 'Balanced', 'one name')
-check(S.choiceTitle(['balanced', 'longest']) === 'Balanced and longest', 'two that came out the same are one title')
-check(S.choiceTitle(['newer']) === 'newer', 'a name this build does not know is shown, not dropped')
+
+// ── The boxes ───────────────────────────────────────────────────────────────
+const box = (names, context, concurrency) => ({ names, context, concurrency, total_bytes: 1, usable_bytes: 2 })
+const named = (...sizes) => sizes.map((c) => S.boxOf(c, sizes)).map((b) => `${b.title}: ${b.about}`)
+check(
+  named(box(['more'], 8192, 16), box(['balanced'], 65536, 4), box(['longest'], 262144, 1)).join(' ') ===
+    'More requests: More at a time, each one shorter. Balanced: What derate picks by itself. Longest: One at a time, as long as it can be.',
+  'the three boxes',
+)
+check(named(box(['more', 'balanced'], 65536, 1))[0] === 'Balanced: What derate picks by itself.', 'one request is never called many')
+check(named(box(['more'], 65536, 16), box(['balanced'], 65536, 8))[0] === 'More requests: More at a time, in more memory.', 'nor the same length shorter')
+check(named(box(['balanced'], 32768, 5), box(['longest'], 32768, 1))[1] === 'Smallest: One at a time, in less memory.', 'nor longest')
+check(named(box(['newer'], 1, 1))[0] === 'newer: ', 'a name this build does not know is shown, not dropped')
 
 // ── Which choice, and whose ─────────────────────────────────────────────────
 const sizes = [{ names: ['more'], context: 4096, concurrency: 8, total_bytes: 1 }, { names: ['balanced'], context: 76800, concurrency: 3, total_bytes: 1 }]

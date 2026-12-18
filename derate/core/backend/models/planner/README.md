@@ -82,7 +82,7 @@ a launch on the Sparks and on the 3090, and a picture of each state it changes.
 | which machines can run it? | its release catalog, and `memory_pool` | it is refused on the rest by name |
 | which splits are legal? | `shards`, and the model's own heads and layers | one GPU only |
 | what will it hold in memory? | the fit gate, with the engine's own charges (`GateCharges`), or its measured peaks (`fit/proved.py`) | vLLM's overheads would be charged to it, so this is not optional |
-| how many requests at once, when nobody says? | `default_max_seqs`, else as many as fit | a number the engine serves badly |
+| how many requests at once, when nobody says? | `default_max_seqs`, else up to half of the memory one request leaves | a number the engine serves badly |
 
 When part of the model is read from disk while it answers (`disk_bytes`), the
 reason says how much. "The fewest GPUs that hold this model" is otherwise not

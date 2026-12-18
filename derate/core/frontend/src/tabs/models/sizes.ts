@@ -7,13 +7,24 @@
 import type { FitResult, LaunchRequest } from '../../api/types'
 import type { SizeChoice } from '../../api/sizeTypes'
 
-const NAME: Record<string, string> = { more: 'More requests', balanced: 'Balanced', longest: 'Longest' }
-
-/** "Balanced", or "Balanced and longest" where two choices came out the same. */
-export function choiceTitle(names: string[]): string {
-  const said = names.map((n) => NAME[n] ?? n)
-  return said.map((n, i) => (i ? n.toLowerCase() : n)).join(' and ')
+/** A box's name and what it is for, from the numbers beside it: the same choice
+ *  is longer than Balanced on one model and only smaller on the next. Choices
+ *  that came out the same as Balanced are Balanced. */
+export function boxOf(c: SizeChoice, sizes: SizeChoice[]): { title: string; about: string } {
+  const usual = balancedOf(sizes)
+  if (c === usual) return { title: 'Balanced', about: 'What derate picks by itself.' }
+  if (c.names.includes('longest')) {
+    return !usual || c.context > usual.context
+      ? { title: 'Longest', about: 'One at a time, as long as it can be.' }
+      : { title: 'Smallest', about: 'One at a time, in less memory.' }
+  }
+  if (c.names.includes('more')) {
+    return { title: 'More requests', about: usual && c.context < usual.context ? 'More at a time, each one shorter.' : 'More at a time, in more memory.' }
+  }
+  return { title: c.names.join(', '), about: '' }
 }
+
+export const balancedOf = (sizes: SizeChoice[]): SizeChoice | null => sizes.find((c) => c.names.includes('balanced')) ?? null
 
 export const requestsAtOnce = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'request' : 'requests'} at once`
 

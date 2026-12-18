@@ -57,7 +57,7 @@ request's default width.
 |---|---|---|
 | `calculator.py` | 1786 | `FitCalculator.check()`, the six memory terms, and every refusal string |
 | `capacity.py` | 638 | the inverse question: what runs here, at which rung of the quantization ladder, at what context |
-| `sizing.py` | 225 | the length and request count a plan gets when nobody named them, the three offered choices, and the sentence that says why |
+| `sizing.py` | 261 | the length and request count a plan gets when nobody named them, the three offered choices, and the sentence that says why |
 | `kv.py` | 371 | KV cache sizing — `num_kv_heads`, sliding windows, MLA, uneven pipeline stages |
 | `qwen4_cache.py` | — | Physical pages/states/rings and the verified single-rank FP8 recipe; preview/start reserve identical bytes and admission holds full-context slots |
 | `stub.py` | 106 | the day-0 `FitPort` stub, still wired into the routes manifest |
@@ -296,7 +296,7 @@ taken and still not counted.
 `bandwidth_ceiling_tps(shape, bw, kv_read_bytes, users)` calls
 `predict_decode_tps` with the per-sequence cache read multiplied by `users`, so
 at one user it IS the Verdict card's number -- by construction, and pinned by a
-test. `/api/plan/concurrency` draws the users chart with it. It is per user and
+test. `/api/plan/concurrency` answers with it. It is per user and
 a ceiling: past a few users decode turns compute-bound, which nothing here
 models.
 
@@ -385,9 +385,10 @@ function's to pre-empt.
 ## `sizing.py`
 
 `Sizer` answers the two numbers an operator rarely names. Length comes first: up
-to `TARGET_CONTEXT` (64k) tokens or the model's own window, then as many requests
-as fit, and what is left over goes back to length. It used to be the other way
-round, from a 4,096 floor, and a 262k-window model opened at 4,096 tokens and 8
+to `TARGET_CONTEXT` (64k) tokens or the model's own window, then more requests, in
+up to half (`DEFAULT_SHARE`) of the memory left after the first. Only a size
+somebody picks uses the rest: a default that filled the machine gave a 0.6B model
+42 of 45.7 GiB and left no room for a second one. It used to be the other way round, from a 4,096 floor, and a 262k-window model opened at 4,096 tokens and 8
 requests, which cuts an agent off mid-task. The old rule is the "More requests"
 choice.
 
@@ -547,7 +548,7 @@ and its count of expert blocks, which every `ModelShape` has.
   and `decode_basis` says so. It is rendered verbatim beside the range.
 
 `FitCalculator(speed_samples=...)` is handed the function that reads the
-records (`node.py`), so the plan, the ladder and the users chart all start from
+records (`node.py`), so the plan, the ladder and the users curve all start from
 the same ones and this package does no file I/O.
 
 ## `constants.py`
@@ -802,7 +803,7 @@ not add a constant to turn that range into a number. DSpark is detected from
 derived what that module weighs, and the gate does not launch what it cannot
 budget.
 
-**The users chart is a bandwidth ceiling, and `users=1` equals the card's
+**The users curve is a bandwidth ceiling, and `users=1` equals the card's
 number.** `fit/decode.py::bandwidth_ceiling_tps` is `predict_decode_tps`
 called with the per-sequence cache read times `users` -- not a parallel
 formula -- so at one user it is the Verdict card's tok/s exactly, and a test

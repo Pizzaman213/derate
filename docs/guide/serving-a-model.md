@@ -130,30 +130,34 @@ an input to the planner, not to the gate.
 
 There are no size fields on the default path, because there is nothing to type.
 The coordinator aims for conversations of 64k tokens (or the model's own limit,
-if that is shorter), then fits as many requests at once as it can, then gives
-what is left to longer conversations.
+if that is shorter), then adds more requests at once, using up to half of the
+memory left after the first one. The rest stays free for something else.
 
-To change it, open Advanced and the section that says whose choice it is:
+The boxes under the verdict are the sizes to pick from, each with its requests at
+once, its length and the memory it takes:
 
-```
-Size — chosen for you: 67,584 tokens, 15 requests at once
-```
-
-There are three choices, each with its length, its requests at once and the
-memory it takes:
-
-- **More requests**: short conversations, many at a time.
+- **More requests**: more at a time, shorter where they have to be. It may use all
+  that is free.
 - **Balanced**: the default, above.
-- **Longest**: one conversation, as long as fits.
+- **Longest**: one conversation, as long as fits. Where Balanced already has all
+  the tokens the model can take, this is **Smallest**: one conversation, in less
+  memory.
 
-The bar under them is the memory the plan charges: the model first, then one
+One that comes out the same as Balanced is not drawn. For anything else, open Advanced and the
+section that says whose choice the size is:
+
+```
+Size — chosen for you: 65,536 tokens, 8 requests at once
+```
+
+The bar in it is the memory the plan charges: the model first, then one
 slice for each conversation. For an exact number, type in `Conversation length`
 (what an engine calls context) or `Requests at once` (sequences). `Choose for me`
 puts the choice back. One sentence below says why the numbers are what they are,
 for example
 
 ```
-Chosen for you: 64k tokens first, then as many requests as fit with 1 GiB left spare, then longer conversations with the memory left.
+Chosen for you: 64k tokens first, then more requests, in up to half of the memory left after the first.
 ```
 
 Both write to the URL as `?ctx=` and `?seq=`, so "does it fit at 128k" is a

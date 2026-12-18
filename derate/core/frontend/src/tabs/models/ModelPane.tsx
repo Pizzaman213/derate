@@ -10,6 +10,7 @@ import { Icon } from '../../components/Icon'
 import { Lamp } from '../../components/Lamp'
 import { Verbatim } from '../../components/Verbatim'
 import { useBackend } from '../../state/backend'
+import { servesOnCluster } from '../../state/runtime'
 import { AdvancedTab } from './AdvancedTab'
 import { BackendPicker } from './BackendPicker'
 import { CapabilityChips } from './CapabilityChips'
@@ -20,10 +21,10 @@ import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf } from './owner'
 import { QuantSection } from './QuantSection'
 import { ServeActions } from './ServeActions'
-import { UsersChart } from './UsersChart'
 import { RouteCard } from './RouteCard'
 import type { ModelRow, RowProvider } from './rows'
 import { useModelSession } from './useModelSession'
+import { SizeChoices } from './SizeChoices'
 import { VerdictBox, VerdictDock } from './VerdictBox'
 import { requestsAtOnce, tokensEach } from './sizes'
 import { cannotRun, diskWord, formatParams, gib } from './verdictView'
@@ -247,9 +248,10 @@ export function ModelPane({
             {s.servedBy.length ? <ProviderFacts rows={s.servedBy} /> : null}
             {s.lastFailure ? <FailureBanner dep={s.lastFailure} onDetails={() => setPane('history')} /> : null}
             {running ? <LivePanel dep={running} /> : null}
+            {/* Sizes for a launch: nothing to pick while it runs, or for a
+                model nothing here loads or a provider would run. */}
+            {running || !servesOnCluster(s.runtime) || (s.result && cannotRun(s.result)) ? null : <SizeChoices s={s} />}
             <QuantSection s={s} />
-            {/* No speed for a model nothing here loads. */}
-            {s.result && cannotRun(s.result) ? null : <UsersChart s={s} />}
           </>
         )
       ) : pane === 'advanced' ? (

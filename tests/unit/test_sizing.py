@@ -16,8 +16,8 @@ from backend.models.fit import GateCharges
 from backend.models.fit.calculator import FitCalculator
 from backend.models.fit.decode import rate_range
 from backend.models.fit.capacity import MAX_DERIVED_CONCURRENCY, MIN_USEFUL_CONTEXT, TARGET_CONTEXT, context_for
-from backend.models.fit.sizing import SPARE_BYTES, Size, Sizer
-from tests.fixtures import LLAMA_3_3_70B, QWEN3_30B_A3B, SPARK_01
+from backend.models.fit.sizing import DEFAULT_SHARE, SPARE_BYTES, Size, Sizer
+from tests.fixtures import LLAMA_3_3_70B, MODEL_SHAPES, QWEN3_30B_A3B, SPARK_01, SPARK_02
 from tests.unit.test_fit import make_plan
 
 GIB = 2**30
@@ -55,7 +55,38 @@ class TestTheDefaultIs64kFirst:
         size = s.pick()
         assert 1 < size.concurrency < 16
         more = dataclasses.replace(size, context=TARGET_CONTEXT, concurrency=size.concurrency + 1)
-        assert judged(s, more, s.held_back).verdict is Verdict.WONT_FIT
+        first = judged(s, Size(TARGET_CONTEXT, 1, size.charges)).headroom
+        assert judged(s, more).headroom < first * (1 - DEFAULT_SHARE)
+
+    @pytest.mark.parametrize("free", [80, 90, 100])
+    def test_at_least_half_of_what_the_first_request_leaves_stays_free(self, free):
+        """A 0.6B embedding model opened on 42 of 45.7 GiB, all of it for requests nobody asked for."""
+        s = sizer(free)
+        size = s.pick()
+        first = judged(s, Size(TARGET_CONTEXT, 1, size.charges)).headroom
+        assert size.context == TARGET_CONTEXT
+        assert judged(s, size).headroom >= first * (1 - DEFAULT_SHARE)
+
+    def test_the_half_is_counted_on_the_gates_own_headroom(self):
+        """A load that peaks above what the model then holds: the half was taken of
+        the smaller figure, and 16 requests that cost 4 GiB came out as one."""
+        s = dataclasses.replace(sizer(90, shape=MODEL_SHAPES["gpt-oss-120b"], window=8192),
+                                charges_on=lambda _context: GateCharges(load_file_bytes=15 * GIB))
+        assert s.pick().concurrency == MAX_DERIVED_CONCURRENCY
+
+    def test_a_machine_nobody_read_is_counted_at_its_ceiling(self):
+        s = dataclasses.replace(sizer(117), nodes=[SPARK_01, SPARK_02],
+                                plan=make_plan(tp=2, node_ids=[SPARK_01.node_id, SPARK_02.node_id]))
+        size = s.pick(context=100_000)
+        first = judged(s, Size(100_000, 1, size.charges)).headroom
+        assert judged(s, size).headroom >= first * (1 - DEFAULT_SHARE)
+
+    def test_a_length_nobody_named_does_not_grow_to_fill_the_machine(self):
+        s = sizer(100)
+        size = s.pick(concurrency=1)
+        assert size.context == TARGET_CONTEXT
+        assert s.why(None, 1, size, judged(s, size)) == (
+            "Requests at once is yours. Length: 64k tokens, the most derate picks by itself.")
 
     def test_where_the_target_does_not_fit_once_it_is_the_longest_that_does(self):
         s = sizer(smallest_room(sizer(100), 32_768) + 1)
@@ -69,7 +100,8 @@ class TestTheDefaultIs64kFirst:
         size = s.pick()
         assert size.context == 32_768 and size.concurrency > 1
         assert s.why(None, None, size, judged(s, size)) == (
-            "Chosen for you: all 32,768 tokens this model can take first, then as many requests as fit with 1 GiB left spare.")
+            "Chosen for you: all 32,768 tokens this model can take first, then more requests, "
+            "in up to half of the memory left after the first.")
 
     def test_a_model_that_states_no_window_gets_the_short_context_and_its_requests(self):
         s = sizer(100, window=None)
@@ -179,7 +211,13 @@ class TestTheChoices:
     def test_they_run_from_many_short_requests_to_one_long_one(self):
         rows = {n: c for c in sizer(90).choices() for n in c["names"]}
         assert rows["more"]["concurrency"] >= rows["balanced"]["concurrency"] >= rows["longest"]["concurrency"] == 1
-        assert rows["more"]["context"] <= rows["balanced"]["context"] <= rows["longest"]["context"]
+        assert rows["more"]["context"] <= rows["balanced"]["context"] < rows["longest"]["context"]
+
+    def test_only_a_size_somebody_picks_may_use_the_rest(self):
+        s = sizer(90)
+        rows = {n: c for c in s.choices() for n in c["names"]}
+        assert rows["more"]["total_bytes"] > rows["balanced"]["total_bytes"]
+        assert rows["more"]["total_bytes"] <= s.held_back[SPARK_01.node_id]
 
     def test_two_that_come_out_the_same_are_one_row_with_both_names(self):
         s = sizer(smallest_room(sizer(100), 32_768) + 1)
@@ -188,22 +226,35 @@ class TestTheChoices:
     def test_nothing_is_offered_that_the_gate_refuses(self):
         assert sizer(10, shape=LLAMA_3_3_70B).choices() == []
 
-    def test_a_number_the_engine_fixed_is_not_offered_as_a_choice(self):
-        assert len(sizer(100, engine_concurrency=1).choices()) == 1
+    def test_where_the_engine_fixes_the_requests_only_the_length_is_a_choice(self):
+        rows = sizer(100, engine_concurrency=1).choices()
+        assert [(c["names"], c["concurrency"]) for c in rows] == [(["more", "balanced"], 1), (["longest"], 1)]
 
 
 @pytest.mark.parametrize("context, concurrency, said", [
     (8192, 2, "Both numbers are yours."),
-    (8192, None, "The length is yours. Requests at once: 16, the most derate picks by itself."),
-    (200_000, None, "The length is yours. Requests at once: as many as fit at that length with 1 GiB left spare."),
-    (None, 2, "Requests at once is yours. Length: the longest that fits 2 requests at once with 1 GiB left spare."),
-    (None, None, "Chosen for you: 64k tokens first, then as many requests as fit with 1 GiB left spare, "
-                 "then longer conversations with the memory left."),
+    (8192, None, "The length is yours, then 16 requests, the most derate picks by itself."),
+    (200_000, None, "The length is yours, then 1 request: a second would use memory derate keeps free."),
+    (100_000, None, "The length is yours, then more requests, in up to half of the memory left after the first."),
+    (None, 2, "Requests at once is yours. Length: 64k tokens, the most derate picks by itself."),
+    (None, None, "Chosen for you: 64k tokens first, then more requests, "
+                 "in up to half of the memory left after the first."),
 ])
 def test_why_says_whose_numbers_these_are(context, concurrency, said):
     s = sizer(100)
     size = s.pick(context, concurrency)
     assert s.why(context, concurrency, size, judged(s, size)) == said
+
+
+def test_why_does_not_call_the_stand_in_for_an_unstated_window_the_longest_that_fits():
+    s = sizer(100, window=None)
+    size = s.pick(None, 2)
+    assert s.why(None, 2, size, judged(s, size)) == (
+        "Requests at once is yours. Length: 8,192 tokens, because this model does not say how long a context it takes.")
+    tight = sizer(smallest_room(s, 4096) + 0.1, window=None)
+    size = tight.pick()
+    assert size.context < 8192
+    assert "does not say how long" not in tight.why(None, None, size, judged(tight, size))
 
 
 def test_why_says_when_the_requests_stopped_at_the_most_derate_picks():
@@ -223,7 +274,7 @@ def test_why_does_not_credit_memory_for_what_the_engine_or_the_model_decided():
     assert "this model can take" not in measured.why(None, None, size, None)
     small = sizer(100, window=8192)
     assert small.why(None, 2, small.pick(None, 2), None) == (
-        "Requests at once is yours. Length: all 8,192 tokens this model can take, 2 requests at once.")
+        "Requests at once is yours. Length: all 8,192 tokens this model can take.")
     tight = sizer(40)
     size = tight.pick(200_000)
     assert judged(tight, size).verdict is Verdict.WONT_FIT
@@ -276,5 +327,6 @@ class TestThePlanRoute:
         assert len(body["plan"]["node_ids"]) == 1
         assert MIN_USEFUL_CONTEXT < body["context"] < TARGET_CONTEXT
         assert body["size_reason"] == (
-            "Requests at once is yours. Length: the longest that fits 4 requests at once."
+            "Requests at once is yours. Length: 8,192 tokens, "
+            "because this model does not say how long a context it takes."
         )

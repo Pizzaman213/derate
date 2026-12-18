@@ -90,7 +90,7 @@ def bandwidth_ceiling_tps(
 
     One step reads the active weights once and every sequence's cache. At one
     user this IS `predict_decode_tps` -- it is computed by it -- which is what
-    ties the users chart to the number on the Verdict card: the LOW end of the
+    ties the users curve to the number on the Verdict card: the LOW end of the
     estimate there. With more users it is a ceiling in one respect only: past a
     few, decode turns compute-bound, and nothing here models that.
     """
