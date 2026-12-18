@@ -54,14 +54,14 @@ function NodeRow({ node }: { node: NodeStorage }) {
             <Readout
               value={fs.free / 1024 ** 3}
               decimals={0}
-              unit="GB free"
+              unit="GiB free"
               width={6}
               size="readout"
               tone={tone(fs.severity)}
-              title={`${gbytes(fs.free)} GB of ${gbytes(fs.total)} GB free`}
+              title={`${gbytes(fs.free)} GiB of ${gbytes(fs.total)} GiB free`}
             />
             <span className="unit" style={{ marginLeft: 'auto' }}>
-              {gbytes(fs.used, 0)} / {gbytes(fs.used + fs.free, 0)} GB ·{' '}
+              {gbytes(fs.used, 0)} / {gbytes(fs.used + fs.free, 0)} GiB ·{' '}
               {fs.used_pct}% used
             </span>
           </div>
@@ -75,7 +75,7 @@ function NodeRow({ node }: { node: NodeStorage }) {
             {/* Naming every one of our paths that landed here is what shows an
                 operator that two things they think are separate are not. */}
             {fs.mount_paths.join(' · ')}
-            {fs.reserved > 0 ? ` · ${gbytes(fs.reserved, 0)} GB reserved for root` : ''}
+            {fs.reserved > 0 ? ` · ${gbytes(fs.reserved, 0)} GiB reserved for root` : ''}
           </div>
         </div>
       ))}

@@ -12,6 +12,7 @@ import { budgetClause } from './ladder'
 import { AUTO_CHECK, machinesPhrase } from './useModelList'
 import type { ListView } from './useModelList'
 import { bandWord, formatParams, gib } from './verdictView'
+import { requestsAtOnce, tokensEach } from './sizes'
 
 export interface ModelRowsProps {
   groups: Group[]
@@ -70,10 +71,8 @@ export function ListCaption({ capacity, cap, problems, hits }: ListCaptionProps)
         {capacity.data && cap.basis
           ? `Fit on ${machinesPhrase(capacity.data)}, ` +
             (capacity.data.context
-              ? `at ${capacity.data.context.toLocaleString()} context and ` +
-                `${capacity.data.concurrency} ` +
-                `${capacity.data.concurrency === 1 ? 'sequence' : 'sequences'}, `
-              : 'each at the largest context it can hold up to its own window, ') +
+              ? `at ${tokensEach(capacity.data.context)} and ${requestsAtOnce(capacity.data.concurrency)}, `
+              : 'each at the longest conversation it can hold, ') +
             budgetClause({
               hostMemory: capacity.data.budget_basis === 'host_memory',
               localServing: capacity.data.local_serving !== false,

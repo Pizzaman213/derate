@@ -20,6 +20,22 @@ check(is(M.planWord({ ...base, result: plan({ verdict: 'fits' }, { verdict: 'fit
 check(is(M.planWord({ ...base, result: plan({ verdict: 'fits_degraded' }) }), 'Slow', 'warn'), 'degraded static with no live is Slow')
 check(is(M.planWord({ ...base, result: plan({ verdict: 'fits' }, { verdict: 'fits' }) }), 'Fits', 'live'), 'otherwise Fits')
 
+// Refused by something that is not memory: LFM3 read a green "Fits" over "not
+// in the model registry", with no Serve button and no word on why.
+const refused = { allowed: false, reason: 'Lfm3ForCausalLM is not in the model registry', override_required: false, override_param: null, overrides: [] }
+const tickable = { ...refused, override_required: true, override_param: 'allow_over_live_memory', overrides: [{ param: 'allow_over_live_memory', reason: 'x' }] }
+const withServe = (serve, fit, live = null) => ({ ...plan({ verdict: fit }, live && { verdict: live }), serve })
+check(is(M.planWord({ ...base, result: withServe(refused, 'fits', 'fits') }), 'Can’t run', 'fault'), 'an engine refusal is Can’t run, not Fits')
+check(is(M.planWord({ ...base, result: withServe(refused, 'fits_degraded', 'fits_degraded') }), 'Can’t run', 'fault'), 'nor Slow')
+check(is(M.planWord({ ...base, result: withServe(refused, 'fits', 'wont_fit') }), 'Can’t run', 'fault'), 'nor Not now: freeing memory would not help')
+check(is(M.planWord({ ...base, result: withServe(refused, 'wont_fit') }), 'Won’t fit', 'fault'), 'a memory refusal stays Won’t fit')
+check(is(M.planWord({ ...base, result: withServe(tickable, 'fits', 'wont_fit') }), 'Not now', 'warn'), 'a refusal with a box to tick stays Not now')
+check(is(M.planWord({ ...base, running: true, result: withServe(refused, 'fits') }), 'Running', 'live'), 'and a running model is running')
+check(is(M.planLamp(withServe(refused, 'fits', 'fits')), 'can’t run', 'fault'), 'the selected row says what the heading says')
+check(M.diskWord(false, false, false) === null, 'nothing is said about the disk before it is read')
+check(M.diskWord(true, true, true) === 'on disk' && M.diskWord(true, false, true) === 'not downloaded', 'a partial download is not on disk')
+check(M.diskWord(true, null, true) === 'on disk' && M.diskWord(true, null, false) === 'not downloaded', 'with no size to check, whether any of it is there')
+
 const BANDS = [
   ['running', false, 'Running', 'live'], ['fits', false, 'Fits', 'live'], ['degraded', false, 'Slow', 'warn'],
   ['notnow', false, 'Not now', 'warn'], ['wont', false, 'Won’t fit', 'fault'], ['unchecked', true, 'Checking…', 'idle'],

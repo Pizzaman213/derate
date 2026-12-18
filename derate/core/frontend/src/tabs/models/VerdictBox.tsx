@@ -14,7 +14,8 @@ import { isUnslothDynamic } from './quantPicks'
 import { TERMINAL } from './rows'
 import type { ModelSession } from './useModelSession'
 import { degreeText } from './ladder'
-import { gib, planWord } from './verdictView'
+import { ofWhat, requestsAtOnce, tokensEach } from './sizes'
+import { cannotRun, gib, planWord } from './verdictView'
 
 /** One decimal below ten, none above: "4.2" and "41", never "41.3". */
 function rate(n: number): string {
@@ -120,7 +121,7 @@ function ServeButton({ s }: { s: ModelSession }) {
         ? 'Launching…'
         : s.gates.length > 0
           ? 'Serve anyway'
-          : cached
+          : cached || !s.cacheKnown
             ? 'Serve'
             : 'Download and serve'}
     </button>
@@ -165,7 +166,7 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
   if (!running && result && maxCtx != null && maxCtx > 0 && result.context != null && maxCtx < result.context) {
     fixes.push({
       key: 'ctx',
-      label: `use ${maxCtx.toLocaleString()} context`,
+      label: `use ${tokensEach(maxCtx)}`,
       act: () => navigate({ context: maxCtx }, { replace: true }),
     })
   }
@@ -224,7 +225,7 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
   const orig = result?.original_window ?? null
   const yarnNote =
     result && !running && !s.routing && orig != null && result.context != null && result.context > orig && !s.engineOptions.rope_factor
-      ? `${Math.round(result.context / 1024)}k is past this model's trained ${Math.round(orig / 1024)}k window. Turn on YaRN under Advanced › Context, or answers degrade past ${Math.round(orig / 1024)}k.`
+      ? `${Math.round(result.context / 1024)}k is past this model's trained ${Math.round(orig / 1024)}k window. Turn on YaRN under Advanced › Size, or answers degrade past ${Math.round(orig / 1024)}k.`
       : null
   if (!s.routing && onCluster && !loadable) {
     push(
@@ -237,6 +238,10 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
     result?.serve && !result.serve.allowed && s.gates.length === 0 && result.serve.reason !== shown?.reason
       ? result.serve.reason
       : null
+
+  // Nothing here loads this model, so what it would need and how fast it would
+  // decode are not the answer: the reason is, and memory only as a footnote.
+  const stuck = !running && !s.routing && onCluster && result != null && cannotRun(result)
 
   const full = shown?.predicted_decode_tps ?? null
   const empty = shown?.predicted_decode_tps_empty ?? null
@@ -260,10 +265,26 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
         {phone ? null : <ServeButton s={s} />}
       </div>
 
-      {shown && onCluster && !s.routing && !running ? (
+      {stuck && refusal ? <Verbatim text={refusal} size="label" /> : null}
+      {stuck && shown && shown.verdict !== 'wont_fit' && shown.breakdown.total > 0 ? (
+        <p className="unit mdl-say">
+          {`Memory is not the problem: it would need ${gib(shown.breakdown.total)} of the ${gib(shown.usable_per_node)} ${ofWhat(live != null)}.`}
+        </p>
+      ) : null}
+      {s.resized && !running ? (
+        <p className="unit mdl-say" role="status">
+          Free memory changed before this could start, so nothing was launched. The verdict here is for the machine as it is now.
+        </p>
+      ) : null}
+
+      {shown && onCluster && !s.routing && !running && !stuck ? (
         <div className="mdl-say">
+          {result?.context && result.concurrency ? (
+            <span className="label">{`${tokensEach(result.context)}, ${requestsAtOnce(result.concurrency)}`}</span>
+          ) : null}
           <Verbatim text={shown.reason} size="label" />
-          {decode ? <span className="unit">{decode}</span> : null}
+          {/* A fit's own sentence gives the range; the other two do not. */}
+          {decode && shown.verdict !== 'fits' ? <span className="unit">{decode}</span> : null}
           {decode && shown.decode_basis ? <Verbatim text={shown.decode_basis} size="unit" /> : null}
           {specFloor != null && specCeiling != null ? (
             <>
@@ -293,7 +314,7 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
         <p className="mdl-fixes label">
           {fixes.map((f, i) => (
             <span key={f.key}>
-              {i === 0 ? 'or ' : ' or '}
+              {i === 0 ? 'Or ' : ' or '}
               <button type="button" className="mdl-textbtn" onClick={f.act}>
                 {f.label}
               </button>
@@ -302,7 +323,7 @@ export function VerdictBox({ s, onAdvancedTab }: { s: ModelSession; onAdvancedTa
         </p>
       ) : null}
 
-      {refusal ? (
+      {refusal && !stuck ? (
         <div className="mdl-refusal">
           <Verbatim text={refusal} size="label" />
         </div>

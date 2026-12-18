@@ -1,6 +1,7 @@
 // TypeScript mirrors of the frozen contracts in 00-architecture.md section 4.
 // These describe the gateway's HTTP surface only. Nothing here is invented: every
 // field appears in the architecture doc or in one of its example payloads.
+import type { SizeChoice } from './sizeTypes'
 
 export type DeviceClass = 'gb10' | 'discrete' | 'apple' | 'cpu' | 'unknown'
 export type NodeRole = 'coordinator' | 'worker'
@@ -892,6 +893,10 @@ export interface PlanResponse {
    *  never echoed them. */
   context?: number
   concurrency?: number
+  /** Whose numbers those are and why, in the server's sentence. */
+  size_reason?: string
+  /** The sizes this plan could be served at. Absent on an older gateway. */
+  sizes?: SizeChoice[]
   /** null when the fit port is unwired -- `internal_api.py` returns
    *  `"fit": null` on that path, and this type used to claim otherwise, so
    *  every render dereferenced null and blanked the box. */

@@ -241,3 +241,10 @@ def speculative_best_k(
             )
         )
     return points
+
+
+def rate_range(full: float, empty: float) -> str:
+    """The two ends of one estimate, as a range. "50 at short context, falling
+    to 20" read as two promises; ``decode_basis`` says what the ends are."""
+    low, high = (f"{rate:.1f}" if rate < 10 else f"{rate:.0f}" for rate in sorted((full, empty)))
+    return low if low == high else f"between {low} and {high}"

@@ -72,7 +72,7 @@ export function functionRows(
     if (!plan) return null
     if (facts?.why_not) return facts.why_not
     if (!facts) return 'Nobody has measured it with this file.'
-    if (f.one_user && users > 1) return `It works for one user at a time, and Sequences is ${users}.`
+    if (f.one_user && users > 1) return `It works for one user at a time, and Requests at once is ${users}.`
     // Picking this turns on what it needs, unless somebody turned that off.
     const needed = f.needs ? all.find((x) => x.id === f.needs) : undefined
     if (needed && chosen[needed.id] === first(needed)) return `Turn on ${needed.label} first.`

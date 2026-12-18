@@ -62,6 +62,7 @@ from .engine_room import engine_bytes, engine_notes, prefill_chunk, shared_chunk
 from .decode import (
     DecodeFacts,
     decode_estimate,
+    rate_range,
     speculative_decode_tps_range,
     weight_bytes_per_token,
 )
@@ -1003,9 +1004,8 @@ class FitCalculator:
                 # worse than that -- it is a measurement nobody made, and it
                 # is also wrong.
                 + (
-                    f"Predicted decode {tps_empty:.0f} tok/s at short context, "
-                    f"falling to {tps:.0f} tok/s at {req.context_length}. "
-                    f"Per sequence. "
+                    f"Predicted decode {rate_range(tps, tps_empty)} tok/s per sequence, "
+                    f"the low end at a full {req.context_length} tokens. "
                     if tps is not None and tps_empty is not None
                     else f"{offload.NO_SPEED} " if moved
                     else "Nothing has measured this machine's memory bandwidth, "

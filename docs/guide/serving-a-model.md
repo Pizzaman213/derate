@@ -128,35 +128,32 @@ an input to the planner, not to the gate.
 
 ## What you do not have to fill in
 
-There are no context and concurrency fields on the default path, because on the
-default path there is nothing to type. The coordinator solves for the largest
-context that actually fits at the best quantization that holds it, clamps it to
-the model's own trained window, and reports what it chose.
+There are no size fields on the default path, because there is nothing to type.
+The coordinator aims for conversations of 64k tokens (or the model's own limit,
+if that is shorter), then fits as many requests at once as it can, then gives
+what is left to longer conversations.
 
-They are still reachable, behind a disclosure that states which mode you are in:
-
-```
-Advanced — context and sequences are chosen for you
-```
+To change it, open Advanced and the section that says whose choice it is:
 
 ```
-Advanced — you have overridden context or sequences
+Size — chosen for you: 67,584 tokens, 15 requests at once
 ```
 
-Open it and there are two boxes, `Context` and `Seqs`, showing the numbers the
-verdict beside them was actually taken at. Type in either and a third control
-appears — `Choose for me` — which is the way back; without it, an override is a
-one-way door, because there is no number you can type that means "you pick".
-The caption underneath switches from
+There are three choices, each with its length, its requests at once and the
+memory it takes:
+
+- **More requests**: short conversations, many at a time.
+- **Balanced**: the default, above.
+- **Longest**: one conversation, as long as fits.
+
+The bar under them is the memory the plan charges: the model first, then one
+slice for each conversation. For an exact number, type in `Conversation length`
+(what an engine calls context) or `Requests at once` (sequences). `Choose for me`
+puts the choice back. One sentence below says why the numbers are what they are,
+for example
 
 ```
-The coordinator picks the largest window that fits, capped at this model’s own.
-```
-
-to
-
-```
-Every verdict on this screen is taken at these numbers.
+Chosen for you: 64k tokens first, then as many requests as fit with 1 GiB left spare, then longer conversations with the memory left.
 ```
 
 Both write to the URL as `?ctx=` and `?seq=`, so "does it fit at 128k" is a

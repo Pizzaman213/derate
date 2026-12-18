@@ -50,8 +50,8 @@ check(M.ctxLabel(8192) === '8k' && M.ctxLabel(6656) === '6.5k', 'a context that 
 // know (an RTX 5090 is not in its table) gets ceiling_tps_each: null from the
 // server, and `.toFixed` on it was an uncaught TypeError that took the screen.
 check(
-  M.ceilingSentence(resp, 'BF16', 12) === 'At 8k, BF16 fits 12 users before the KV cache is full. About 30 tok/s each at your 12 sequences and a full context, if memory is the limit.',
-  'the sentence quotes the ceiling at the chosen sequences',
+  M.ceilingSentence(resp, 'BF16', 12) === 'At 8k, BF16 fits 12 users before the KV cache is full. About 30 tok/s each at your 12 requests at once and a full context, if memory is the limit.',
+  'the sentence quotes the ceiling at the chosen requests at once',
 )
 const noBw = { ...resp, bandwidth_gbps: 0, series: [{ context: 8192, wall_users: 12, points: [
   { users: 1, ceiling_tps_each: null, ceiling_tps_total: null, queued: false },

@@ -193,8 +193,8 @@ before becoming a request.
 The context and sequences fields are gone from this screen. Two fields writing one
 piece of state read as two settings that might disagree, and both asked for a
 number in the units of a thing nobody had picked yet. The coordinator derives a
-context per model from what fits, clamped to that model's own window; an override
-lives under the model pane's Advanced › Context. `?ctx=`/`?seq=` stay in the URL,
+size per model (64k tokens first, then requests at once), clamped to that model's
+own window; an override lives under the model pane's Advanced › Size. `?ctx=`/`?seq=` stay in the URL,
 where null now means "the coordinator picked" — a different request from
 `?ctx=8192`.
 

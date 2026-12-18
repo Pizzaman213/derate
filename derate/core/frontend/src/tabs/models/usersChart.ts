@@ -56,7 +56,7 @@ export function ceilingSentence(resp: ConcurrencyResponse, label: string, seqs: 
     if (resp.bandwidth_gbps) return fits.trim()
     return fits + "No tok/s estimate: this node's memory bandwidth is not known."
   }
-  return fits + `About ${each < 10 ? each.toFixed(1) : each.toFixed(0)} tok/s each at your ${seqs} sequences and a full context, if memory is the limit.`
+  return fits + `About ${each < 10 ? each.toFixed(1) : each.toFixed(0)} tok/s each at your ${seqs} ${seqs === 1 ? 'request' : 'requests'} at once and a full context, if memory is the limit.`
 }
 
 /** Whether a benchmark ran with its weights where this launch would keep them:

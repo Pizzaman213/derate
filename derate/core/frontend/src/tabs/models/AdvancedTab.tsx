@@ -1,14 +1,14 @@
-import { useId, useState } from 'react'
+import { useId, useState, useRef } from 'react'
 import { Disclosure } from '../../components/Panel'
 import { Select, type SelectOption } from '../../components/Select'
 import { Verbatim } from '../../components/Verbatim'
 import { useRuntimes } from '../../state/resources'
-import { useRouter } from '../../state/router'
 import { RUNTIME_OPTIONS, servesOnCluster, shardsAcrossNodes, type Runtime } from '../../state/runtime'
 import { EngineFunctions } from './EngineFunctions'
 import { takes } from './engineFunctions'
 import { MachinesSplit } from './MachinesSplit'
 import { ProviderPicker } from './ProviderPicker'
+import { SizeSection } from './SizeSection'
 import { SpeculativeField } from './SpeculativeField'
 import type { ModelSession } from './useModelSession'
 import { memorySummary } from './launchRequest'
@@ -29,7 +29,6 @@ import {
   ProfileBar,
   RuntimeFacts,
   SchedulerFields,
-  YarnField,
 } from './AdvancedSections'
 
 /** What each engine is for, said once. Fixed copy, not a verdict: whether one
@@ -75,12 +74,6 @@ const QUANT_OPTIONS: SelectOption<string>[] = [
   { value: 'gptq_int4', label: 'gptq_int4 — 4.5 bits' },
 ]
 
-const CONTEXT_CHIPS: { label: string; value: number }[] = [
-  { label: '8k', value: 8192 },
-  { label: '32k', value: 32768 },
-  { label: '128k', value: 131072 },
-]
-
 type Group = 'engine' | 'functions' | 'speed' | 'memory' | 'context' | 'parallel' | 'multimodal' | 'api' | 'lifecycle' | 'flags'
 
 /** An example capture list that never suggests a size above `concurrency`
@@ -99,13 +92,16 @@ function cudagraphSizeHint(concurrency: number): string {
  *  and both the plan and the launch read them from there, so a control moved
  *  here re-plans the verdict box the same way it always did. */
 export function AdvancedTab({ s }: { s: ModelSession }) {
-  const { route, navigate } = useRouter()
   const uid = useId()
   const [open, setOpen] = useState<Partial<Record<Group, boolean>>>({ engine: true })
   const flip = (g: Group) => setOpen((o) => ({ ...o, [g]: !o[g] }))
 
   const onCluster = servesOnCluster(s.runtime)
-  const overridden = route.context !== null || route.concurrency !== null
+  const overridden = s.sizeOwner !== 'planner'
+  // Opened by a size being set, it stays open when the size is handed back:
+  // the reason for the new one is in there.
+  const wasSet = useRef(false)
+  if (overridden) wasSet.current = true
   const result = s.result
   const runtimes = useRuntimes().data ?? null
   const info = runtimes?.find((r) => r.name === s.runtime) ?? null
@@ -298,81 +294,12 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
       ) : null}
 
       {onCluster ? (
-        <Disclosure
-          summary={
-            overridden
-              ? `Context — you set ${s.liveContext.toLocaleString()} × ${s.liveConcurrency}`
-              : 'Context — chosen for you'
-          }
-          open={open.context === true || (open.context === undefined && overridden)}
-          onToggle={() => setOpen((o) => ({ ...o, context: !(o.context ?? overridden) }))}
-        >
-          <div className="mdl-ctx">
-            <div className="fld mdl-numfld">
-              <label htmlFor={`${uid}-ctx`}>Context</label>
-              <input
-                id={`${uid}-ctx`}
-                className="mono"
-                type="number"
-                min={1}
-                value={s.liveContext}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  if (Number.isFinite(n) && n > 0) navigate({ context: Math.round(n) }, { replace: true })
-                }}
-              />
-            </div>
-            <div className="fld mdl-numfld">
-              <label htmlFor={`${uid}-seq`}>Sequences</label>
-              <input
-                id={`${uid}-seq`}
-                className="mono"
-                type="number"
-                min={1}
-                value={s.liveConcurrency}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  if (Number.isFinite(n) && n > 0) navigate({ concurrency: Math.round(n) }, { replace: true })
-                }}
-              />
-            </div>
-            <span className="chips mdl-chips-inline" role="group" aria-label="Context presets">
-              {CONTEXT_CHIPS.map((c) => (
-                <button
-                  key={c.label}
-                  type="button"
-                  aria-pressed={route.context === c.value}
-                  onClick={() => navigate({ context: c.value }, { replace: true })}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </span>
-            {/* The way back. Without it an override is a one-way door: once a
-                number is in the URL there is no value you can type that means
-                "you choose", and clearing the box types 0. */}
-            {overridden ? (
-              <button
-                type="button"
-                className="ghost"
-                onClick={() => navigate({ context: null, concurrency: null }, { replace: true })}
-              >
-                Choose for me
-              </button>
-            ) : null}
-          </div>
-          <p className="unit">
-            {!overridden
-              ? result?.context
-                ? `Judged at ${result.context.toLocaleString()} context and ` +
-                  `${result.concurrency ?? 1} ` +
-                  `${(result.concurrency ?? 1) === 1 ? 'sequence' : 'sequences'} — ` +
-                  'the largest window that fits here, capped at this model’s own.'
-                : 'The coordinator picks the largest window that fits, capped at this model’s own.'
-              : 'Every verdict on this screen is taken at these numbers.'}
-          </p>
-          {!s.customCommand && (can.yarn || s.engineOptions.rope_factor) ? <YarnField s={s} /> : null}
-        </Disclosure>
+        <SizeSection
+          s={s}
+          open={open.context ?? wasSet.current}
+          onToggle={() => setOpen((o) => ({ ...o, context: !(o.context ?? wasSet.current) }))}
+          yarn={!s.customCommand && (can.yarn || !!s.engineOptions.rope_factor)}
+        />
       ) : null}
 
       {onCluster && shardsAcrossNodes(s.runtime) ? (

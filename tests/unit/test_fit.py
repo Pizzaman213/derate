@@ -1000,10 +1000,8 @@ def test_the_range_states_both_ends_and_the_context_they_belong_to(fit):
     """The string is the product. It has to name the context the slow end is
     for, or the two numbers are a spread with no units on the spread."""
     result = fit.check(request(GPT_OSS_120B, context=32768, seqs=1), ONE_SPARK)
-    assert "at short context" in result.reason
-    assert "falling to" in result.reason
-    assert "32768" in result.reason
-    assert "per sequence" in result.reason.lower()
+    assert "Predicted decode between " in result.reason
+    assert "tok/s per sequence, the low end at a full 32768 tokens. " in result.reason
 
 
 # --------------------------------------------------------------------------

@@ -2811,10 +2811,6 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 .mdl-numfld input {
   width: 104px;
 }
-.mdl-chips-inline {
-  margin: 0;
-  align-items: center;
-}
 .mdl-link {
   display: flex;
   align-items: center;

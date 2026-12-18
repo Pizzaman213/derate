@@ -99,7 +99,8 @@
         "overrun",
         "limiting",
         "no-usable",
-        "hover"
+        "hover",
+        "parts"
       ],
       "tokens": [
         "panel-recessed",

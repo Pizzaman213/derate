@@ -17,7 +17,11 @@
 | `NodeBars.tsx` | 254 | "Where it runs": one row per machine (tick, name, free/left/short), the split select, Why X? |
 | `QuantSection.tsx` | 244 | Recommended picks, precision tiers, format filter; selecting re-plans |
 | `LivePanel.tsx` | 143 | a running deployment's engine metrics and log tail |
-| `AdvancedTab.tsx` | 521 | engine, speed, memory, context, parallelism, API name, custom flags |
+| `AdvancedTab.tsx` | 449 | engine, speed, memory, context, parallelism, API name, custom flags |
+| `SizeSection.tsx` | 125 | Advanced → Size: the three choices, the memory bar, the two number boxes |
+| `sizes.ts` | 91 | conversation length and requests at once in words, and whose they and the machines are |
+| `memoryDrift.ts` | 44 | when free memory has moved enough to ask again, and what a plan leaves on a machine |
+| `useReplan.ts` | 52 | taking the same plan again because the machine moved |
 | `HistoryTab.tsx` | 130 | this model's deployments, their events, "Serve again with these settings" |
 | `HubTab.tsx` | 223 | hub stats, the repos on the hub, About, the quantization table |
 | `gates.ts` | 118 | launch permissions: `gatesOf`, `canServeWith`, `claimFor`, `refusalCode` |
@@ -133,7 +137,7 @@ registry, providers, kinds, catalogues and storage hooks; the debounced capacity
 numbers; the hub search; `decorate`; the auto-check batch; `problems` and
 `fatal`. `useModelList(query, sort, view, showWont, hubFilters?)` returns the
 decorated rows, the view's `groups`, `pinnedGroup`, `hubOnlyGroup`, per-view
-`counts`, `worthTrying`, `wontCount`, `pins` (a set, from `GET /api/pins`),
+`counts` (unjudged rows counted apart from "Fits here"), `worthTrying`, `wontCount`, `pins` (a set, from `GET /api/pins`),
 `profiles` (every profile, `GET /api/profiles`) and the payloads the panes need.
 `machinesPhrase` and `AUTO_CHECK` are exported beside it.
 
@@ -248,7 +252,11 @@ and `custom_command` are never both sent.
 `granted` and the 409-derived `extraGates` are cleared on every replan so an
 override cannot outlive the measurement that justified it, and the launch spreads
 one key per gate the backend itself published. A 409 whose `refusalCode` names a
-param becomes a gate; a 400 stays an error line. Under a pulling runtime `serve()`
+param becomes a gate; a 400 stays an error line. The live-memory 409 re-plans
+instead (`useReplan`): the verdict on screen was about memory that has gone, and
+the new one brings its own override or a size that fits. `useMemoryDrift` does
+the same before anybody presses Serve, once per move of more than 0.5 GiB, off
+the memory report the page already polls. Under a pulling runtime `serve()`
 takes the pull branch (`ollamaRef`, `pullToProvider`) and reads `pulled` rather
 than a deployment — a pull never becomes a Deployment. On success it navigates to
 `{dest: 'cluster', dep: dep.served_name}` — `served_name`, never
@@ -284,6 +292,11 @@ Each gate renders the server's reason verbatim with a checkbox labelled by
 idle hardware and against what is free now — because the operator has to see
 which one governs.
 
+When the server refuses for something that is not memory and no box can allow
+it, the word is "Can't run", the server's reason is directly under it, and the
+speed and the memory sentence are not drawn. It used to read a green "Fits" over
+a model no engine here loads.
+
 ## `NodeBars.tsx`
 
 Which machines this model would be served on, and the facts you need in order to
@@ -292,7 +305,8 @@ memory, cached weights or what is running, and every one of those is knowledge a
 person has. Rows are in cluster order, not an order this file invented. Ticking
 uses `board.ts::toggle`, which sorts before handback; unticking the last machine
 is impossible, because "plan on nothing" is a 400 rather than "the planner
-picks". An ineligible machine renders the registry's own sentence through
+picks". "Left" and "short" are the plan's own headroom, never the newest memory
+reading, which said "short 0.5 GiB" under "Fits". An ineligible machine renders the registry's own sentence through
 `Verbatim`. The header names the plan's split (`TP 2 · PP 2`), read-only: it is
 set in Advanced under Machines & split.
 
@@ -303,7 +317,8 @@ question most people cannot answer. Recommended cards come from
 `recommendedPicks`, then one tab per precision tier, filtered by format.
 Selecting a variant re-plans through `useModelSession`. Rows outside
 `partitionForRuntime(...).servable` are drawn faded and stay selectable, so the
-refusal can be read in the verdict box.
+refusal can be read in the verdict box. Rows are judged at one request and one
+shared context so they compare; the selected row shows the plan's verdict.
 
 ## `LivePanel.tsx`
 
@@ -313,7 +328,7 @@ is `buffer`. The `FailureBanner` for the newest failed deployment lives here.
 
 ## `AdvancedTab.tsx`
 
-Profile bar, Engine, Functions, Speed, Memory, Context, Machines & split, Multimodal, API,
+Profile bar, Engine, Functions, Speed, Memory, Size, Machines & split, Multimodal, API,
 Lifecycle, Custom flags, and the command preview, as disclosures (the sections
 live in `AdvancedSections.tsx`). Engine rows come from `useRuntimes`
 (`/api/runtimes`) and are disabled only when the variant's format is not in the
@@ -335,6 +350,11 @@ and PP fields, and Measure for each pair the plan crosses; the link is reported,
 not ranked on. It mints its `DegreeFields` `idPrefix` with `useId`: the pane is mounted in the Models tab *and* the sheet
 while `AppShell` keeps every destination mounted, so a hardcoded id would focus
 the other pane's field.
+
+**Size** (`SizeSection.tsx`) is `/api/plan`'s `sizes` as three buttons and its
+`size_reason` verbatim. Balanced clears `ctx` and `seq` from the URL, because it
+is what derate chooses; the others write theirs. The reason is not drawn for
+numbers that came from the last run or a saved setup, which nobody chose here.
 
 **Functions** (`EngineFunctions.tsx`) is drawn for an engine with something to pick.
 The list, the words and the reasons are the engine's own (`/api/runtimes`,
@@ -386,7 +406,8 @@ request per recommended pick) or By context. A `multi-line` pack chart with a
 dashed wall marker per series and the newest matching benchmark as points. The
 line is a bandwidth CEILING per user; at one user it equals the card's tok/s.
 The server's `caveat` renders through Verbatim. Hidden for a provider runtime or
-when no series has room for a user.
+when no series has room for a user, and until the curve for the verdict on
+screen arrives.
 
 ## `launchRequest.ts`, `profiles.ts`, `folders.ts`
 

@@ -38,7 +38,7 @@ export function UsersChart({ s }: { s: ModelSession }) {
   const { backend } = useBackend()
   const { navigate, route } = useRouter()
   const [mode, setMode] = useState<Mode>('quant')
-  const [resps, setResps] = useState<{ resp: ConcurrencyResponse; name: string }[] | null>(null)
+  const [drawn, setDrawn] = useState<{ key: string; rows: { resp: ConcurrencyResponse; name: string }[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Bumped after a compute measurement lands, so the chart refetches.
   const [nonce, setNonce] = useState(0)
@@ -79,10 +79,13 @@ export function UsersChart({ s }: { s: ModelSession }) {
   const contexts = useMemo(() => comparedContexts(ctx, chips), [ctx, chips])
   const pickContext = (c: number | null) => navigate({ context: c }, { replace: true })
 
-  const key = JSON.stringify([mode, base, s.subjectId, ctx, picks.map((p) => launchId(p.variant)), contexts, nonce])
+  const key = JSON.stringify([mode, base, s.subjectId, ctx, picks.map((p) => launchId(p.variant)), contexts, nonce, result?.fit_live?.usable_per_node])
+  // A curve is drawn only under the question it answers: the last one's names
+  // a size, machines, options or free memory this verdict no longer has.
+  const resps = drawn?.key === key ? drawn.rows : null
   useEffect(() => {
     if (!base || ctx == null) {
-      setResps(null)
+      setDrawn(null)
       return
     }
     let live = true
@@ -104,7 +107,7 @@ export function UsersChart({ s }: { s: ModelSession }) {
         if (!live) return
         const ok = settled.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
         const bad = settled.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined
-        setResps(ok)
+        setDrawn({ key, rows: ok })
         setError(ok.length ? null : bad ? String(bad.reason instanceof Error ? bad.reason.message : bad.reason) : null)
       })
     }, 300)
@@ -227,14 +230,14 @@ export function UsersChart({ s }: { s: ModelSession }) {
             className="unit"
             title="How many tokens one user's conversation can hold -- prompt and answer together. A longer context reserves more KV cache per user, so fewer users fit before it is full."
           >
-            Context per user
+            Conversation length
           </span>
-          <div className="mdl-users-chips" role="radiogroup" aria-label="Context per user">
+          <div className="mdl-users-chips" role="radiogroup" aria-label="Conversation length">
             <button
               type="button"
               role="radio"
               aria-checked={chosen == null}
-              title="The planner picks the largest context that fits here, capped at the model's own window."
+              title={chosen == null && result?.size_reason ? result.size_reason : 'derate chooses the length.'}
               onClick={() => pickContext(null)}
             >
               {chosen == null && ctx != null ? `Auto · ${k(ctx)}` : 'Auto'}

@@ -25,7 +25,7 @@ export function fmtUnit(
   return s === '—' ? s : `${s} ${unit}`
 }
 
-/** Bytes to GB, binary, matching the contract's use of 1024**3 throughout. */
+/** Bytes to GiB, binary, matching the contract's use of 1024**3 throughout. */
 export function gbytes(bytes: number | null | undefined, decimals = 1): string {
   if (bytes == null || !Number.isFinite(bytes)) return '—'
   return (bytes / GiB).toFixed(decimals)
@@ -143,7 +143,8 @@ export function remainingLabel(seconds: number | null | undefined): string | nul
  *  1.6 MB metadata stub rendered as "0.0 GiB" reads as an empty measurement
  *  rather than a small one, and the model cache is full of them.
  */
-export function sizeLabel(bytes: number): string {
+export function sizeLabel(bytes: number | null | undefined): string {
+  if (bytes == null) return '—'
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GiB`
   if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(bytes >= 10 * 1024 ** 2 ? 0 : 1)} MiB`
   return `${Math.max(1, Math.round(bytes / 1024))} KiB`

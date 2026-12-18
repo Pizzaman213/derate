@@ -16,7 +16,7 @@ export function ServeActions({ s }: { s: ModelSession }) {
 
   const repo = variant.repo_id
   const holders = s.cache.nodes(repo)
-  const incomplete = s.cache.complete(repo, variant.file_bytes) !== true
+  const incomplete = s.cacheKnown && s.cache.complete(repo, variant.file_bytes) !== true
   const live = running != null || s.launching
 
   const download = () => {

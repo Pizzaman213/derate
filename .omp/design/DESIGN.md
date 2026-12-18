@@ -374,6 +374,8 @@ behaviour, by design.
 `SegmentBar({segments, usable, ceiling, height, format})`: the memory
 breakdown against the line the verdict used; a segment whose end passes
 `usable` is painted `--fault` whole; `usable: null` draws no fault region.
+A segment with `parts: n` is drawn as `n` equal slices of one weight and named
+once (Advanced › Size: one slice per conversation).
 `format`, given, makes the bar hoverable: one pointer surface, taller than
 the bar, names the term under the pointer at once in a `--tooltip-bg/fg`
 label (term, size, "limiting", "over budget" when painted fault); within a
@@ -875,7 +877,7 @@ the action link only. **Tokens:** `--fault`, `--warn`, `--panel`,
 ## Copy and voice
 
 Sentence case everywhere, including buttons and headings. Numbers carry
-their unit in mono (`119.7 GB`, `273 GB/s`). Refusals name what to change.
+their unit in mono (`119.7 GiB`, `273 GB/s`). Refusals name what to change.
 No exclamation marks. The vocabulary is *node*, *deployment*, *model*,
 *provider*; a machine is a node, a running model is a deployment. "Spark" is
 NVIDIA's hardware name and never appears bare.

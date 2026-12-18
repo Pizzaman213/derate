@@ -55,8 +55,9 @@ request's default width.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `calculator.py` | 1782 | `FitCalculator.check()`, the six memory terms, and every refusal string |
-| `capacity.py` | 615 | the inverse question: what runs here, at which rung of the quantization ladder, at what context |
+| `calculator.py` | 1786 | `FitCalculator.check()`, the six memory terms, and every refusal string |
+| `capacity.py` | 638 | the inverse question: what runs here, at which rung of the quantization ladder, at what context |
+| `sizing.py` | 225 | the length and request count a plan gets when nobody named them, the three offered choices, and the sentence that says why |
 | `kv.py` | 371 | KV cache sizing — `num_kv_heads`, sliding windows, MLA, uneven pipeline stages |
 | `qwen4_cache.py` | — | Physical pages/states/rings and the verified single-rank FP8 recipe; preview/start reserve identical bytes and admission holds full-context slots |
 | `stub.py` | 106 | the day-0 `FitPort` stub, still wired into the routes manifest |
@@ -351,10 +352,11 @@ runtime would refuse to start with, and `MAX_CONTEXT_SEARCH`'s 2,097,152 tokens
 is not a window anybody asked for.
 
 A rung that holds *nothing* is skipped on the raw figure, before either clamp.
-`_clamp_context` maps 0 to the model's own window — correct on the single-model
+`_clamp_context` maps 0 to `TARGET_CONTEXT`, or the model's window if that is
+shorter — correct on the single-model
 path, where the gate must be left to refuse in its own words, and wrong here,
 where the loop exists precisely to fall further. Without the skip a 48 GiB bf16
-rung refused for its weights alone handed a 262,144-token context to a whole
+rung refused for its weights alone handed a context nothing holds to a whole
 ladder of 13 GiB variants, which were then refused, one and all, on KV cache.
 
 ### `context_for` probes the signature it is calling
@@ -364,6 +366,8 @@ we choose": `min(the model's own window, the largest context that fits)`, on the
 `CONTEXT_ROUNDING` grain, never above what the gate verified. The planning path
 and the capacity probe both call it rather than each keeping a copy, because two
 implementations of that question are two answers to it on the same screen.
+`held_back` is a smaller budget asked first; the full one is used only when that
+leaves less than `MIN_USEFUL_CONTEXT`.
 
 `fit` is a `FitPort`, not necessarily a `FitCalculator`, and `weight_bytes` and
 `allocatable` are additive deviations from the frozen `max_context` signature in
@@ -371,12 +375,35 @@ implementations of that question are two answers to it on the same screen.
 keyword. So the arguments are passed by `inspect.signature` probe, not by
 `try/except TypeError`, which would also swallow a genuine TypeError raised
 inside the port. A port with no `max_context` at all returns
-`_clamp_context(0, native_window)` — the model's own window where the resolver
-found one, `FALLBACK_CONTEXT` (8192) where it did not — rather than taking the
+`_clamp_context(0, native_window)` — 64k or the model's own window, whichever is
+shorter, where the resolver found one, `FALLBACK_CONTEXT` (8192) where it did not — rather than taking the
 request down; `FALLBACK_CONTEXT` is the bare fallback only on the other path,
 where the port raised and the exception was logged. The launch path refuses
 separately and loudly when there is no fit gate, and that refusal is not this
 function's to pre-empt.
+
+## `sizing.py`
+
+`Sizer` answers the two numbers an operator rarely names. Length comes first: up
+to `TARGET_CONTEXT` (64k) tokens or the model's own window, then as many requests
+as fit, and what is left over goes back to length. It used to be the other way
+round, from a 4,096 floor, and a 262k-window model opened at 4,096 tokens and 8
+requests, which cuts an agent off mid-task. The old rule is the "More requests"
+choice.
+
+`choices()` runs the same searches for each offered size, on the same budget and
+charges, and merges the ones that come out equal. `why()` is the sentence
+`/api/plan` sends as `size_reason`; the page shows it and writes none of its own.
+
+On shared memory, a CPU node included, the search is given `SPARE_BYTES` (1 GiB)
+less than is free, and `why()` says so. An engine that runs only at measured
+sizes keeps none back: ds4's next size under 131,072 is 8,192.
+The gate is not. Sized to the last byte, a plan was refused seconds later
+because another program had taken 0.5 GiB. Where holding it back leaves no
+useful size, the full budget is used.
+
+Placement is still judged at `MIN_USEFUL_CONTEXT`, so a longer default never
+spreads a model over more machines.
 
 ## `kv.py`
 
@@ -614,9 +641,9 @@ fallback arithmetic.
 
 ## The seam with the gateway and the planner
 
-`gateway/internal_api.py` is the only module in `derate/core/backend/` that imports
-this package at module scope, and it takes `context_for` alone. Every other
-consumer imports lazily inside the function that needs it, so a worker process
+`gateway/internal_api.py` (the `Sizer`) and `gateway/capacity_api.py` are the
+only modules in `derate/core/backend/` that import this package at module scope.
+Every other consumer imports lazily inside the function that needs it, so a worker process
 never pulls the package in.
 
 - **`node.py`** builds the one real `FitCalculator()` in `build_gateway_deps`

@@ -25,7 +25,8 @@ import { RouteCard } from './RouteCard'
 import type { ModelRow, RowProvider } from './rows'
 import { useModelSession } from './useModelSession'
 import { VerdictBox, VerdictDock } from './VerdictBox'
-import { formatParams, gib } from './verdictView'
+import { requestsAtOnce, tokensEach } from './sizes'
+import { cannotRun, diskWord, formatParams, gib } from './verdictView'
 import { BenchmarksTab } from './BenchmarksTab'
 import { ProfilesTab } from './ProfilesTab'
 import { SubTabs } from '../../components/SubTabs'
@@ -113,9 +114,11 @@ export function ModelPane({
     row?.downloads != null ? `${row.downloads.toLocaleString()} downloads` : null,
     // The footer's and the Serve button's question: is THIS variant there, and
     // whole? A repository of many GGUFs has blobs when any one of them is.
-    (variant ? s.cache.complete(variant.repo_id, variant.file_bytes) : s.cache.nodes(modelId).length > 0)
-      ? 'on disk'
-      : 'not downloaded',
+    diskWord(
+      s.cacheKnown && !s.loadingLadder,
+      variant ? s.cache.complete(variant.repo_id, variant.file_bytes) : null,
+      s.cache.nodes(variant?.repo_id ?? modelId).length > 0,
+    ),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -129,17 +132,17 @@ export function ModelPane({
     running
       ? [
           running.runtime,
-          `${running.context_length.toLocaleString()} context`,
-          `${running.max_concurrent_seqs} sequences`,
+          tokensEach(running.context_length),
+          requestsAtOnce(running.max_concurrent_seqs),
           running.kv_dtype ? `kv ${running.kv_dtype}` : null,
           running.served_name,
         ]
       : [
           s.runtime,
-          `${s.result?.context?.toLocaleString() ?? '—'} context`,
-          `${s.result?.concurrency ?? '—'} sequences`,
+          s.result?.context ? tokensEach(s.result.context) : null,
+          s.result?.concurrency ? requestsAtOnce(s.result.concurrency) : null,
           s.kvDtype ? `kv ${s.kvDtype}` : null,
-          variant && s.cache.complete(variant.repo_id, variant.file_bytes) !== true
+          variant && s.cacheKnown && s.cache.complete(variant.repo_id, variant.file_bytes) !== true
             ? `downloads ${gib(variant.file_bytes)} from ${variant.repo_id}`
             : null,
         ]
@@ -245,7 +248,8 @@ export function ModelPane({
             {s.lastFailure ? <FailureBanner dep={s.lastFailure} onDetails={() => setPane('history')} /> : null}
             {running ? <LivePanel dep={running} /> : null}
             <QuantSection s={s} />
-            <UsersChart s={s} />
+            {/* No speed for a model nothing here loads. */}
+            {s.result && cannotRun(s.result) ? null : <UsersChart s={s} />}
           </>
         )
       ) : pane === 'advanced' ? (
