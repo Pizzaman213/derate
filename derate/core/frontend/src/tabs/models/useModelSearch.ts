@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from '../../state/router'
 import { asBar, linkIn } from './query'
-import { RECENTS, withRecent } from './suggest'
+import { mayKeep, RECENTS, withRecent } from './suggest'
 
 const RECENT_KEY = 'derate.models.recent'
 
 function storedRecents(): string[] {
   try {
     const list: unknown = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? '[]')
-    return Array.isArray(list) ? list.filter((q): q is string => typeof q === 'string').slice(0, RECENTS) : []
+    return Array.isArray(list) ? list.filter((q): q is string => typeof q === 'string' && mayKeep(q)).slice(0, RECENTS) : []
   } catch {
     return []
   }
@@ -33,8 +33,9 @@ export function useModelSearch() {
 
   const keep = useCallback(
     (text: string) => {
-      // A link opens one model; it is not a search to come back to.
-      const q = (linkIn(text) ? '' : text.trim()) || null
+      // A link opens one model; it is not a search to come back to. A key is
+      // never written down.
+      const q = (linkIn(text) || !mayKeep(text) ? '' : text.trim()) || null
       if (q === agreed.current) return
       agreed.current = q
       navigate({ q }, { replace: true })
@@ -54,6 +55,7 @@ export function useModelSearch() {
       // Now, not when typing pauses: opening a model adds a history entry, and
       // a write after that lands on the model, so Back came to an empty bar.
       keep(q)
+      if (!mayKeep(q)) return
       setRecent((prev) => {
         const next = withRecent(prev, q)
         try {

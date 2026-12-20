@@ -233,4 +233,14 @@ for (const q of ['quant:q4 task:embedding', 'task:vision nosuch', 'qwen quant:no
   }), `every number on a way out is what it shows: ${q}`)
 }
 check(!M.filterMenu({ nodes: [], rows: [], filters: [] }, () => 0).length, 'an empty column is left out')
+// A key pasted into the search box by mistake stays in the box.
+for (const key of ['sk-or-v1-0123456789abcdef0123', 'hf_abcdefghijklmnopqrstuv', `derate-abcde12345_${'aB3'.repeat(12)}`, `qwen ${'a1b2'.repeat(8)}`])
+  check(!U.mayKeep(key), `not kept: ${key.slice(0, 8)}…`)
+for (const q of ['qwen fits quant:q4', 'Qwen/Qwen3-Next-80B-A3B-Instruct-GPTQ-Int4-128g', 'RedHatAI/DeepSeek-R1-Distill-Llama-70B-quantized.w4a16', ''])
+  check(U.mayKeep(q), `kept: ${q || 'nothing'}`)
+// The view picker: no figure before the hub has answered, and the unjudged apart.
+const held = { fits: 4, unchecked: 396, cluster: 1234, hub: null, providers: 0, profiles: 0 }
+const said = (id) => V.viewLabel(V.LIST_VIEWS.find((v) => v.id === id), held)
+check(said('fits') === 'Fits here · 4 (396 not checked)' && said('hub') === 'Hugging Face' && said('providers') === 'Providers · 0', 'what the picker says each view holds')
+
 done()

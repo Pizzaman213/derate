@@ -40,8 +40,17 @@ export function viewCount(rows: ModelRow[], view: ListView, s: ListScope): numbe
   return view === 'fits' ? here.filter(fitsNow).length : here.length
 }
 
-/** How many rows each view holds, and how many of "Fits here" are unjudged. */
-export type ListCounts = Record<ListView | 'unchecked', number>
+/** How many rows each view holds, and how many of "Fits here" are unjudged.
+ *  `hub` is null until the hub has answered: that is not an answer of none. */
+export type ListCounts = Record<Exclude<ListView, 'hub'> | 'unchecked', number> & { hub: number | null }
+
+/** A view as the picker names it, with what it holds. */
+export function viewLabel(view: { id: ListView; label: string }, counts: ListCounts): string {
+  const n = counts[view.id]
+  if (n == null) return view.label
+  const unjudged = view.id === 'fits' && counts.unchecked ? ` (${counts.unchecked.toLocaleString()} not checked)` : ''
+  return `${view.label} · ${n.toLocaleString()}${unjudged}`
+}
 
 /** The rows "Fits here" lists and nobody has judged, which its count leaves out
  *  and the picker says beside it. */

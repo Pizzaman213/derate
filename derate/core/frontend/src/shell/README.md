@@ -91,8 +91,9 @@ than onboarding.
 
 `Header({ dest })` renders the monogram, the wordmark, an optional
 `cloud off` pill when `settings.data.local_only`, the nav, and a `Log out`
-button whose tooltip names the signed-in user. There is no roster pill: the
-node and serving counts live on the Dashboard and Cluster screens.
+button whose tooltip names the signed-in user. On a desktop there is no
+roster pill: the node and serving counts live on the Dashboard and Cluster
+screens. On a phone `StatusButton` is the pill, and opens the sidebar.
 
 `DESTS` lists six destinations: Dashboard, Models, Cluster, Chat, Spend,
 Settings. `setup` is a real `Dest` and is deliberately not among them -- it is

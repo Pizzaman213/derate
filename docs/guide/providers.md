@@ -243,7 +243,7 @@ says that rather than reporting it as free:
   generation` when no electricity rate is set.
 - `418 requests went to models openrouter publishes no price for`
 - `set an electricity rate to price local generation` — that is Settings →
-  Containment → `Electricity $/kWh`. Local cost comes from measured power draw
+  Policy → Local model pricing → `Electricity $/kWh`. Local cost comes from measured power draw
   at that rate, and with no rate it is left blank rather than reported as zero.
 
 A provider's `Today` column in Settings shows `$0.42`, or `$0.42 of $5.00` when

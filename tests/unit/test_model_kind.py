@@ -77,6 +77,14 @@ def test_the_hubs_tag_names_a_kind_or_nothing(tag, kind):
     assert kind_for_tag(tag) == kind
 
 
+@pytest.mark.parametrize("evidence", [
+    {"architectures": [{}]}, {"architectures": 5}, {"pipeline_tag": ["x"]}, {"architectures": "LlamaForCausalLM"},
+])
+def test_a_node_that_sends_nonsense_names_no_kind(evidence):
+    """One bad node raised here, and no node's disk facts were stored."""
+    assert kind_from_evidence(evidence) is None
+
+
 def test_an_embedding_model_is_not_text_because_of_its_class():
     """Qwen3-Embedding is a ``Qwen3ForCausalLM``: the class alone says it
     writes text, and it never does."""

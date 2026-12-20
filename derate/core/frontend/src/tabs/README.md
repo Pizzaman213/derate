@@ -342,8 +342,8 @@ section is empty until the address in it is right. Its panel pairs
 right — an address that resolves reports a cluster id back.
 
 **Storage is why `tabs/storage/` has no tab file.** It is the same job as Nodes —
-reading facts off the machines behind this coordinator — so the four cards moved
-in unchanged rather than keeping a destination of their own. Appearance moved for
+reading facts off the machines behind this coordinator — so its three cards live
+there rather than keeping a destination of their own. Appearance moved for
 the mirror reason: the dark-mode select used to sit in the header, which put a
 local-only preference in the bar every screen shares.
 

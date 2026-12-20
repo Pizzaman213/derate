@@ -431,6 +431,9 @@ box's first line.
   while the choices scroll. **States:** choice default, hover, ticked
   (`aria-checked`), focus-visible. **Keyboard:** arrows move, Space or Enter
   ticks and the menu stays open, Escape closes it and returns the focus.
+- **Engine mark** (`components/EngineMark.tsx`): the engine's own logo on a
+  `.mdl-tile`, or its initials when it has none. Always decorative: the engine's
+  name is written beside it. `small` is the 22px tile for a table row.
 - **Suggestions** (`.mdl-suggest`): titled sections, at most six items each. A
   filter, model or link is an id, so it is `--font-mono`; an offer ("Vision
   models") and a recent search are words, so they are not. A model carries its

@@ -1997,13 +1997,26 @@ main:has(.mdl-bar-panel) {
     visibility: hidden;
   }
 }
-/* No room for speed beside memory either. */
-@container (max-width: 345px) {
+/* No room for speed beside memory either: memory has a line of its own, which
+   says what it is, and is not there at all when there is no figure. */
+@container (max-width: 400px) {
   .mdl-row-grid {
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .mdl-cell-mem {
     grid-column: 1 / -1;
+  }
+  .mdl-cell-mem.mdl-none {
+    display: none;
+  }
+  .mdl-cell-mem .sr-only {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
   }
 }
 .mdl-thead {
@@ -2984,7 +2997,7 @@ main:has(.mdl-bar-panel) {
   border-style: solid;
   border-color: transparent transparent transparent var(--ink-muted);
   border-width: var(--space-7) 0 var(--space-7) var(--space-12);
-  transition: transform 120ms ease;
+  transition: transform var(--dur-fast) var(--ease);
 }
 .eng-chevron[data-open]::before {
   transform: rotate(90deg);
@@ -3194,6 +3207,7 @@ main:has(.mdl-bar-panel) {
 }
 .disk-fs-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-8);
   margin-bottom: var(--space-4);

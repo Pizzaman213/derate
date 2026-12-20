@@ -122,10 +122,10 @@ function MachinesCard({ nodes }: { nodes: EngineNode[] }) {
       <h3>Machines</h3>
       <div className="eng-machines">
         {sorted.map((n) => (
-          <span key={n.node_id} className="eng-machine" title={n.refusal ?? n.platform ?? undefined}>
+          <span key={n.node_id} className="eng-machine">
             <Lamp signal={n.platform ? 'live' : 'fault'} label={n.platform ? 'reachable' : 'unreachable'} />
             <span className="mono">{n.node_id}</span>
-            <span className="unit prov-clip">{n.platform ?? n.refusal}</span>
+            {n.platform ? <span className="unit">{n.platform}</span> : <Verbatim text={n.refusal ?? ''} size="unit" />}
           </span>
         ))}
         {nodes.length === 0 ? <span className="unit">No machine is reachable.</span> : null}

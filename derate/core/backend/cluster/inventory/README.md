@@ -22,11 +22,11 @@ never a wrong row that no re-read will correct.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `service.py` | 697 | `ModelInventory`: the two refresh paths, the digests, and every read |
-| `db.py` | 254 | the SQLite schema, the connection, and `SCHEMA_VERSION` |
-| `api.py` | 246 | `GET /api/models`, and the payload the screen already reads |
-| `build.py` | 190 | the pure merge -- deployments, curated and providers on `model_id` |
-| `records.py` | 176 | `ModelRecord`, the three row types it carries, and `CacheScan` |
+| `service.py` | 691 | `ModelInventory`: the two refresh paths, the digests, and every read |
+| `db.py` | 253 | the SQLite schema, the connection, and `SCHEMA_VERSION` |
+| `api.py` | 244 | `GET /api/models`, and the payload the screen already reads |
+| `build.py` | 186 | the pure merge -- deployments, curated and providers on `model_id` |
+| `records.py` | 174 | `ModelRecord`, the three row types it carries, and `CacheScan` |
 | `__init__.py` | 37 | the export surface: ten names, and the only import path |
 
 ## `service.py`
@@ -84,7 +84,7 @@ order is not cosmetic.** WAL fixes the page size, and SQLite then refuses an
 auto_vacuum change without saying so -- the same ordering mistake in
 `telemetry/journal.py::_connect` cost a coordinator its entire telemetry record.
 
-`SCHEMA_VERSION` is 2 and a bump discards the file. `open_database()` reads the
+`SCHEMA_VERSION` is 3 and a bump discards the file. `open_database()` reads the
 stored version, drops every table when it disagrees, and logs that it is
 rebuilding from the live sources. Every row here is derived, so there is nothing
 to migrate and nothing is lost by starting over. `FAST_TABLES` names the five

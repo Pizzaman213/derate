@@ -132,17 +132,6 @@ than a small one, and the model cache is full of them. GiB at one decimal above
 a gigabyte, MiB (one decimal below 10 MiB, none above), and a floor of 1 KiB so
 nothing on the storage screen is a file of no size.
 
-**Two files have a private twin of it that disagrees.**
-`components/CacheTable.tsx` declares its own `sizeLabel` at the top of the
-file (exported, and imported by `tabs/storage/DisksCard.tsx`) —
-different from the exported one in both units and rounding: `GB` / `MB` / `KB`
-rather than GiB / MiB / KiB, no decimal on MB at any size, and an em dash for
-`null` that the exported version will not take, since its parameter is a bare
-`number`. So the storage screen prints one file's size in decimal-looking units
-beside a memory budget printed in binary ones. Three copies of a rule and two
-have already diverged is the exact failure `fmtUnit`'s docstring records,
-happening one folder over.
-
 ## `theme.ts`
 
 `Theme` is `'system' | 'light' | 'dark'`, the key is `derate.theme`, and
@@ -210,11 +199,10 @@ other three are imported outward:
 - **`format.ts`** — 37 modules import it. `gbytes` in 15 of them,
   `relativeTime` in 10, `fmt` in 8, `planShortFromDegrees` in 7, `shortGpu` in
   6, `fmtUnit` in 5, `gbNum` and `deviceClassLabel` in 4 each, `pct` in 3,
-  `sizeLabel` and `remainingLabel` in 2. `api/contracts.check.mjs` is an
+  `sizeLabel` in 6 and `remainingLabel` in 2. `api/contracts.check.mjs` is an
   eighth user of `planShortFromDegrees` and is not in that 37: it reaches the
   function through an esbuild bundle, not a static import. Import the helper;
-  do not re-implement it beside the readout — `sizeLabel` is down at 2 because
-  two files did exactly that.
+  do not re-implement it beside the readout.
 - **`theme.ts`** — exactly two: `shell/Header.tsx` and
   `tabs/settings/AppearanceCard.tsx`.
 - **`vite-env.d.ts`** — imported by nothing and required by everything that

@@ -2,6 +2,8 @@
 // rest of a half-typed filter, filters a plain word might mean, and models.
 // Data only, like `query.ts`, so `query.check.mjs` can drive it.
 
+import { holdsKey } from '../../api/keyshape'
+import { KEY_PATTERN } from '../../api/redact'
 import { KINDS } from './kinds'
 import {
   asBar,
@@ -117,6 +119,12 @@ function filterOffers(text: string, ctx: SuggestContext): Suggestion[] {
 
 /** Searches worth offering again, newest first. */
 export const RECENTS = 5
+
+/** Whether a search may leave the box: for the address, the recent searches or
+ *  the hub. A key pasted here by mistake must not. */
+export function mayKeep(text: string): boolean {
+  return !holdsKey(text) && text.replace(KEY_PATTERN, '') === text
+}
 
 export function withRecent(recent: string[], query: string): string[] {
   const q = query.trim().replace(/\s+/g, ' ')

@@ -234,7 +234,7 @@ export function ModelRows({
               groups.includes(g) && groups.length > 1 && g.band === null && !g.folds &&
               !narrowed && !opened.has(g.key) && g.rows.length > FIRST_ROWS
             return (
-              <section key={g.key} className={g === hubOnlyGroup ? 'mdl-hubgroup' : undefined}>
+              <section key={g.key} aria-label={g.title} className={g === hubOnlyGroup ? 'mdl-hubgroup' : undefined}>
                 <GroupHead group={g} collapsible={collapsible} open={open} onToggle={() => toggle(g.key)} />
                 {open
                   ? (short ? g.rows.slice(0, FIRST_ROWS) : g.rows).map((row) => (

@@ -112,6 +112,25 @@ def test_tts_has_nothing_to_search():
         upstream.search("tts")
 
 
+@pytest.mark.parametrize("link", ["<@10.0.0.5/x>", "<https://10.0.0.5/v2/x>", "<//10.0.0.5/x>"])
+def test_ghcr_paging_stays_on_the_registry(link):
+    """The next page is asked for with the pull token, so it may not name a host."""
+    calls = []
+
+    def fetch(url, headers):
+        calls.append(url)
+        if "/token" in url:
+            return {"token": "t"}, {}
+        return {"tags": []}, {"Link": f'{link}; rel="next"'}
+
+    assert upstream.search("llamacpp", fetch=fetch)["error"] is None
+    assert len(calls) == 2 and all(u.startswith("https://ghcr.io/") for u in calls)
+
+
+def test_a_registry_that_answers_a_list_is_an_error_not_a_raise():
+    assert "could not be read" in upstream.search("vllm", fetch=lambda url, headers: ([], {}))["error"]
+
+
 def _row(**extra):
     return {"id": "upstream-v0.35.0", "image": "vllm/vllm-openai:v0.35.0",
             "platform": {"os": "linux", "arch": None, "accel": "cuda", "cc_min": None, "cc_max": None},

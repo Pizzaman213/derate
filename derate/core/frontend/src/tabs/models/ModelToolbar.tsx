@@ -6,7 +6,7 @@ import type { HubSort, Sort } from './sorts'
 import type { FilterMenuSection } from './query'
 import { SearchBox, type SearchBoxProps } from './SearchBox'
 import { FilterMenu } from './FilterMenu'
-import { LIST_VIEWS } from './views'
+import { LIST_VIEWS, viewLabel } from './views'
 import type { ListCounts, ListView } from './views'
 
 export interface ModelToolbarProps extends SearchBoxProps {
@@ -56,7 +56,7 @@ export function ModelToolbar({
   onAddProvider,
 }: ModelToolbarProps) {
   const viewOptions = LIST_VIEWS.map(
-    (v): SelectOption<ListView> => ({ value: v.id, label: `${v.label} · ${counts[v.id].toLocaleString()}${v.id === 'fits' && counts.unchecked ? `, ${counts.unchecked.toLocaleString()} not checked` : ''}` }),
+    (v): SelectOption<ListView> => ({ value: v.id, label: viewLabel(v, counts) }),
   )
   const sortOptions = SORTS.map((s): SelectOption<Sort> => ({ value: s.id, label: s.label }))
   const hubSortOptions = HUB_SORTS.map((s): SelectOption<HubSort> => ({ value: s.id, label: s.label }))

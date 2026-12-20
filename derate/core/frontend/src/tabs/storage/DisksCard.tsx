@@ -89,6 +89,13 @@ function NodeDisk({
         ) : (
           <div className="unit">no filesystem could be measured</div>
         )}
+        {/* On the closed row: without it, a disk we could not look at reads as
+            one that was measured. */}
+        {node.unreadable.map((u) => (
+          <div className="unit" key={u.path} style={{ color: 'var(--warn)' }}>
+            <Verbatim text={u.reason} />
+          </div>
+        ))}
       </summary>
 
       <div className="disk-node-body">
@@ -98,11 +105,6 @@ function NodeDisk({
                 operator that two things they think are separate are not. */}
             {fs.mount_paths.join(' · ')}
             {fs.reserved > 0 ? ` · ${gbytes(fs.reserved, 0)} GiB reserved for root` : ''}
-          </div>
-        ))}
-        {node.unreadable.map((u) => (
-          <div className="unit" key={u.path} style={{ color: 'var(--warn)' }}>
-            <Verbatim text={u.reason} />
           </div>
         ))}
         <CacheTable

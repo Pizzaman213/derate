@@ -155,7 +155,7 @@ def search(engine: str, query: str = "", *, nightlies: bool = False,
     try:
         found = (_ghcr if up.registry == "ghcr" else _hub)(up, query, nightlies, fetch)
         body = {"engine": engine, "source": source, "results": [v.as_dict() for v in found[:LIMIT]], "error": None}
-    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as exc:
+    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         reason = getattr(exc, "reason", None) or exc
         return {"engine": engine, "source": source, "results": [],
                 "error": f"{source} could not be read: {reason}"}
@@ -260,7 +260,8 @@ def _ghcr_tags(up: Upstream, auth: dict[str, str], fetch: Fetch) -> list[str]:
         body, headers = fetch(url, auth)
         tags.extend(t for t in body.get("tags") or [] if isinstance(t, str))
         link = headers.get("Link") or headers.get("link")
-        m = re.search(r"<([^>]+)>", link or "")
+        # A path on this registry, never a host: the request carries the token.
+        m = re.search(r"<(/v2/[^>]+)>", link or "")
         url = f"{_GHCR}{m.group(1)}" if m else None
     with _lock:
         _tag_lists[up.repo] = (now, tags)

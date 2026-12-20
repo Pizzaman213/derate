@@ -18,6 +18,7 @@ import { pullableProviders } from './pullTargets'
 import { KINDS } from './kinds'
 import { parseQuery, wholeNames, type QueryFilter } from './query'
 import { profilesShown } from './profiles'
+import { mayKeep } from './suggest'
 import { groupRows, type Group, type HubSort, type Sort } from './sorts'
 import { countShown, uncheckedCount, viewCount, LIST_VIEWS, queriedRows, visibleRows, type ListCounts, type ListScope, type ListView } from './views'
 import {
@@ -205,7 +206,7 @@ export function useModelList(
   useEffect(() => {
     const mine = ++seq.current
     const needle = words
-    if (!needle && view !== 'hub') {
+    if ((!needle && view !== 'hub') || !mayKeep(needle)) {
       setHits(null)
       setSearchError(null)
       setSearching(false)
@@ -319,13 +320,13 @@ export function useModelList(
   }, [rows, parsed.filters, scope, view, words, sort, pins, hubSort])
 
   const counts = useMemo(() => {
-    const out = { fits: 0, cluster: 0, hub: 0, providers: 0, profiles: 0 } as ListCounts
+    const out = {} as ListCounts
     for (const v of LIST_VIEWS) out[v.id] = viewCount(rows, v.id, scope)
     out.unchecked = uncheckedCount(rows, scope)
-    out.hub = hubIds.size
+    out.hub = hits ? hubIds.size : null
     out.profiles = profiles.data?.length ?? 0
     return out
-  }, [rows, profiles.data, hubIds, scope])
+  }, [rows, profiles.data, hits, hubIds, scope])
 
   // Models nothing here has touched that the gate says would run now, by how
   // many people pulled them. A suggestion, ordered by a fact on the wire.

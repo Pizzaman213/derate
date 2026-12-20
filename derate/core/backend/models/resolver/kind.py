@@ -88,9 +88,12 @@ def kind_from_evidence(evidence: Mapping[str, Any] | None) -> str | None:
     (``cluster/registry/evidence.py``). None from a node too old to say."""
     if not isinstance(evidence, Mapping):
         return None
+    # Another machine wrote this: what is not text is not a name.
+    names = evidence.get("architectures")
+    tag = evidence.get("pipeline_tag")
     return kind_for(
-        evidence.get("architectures") or (),
-        pipeline_tag=evidence.get("pipeline_tag"),
+        [n for n in names if isinstance(n, str)] if isinstance(names, (list, tuple)) else (),
+        pipeline_tag=tag if isinstance(tag, str) else None,
         pools=bool(evidence.get("pools")),
         vision=bool(evidence.get("vision")),
     )
