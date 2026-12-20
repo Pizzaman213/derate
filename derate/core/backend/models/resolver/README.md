@@ -229,12 +229,14 @@ for 37 GiB of shards.
 the rope parameters whole, so `/api/plan` refuses it on such a model: gpt-oss
 would lose its yarn x32 over 4,096 while the plan priced twice the window.
 
-A config type the image knows nowhere needs the repository's own Python.
+A config type the image knows nowhere may need the repository's own Python.
 The vLLM probe lists every `model_type` transformers and vLLM read natively
 (`ImageProbe.config_types`), and `remote_config_refusal` refuses one
-outside it when `trust_remote_code` is off: Phi-4-reasoning-vision
-(`phi4-siglip`) planned as servable and died in vLLM's ModelConfig. Shipping an
-`auto_map` is not the test; Nemotron-H ships one and loads without it.
+outside it when `trust_remote_code` is off and the config's `auto_map` names
+`AutoConfig` (`Resolution.remote_config`): Phi-4-reasoning-vision
+(`phi4-siglip`) planned as servable and died in vLLM's ModelConfig. Neither half
+is the test alone: Nemotron-H ships an `auto_map` and loads without it, and
+Qwen4 ships a `.py` file and no `auto_map`, which read as untrusted code.
 
 `_discover_stacks` is the fallback for a wrapper nobody has taught this module
 about, and it is reached only where `map_config` used to raise — so it cannot

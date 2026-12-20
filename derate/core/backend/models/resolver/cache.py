@@ -123,7 +123,9 @@ from .types import (
 #: from 20 decodes them to nothing, which reads Qwen3-Embedding as a text
 #: model by its class and launches it labelled that way -- so those are
 #: re-read rather than kept.
-SCHEMA_VERSION = 21
+#: 22 adds `remote_config`: an entry from 21 decodes it to False, which plans
+#: Phi-4-reasoning-vision without trust_remote_code and lets it die at load.
+SCHEMA_VERSION = 22
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 
@@ -200,6 +202,7 @@ def to_dict(res: Resolution) -> dict[str, Any]:
         "draft_block_size": res.draft_block_size,
         "resolved_at": res.resolved_at,
         "remote_code": res.remote_code,
+        "remote_config": res.remote_config,
         "pipeline_tag": res.pipeline_tag,
         "pools": res.pools,
         "vision": res.vision,
@@ -259,6 +262,7 @@ def from_dict(data: dict[str, Any]) -> Resolution:
         ),
         resolved_at=data.get("resolved_at", 0.0),
         remote_code=bool(data.get("remote_code", False)),
+        remote_config=bool(data.get("remote_config", False)),
         pipeline_tag=data["pipeline_tag"],
         pools=pools,
         vision=vision,

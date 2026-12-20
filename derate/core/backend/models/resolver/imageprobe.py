@@ -529,7 +529,7 @@ def _write_cache(path: Path, found: ImageProbe) -> None:
 
 
 def remote_config_refusal(
-    found: ImageProbe | None, model_type: str, remote_code: bool, trust_remote_code: bool
+    found: ImageProbe | None, model_type: str, remote_config: bool, trust_remote_code: bool
 ) -> str | None:
     """Why the vLLM image *found* describes cannot read this config without
     the repository's code, or None.
@@ -538,10 +538,11 @@ def remote_config_refusal(
     nor vLLM's own config classes) is read only through the repository's
     `auto_map`, and vLLM runs that only with --trust-remote-code: without it
     `microsoft/Phi-4-reasoning-vision-15B` (`phi4-siglip`) planned as servable
-    and died in ModelConfig. Unread (no probe, or a probe without the list)
+    and died in ModelConfig. *remote_config* is that `auto_map` naming
+    `AutoConfig`; without it there is no such code to trust. Unread (no probe, or a probe without the list)
     refuses nothing.
     """
-    if trust_remote_code or not remote_code or not model_type:
+    if trust_remote_code or not remote_config or not model_type:
         return None
     known = getattr(found, "config_types", None) if found is not None else None
     if not known or model_type in known:

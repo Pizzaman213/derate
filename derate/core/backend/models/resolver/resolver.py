@@ -477,6 +477,7 @@ class ModelResolver:
             draft_block_size=_dflash_block_size(mapped.architectures, config),
             resolved_at=time.time(),
             remote_code=bool(remote_code),
+            remote_config="AutoConfig" in (config.get("auto_map") or {}),
             pipeline_tag=info.pipeline_tag if info is not None else None,
             pools="modules.json" in (files or (info.siblings if info is not None else ())),
             vision=vision_config(config) is not None,

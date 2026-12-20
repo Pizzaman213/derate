@@ -2035,7 +2035,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         remote = remote_config_refusal(
             probed(runtime) if runtime == "vllm" else None,
             str(getattr(resolution, "config_model_type", "") or "") if callable(resolve_full) else "",
-            remote_code,
+            callable(resolve_full) and bool(getattr(resolution, "remote_config", False)),
             options["trust_remote_code"],
         )
         own = own_flags_refusal(runtime, options["extra_args"], options["custom_command"])
