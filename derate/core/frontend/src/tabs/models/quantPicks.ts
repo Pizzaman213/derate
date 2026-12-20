@@ -170,6 +170,20 @@ export function defaultVariant(
   )
 }
 
+/** What to offer when *refused* cannot run on this runtime: a row of the same
+ *  model that it loads, one that fits before one nobody has judged (an unsized
+ *  ladder says null for every Qwen4 row), never one that does not fit. It is
+ *  the version to judge next, not a promise: picking it plans it. */
+export function runnableInstead(ladder: VariantLadder | null, runtime: Runtime, refused: QuantVariant): QuantVariant | null {
+  if (!ladder || !servesOnCluster(runtime)) return null
+  const all = partitionForRuntime(ladder.variants, runtime, ladder.gguf_runtimes).servable.filter(
+    (v) => v.fits !== false && v.file_bytes && variantKey(v) !== variantKey(refused) && (loadsOnlyGguf(runtime) || !v.gguf_file),
+  )
+  const fitting = all.filter((v) => v.fits === true)
+  const rows = fitting.length ? fitting : all
+  return rows.find((v) => isRecommended(ladder, v)) ?? rows.find((v) => v.source === 'self') ?? rows[0] ?? null
+}
+
 export interface RepoGroup {
   repo: string
   variants: QuantVariant[]
