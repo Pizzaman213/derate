@@ -2,6 +2,24 @@
 description: Every task ends with the validation gate and small local commits
 alwaysApply: true
 ---
+## Before you start: plan the commits
+
+Every plan ends with a `## Commits` section: a numbered list, one line per commit, in the
+order they land. The change that was asked for comes first; its side effects follow.
+
+```
+## Commits
+1. Default image: vLLM f8d35134 on Sparks and x86, with its tests
+2. Memory charge: count the pinned n-gram table
+3. Refusal text: name the row that fits the machine
+```
+
+- Finish, test and commit one step before starting the next.
+- Work that is not on the list is not in the task. If the task cannot work without it, add a
+  line to the list and say so; otherwise report it and leave it alone.
+
+## Before you finish
+
 Before reporting ANY task done (anything beyond a one-line or docs-only change):
 
 1. Run `cd .omp && npm run validate`. It is the mechanical gate; the step names it prints say

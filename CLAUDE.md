@@ -195,7 +195,8 @@ Each one has a full version, with the failure that taught it, in the README name
   peer's work.
 
 **Commit locally, in small commits** (`.omp/rules/validation.md`, step 2), so an
-edit can be read one piece at a time.
+edit can be read one piece at a time. A plan lists those commits before any work
+starts, under `## Commits`.
 Dont push, open a PR or ask to, unless I ask.
 
 ## Pull requests
