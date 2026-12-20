@@ -158,6 +158,19 @@ export function visibleRows(
   return { here, found }
 }
 
+/** The models nobody has judged that the list would show if they fit. Asked
+ *  with "fits" taken off, or the filter that needs a verdict would hide every
+ *  row still waiting for one, and none would ever be checked. */
+export function unjudged(rows: ModelRow[], filters: QueryFilter[], s: ListScope): ModelRow[] {
+  const { here, found } = visibleRows(
+    rows,
+    filters.filter((f) => f.key !== 'fits'),
+    { ...s, hub: { ...s.hub, onlyFits: false } },
+  )
+  // A provider's rows have no verdict coming, and there can be hundreds.
+  return [...here, ...found].filter((r) => r.verdict == null && !r.remoteOnly && !r.unservedOnly)
+}
+
 export function countShown(rows: ModelRow[], filters: QueryFilter[], s: ListScope): number {
   if (s.view === 'profiles') return profilesShown(s.profiles, rows, s.words, filters, s).length
   const { here, found } = visibleRows(rows, filters, s)

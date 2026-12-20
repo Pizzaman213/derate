@@ -207,6 +207,10 @@ const hubScope = (o = {}, s = {}) => scopeOf(hubbed, { view: 'hub', ...s, hub: {
 const ways = (q, s) => V.waysOut(hubbed, q, s)
 check(ways('task:text quant:nope', hubScope())[0].label === 'Remove NOPE to see 2 models', 'a filter comes off the page the hub sent')
 check(eq(ways('quant:q8', hubScope({ onlyFits: true, kind: 'text' })).slice(0, 2).map((w) => w.label), ['Remove Q8 to see 1 model', 'Include what doesn’t fit to see 1 model']), 'what only fits comes off too')
+// "Only what fits" hides a model with no verdict, so it must not decide what is checked.
+const unseen = [row({ model_id: 'h/a', kind: 'text' }), row({ model_id: 'h/b', kind: 'speech' }), row({ model_id: 'h/p', kind: 'text', remoteOnly: true })]
+const unseenScope = scopeOf(unseen, { view: 'hub', hub: { ids: new Set(unseen.map((r) => r.model_id)), kind: 'text', onlyFits: true } })
+check(V.visibleRows(unseen, [], unseenScope).here.length === 0 && eq(V.unjudged(unseen, [{ key: 'fits' }], unseenScope).map((r) => r.model_id), ['h/a']), 'a model hidden for want of a verdict is still checked, of the kind asked for')
 check(ways('', hubScope({ ids: new Set(), kind: 'speech' }))[0].label === 'Look at every kind of model', 'and the kind does, when nothing surer is left to try')
 check(ways('qwen quant:nope', hubScope({}, { words: 'qwen' })).every((w) => !('view' in w)), 'a view that would show nothing is not a way out')
 check(ways('qwen', hubScope({ kind: 'speech' }, { words: 'qwen' })).some((w) => w.label === 'Look in On this cluster'), 'a view the hub answers again has no number on it')

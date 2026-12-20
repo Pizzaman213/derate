@@ -5,8 +5,8 @@ import { Lamp } from '../../components/Lamp'
 import { KINDS, kindLabel } from './kinds'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf, repoOf } from './owner'
-import { describeQuery } from './query'
-import { band } from './rows'
+import { describeQuery, parseQuery } from './query'
+import { band, fitsNow } from './rows'
 import type { ModelRow } from './rows'
 import { bandWord, formatParams } from './verdictView'
 
@@ -15,6 +15,8 @@ export interface HubCardsProps {
   query: string
   /** How many Hugging Face sent, before this page narrowed them. */
   listed: number
+  /** Listed models with no verdict, which "only what fits" cannot show. */
+  unchecked: ModelRow[]
   selectedId: string | null
   onOpen(row: ModelRow): void
   loading: boolean
@@ -51,6 +53,7 @@ export function HubCards({
   rows,
   query,
   listed,
+  unchecked,
   selectedId,
   onOpen,
   loading,
@@ -64,6 +67,8 @@ export function HubCards({
 }: HubCardsProps) {
   useAvatars()
 
+  const hidden = unchecked.filter((r) => !fitsNow(r))
+  const needsVerdict = onlyFits || parseQuery(query).filters.some((f) => f.key === 'fits')
   return (
     <div className="mdl-hub">
       <div className="mdl-hub-filters">
@@ -100,6 +105,7 @@ export function HubCards({
         <label className="mdl-check unit">
           <input type="checkbox" checked={onlyFits} onChange={(e) => onOnlyFits(e.target.checked)} />
           Only what fits this cluster
+          {onlyFits && hidden.length ? ` (${hidden.length} not checked)` : ''}
         </label>
       </div>
 
@@ -147,7 +153,13 @@ export function HubCards({
       ) : (
         <div>
           <p className="unit">
-            {loading ? 'Asking Hugging Face…' : hubNote(query, listed, kind, onlyFits)}
+            {loading
+              ? 'Asking Hugging Face…'
+              : needsVerdict && hidden.some((r) => r.checking)
+                ? 'Checking which of these fit…'
+                : needsVerdict && hidden.length
+                  ? `None of these is known to fit this cluster: ${hidden.length} not checked.`
+                  : hubNote(query, listed, kind, onlyFits)}
           </p>
           {loading ? null : ways}
         </div>

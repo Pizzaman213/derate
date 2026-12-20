@@ -20,7 +20,18 @@ import { parseQuery, wholeNames, type QueryFilter } from './query'
 import { profilesShown } from './profiles'
 import { mayKeep } from './suggest'
 import { groupRows, type Group, type HubSort, type Sort } from './sorts'
-import { countShown, uncheckedCount, viewCount, LIST_VIEWS, queriedRows, visibleRows, type ListCounts, type ListScope, type ListView } from './views'
+import {
+  countShown,
+  LIST_VIEWS,
+  type ListCounts,
+  type ListScope,
+  type ListView,
+  queriedRows,
+  uncheckedCount,
+  unjudged,
+  viewCount,
+  visibleRows,
+} from './views'
 import {
   band,
   cacheIndex,
@@ -273,6 +284,7 @@ export function useModelList(
     }),
     [view, words, showWont, pins, whole, hubIds, hub.kind, hub.onlyFits, profiles.data],
   )
+  const unchecked = useMemo(() => unjudged(rows, parsed.filters, scope), [rows, parsed.filters, scope])
   // How many models the list would show under other filters, for the menu.
   const countWith = useCallback(
     (filters: QueryFilter[]) => countShown(rows, filters, scope),
@@ -358,19 +370,21 @@ export function useModelList(
   // Not the raw box: while a search is in flight the top rows are the PREVIOUS
   // answer's, and a batch spent on them buys verdicts for a list about to be
   // replaced.
+  // Nor before the list and the coordinator's own walk have answered: claimed
+  // then, the question is spent on an empty list and never asked again.
   const settled =
-    (words === '' && view !== 'hub') || (hits != null && hitsKey === searchKey)
+    !registry.loading &&
+    !capacity.loading &&
+    ((words === '' && view !== 'hub') || (hits != null && hitsKey === searchKey))
   const batchKey = settled ? `${query.trim()}\u0000${searchKey}\u0000${capKey}\u0000${view}` : null
 
   useEffect(() => {
     if (batchKey == null || asked.current === batchKey) return
-    const ids = [...(pinnedGroup ? [pinnedGroup] : []), ...groups, ...(hubOnlyGroup ? [hubOnlyGroup] : [])]
-      .flatMap((g) => g.rows)
-      // `unservedOnly` is excluded for the same reason `remoteOnly` is, and
-      // it matters more: those rows are verdict-less by nature and there can
-      // be several hundred of them, so without this every settle would spend
-      // the whole batch resolving a vendor's catalogue against the hub.
-      .filter((r) => r.verdict == null && !r.remoteOnly && !r.unservedOnly && !r.checking)
+    // What is on screen first, in its order, then what "fits" is holding back.
+    const shown = [pinnedGroup, ...groups, hubOnlyGroup].flatMap((g) => g?.rows ?? [])
+    const waiting = new Set(unchecked)
+    const ids = [...new Set([...shown.filter((r) => waiting.has(r)), ...unchecked])]
+      .filter((r) => !r.checking)
       .slice(0, AUTO_CHECK)
       .map((r) => r.model_id)
     // Claimed BEFORE the request, and even when there is nothing to ask, so a
@@ -401,7 +415,7 @@ export function useModelList(
       .finally(() => {
         if (batchSeq.current === mine) setInflight(EMPTY_SET)
       })
-  }, [batchKey, groups, pinnedGroup, hubOnlyGroup, backend, capContext, capConcurrency, capKey])
+  }, [batchKey, unchecked, groups, pinnedGroup, hubOnlyGroup, backend, capContext, capConcurrency, capKey])
 
   // A feed failing greys nothing and empties nothing: it prints one line
   // naming the feed and the server's own sentence above the list, and the
@@ -446,6 +460,7 @@ export function useModelList(
     pinnedGroup,
     hubOnlyGroup,
     countWith,
+    unchecked,
     scope,
     shownCount: view === 'profiles' ? shownProfiles.length : shownCount,
     shownProfiles,

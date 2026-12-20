@@ -1645,6 +1645,7 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 .mdl-search {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: start;
   gap: var(--space-6);
   padding: var(--space-2);
@@ -1662,7 +1663,7 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   border-bottom-right-radius: 0;
 }
 .mdl-search-box {
-  flex: 1 1 auto;
+  flex: 1 1 240px;
   min-width: 0;
   min-height: var(--control-h);
   display: flex;

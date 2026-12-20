@@ -28,10 +28,12 @@ import { CustomServesCard } from './models/CustomServes'
 
 const VIEW_KEY = 'derate.models.view'
 
-/** A model opened from the list has no size yet. A number in the URL is one the
- *  operator named for that model, and `navigate` keeps what it is not told to
- *  clear, so the last model's would be planned as if typed for this one. */
-const FRESH = { dest: 'models', context: null, concurrency: null } as const
+/** A model opened from the list has no size and no machines yet. What the URL
+ *  names was chosen for the last model, and `navigate` keeps what it is not told
+ *  to clear, so it would be planned as if chosen for this one. */
+const FRESH = {
+  dest: 'models', context: null, concurrency: null, on: null, gpus: null, tp: null, pp: null, ep: null,
+} as const
 
 /** Models: what you could run here, as a list beside one model's detail.
  *
@@ -301,6 +303,7 @@ export function ModelsTab() {
               rows={list.groups.flatMap((g) => g.rows)}
               query={query}
               listed={list.scope.hub.ids.size}
+              unchecked={list.unchecked}
               ways={<WaysOut ways={ways} onPick={takeWayOut} />}
               selectedId={selected}
               onOpen={open}
