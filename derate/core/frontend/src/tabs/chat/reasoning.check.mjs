@@ -28,6 +28,25 @@ check(M.profileFor('openai/gpt-oss-20b').kind === 'effort', 'gpt-oss is an effor
 check(M.profileFor('Qwen/Qwen2.5-0.5B-Instruct').kind === 'none', 'Qwen2.5 has no known switch')
 check(M.profileFor('deepseek-ai/DeepSeek-V3.1').key === 'thinking', 'DeepSeek-V3.1 reads the `thinking` key')
 check(M.profileFor('o3-mini').kind === 'effort' && M.profileFor('openai/o4-mini').kind === 'effort', 'OpenAI o-series is an effort ladder')
+for (const [id, kind, parser] of [
+  ['thinkingmachines/Inkling-2-Mini', 'effort', 'inkling'],
+  ['zai-org/GLM-5.3-Flash', 'always', 'glm47'],
+  ['zai-org/GLM-5.1', 'toggle', 'glm47'],
+  ['nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16', 'toggle', 'nemotron_v3'],
+  ['openbmb/MiniCPM5-2B', 'toggle', 'qwen3'],
+  ['MiniMaxAI/MiniMax-M2.5', 'always', 'minimax_m2'],
+  ['deepseek-ai/DeepSeek-V4-Flash', 'toggle', 'deepseek_v4'],
+  ['allenai/Olmo-3-32B-Think', 'always', 'olmo3'],
+  ['allenai/Olmo-3-7B-Instruct', 'none', null],
+  ['Qwen/Qwen3.8-27B', 'toggle', 'qwen3'],
+  ['Qwen/Qwen3-Coder-30B-A3B-Instruct', 'none', null],
+  ['Qwen/Qwen2.5-7B-Instruct', 'none', null],
+  ['openai/gpt-oss-20b', 'effort', 'openai_gptoss'],
+  ['inkling-fans/Llama-3.1-8B', 'none', null],
+]) {
+  const p = M.profileFor(id)
+  check(p.kind === kind && p.parser === parser, `${id}: ${kind}, thinking ${parser}`)
+}
 check(M.profileFor('olmo-3').kind === 'none', 'a name merely containing o3 is not the o-series')
 
 check(M.launchedParser({ extra_args: ['--reasoning-parser', 'qwen3'] }) === 'qwen3', 'parser read from the space form')

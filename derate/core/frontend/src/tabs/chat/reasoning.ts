@@ -50,6 +50,23 @@ const FAMILIES: readonly (readonly [RegExp, ReasoningProfile])[] = [
   [/glm-4\.7/i, { kind: 'toggle', family: 'GLM-4.7', key: 'enable_thinking', defaultOn: true, parser: 'glm47' }],
   [/kimi-k2[^/]*thinking/i, { kind: 'always', family: 'Kimi K2 Thinking', parser: 'kimi_k2' }],
   [/magistral/i, { kind: 'always', family: 'Magistral', parser: 'mistral' }],
+  [/inkling/i, { kind: 'effort', family: 'Inkling', parser: 'inkling' }],
+  [/deepseek-v4(?!\.)/i, { kind: 'toggle', family: 'DeepSeek V4', key: 'thinking', defaultOn: true, parser: 'deepseek_v4' }],
+  [/glm-5\.3/i, { kind: 'always', family: 'GLM-5.3', parser: 'glm47' }],
+  [/glm-5/i, { kind: 'toggle', family: 'GLM-5', key: 'enable_thinking', defaultOn: true, parser: 'glm47' }],
+  [/kimi-k3/i, { kind: 'toggle', family: 'Kimi K3', key: 'thinking', defaultOn: true, parser: 'kimi_k3' }],
+  [/minimax-m2/i, { kind: 'always', family: 'MiniMax M2', parser: 'minimax_m2' }],
+  // No parser of its own: it writes Qwen3's tags (spark-26af, 2026-12-20).
+  [/minicpm5/i, { kind: 'toggle', family: 'MiniCPM5', key: 'enable_thinking', defaultOn: true, parser: 'qwen3' }],
+  [/nemotron-3-/i, { kind: 'toggle', family: 'Nemotron 3', key: 'enable_thinking', defaultOn: true, parser: 'nemotron_v3' }],
+  [/mimo-v2\.6/i, { kind: 'toggle', family: 'MiMo V2.6', key: 'enable_thinking', defaultOn: true, parser: 'mimo' }],
+  [/step-3\.[57]/i, { kind: 'always', family: 'Step 3.5/3.7', parser: 'step3p5' }],
+  [/olmo-3[^/]*-think/i, { kind: 'always', family: 'Olmo 3 Think', parser: 'olmo3' }],
+  [/seed-oss/i, { kind: 'always', family: 'Seed-OSS', parser: 'seed_oss' }],
+  [/holo2/i, { kind: 'toggle', family: 'Holo2', key: 'thinking', defaultOn: true, parser: 'holo2' }],
+  [/ling-3/i, { kind: 'toggle', family: 'Ling 3', key: 'enable_thinking', defaultOn: true, parser: 'ling3' }],
+  [/hunyuan-a13b/i, { kind: 'toggle', family: 'Hunyuan A13B', key: 'enable_thinking', defaultOn: true, parser: 'hunyuan_a13b' }],
+  [/ernie-4\.5[^/]*-thinking/i, { kind: 'always', family: 'ERNIE 4.5 Thinking', parser: 'ernie45' }],
   [/^(openai\/)?(o[1-4](-|$)|gpt-5)/i, { kind: 'effort', family: 'OpenAI reasoning', parser: null }],
 ]
 

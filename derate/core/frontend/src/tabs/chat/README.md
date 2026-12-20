@@ -97,9 +97,10 @@ the scroll to the tail unless the reader has scrolled up, the same pattern
 or a provider's served name) against an ordered family table, never its
 publisher. Qwen3 Coder and Next Instruct are explicitly non-thinking; Next
 Thinking keeps its reasoning profile. A `toggle` reads `chat_template_kwargs.enable_thinking`
-or `.thinking` (Qwen3/4, Gemma 4, GLM, Granite, DeepSeek-V3.1/3.2), an `effort`
-ladder sends `reasoning_effort` (gpt-oss, OpenAI o-series), `always` thinks with
-no switch (R1, QwQ, the Thinking checkpoints). `launchedParser` reads
+or `.thinking` (Qwen3/4, Gemma 4, GLM, Granite, Nemotron 3, DeepSeek-V3.1/3.2/4),
+an `effort` ladder sends `reasoning_effort` (gpt-oss, Inkling, OpenAI o-series),
+`always` thinks with no switch (R1, QwQ, GLM-5.3, MiniMax M2, the Thinking
+checkpoints). `launchedParser` reads
 `--reasoning-parser` out of the deployment's `extra_args`/`custom_command`, then
 its typed `engine_options.reasoning_parser` for a generated command. Chat and
 the launch form's Auto setting share this one family table.
