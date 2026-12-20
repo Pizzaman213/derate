@@ -14,8 +14,6 @@ import {
   type HistoryWindow,
 } from '../../state/history'
 import { fmt, fmtUnit, planShortFromDegrees, relativeTime } from '../../format'
-import { LogBox } from '../../tabs/models/LivePanel'
-import { ShellBox } from './Terminal'
 
 /** One model this machine is serving: what it is, how fast it is answering,
  *  and — on an archived window — the percentiles the live frame cannot give.
@@ -29,16 +27,11 @@ export function ServingBlock({
   cfg,
   frame,
   window,
-  nodeId,
 }: {
   dep: DeploymentDTO
   cfg: RoutingConfig | null
   frame: SafeMetricsFrame | null
   window: HistoryWindow
-  /** The machine whose shell this block offers. The deployment may span
-   *  machines; the shell opens on the one being inspected, the same machine
-   *  the node page's terminal section serves. */
-  nodeId: string
 }) {
   const selection = useSelection()
   const live = useTelemetrySeries()
@@ -157,14 +150,6 @@ export function ServingBlock({
               </div>
             </>
           ) : null}
-
-          {/* The block carries its deployment's log and shell, so collapsing
-              it unmounts both: the shell socket closes (the pty dies with it)
-              and the log stops polling. Both come back on expand. */}
-          <div className="sub">log</div>
-          <LogBox deploymentId={dep.deployment_id} />
-          <div className="sub">terminal</div>
-          <ShellBox nodeId={nodeId} />
         </>
       ) : null}
     </div>

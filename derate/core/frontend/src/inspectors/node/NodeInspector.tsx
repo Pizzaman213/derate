@@ -200,7 +200,6 @@ export function NodeInspector({ node, deployments, routing, frame, stale, onClos
                 cfg={routing.find((c) => c.served_name === d.served_name) ?? null}
                 frame={frame}
                 window={window}
-                nodeId={p.node_id}
               />
             ))
           )}
