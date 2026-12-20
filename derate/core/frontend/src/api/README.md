@@ -26,7 +26,7 @@ by running the Python.
 | `client.ts` | 1684 | the `Backend` interface and `httpBackend`: every HTTP call, the chat stream, the metrics SSE stream, `ApiError`, `StreamState` |
 | `origin.ts` | 240 | where this browser tab sends `/api` and `/v1` — `apiUrl`, `wsUrl`, `normalizeBase`, `describeBase`, `probeCoordinator`, `setCoordinatorBase` |
 | `redact.ts` | 72 | `scrub()`: key-shaped material stripped from every response on the way in |
-| `keyshape.ts` | 60 | `looksLikeSecret` / `looksLikeRefName`, a port of the server's `looks_like_secret` |
+| `keyshape.ts` | 65 | `looksLikeSecret` / `looksLikeRefName`, a port of the server's `looks_like_secret` |
 | `modelcache.ts` | 31 | `folderFor` and `repoIdIsUnambiguous`, mirroring `registry/modelcache.py` |
 | `contracts.check.mjs` | 216 | the verifier that runs the Python and diffs it against `types.ts` |
 

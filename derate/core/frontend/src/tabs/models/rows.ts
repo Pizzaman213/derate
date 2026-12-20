@@ -869,7 +869,7 @@ export const BAND_TITLE: Record<Band, string> = {
   degraded: 'Loads, but decode is slow',
   smaller: 'Fits only in a smaller format',
   notnow: 'Fits after freeing a node',
-  unchecked: 'On disk, not checked',
+  unchecked: 'On disk, not judged',
   wont: 'Too big for this cluster',
   elsewhere: 'On a provider',
   unserved: 'Not served',

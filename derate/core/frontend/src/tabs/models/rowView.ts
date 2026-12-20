@@ -11,7 +11,7 @@ import { bandWord, gib, type Word } from './verdictView'
 /** The row's one word. A model still loading is not "Running" yet. */
 export function rowWord(row: ModelRow): Word {
   const b = band(row)
-  if (b !== 'running' || serving(row)) return bandWord(b, row.checking)
+  if (b !== 'running' || serving(row)) return bandWord(b, row.checking, row.reason != null)
   const stopping = row.deployments.every((d) => TERMINAL.has(d.state) || d.state === 'stopping')
   return { label: stopping ? 'Stopping' : 'Starting', signal: 'warn' }
 }

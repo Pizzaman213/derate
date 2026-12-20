@@ -160,13 +160,16 @@ export function ModelsTab() {
   const over = phone && selected != null && route.dest === 'models'
   useModalKeys(paneRef, over, closeModel)
 
+  // The model already open keeps what was chosen for it.
+  const openModel = (model: string) => navigate(model === selected ? { dest: 'models', model } : { ...FRESH, model })
+
   const open = (row: ModelRow) => {
     // A normal open is never a replay of a custom serve or a pasted link.
     setPendingCustomCommand(undefined)
     setPendingQuant(null)
     setPendingRequest(null)
     remember(query)
-    navigate({ ...FRESH, model: row.model_id })
+    openModel(row.model_id)
   }
 
   // From a suggestion or a pasted link. A link names a repository that may be
@@ -175,7 +178,7 @@ export function ModelsTab() {
     setPendingCustomCommand(undefined)
     setPendingQuant(quant)
     setPendingRequest(null)
-    navigate({ ...FRESH, model: modelId })
+    openModel(modelId)
     if (fromLink) {
       const repo = list.parsed.link?.repo ?? modelId
       const known = list.rows.some((r) => r.model_id === repo)
@@ -304,6 +307,8 @@ export function ModelsTab() {
               query={query}
               listed={list.scope.hub.ids.size}
               unchecked={list.unchecked}
+              holdsKey={list.holdsKey}
+              failure={list.problems.find((p) => p.name === 'huggingface')?.message ?? null}
               ways={<WaysOut ways={ways} onPick={takeWayOut} />}
               selectedId={selected}
               onOpen={open}

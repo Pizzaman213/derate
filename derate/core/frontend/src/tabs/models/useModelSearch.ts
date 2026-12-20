@@ -8,7 +8,11 @@ const RECENT_KEY = 'derate.models.recent'
 function storedRecents(): string[] {
   try {
     const list: unknown = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? '[]')
-    return Array.isArray(list) ? list.filter((q): q is string => typeof q === 'string' && mayKeep(q)).slice(0, RECENTS) : []
+    if (!Array.isArray(list)) return []
+    const kept = list.filter((q): q is string => typeof q === 'string' && mayKeep(q)).slice(0, RECENTS)
+    // An older build may have saved a key here: erase it, not only hide it.
+    if (kept.length < list.length) window.localStorage.setItem(RECENT_KEY, JSON.stringify(kept))
+    return kept
   } catch {
     return []
   }

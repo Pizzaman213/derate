@@ -377,7 +377,7 @@ for (const srt of ['fits', ...G.HUB_SORTS.map(x => x.id)]) {
   const seq = G.groupRows(merged, srt).map(g => R.BAND_ORDER.indexOf(g.band))
   check(seq.every((v, i) => i === 0 || v > seq[i - 1]), `sort=${srt}: no sort crosses a band`)
 }
-check(R.BAND_TITLE.unchecked === 'On disk, not checked' && R.BAND_TITLE.wont === 'Too big for this cluster' && R.BAND_TITLE.elsewhere === 'On a provider',
+check(R.BAND_TITLE.unchecked === 'On disk, not judged' && R.BAND_TITLE.wont === 'Too big for this cluster' && R.BAND_TITLE.elsewhere === 'On a provider',
   'band titles read as the mockup')
 // The gateway post-filters hub hits on model_id, which is what lets the tab
 // drop the "hub rows are never re-filtered" special case.

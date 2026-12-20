@@ -25,11 +25,16 @@ const KEY_PATTERNS: RegExp[] = [
   /\b(api[-_]?key|access[-_]?token)\s*[=:]\s*["']?[A-Za-z0-9._-]{20,}/i,
 ]
 
-/** True when free text holds a key: a vendor's shape, or 32 letters and digits
- *  in one run. Narrower than `looksLikeSecret`, which is for a field that takes
+/** How a key starts, with enough after it to be no word: half a key, as it is
+ *  typed or deleted, is still one. `ej_` is derate's own enrollment token. */
+const KEY_START =
+  /\b(?:sk-|gsk_|nvapi-|hf_|fw_|ej_|xai-|aiza|derate-[a-z0-9]{10}_)[A-Za-z0-9_-]{6,}/i
+
+/** True when free text holds a key: how one starts, or 32 letters and digits in
+ *  one run. Narrower than `looksLikeSecret`, which is for a field that takes
  *  a short name: a model's name is often 32 characters with its dashes. */
 export function holdsKey(text: string): boolean {
-  return KEY_PATTERNS.some((p) => p.test(text)) || /(?=[A-Za-z]*\d)[A-Za-z0-9]{32,}/.test(text)
+  return KEY_START.test(text) || KEY_PATTERNS.some((p) => p.test(text)) || /(?=[A-Za-z]*\d)[A-Za-z0-9]{32,}/.test(text)
 }
 
 /** True when a string looks like key material rather than a reference. */

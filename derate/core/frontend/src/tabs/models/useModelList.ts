@@ -192,10 +192,14 @@ export function useModelList(
     key: capKey,
     reports: [],
   })
-  const [inflight, setInflight] = useState<ReadonlySet<string>>(EMPTY_SET)
+  // Kept with the numbers they were asked at, as the answers are: a new question
+  // at the same numbers leaves an earlier batch running, and its answer counts.
+  const [flight, setFlight] = useState<{ key: string; ids: ReadonlySet<string> }>({ key: capKey, ids: EMPTY_SET })
+  const inflight = flight.key === capKey ? flight.ids : EMPTY_SET
+  const capNow = useRef(capKey)
+  capNow.current = capKey
   const [batchError, setBatchError] = useState<string | null>(null)
   const asked = useRef<string | null>(null)
-  const batchSeq = useRef(0)
 
   // The 20s cluster-wide poll AND every targeted batch taken at these numbers,
   // folded into one index. Batches come last so a request that named a model
@@ -214,10 +218,13 @@ export function useModelList(
   // source or sort is a different listing.
   const searchKey = `${words}\u0000${author ?? ''}\u0000${task ?? ''}\u0000${hubSort ?? ''}`
   const [hitsKey, setHitsKey] = useState<string | null>(null)
+  // Asked of the box as typed: `words` is lower-cased, and a key then is not
+  // the shape of one.
+  const holdsKey = !mayKeep(query)
   useEffect(() => {
     const mine = ++seq.current
     const needle = words
-    if ((!needle && view !== 'hub') || !mayKeep(needle)) {
+    if ((!needle && view !== 'hub') || holdsKey) {
       setHits(null)
       setSearchError(null)
       setSearching(false)
@@ -245,7 +252,7 @@ export function useModelList(
         })
     }, 450)
     return () => window.clearTimeout(timer)
-  }, [backend, words, author, task, hubSort, view, searchKey])
+  }, [backend, words, holdsKey, author, task, hubSort, view, searchKey])
 
   // What the hub itself answered, by id. The Hugging Face view draws exactly
   // this -- the curated catalogue rows are this cluster's shortlist, not a
@@ -335,7 +342,7 @@ export function useModelList(
     const out = {} as ListCounts
     for (const v of LIST_VIEWS) out[v.id] = viewCount(rows, v.id, scope)
     out.unchecked = uncheckedCount(rows, scope)
-    out.hub = hits ? hubIds.size : null
+    out.hub = hits && hits.sources.huggingface?.ok !== false ? hubIds.size : null
     out.profiles = profiles.data?.length ?? 0
     return out
   }, [rows, profiles.data, hits, hubIds, scope])
@@ -385,6 +392,8 @@ export function useModelList(
     const waiting = new Set(unchecked)
     const ids = [...new Set([...shown.filter((r) => waiting.has(r)), ...unchecked])]
       .filter((r) => !r.checking)
+      // One the server could not judge goes to the back, not first again.
+      .sort((a, b) => Number(a.reason != null) - Number(b.reason != null))
       .slice(0, AUTO_CHECK)
       .map((r) => r.model_id)
     // Claimed BEFORE the request, and even when there is nothing to ask, so a
@@ -392,13 +401,13 @@ export function useModelList(
     asked.current = batchKey
     if (!ids.length) return
 
-    const mine = ++batchSeq.current
-    setInflight(new Set(ids))
+    const here = () => capNow.current === capKey
+    setFlight((f) => ({ key: capKey, ids: new Set([...(f.key === capKey ? f.ids : []), ...ids]) }))
     setBatchError(null)
     backend
       .capacityFor(ids, capContext, capConcurrency)
       .then((report) => {
-        if (batchSeq.current !== mine) return
+        if (!here()) return
         setBatch((b) =>
           // Keyed on the numbers it was taken at. A verdict taken at 8k is not
           // an answer about 128k, and keeping it would put a stale band under
@@ -409,11 +418,11 @@ export function useModelList(
         )
       })
       .catch((e: unknown) => {
-        if (batchSeq.current !== mine) return
+        if (!here()) return
         setBatchError(e instanceof Error ? e.message : String(e))
       })
       .finally(() => {
-        if (batchSeq.current === mine) setInflight(EMPTY_SET)
+        setFlight((f) => (f.key === capKey ? { key: capKey, ids: new Set([...f.ids].filter((id) => !ids.includes(id))) } : f))
       })
   }, [batchKey, unchecked, groups, pinnedGroup, hubOnlyGroup, backend, capContext, capConcurrency, capKey])
 
@@ -461,6 +470,7 @@ export function useModelList(
     hubOnlyGroup,
     countWith,
     unchecked,
+    holdsKey,
     scope,
     shownCount: view === 'profiles' ? shownProfiles.length : shownCount,
     shownProfiles,

@@ -5,8 +5,8 @@
 | `rows.ts` | 978 | the row model: facets, bands, the joins, search |
 | `SearchBox.tsx` | 304 | the box in the bar: chips, words, keyboard, the suggestion list |
 | `suggest.ts` | 244 | what the box offers: recent searches, filters a word could mean, models |
-| `useModelSearch.ts` | 73 | the query, kept in `?q=` and in recent searches |
-| `useModelList.ts` | 488 | the list's data: registry, capacity, hub search, auto-check |
+| `useModelSearch.ts` | 77 | the query, kept in `?q=` and in recent searches |
+| `useModelList.ts` | 498 | the list's data: registry, capacity, hub search, auto-check |
 | `views.ts` | 243 | which rows a view, its words and its filters draw, for the list and every count |
 | `sorts.ts` | 228 | the seven sorts and their headings, and the hub's own orders |
 | `rowView.ts` | 120 | what one row says: the muted facts, its speed, its memory |
@@ -15,7 +15,7 @@
 | `ModelToolbar.tsx` | 128 | the bar: view select, the search box, Filters, sort, Downloads, Provider |
 | `FilterMenu.tsx` | 120 | the Filters menu: one aligned column per question |
 | `ModelRows.tsx` | 447 | the row list (fits, cluster and providers views), caption, empty note |
-| `HubCards.tsx` | 169 | the Hugging Face view: task chips and cards |
+| `HubCards.tsx` | 179 | the Hugging Face view: task chips and cards |
 | `WorthTrying.tsx` | 57 | undownloaded models that fit now, above the fits view |
 | `DownloadsPanel.tsx` | 169 | launches and pulls in flight, read-only, plus the pull form |
 | `SplitHandle.tsx` | 107 | the resizable split between list and detail |

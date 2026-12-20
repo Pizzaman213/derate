@@ -32,6 +32,7 @@ never a raise.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import threading
@@ -135,6 +136,10 @@ _cache: dict[tuple[str, str, bool], tuple[float, dict[str, Any]]] = {}
 _lock = threading.Lock()
 
 
+#: What a registry that is down, cut off or answering nonsense raises.
+_UNREADABLE = (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError)
+
+
 def search(engine: str, query: str = "", *, nightlies: bool = False,
            fetch: Fetch = _fetch, clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
     """``{"engine", "source", "results": [...], "error"}``, newest first.
@@ -155,7 +160,7 @@ def search(engine: str, query: str = "", *, nightlies: bool = False,
     try:
         found = (_ghcr if up.registry == "ghcr" else _hub)(up, query, nightlies, fetch)
         body = {"engine": engine, "source": source, "results": [v.as_dict() for v in found[:LIMIT]], "error": None}
-    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+    except _UNREADABLE as exc:
         reason = getattr(exc, "reason", None) or exc
         return {"engine": engine, "source": source, "results": [],
                 "error": f"{source} could not be read: {reason}"}
@@ -261,8 +266,9 @@ def _ghcr_tags(up: Upstream, auth: dict[str, str], fetch: Fetch) -> list[str]:
         tags.extend(t for t in body.get("tags") or [] if isinstance(t, str))
         link = headers.get("Link") or headers.get("link")
         # A path on this registry, never a host: the request carries the token.
-        m = re.search(r"<(/v2/[^>]+)>", link or "")
-        url = f"{_GHCR}{m.group(1)}" if m else None
+        m = re.search(r"<([^>]+)>", link or "")
+        nxt = urllib.parse.urljoin(_GHCR, m.group(1)) if m else ""
+        url = nxt if nxt.startswith(f"{_GHCR}/v2/") else None
     with _lock:
         _tag_lists[up.repo] = (now, tags)
     return tags
@@ -281,10 +287,10 @@ def _ghcr_arches(up: Upstream, tag: str, auth: dict[str, str], fetch: Fetch) -> 
     single manifest (which does not say) or cannot be read."""
     try:
         body, _ = fetch(f"{_GHCR}/v2/{up.repo}/manifests/{tag}", {**auth, "Accept": _INDEX_TYPES})
-    except (urllib.error.URLError, OSError, ValueError):
+        found = {str((m.get("platform") or {}).get("architecture")) for m in body.get("manifests") or []
+                 if isinstance(m, dict)}
+    except _UNREADABLE:
         return None
-    found = {str((m.get("platform") or {}).get("architecture")) for m in body.get("manifests") or []
-             if isinstance(m, dict)}
     arches = sorted(found & {"amd64", "arm64"})
     return arches or None
 

@@ -219,7 +219,7 @@ export function groupRows(rows: ModelRow[], sort: Sort | HubSort, words = ''): G
     .map(({ heading: { rank: _rank, ...h }, rows: list }) => ({
       ...h,
       // "On disk" only when every one of them is.
-      title: h.band === 'unchecked' && list.some((x) => !x.weightsOn.length) ? 'Not checked' : h.title,
+      title: h.band === 'unchecked' && list.some((x) => !x.weightsOn.length) ? 'Not judged' : h.title,
       note: h.note ?? (h.band === 'unserved' ? bandSubtitle(list) : null),
       rows: [...list].sort(
         (x, y) => named(x) - named(y) || compare(x, y, sort) || x.label.localeCompare(y.label),

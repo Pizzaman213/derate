@@ -34,7 +34,7 @@ would be a promise the launch path never agreed to.
 | File | Lines | What it owns |
 |---|---|---|
 | `SetupTab.tsx` | 1596 | first run: five steps, a launch watcher, and the join command |
-| `ModelsTab.tsx` | 407 | one list folded over five sources, banded by the fit gate's verdict |
+| `ModelsTab.tsx` | 412 | one list folded over five sources, banded by the fit gate's verdict |
 | `AppsTab.tsx` | 179 | `/apps`: one card per app in both catalogs, Add app and Reload catalog, and the definitions that did not load |
 | `ChatTab.tsx` | 375 | a client for `/v1/models` and the three endpoints `send` posts to; the transcript is React state and nothing else |
 | `UsageTab.tsx` | — | `/usage`: the Overview · Requests · Keys tablist; the active pane is the URL's `Route.sub`, and all three stay mounted |
@@ -168,7 +168,7 @@ is a fact about a query and not about this cluster.
 Rows band by the fit gate's verdict, from `GET /api/capacity`, polled at 20s.
 `models/rows.ts` holds the whole of it: `Band` is seven members wide and
 `BAND_TITLE` names them — "Running here", "Fits here", "Loads, but decode is
-slow", "Not checked", "Needs more memory", "Runs on a provider, not here" and
+slow", "Not judged", "Needs more memory", "Runs on a provider, not here" and
 "Not served", drawn in that order and only the last one collapsed. Nothing here
 recomputes a fit.
 

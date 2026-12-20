@@ -79,7 +79,7 @@ check(gate && Number(gate[1]) === S.SLOW_BELOW_TPS, 'the slow line is the fit ga
 console.log('--- folding and order ---')
 const folded = Object.fromEntries(S.SORTS.map((s) => [s.id, by(s.id).filter((g) => g.folds).map((g) => g.title).join()]))
 check(JSON.stringify(folded) === JSON.stringify({
-  fits: 'On disk, not checked,Not served',
+  fits: 'On disk, not judged,Not served',
   do: 'Check first,Not served',
   kind: 'Not served',
   where: 'Not served',

@@ -9,6 +9,7 @@ never picks, so it reaches a launch only through a pin job.
 
 from __future__ import annotations
 
+import http.client
 import json
 
 import pytest
@@ -125,6 +126,27 @@ def test_ghcr_paging_stays_on_the_registry(link):
 
     assert upstream.search("llamacpp", fetch=fetch)["error"] is None
     assert len(calls) == 2 and all(u.startswith("https://ghcr.io/") for u in calls)
+
+
+def test_ghcr_follows_an_absolute_link_on_its_own_host():
+    def fetch(url, headers):
+        if "/token" in url:
+            return {"token": "t"}, {}
+        if "/manifests/" in url:
+            return [], {}
+        if "last=" in url:
+            return {"tags": ["server-b10"]}, {}
+        return {"tags": []}, {"Link": '<https://ghcr.io/v2/x/tags/list?last=a>; rel="next"'}
+
+    body = upstream.search("llamacpp", fetch=fetch)
+    assert [(r["tag"], r["arches"]) for r in body["results"]] == [("server-b10", None)]
+
+
+def test_a_registry_that_cuts_off_is_an_error_not_a_raise():
+    def fetch(url, headers):
+        raise http.client.IncompleteRead(b"")
+
+    assert "could not be read" in upstream.search("vllm", fetch=fetch)["error"]
 
 
 def test_a_registry_that_answers_a_list_is_an_error_not_a_raise():

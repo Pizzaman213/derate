@@ -48,7 +48,7 @@ export type ListCounts = Record<Exclude<ListView, 'hub'> | 'unchecked', number> 
 export function viewLabel(view: { id: ListView; label: string }, counts: ListCounts): string {
   const n = counts[view.id]
   if (n == null) return view.label
-  const unjudged = view.id === 'fits' && counts.unchecked ? ` (${counts.unchecked.toLocaleString()} not checked)` : ''
+  const unjudged = view.id === 'fits' && counts.unchecked ? ` (${counts.unchecked.toLocaleString()} not judged)` : ''
   return `${view.label} · ${n.toLocaleString()}${unjudged}`
 }
 

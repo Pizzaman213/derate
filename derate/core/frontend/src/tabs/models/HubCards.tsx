@@ -17,6 +17,10 @@ export interface HubCardsProps {
   listed: number
   /** Listed models with no verdict, which "only what fits" cannot show. */
   unchecked: ModelRow[]
+  /** The box holds a key, so nothing was asked. */
+  holdsKey: boolean
+  /** Why Hugging Face could not answer, in its own words. */
+  failure: string | null
   selectedId: string | null
   onOpen(row: ModelRow): void
   loading: boolean
@@ -54,6 +58,8 @@ export function HubCards({
   query,
   listed,
   unchecked,
+  holdsKey,
+  failure,
   selectedId,
   onOpen,
   loading,
@@ -105,7 +111,7 @@ export function HubCards({
         <label className="mdl-check unit">
           <input type="checkbox" checked={onlyFits} onChange={(e) => onOnlyFits(e.target.checked)} />
           Only what fits this cluster
-          {onlyFits && hidden.length ? ` (${hidden.length} not checked)` : ''}
+          {onlyFits && hidden.length ? ` (${hidden.length} not judged)` : ''}
         </label>
       </div>
 
@@ -113,7 +119,7 @@ export function HubCards({
         <div className="mdl-hub-grid">
           {rows.map((row) => {
             const owner = ownerOf(row.model_id)
-            const word = bandWord(band(row), row.checking)
+            const word = bandWord(band(row), row.checking, row.reason != null)
             const params = formatParams(row.total_params)
             return (
               <button
@@ -153,12 +159,16 @@ export function HubCards({
       ) : (
         <div>
           <p className="unit">
-            {loading
+            {holdsKey
+              ? 'That looks like a key, so it was not sent to Hugging Face or saved.'
+              : failure
+              ? `Hugging Face could not be read: ${failure}`
+              : loading
               ? 'Asking Hugging Face…'
               : needsVerdict && hidden.some((r) => r.checking)
                 ? 'Checking which of these fit…'
                 : needsVerdict && hidden.length
-                  ? `None of these is known to fit this cluster: ${hidden.length} not checked.`
+                  ? `None of these is known to fit this cluster: ${hidden.length} not judged.`
                   : hubNote(query, listed, kind, onlyFits)}
           </p>
           {loading ? null : ways}

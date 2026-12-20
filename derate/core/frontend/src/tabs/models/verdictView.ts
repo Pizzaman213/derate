@@ -18,7 +18,7 @@ export interface Word {
 
 /** A list row's band as one word. `notnow` is a warn, not a fault: the
  *  hardware holds it once a node is freed, so the remedy is local. */
-export function bandWord(band: Band, checking: boolean): Word {
+export function bandWord(band: Band, checking: boolean, tried = false): Word {
   switch (band) {
     case 'running':
       return { label: 'Running', signal: 'live' }
@@ -33,7 +33,7 @@ export function bandWord(band: Band, checking: boolean): Word {
     case 'wont':
       return { label: 'Won’t fit', signal: 'fault' }
     case 'unchecked':
-      return { label: checking ? 'Checking…' : 'Not checked', signal: 'idle' }
+      return { label: checking ? 'Checking…' : tried ? 'Can’t judge' : 'Not checked', signal: 'idle' }
     case 'elsewhere':
       return { label: 'Provider', signal: 'idle' }
     case 'unserved':
