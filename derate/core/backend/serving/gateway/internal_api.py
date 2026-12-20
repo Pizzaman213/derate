@@ -43,7 +43,7 @@ from backend.contracts import (
     SpeculativeSpec,
     Verdict,
 )
-from backend.models.fit.qwen4_cache import qwen4_defaults, qwen4_placement
+from backend.models.fit.qwen4_cache import qwen4_defaults
 from backend.models.fit.capacity import MIN_USEFUL_CONTEXT
 from backend.models.fit.sizing import Size, Sizer
 from backend.serving.providers import (
@@ -1863,8 +1863,6 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
                     f"with the rest of the machine, so the planner left {'it' if len(left) == 1 else 'them'} out."
                 )
 
-    nodes = await asyncio.to_thread(  # only machines holding Qwen4's one proved image
-        qwen4_placement, ctx.deps.deployments, shape, runtime, nodes, placement_warnings)
     gpu_ids: tuple[int, ...] | None = None
     if requested_gpus is not None:
         nodes, gpu_ids = _restrict_to_gpus(nodes, requested_gpus, requested_nodes, runtime)
@@ -1964,22 +1962,23 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         image = adapter.image_for(runtime, plan.node_ids)
         if payload.get("image") not in (None, image):
             raise ValueError("image overrides are unsupported by this API; configure the selected engine image")
-        image_id = await asyncio.to_thread(adapter.image_id_for, image, list(plan.node_ids))
         require_qwen4_launch(
-            shape, plan, runtime, image_id, kv_dtype, engine_options,
+            shape, plan, runtime, kv_dtype, engine_options,
             speculative, speculative_tokens, launch_options["extra_args"],
             launch_options["custom_command"],
         )
-        # An approved build registers these architectures. `supported_by` above read
-        # THIS machine's image, which need not be the selected node's, so only the
-        # weights' format is asked of it here (no architecture: that half alone).
-        if not QWEN4_ARCHITECTURES.intersection(resolution.architectures):
-            raise ValueError(f"{', '.join(resolution.architectures) or 'this model'} is not a "
-                             "Qwen4 architecture the approved builds load")
-        weights = support.evaluate_runtime(runtime, (), shape.dtype)
-        if weights.level is support.SupportLevel.UNSUPPORTED:
-            raise ValueError(weights.reason)
-        runtime_ok, runtime_unsupported_reason = no_engine is None, no_engine
+        # `supported_by` above answered for the image that was probed. Where the
+        # launch runs that one, its answer stands; for any other build only the
+        # architecture's name and the weights' format can be checked here.
+        found = support.probed(runtime)
+        if found is None or found.image != image:
+            if not QWEN4_ARCHITECTURES.intersection(resolution.architectures):
+                raise ValueError(f"{', '.join(resolution.architectures) or 'this model'} is not a "
+                                 f"Qwen4 architecture {runtime} loads")
+            weights = support.evaluate_runtime(runtime, (), shape.dtype)
+            if weights.level is support.SupportLevel.UNSUPPORTED:
+                raise ValueError(weights.reason)
+            runtime_ok, runtime_unsupported_reason = no_engine is None, no_engine
 
     plan_nodes = [n for n in nodes if n.node_id in set(plan.node_ids)] or nodes
 

@@ -71,9 +71,7 @@ when all of these hold:
   `support.gguf_runtimes()`, the image probe);
 - on a GB10 rebuild, Qwen4 serves too: launch `RadixArk/Qwen4-35B-A3B-NVFP4` on
   the new image, reach READY and answer. Then put the new digest in the
-  `vllm-gguf-gb10` row and in `engines/vllm/__init__.py`, and both of its ids
-  (`docker image inspect {{.Id}}` and the pushed manifest's digest) in
-  `fit/qwen4_cache.py::QWEN4_IMAGES`. Without the last, every Spark refuses Qwen4.
+  `vllm-gguf-gb10` row and in `engines/vllm/__init__.py`.
 
 ## Tests that pin the catalog's rows
 

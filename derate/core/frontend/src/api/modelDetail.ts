@@ -16,7 +16,7 @@ export interface ModelDetail {
    *  older gateway. */
   remote_code?: boolean
   /** Explicit, opt-in baseline from the resolver; never rewrites saved setups. */
-  supported_launch?: { label: string; image_id: string; request: LaunchRequest } | null
+  supported_launch?: { label: string; request: LaunchRequest } | null
   max_position_embeddings: number | null
   shape: PlanShape
   is_moe: boolean

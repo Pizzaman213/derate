@@ -325,7 +325,7 @@ class AdmissionController:
 
             try:
                 require_qwen4_launch(
-                    deployment.shape, deployment.plan, deployment.runtime, deployment.image_id,
+                    deployment.shape, deployment.plan, deployment.runtime,
                     deployment.kv_dtype, deployment.engine_options, deployment.speculative,
                     deployment.speculative_tokens, deployment.extra_args, deployment.custom_command,
                 )
