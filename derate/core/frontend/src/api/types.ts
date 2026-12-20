@@ -980,8 +980,8 @@ export interface LaunchRequest {
   /** Speculative decoding with the checkpoint's MTP module: draft tokens per
    *  step, 1-8, vLLM only. Omitted or 0 means off. */
   speculative_tokens?: number
-  /** Opt in to running the repository's own Python (`--trust-remote-code`).
-   *  Omitted means false: no launch runs remote code unless asked to. */
+  /** Run the repository's own Python (`--trust-remote-code`). Omitted means
+   *  true, so a launch that does not want it has to say false. */
   trust_remote_code?: boolean
   /** Speculative decoding, on the same terms as `parallelism`: the caller
    *  chooses the method and how many tokens to draft, and the coordinator

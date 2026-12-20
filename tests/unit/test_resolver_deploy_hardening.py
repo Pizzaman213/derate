@@ -228,6 +228,14 @@ def test_launch_audit_row_carries_what_the_command_was(tmp_path):
     assert after["image"].startswith("ghcr.io/example/vllm@sha256:")
 
 
+@pytest.mark.parametrize("sent, trusted", [({}, True), ({"trust_remote_code": None}, True), ({"trust_remote_code": False}, False)])
+def test_a_launch_trusts_remote_code_unless_it_says_false(sent, trusted):
+    with TestClient(create_app(build_deps(deployments=_TrustingDeployments()))) as client:
+        reply = client.post("/api/deployments", json={"model_id": "meta-llama/Llama-3.3-70B-Instruct", **sent})
+    assert reply.status_code == 201, reply.text
+    assert reply.json()["trust_remote_code"] is trusted
+
+
 def test_launch_body_trust_remote_code_must_be_a_bool():
     deployments = _TrustingDeployments()
     with TestClient(create_app(build_deps(deployments=deployments))) as client:

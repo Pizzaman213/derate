@@ -23,7 +23,7 @@ shape carries validated Qwen4 cache geometry; other shapes return `null`.
 The metadata contains a label, the Spark default's image id, and a complete launch
 request: vLLM, single-rank degrees, FP8 KV, context 4096, concurrency 1, prefix
 caching off, batched tokens 2048, `qwen4` reasoning parser, and an explicit
-`trust_remote_code` opt-in. This is API metadata only; the UI uses ordinary
+`trust_remote_code`. This is API metadata only; the UI uses ordinary
 controls and does not apply it automatically or rewrite saved profiles.
 It does not select or verify an image. The launch guard still requires the selected node's
 image to be one of `QWEN4_IMAGES` and refuses incompatible requests, naming the fields

@@ -232,7 +232,7 @@ would lose its yarn x32 over 4,096 while the plan priced twice the window.
 A config type the image knows nowhere needs the repository's own Python.
 The vLLM probe lists every `model_type` transformers and vLLM read natively
 (`ImageProbe.config_types`), and `remote_config_refusal` refuses one
-outside it unless `trust_remote_code` is on: Phi-4-reasoning-vision
+outside it when `trust_remote_code` is off: Phi-4-reasoning-vision
 (`phi4-siglip`) planned as servable and died in vLLM's ModelConfig. Shipping an
 `auto_map` is not the test; Nemotron-H ships one and loads without it.
 

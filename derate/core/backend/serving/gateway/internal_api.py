@@ -1616,10 +1616,12 @@ def _launch_options(payload: dict) -> dict:
             raise ValueError(
                 "%s could not be parsed as a CLI argument string: %s" % (field, exc)
             ) from None
-    for field in ("trust_remote_code", "enforce_eager"):
-        value = payload.get(field, False)
+    # Remote code is on unless the request says false (the operator's choice,
+    # 2026-12-20); `relaunch.py` and the page always say which.
+    for field, default in (("trust_remote_code", True), ("enforce_eager", False)):
+        value = payload.get(field)
         if value is None:
-            value = False
+            value = default
         if not isinstance(value, bool):
             raise ValueError("%s must be true or false." % field)
         out[field] = value
@@ -2030,13 +2032,13 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         from backend.models.resolver.imageprobe import remote_config_refusal
         from backend.models.resolver.support import probed
 
+        options = _launch_options(payload)
         remote = remote_config_refusal(
             probed(runtime) if runtime == "vllm" else None,
             str(getattr(resolution, "config_model_type", "") or "") if callable(resolve_full) else "",
             remote_code,
-            payload.get("trust_remote_code") is True,
+            options["trust_remote_code"],
         )
-        options = _launch_options(payload)
         own = own_flags_refusal(runtime, options["extra_args"], options["custom_command"])
         problem = gguf or placed or remote or own
         runtime_ok, runtime_unsupported_reason = problem is None, problem or runtime_unsupported_reason
@@ -4971,8 +4973,8 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         served_name = launch_opts.get("served_name")
         extra_args = launch_opts["extra_args"]
         custom_command = launch_opts["custom_command"]
-        # Opt-in (R2): the repo's own Python runs in the container only when
-        # the operator asked for it, and the audit row says they did.
+        # On by default: the repo's own Python runs in the container unless the
+        # request said false, and the audit row says which.
         trust_remote_code = launch_opts["trust_remote_code"]
         # Launch-only: changes startup time, not memory sizing.
         enforce_eager = launch_opts["enforce_eager"]
