@@ -63,6 +63,42 @@ export function NodeTerminal({
    *  tab's own `LogBox`, so both screens show a deployment's log alike. */
   logged?: Pick<DeploymentDTO, 'deployment_id' | 'served_name'>[]
 }) {
+  const launchLogs = (
+    <>
+      {launching.map((d) => (
+        <div key={d.deployment_id}>
+          <div className="unit mono" style={{ marginBottom: 'var(--space-4)' }}>
+            {d.served_name}
+          </div>
+          <DeploymentLog deploymentId={d.deployment_id} />
+        </div>
+      ))}
+      {logged.map((d) => (
+        <div key={d.deployment_id} style={{ marginBottom: 'var(--space-10)' }}>
+          <div className="unit mono" style={{ marginBottom: 'var(--space-4)' }}>
+            {d.served_name}
+          </div>
+          <LogBox deploymentId={d.deployment_id} />
+        </div>
+      ))}
+    </>
+  )
+
+  return (
+    <>
+      <div className="sub">terminal</div>
+      {launchLogs}
+      <ShellBox nodeId={nodeId} />
+    </>
+  )
+}
+
+/** The interactive half: one node's shell, keyed by the same `nodeId` the
+ *  section passes down. Extracted from `NodeTerminal` so a serving block can
+ *  carry its own shell beside its log without duplicating any of this
+ *  mechanism. The disabled guard lives here: when the coordinator says the
+ *  shell is off, the reason sentence replaces the key field and nothing else. */
+export function ShellBox({ nodeId }: { nodeId: string }) {
   const status = useShellStatus()
   const [phase, setPhase] = useState<Phase>('closed')
   const [key, setKey] = useState('')
@@ -205,45 +241,17 @@ export function NodeTerminal({
     setError(null)
   }
 
-  const launchLogs = (
-    <>
-      {launching.map((d) => (
-        <div key={d.deployment_id}>
-          <div className="unit mono" style={{ marginBottom: 'var(--space-4)' }}>
-            {d.served_name}
-          </div>
-          <DeploymentLog deploymentId={d.deployment_id} />
-        </div>
-      ))}
-      {logged.map((d) => (
-        <div key={d.deployment_id} style={{ marginBottom: 'var(--space-10)' }}>
-          <div className="unit mono" style={{ marginBottom: 'var(--space-4)' }}>
-            {d.served_name}
-          </div>
-          <LogBox deploymentId={d.deployment_id} />
-        </div>
-      ))}
-    </>
-  )
-
   if (status.data && !status.data.enabled) {
     return (
-      <>
-        <div className="sub">terminal</div>
-        {launchLogs}
-        <div className="unit">
-          {status.data.reason ||
-            'The shell is switched off. Set DERATE_SHELL=1 on the coordinator and on the node to turn it on.'}
-        </div>
-      </>
+      <div className="unit">
+        {status.data.reason ||
+          'The shell is switched off. Set DERATE_SHELL=1 on the coordinator and on the node to turn it on.'}
+      </div>
     )
   }
 
   return (
     <>
-      <div className="sub">terminal</div>
-      {launchLogs}
-
       {phase === 'closed' || phase === 'loading' ? (
         <>
           {/* Deliberately does not say "root". What you get is whatever user
