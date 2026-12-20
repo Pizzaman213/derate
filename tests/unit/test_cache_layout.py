@@ -449,6 +449,22 @@ def test_olmo_reserves_the_window_plus_the_tokens_in_flight():
     assert kv_cache_bytes(shape, 28672, 1, "auto") == (24 * 4096 + 8 * 28672) * 2 * 32 * 128 * 2
 
 
+@pytest.mark.parametrize("name", ["inkling-2-mini", "gemma-3-27b", "gpt-oss-20b", "olmo-3-7b-instruct"])
+def test_a_pool_holds_one_prefill_share_not_one_a_sequence(name):
+    """Refused at 65 GiB of cache, Inkling 2 Mini ran the same 16 sequences in
+    12: the tokens in flight are the engine's, not each sequence's."""
+    at = lambda seqs: calculator.memory_breakdown(  # noqa: E731
+        shape_of(name), _plan(), 8192, seqs, "auto")[0].kv_cache
+    settled = at(3) - at(2)
+    assert at(1) > settled  # what one sequence needs to start is unmoved
+    assert at(16) == pytest.approx(at(1) + 15 * settled, abs=16)
+
+
+def test_the_pool_inkling_2_mini_ran_16_in_covers_the_charge():
+    pool = calculator.memory_breakdown(shape_of("inkling-2-mini"), _plan(), 8192, 16, "auto")[0].kv_cache
+    assert pool < 12_937_330_688  # held 16 at once, at 82% of it (2026-12-20)
+
+
 def test_inkling_2_mini_is_priced_as_vllm_stores_it():
     """Layers 6 to 17 run three times with a cache each pass, 20 of 24 layers
     are windowed, and each keeps a convolution state 4 tokens wide."""

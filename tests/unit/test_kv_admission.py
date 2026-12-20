@@ -95,19 +95,11 @@ def test_a_draft_head_is_charged_its_own_cache_whatever_the_target_keeps(name):
     assert charged == pytest.approx(2 * 16384 * 2 * head.num_kv_heads * head.effective_head_dim * 2)
 
 
-def test_a_short_request_is_priced_at_the_step_the_pool_was_sized_with():
-    """A 96 GiB card reads 8,192 prompt tokens at a time. Priced at 2,048, a
-    short request on it looked twice its size and half as many got in."""
-    from types import SimpleNamespace
-
-    from tests.unit.test_engine_room import BIG_CARD
-
+def test_a_short_request_costs_the_same_whatever_chunk_the_card_reads():
+    """The tokens in flight are the engine's, charged to the pool once. Priced
+    into each request, a short one on a card with a small chunk looked twice
+    its size."""
     deployment = deployed("gemma-4-31b-it", 8)
-    deployment.plan = fx.single_node_plan(BIG_CARD.node_id)
-    on = lambda node: AdmissionController(  # noqa: E731
-        registry=SimpleNamespace(get_node=lambda _id: SimpleNamespace(profile=node)),
-        fit=FitCalculator(), deployments=None, settings=GatewaySettings())
-    cost = on(BIG_CARD).check(deployment, ask(1024)).kv_bytes
-    assert 0 < cost < on(fx.SPARK_01).check(deployment, ask(1024)).kv_bytes
-    deployment.engine_options = EngineOptions(max_num_batched_tokens=2048)
-    assert on(BIG_CARD).check(deployment, ask(1024)).kv_bytes > cost
+    cost = gate().check(deployment, ask(1024)).kv_bytes
+    deployment.engine_options = EngineOptions(max_num_batched_tokens=8192)
+    assert 0 < cost == gate().check(deployment, ask(1024)).kv_bytes

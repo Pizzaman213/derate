@@ -222,7 +222,15 @@ def kv_cache_bytes(
     """Total KV cache for the whole model, before sharding.
 
     *in_flight* (`in_flight_tokens`) prices what the engine RESERVES, which is
-    what a pool is sized on. Left at 0 it is what a decode step READS. Charged
+    what a pool is sized on. Left at 0 it is what a decode step READS.
+
+    Those tokens are a limit on the whole engine, so a pool holds them once,
+    beside what each sequence keeps when its prompt is read. vLLM's startup
+    line counts them for every sequence. Read that way, a Gemma 3 1B pool it
+    put at 6.09 sequences of 8,192 tokens ran 16 of 8,150 and evicted none,
+    and Inkling 2 Mini ran 16 where it said 2.96 (spark-26af, 2026-12-20).
+
+    What one sequence reserves is still the engine's own count. Charged
     the window alone, Olmo 3 7B was planned for 16 sequences and vLLM admitted
     12.3; without the group padding, LFM3 1.7B was planned for 16 and admitted
     9.7, its 6 full layers stored as 10 (beds, 2026-12-15).
@@ -234,33 +242,14 @@ def kv_cache_bytes(
     """
     layout = _layout(shape)
     if layout is not None:
-        context = max(0, int(context))
+        batch = max(0, int(batch))
         elem = kv_elem_bytes(kv_dtype, shape)
-        per_sequence = 0.0
-        group = _group_size(layout) if in_flight > 0 else 1
-        block = _hybrid_block(layout, elem) if in_flight > 0 else 0
-        page = block * max(
-            (2 * g[2] * g[3] * elem for g in layout if g[0] not in ("state", "none")),
-            default=0.0,
-        )
-        reserved = -(-context // block) * block if block else context
-        for kind, layers, heads, dim, window, state in layout:
-            if kind in _HOLDS_KV or (kind == "state" and block):
-                layers = -(-layers // group) * group
-            if kind == "full":
-                per_sequence += layers * reserved * 2 * heads * dim * elem
-            elif kind == "window":
-                tokens = _window_tokens(window, context, in_flight, block or KV_BLOCK_TOKENS)
-                per_sequence += layers * tokens * 2 * heads * dim * elem
-            elif kind == "stand_in":
-                per_sequence += layers * min(window, context) * 2 * heads * dim * elem
-            if state:
-                # Beside K and V on a layer that holds both. Its own dtype, set
-                # by the model: a KV dtype does not shrink it.
-                per_sequence += layers * (
-                    (STATE_BLOCKS + max(0, int(drafted))) * page if block else state
-                )
-        return loops_of(shape) * per_sequence * max(0, int(batch))
+        one = loops_of(shape) * _sequence_bytes(layout, context, elem, in_flight, drafted)
+        if in_flight <= 0 or batch < 2:
+            return one * batch
+        settled = loops_of(shape) * _sequence_bytes(
+            layout, context, elem, settled_tokens(in_flight, drafted), drafted)
+        return settled * batch + (one - settled)
     return (
         per_layer_per_token_bytes(shape, kv_dtype)
         * cached_layer_tokens(shape, context)
@@ -268,9 +257,44 @@ def kv_cache_bytes(
     )
 
 
+def settled_tokens(in_flight: int, drafted: int = 0) -> int:
+    """In-flight tokens of a sequence whose prompt is read: the one or two steps
+    of decoding vLLM runs ahead, never less than a block."""
+    return min(in_flight, max(KV_BLOCK_TOKENS, 2 * (1 + max(0, int(drafted)))))
+
+
+def _sequence_bytes(layout, context: int, elem: float, in_flight: int, drafted: int) -> float:
+    """One sequence's cache over one pass of the layers (`kv_cache_bytes`)."""
+    context = max(0, int(context))
+    per_sequence = 0.0
+    group = _group_size(layout) if in_flight > 0 else 1
+    block = _hybrid_block(layout, elem) if in_flight > 0 else 0
+    page = block * max(
+        (2 * g[2] * g[3] * elem for g in layout if g[0] not in ("state", "none")),
+        default=0.0,
+    )
+    reserved = -(-context // block) * block if block else context
+    for kind, layers, heads, dim, window, state in layout:
+        if kind in _HOLDS_KV or (kind == "state" and block):
+            layers = -(-layers // group) * group
+        if kind == "full":
+            per_sequence += layers * reserved * 2 * heads * dim * elem
+        elif kind == "window":
+            tokens = _window_tokens(window, context, in_flight, block or KV_BLOCK_TOKENS)
+            per_sequence += layers * tokens * 2 * heads * dim * elem
+        elif kind == "stand_in":
+            per_sequence += layers * min(window, context) * 2 * heads * dim * elem
+        if state:
+            # Beside K and V on a layer that holds both. Its own dtype, set
+            # by the model: a KV dtype does not shrink it.
+            per_sequence += layers * (
+                (STATE_BLOCKS + max(0, int(drafted))) * page if block else state
+            )
+    return per_sequence
+
+
 def share_of_slot(
-    shape: ModelShape, plan: ParallelismPlan, kv_dtype: str, context: int, tokens: float,
-    chunk_tokens: int,
+    shape: ModelShape, kv_dtype: str, context: int, tokens: float,
 ) -> float:
     """What a sequence of *tokens* holds, as a share of one filling *context*.
 
@@ -278,7 +302,7 @@ def share_of_slot(
     share of one of them, whatever its layers keep: RWKV-7 holds its whole
     share from the first token, a windowed layer stops growing at its window.
     """
-    held = in_flight_tokens(plan, max(chunk_tokens, shape.min_chunk_tokens))
+    held = settled_tokens(KV_BLOCK_TOKENS)  # the prefill share is the engine's, not a request's
     whole = kv_cache_bytes(shape, context, 1, kv_dtype, held)
     if whole <= 0:
         return 1.0

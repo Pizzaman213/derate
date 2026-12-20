@@ -612,12 +612,12 @@ def memory_breakdown(
                 f"PP={plan.pipeline_parallel}"
             )
 
-    def kv_at(tokens: int) -> float:
+    def kv_at(tokens: int, seqs: int = max_seqs) -> float:
         total = (
-            qwen4_allocation(shape, plan, tokens, max_seqs, kv_dtype).total_bytes
+            qwen4_allocation(shape, plan, tokens, seqs, kv_dtype).total_bytes
             if shape.qwen4_cache is not None
             else kv_cache_bytes(
-                shape, tokens, max_seqs, kv_dtype,
+                shape, tokens, seqs, kv_dtype,
                 in_flight_tokens(plan, max(chunk_tokens, shape.min_chunk_tokens)),
                 drafted=speculative.num_speculative_tokens if speculative is not None else 0,
             )
@@ -626,12 +626,12 @@ def memory_breakdown(
 
     kv_rank = kv_at(context) + spec_kv
     if measured_kv_seq_bytes > 0 and shape.qwen4_cache is None and speculative is None:
-        each = max(1, int(max_seqs))
-        per_seq, said = measured_seq_bytes(
-            lambda tokens: kv_at(tokens) / each, context, measured_kv_seq_bytes, measured_kv_context,
-            measured_kv_source)
+        # The engine's figure is one sequence, prefill chunk included: never times max_seqs.
+        one = kv_at(context, 1)
+        per_seq, said = measured_seq_bytes(lambda tokens: kv_at(tokens, 1), context, measured_kv_seq_bytes,
+                                           measured_kv_context, measured_kv_source)
         warnings.extend(said)
-        kv_rank = per_seq * max(0, int(max_seqs))
+        kv_rank = per_seq * kv_at(context) / one if one > 0 else kv_rank
     rank_weights = weight_bytes_per_rank(shape, plan, weight_bytes)
     rank_weights -= offload.moved_weight_bytes(
         shape, plan, rank_weights, offload_weight_bytes, experts_only=offload_experts_only)[0]

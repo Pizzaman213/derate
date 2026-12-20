@@ -442,6 +442,12 @@ the node that OOMs is the one holding 27.
    3 7B was planned for 16 sequences and vLLM admitted 12.3; with it the charge
    is within 0.1% of two launches (Olmo 3 7B, gpt-oss-20b, 2026-12-15). The
    decode prediction still reads the window: that is what a step touches.
+   That is one sequence. The tokens in flight are a limit on the whole engine,
+   so a pool for N holds N settled sequences and ONE prefill share. vLLM's
+   "Maximum concurrency" line counts a share for each, and is no limit: a
+   Gemma 3 1B pool it put at 6.09x ran 16 sequences of 8,150 tokens with no
+   eviction, and Inkling 2 Mini ran 16 at 2.96x (2026-12-20). Multiplied by N,
+   that share refused Inkling's relaunch by 38.4 GiB.
 5. **A measurement beats the estimate.** `memory_breakdown` takes
    `measured_kv_seq_bytes` from a `KvRecord` of the same launch shape, and the
    context it was taken at. There it replaces the estimate; at a longer context
