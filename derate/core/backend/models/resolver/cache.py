@@ -125,7 +125,9 @@ from .types import (
 #: re-read rather than kept.
 #: 22 adds `remote_config`: an entry from 21 decodes it to False, which plans
 #: Phi-4-reasoning-vision without trust_remote_code and lets it die at load.
-SCHEMA_VERSION = 22
+#: 23 reads Inkling's own cache layout and the rest of vLLM's names for the
+#: context window: an entry from 22 prices Inkling as plain full attention.
+SCHEMA_VERSION = 23
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 

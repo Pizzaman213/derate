@@ -258,17 +258,11 @@ class AdmissionController:
         if not (shape.cache_layout and deployment.plan and pool and slots and context):
             per_token = self.kv_bytes_per_token(shape, self._settings.default_kv_dtype)
             return int(per_token * tokens / self.kv_divisor(deployment))
-        from backend.models.fit.engine_room import shared_chunk
         from backend.models.fit.kv import effective_kv_dtype, share_of_slot
 
         dtype = effective_kv_dtype(
             deployment.kv_dtype or self._settings.default_kv_dtype, shape, deployment.runtime)
-        # The step the pool was sized with: 8,192 tokens on a 96 GiB card, where
-        # the small one charged each short request two slots' worth.
-        states = [self._registry.get_node(n) for n in deployment.plan.node_ids] if self._registry else []
-        chunk = shared_chunk([s.profile for s in states if s], deployment.runtime,
-                             deployment.engine_options.max_num_batched_tokens)
-        share = share_of_slot(shape, deployment.plan, dtype, context, tokens / sequences, chunk)
+        share = share_of_slot(shape, dtype, context, tokens / sequences)
         return int(pool / slots * share) * sequences
 
     def estimate_prompt_tokens(self, body: dict) -> int:

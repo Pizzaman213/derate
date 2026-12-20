@@ -191,3 +191,13 @@ def test_a_theta_the_launch_could_not_write_is_not_offered(theta, kept):
     config = {"model_type": "llama", "num_hidden_layers": 2, "hidden_size": 64, "num_attention_heads": 2,
               "vocab_size": 9, "rope_theta": theta}
     assert map_config(config).rope_theta == kept
+
+
+@pytest.mark.parametrize("key", ["model_max_length", "max_sequence_length", "max_seq_length", "seq_len"])
+def test_every_name_vllm_reads_the_context_window_from_is_read(key):
+    """Inkling 2 states `model_max_length: 1048576` and nothing else, and the
+    plan said "the config states no context window"."""
+    m = map_config({"model_type": "llama", "num_hidden_layers": 2, "hidden_size": 64,
+                    "num_attention_heads": 4, "vocab_size": 100, "intermediate_size": 128, key: 65536})
+    assert m.max_position_embeddings == 65536
+    assert not [w for w in m.warnings if "states no context window" in w]

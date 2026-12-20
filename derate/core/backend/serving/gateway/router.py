@@ -239,9 +239,19 @@ class Router:
         return block
 
     def index(self) -> TargetIndex:
-        if time.monotonic() - self._index_at >= self._settings.index_ttl_s:
+        if (time.monotonic() - self._index_at >= self._settings.index_ttl_s
+                or self._became_ready()):
             return self.rebuild()
         return self._index
+
+    def _became_ready(self) -> bool:
+        """Whether a deployment listed as pending can answer now. The records
+        are live, so without this the second after READY refused requests with
+        "not ready to serve. Current state: ready."."""
+        return any(
+            d.serving and d.state in ROUTABLE_STATES and d.backend_url
+            for waiting in self._index.pending.values() for d in waiting
+        )
 
     def _refresh_live(self, targets: list[RouteTarget]) -> None:
         """Per-request refresh of the two fields that must never be stale."""

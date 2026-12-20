@@ -248,15 +248,22 @@ def test_reading_a_chunk_of_prompt_is_charged_what_it_took(name, mib):
     assert mib * 0.99 <= scratch / 2**20 <= mib * 1.02
 
 
-def test_gemma3_as_it_was_planned_when_it_died_is_refused():
-    """23.09 GiB charged at 4,096 tokens x 2; the engine took the whole 23.55."""
-    ask = FitRequest(
-        shape=GEMMA3, context_length=4096, max_concurrent_seqs=2, kv_dtype="auto",
-        plan=make_plan(node_ids=[fx.WS_3090.node_id]), weight_bytes=int(17.199 * GIB))
-    result = FitCalculator().check(ask, [fx.WS_3090], allocatable={fx.WS_3090.node_id: int(23.255 * GIB)})
-    assert not result.ok
+def test_gemma3_with_the_pool_it_died_with_is_still_over():
+    """23.09 GiB charged at 4,096 tokens x 2; the engine took the whole 23.55.
+    Its pool held a prefill share for each sequence. The one launched now holds
+    one share, 1.4 GiB less, and that is what makes room."""
+    budget = int(23.255 * GIB)
+    at = lambda seqs: FitCalculator().check(FitRequest(  # noqa: E731
+        shape=GEMMA3, context_length=4096, max_concurrent_seqs=seqs, kv_dtype="auto",
+        plan=make_plan(node_ids=[fx.WS_3090.node_id]), weight_bytes=int(17.199 * GIB),
+    ), [fx.WS_3090], allocatable={fx.WS_3090.node_id: budget})
+    now = at(2)
+    died_with = 2 * at(1).breakdown.kv_cache
+    assert now.breakdown.total - now.breakdown.kv_cache + died_with > budget
+    assert now.ok and died_with - now.breakdown.kv_cache > 1.3 * GIB
+    assert not at(4).ok
     assert ("the memory figure includes 0.4 GiB for the attention kernel vLLM uses for this launch on "
-            f"{fx.WS_3090.node_id}") in result.warnings
+            f"{fx.WS_3090.node_id}") in now.warnings
 
 
 BIG_CARD = dataclasses.replace(

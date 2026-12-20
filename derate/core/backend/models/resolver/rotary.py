@@ -115,7 +115,10 @@ def _v4_kinds(cfg: dict[str, Any]) -> set[str]:
 
 def unplaced(cfg: dict[str, Any]) -> bool:
     """Whether the model rotates nothing. Such configs still name a theta."""
-    return cfg.get("model_type") in _NO_ROTARY or cfg.get("position_embedding_type", "rope") in ("nope", "none")
+    kind = cfg.get("model_type")
+    # Inkling's attention adds a learned bias per distance (`rel_extent`).
+    return (kind in _NO_ROTARY or str(kind).startswith("inkling")
+            or cfg.get("position_embedding_type", "rope") in ("nope", "none"))
 
 
 def scaling(cfg: dict[str, Any]) -> str:

@@ -178,6 +178,8 @@ RESERVED = [
     ("nanbeige4.2-3b", "auto", 5120, 923_138_871),
     ("minicpm5-2b", "auto", 131072, 5_636_898_314),
     ("apertus-70b-instruct", "auto", 16384, 5_368_395_331),
+    # 12,937,330,688 bytes over 2.96444 sequences, vLLM 0.35.0rc1 (2026-12-20).
+    ("inkling-2-mini", "auto", 8192, 4_364_173_025),
 ]
 
 
@@ -439,12 +441,45 @@ def test_olmo_reserves_the_window_plus_the_tokens_in_flight():
     85,951,774,720 bytes held 12.30 sequences of 28,672 tokens. Charged the
     4,096-token window alone, derate had planned 16."""
     shape = shape_of("olmo-3-7b-instruct")
-    charged = calculator.memory_breakdown(shape, _plan(), 28672, 16, "auto")[0].kv_cache / 16
+    charged = calculator.memory_breakdown(shape, _plan(), 28672, 1, "auto")[0].kv_cache
     # (4096 - 1 + 2 batches x 2048) rounded up to 16, plus one block.
     assert charged == (24 * 8208 + 8 * 28672) * 2 * 32 * 128 * 2
     assert charged == pytest.approx(85_951_774_720 / 12.30, rel=0.005)
     # A decode step still reads the window, so the speed prediction is unmoved.
     assert kv_cache_bytes(shape, 28672, 1, "auto") == (24 * 4096 + 8 * 28672) * 2 * 32 * 128 * 2
+
+
+@pytest.mark.parametrize("name", ["inkling-2-mini", "gemma-3-27b", "gpt-oss-20b", "olmo-3-7b-instruct"])
+def test_a_pool_holds_one_prefill_share_not_one_a_sequence(name):
+    """Refused at 65 GiB of cache, Inkling 2 Mini ran the same 16 sequences in
+    12: the tokens in flight are the engine's, not each sequence's."""
+    at = lambda seqs: calculator.memory_breakdown(  # noqa: E731
+        shape_of(name), _plan(), 8192, seqs, "auto")[0].kv_cache
+    settled = at(3) - at(2)
+    assert at(1) > settled  # what one sequence needs to start is unmoved
+    assert at(16) == pytest.approx(at(1) + 15 * settled, abs=16)
+
+
+def test_the_pool_inkling_2_mini_ran_16_in_covers_the_charge():
+    pool = calculator.memory_breakdown(shape_of("inkling-2-mini"), _plan(), 8192, 16, "auto")[0].kv_cache
+    assert pool < 12_937_330_688  # held 16 at once, at 82% of it (2026-12-20)
+
+
+def test_inkling_2_mini_is_priced_as_vllm_stores_it():
+    """Layers 6 to 17 run three times with a cache each pass, 20 of 24 layers
+    are windowed, and each keeps a convolution state 4 tokens wide."""
+    m = mapped("inkling-2-mini")
+    assert sorted(m.cache_layout) == [
+        ("full", 8, 8, 128, 0, 0), ("window", 40, 8, 128, 1024, 0), ("window", 48, 8, 512, 4, 0)]
+    assert cache_layout.from_json([list(g) for g in m.cache_layout], m.num_layers) == m.cache_layout
+    assert m.position_table_bytes == 0 and m.max_position_embeddings == 1048576
+
+
+def test_a_loop_count_no_model_has_is_refused():
+    cfg = json.loads((DATA / "inkling-2-mini.config.json").read_text())
+    cfg["text_config"]["loop_config"]["num_passes"] = 10**9
+    with pytest.raises(UnsupportedArchitecture):
+        map_config(cfg)
 
 
 def test_lfm3_full_layers_are_stored_in_padded_groups():
@@ -453,7 +488,7 @@ def test_lfm3_full_layers_are_stored_in_padded_groups():
     had planned 16. Kinds of 6, 5 and 13 layers make groups of 5, so the 6
     full layers are stored as 10."""
     shape = shape_of("lfm3-1.7b")
-    charged = calculator.memory_breakdown(shape, _plan(), 99328, 16, "auto")[0].kv_cache / 16
+    charged = calculator.memory_breakdown(shape, _plan(), 99328, 1, "auto")[0].kv_cache
     assert charged == pytest.approx(20_302_725_120 / 9.74, rel=0.005)
     # A decode step reads the six layers, not the padding.
     per_token = 2 * 4 * 128 * 2

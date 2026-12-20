@@ -24,7 +24,7 @@ import type {
 import type { Route } from '../../state/routes'
 import { degreesFromRoute } from '../../state/routes'
 import { launchId } from './ollamaTarget'
-import { profileFor } from '../chat/reasoning'
+import { profileFor, toolParserFor } from '../chat/reasoning'
 
 /** One flag row in the Advanced tab: a key and an optional value. */
 export interface FlagRow {
@@ -174,28 +174,40 @@ export function memorySummary(k: Pick<SessionKnobs, 'kvDtype' | 'forcedQuant' | 
   ].filter(Boolean).join(', ')
 }
 
-/** Drop default-valued knobs, except the explicit reasoning-parser None. */
+/** Drop default-valued knobs, except a parser's explicit None. */
 export function withOption(opts: EngineOptions, patch: EngineOptions): EngineOptions {
   const out: Record<string, unknown> = { ...opts, ...patch }
   for (const [k, v] of Object.entries(out)) {
-    if (k === 'reasoning_parser' && v === null) continue
+    if ((k === 'reasoning_parser' || k === 'tool_call_parser') && v === null) continue
     if (v == null || v === false || v === '' || (typeof v === 'object' && !Object.keys(v).length)) delete out[k]
   }
   return out as EngineOptions
 }
 
-/** Fresh-session Auto follows the shared chat family table, but only where
- *  this runtime advertises that parser. Loaded requests opt out, including
- *  old profiles whose absent parser meant None. CLI and typed overrides win. */
-export function reasoningOptions(
+/** Which parsers are still the family's to pick. A loaded request opts out,
+ *  including an old profile whose absent parser meant None. */
+export interface AutoParsers {
+  reasoning: boolean
+  tools: boolean
+}
+
+/** Fresh-session Auto follows the shared family tables (`chat/reasoning.ts`),
+ *  but only where this runtime advertises that parser. CLI and typed overrides
+ *  win. */
+export function parserOptions(
   k: Pick<SessionKnobs, 'modelId' | 'engineOptions' | 'flags' | 'customCommand' | 'customCommandText'>,
-  automatic: boolean,
-  supported: readonly string[],
+  automatic: AutoParsers,
+  supported: { reasoning: readonly string[]; tools: readonly string[] },
 ): EngineOptions {
-  if (!automatic || k.engineOptions.reasoning_parser !== undefined || usingCustomCommand(k) ||
-      k.flags.some(({ k: flag }) => flag.trim() === '--reasoning-parser' || flag.trim().startsWith('--reasoning-parser='))) return k.engineOptions
-  const parser = profileFor(k.modelId).parser
-  return parser && supported.includes(parser) ? { ...k.engineOptions, reasoning_parser: parser } : k.engineOptions
+  if (usingCustomCommand(k)) return k.engineOptions
+  const out = { ...k.engineOptions }
+  const fill = (field: 'reasoning_parser' | 'tool_call_parser', flag: string, auto: boolean, parser: string | null, names: readonly string[]) => {
+    const said = k.flags.some(({ k: f }) => f.trim() === flag || f.trim().startsWith(`${flag}=`))
+    if (auto && !said && out[field] === undefined && parser && names.includes(parser)) out[field] = parser
+  }
+  fill('reasoning_parser', '--reasoning-parser', automatic.reasoning, profileFor(k.modelId).parser, supported.reasoning)
+  fill('tool_call_parser', '--tool-call-parser', automatic.tools, toolParserFor(k.modelId), supported.tools)
+  return out
 }
 
 export function buildLaunchRequest(s: LaunchInputs): LaunchRequest {

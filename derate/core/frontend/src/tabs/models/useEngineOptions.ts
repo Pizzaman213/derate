@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import type { EngineOptions } from '../../api/types'
 import { useRuntimes } from '../../state/resources'
-import { engineOptionsOf, reasoningOptions, usingCustomCommand, withOption, type FlagRow, type SessionKnobs } from './launchRequest'
+import { engineOptionsOf, parserOptions, usingCustomCommand, withOption, type AutoParsers, type FlagRow, type SessionKnobs } from './launchRequest'
 
 export interface EngineOptionControls {
   /** Typed engine knobs WITHOUT env; envRows owns that. */
   engineOptions: EngineOptions
   setEngineOptions: (next: EngineOptions) => void
-  autoReasoning: boolean
-  setAutoReasoning: (next: boolean) => void
-  automaticReasoningParser: string | null
+  autoParsers: AutoParsers
+  setAutoParsers: (next: AutoParsers) => void
+  /** What the launch will name, whoever picked it. */
+  parsers: { reasoning: string | null; tools: string | null }
   envRows: FlagRow[]
   setEnvRows: (next: FlagRow[]) => void
   trustRemoteCode: boolean
@@ -23,14 +24,14 @@ export function useEngineOptions(
   runtime: string,
 ) {
   const [engineOptions, setEngineOptions] = useState<EngineOptions>({})
-  const [autoReasoning, setAutoReasoning] = useState(true)
+  const [autoParsers, setAutoParsers] = useState<AutoParsers>({ reasoning: true, tools: true })
   const [envRows, setEnvRows] = useState<FlagRow[]>([])
   const runtimes = useRuntimes().data
-  const effectiveEngineOptions = reasoningOptions(
-    { ...input, engineOptions },
-    autoReasoning,
-    runtimes?.find((r) => r.name === runtime)?.reasoning_parsers ?? [],
-  )
+  const info = runtimes?.find((r) => r.name === runtime)
+  const effectiveEngineOptions = parserOptions({ ...input, engineOptions }, autoParsers, {
+    reasoning: info?.reasoning_parsers ?? [],
+    tools: info?.tool_call_parsers ?? [],
+  })
   // The repo's own Python: on by default, and off only when unticked.
   const [trustRemoteCode, setTrustRemoteCode] = useState(true)
   // A profile restores its runtime and this choice together; a runtime change must
@@ -49,9 +50,12 @@ export function useEngineOptions(
   const controls: EngineOptionControls = {
     engineOptions,
     setEngineOptions,
-    autoReasoning,
-    setAutoReasoning,
-    automaticReasoningParser: effectiveEngineOptions.reasoning_parser ?? null,
+    autoParsers,
+    setAutoParsers,
+    parsers: {
+      reasoning: effectiveEngineOptions.reasoning_parser ?? null,
+      tools: effectiveEngineOptions.tool_call_parser ?? null,
+    },
     envRows,
     setEnvRows,
     trustRemoteCode,
@@ -70,12 +74,12 @@ export function useEngineOptions(
       keepTrust.current = runtimeChanging
       setTrustRemoteCode(knobs.trustRemoteCode)
       setEngineOptions(knobs.engineOptions)
-      setAutoReasoning(false)
+      setAutoParsers({ reasoning: false, tools: false })
       setEnvRows(knobs.envRows)
     },
     reset: () => {
       setEngineOptions({})
-      setAutoReasoning(true)
+      setAutoParsers({ reasoning: true, tools: true })
       setEnvRows([])
     },
   }
