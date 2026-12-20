@@ -2816,7 +2816,9 @@ main:has(.mdl-bar-panel) {
   border-radius: var(--radius);
   font-family: var(--font-mono);
   font-size: var(--size-mono-unit);
-  white-space: pre-wrap;
+  /* Not pre-wrap: the runs of spaces in vLLM's layer tables hang past the
+     edge there, 61px on a 390px phone. */
+  white-space: break-spaces;
   overflow-wrap: anywhere;
 }
 .mdl-logbox .warn {
