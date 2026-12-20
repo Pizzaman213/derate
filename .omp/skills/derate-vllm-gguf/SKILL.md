@@ -1,6 +1,6 @@
 ---
 name: derate-vllm-gguf
-description: Use when derate's vLLM image (ghcr.io/pizzaman213/derate/vllm-gguf, vllm-gguf-plugin) needs rebuilding or extending -- a new vLLM base, a new plugin commit, vllm-gguf-plugin#148 landing, a GPU generation with no catalog row, or a node that cannot pull vllm-gguf:latest.
+description: Use when derate's vLLM image (ghcr.io/pizzaman213/derate/vllm-gguf, vllm-gguf-plugin) needs rebuilding or extending -- a new vLLM base, a new plugin commit, vllm-gguf-plugin#148 landing, a GPU generation with no catalog row, or a node that cannot pull vllm-gguf.
 ---
 
 # derate's vLLM image upkeep
@@ -10,7 +10,7 @@ nothing set by the operator. vLLM dropped its own GGUF loader, so derate's
 vLLM is the vLLM image plus vllm-gguf-plugin, always. The first rows of
 `models/Drate_infrince/engines/vllm/releases.json` name it:
 
-- `vllm-gguf-gb10`: sm121, built over `vllm-audio:latest`;
+- `vllm-gguf-gb10`: sm121, vLLM f8d35134 (Qwen4's build) plus the audio layer, named by digest;
 - `vllm-gguf-sm86`: sm86, built over `vllm/vllm-openai:v0.35.0`.
 
 `docker/README.md` ("`vllm-gguf.Dockerfile`") has the build lines and the
@@ -25,10 +25,10 @@ a wider range on an existing row.
 
 ## Branches
 
-**Rebuild on a node.** It is missing the tag, or the base or plugin moved.
+**Rebuild on a node.** It cannot pull the image, or the base or plugin moved.
 Run the build line for that platform from `docker/README.md` on the node
 itself. The Dockerfile copies nothing, so from a Spark:
-`ssh <node> "docker build -t ghcr.io/pizzaman213/derate/vllm-gguf:latest --build-arg BASE=… --build-arg TORCH_CUDA_ARCH_LIST=… -" < docker/vllm-gguf.Dockerfile`.
+`ssh <node> "docker build -t ghcr.io/pizzaman213/derate/vllm-gguf:<gb10|sm86> --build-arg BASE=… --build-arg TORCH_CUDA_ARCH_LIST=… -" < docker/vllm-gguf.Dockerfile`.
 Done when the build's own last step prints `vllm.general_plugins: [... 'gguf' ...]`.
 
 **A new GPU generation.** For example, a 5090 at sm120:
@@ -65,10 +65,15 @@ when all of these hold:
 
 - the plan's `runtime` is `vllm`;
 - the deployment reaches READY and `testbed.sh chat` answers;
-- the engine container's image is `vllm-gguf:latest`;
+- the engine container's image is the catalog row's;
 - `docker logs` shows ``Registered model loader `vllm_gguf_plugin.loader.GGUFModelLoader` `` and `load_format=gguf`;
 - the Advanced tab's engine list shows a `gguf` chip on vLLM (it reads
-  `support.gguf_runtimes()`, the image probe).
+  `support.gguf_runtimes()`, the image probe);
+- on a GB10 rebuild, Qwen4 serves too: launch `RadixArk/Qwen4-35B-A3B-NVFP4` on
+  the new image, reach READY and answer. Then put the new digest in the
+  `vllm-gguf-gb10` row and in `engines/vllm/__init__.py`, and both of its ids
+  (`docker image inspect {{.Id}}` and the pushed manifest's digest) in
+  `fit/qwen4_cache.py::QWEN4_IMAGES`. Without the last, every Spark refuses Qwen4.
 
 ## Tests that pin the catalog's rows
 
@@ -82,5 +87,5 @@ When row order or the default changes, update these:
 - `tests/unit/test_gateway.py` (the link-tuning image)
 - `tests/Drate_infrince_data/EXPECTED.json`, through `python3 -m tests.Drate_infrince --regenerate`. Read the diff: it should be only the platforms you meant to move.
 
-Qwen4 is unaffected: it is approved only on the image ids in
-`fit/qwen4_cache.py::QWEN4_IMAGES`, which a default change does not touch.
+`tests/unit/test_qwen4_cache.py` fails when a machine's default is a build Qwen4
+is not approved on.

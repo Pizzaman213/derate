@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, fields, replace
 from math import lcm
 
-from backend.contracts import EngineOptions, ModelShape, ParallelismPlan
+from backend.contracts import EngineOptions, ModelShape, ParallelismPlan, is_discrete
 from backend.models.resolver.qwen4_layout import from_json
 
 
@@ -49,25 +49,34 @@ def qwen4_allocation(shape: ModelShape, plan: ParallelismPlan, context: int,
     return Qwen4Allocation(stride, sequence, stride + concurrency * sequence)
 
 
-#: The image the recipe was measured on (GB10, arm64): what `supported_launch` names.
-QWEN4_IMAGE_ID = "sha256:00ec9aa12b05177bb990fce7f84cfae9e1a41d344796f95e55ab0fb155871688"
-QWEN4_NIGHTLY = "vllm/vllm-openai:nightly-f8d35134050854e7f3fabae9d16a070d98132e05"
+#: derate's GB10 default (row ``vllm-gguf-gb10``): what `supported_launch` names.
+#: The measured build below plus the audio layer and vllm-gguf-plugin; it served
+#: Qwen4 NVFP4 and FP8 on a bed on 2026-12-11 and 2026-12-14.
+QWEN4_IMAGE_ID = "sha256:e10b42ec939ba86a21e165359a361d0e98ef3c452b58a2375373d8645ade4291"
 #: Every image ID the recipe may run on, as a node's `docker image inspect {{.Id}}`
 #: reports it. All are vLLM 0.35.0rc1.dev290 at commit f8d35134, so the
-#: allocator above is one piece of code in each. The local build adds only a
-#: DFlash patch (speculation, which this recipe refuses) over the nightly's
-#: index sha256:962500db. The nightly is listed by config digest (the classic
-#: overlay2 store's Id) and by index digest (the containerd store's Id), read
-#: off the registry manifest on 2026-12-08.
+#: allocator above is one piece of code in each. A build is listed by config
+#: digest (the classic overlay2 store's Id) and by the manifest or index digest
+#: it is pulled by (the containerd store's Id). Never list the multi-arch
+#: vllm-gguf:latest index: the x86 build in it is vLLM 0.35.0, another
+#: allocator, and reports that same Id. A rebuild is a new id, refused until a
+#: Qwen4 launch on it is proved (skill derate-vllm-gguf).
 QWEN4_IMAGES = {
-    QWEN4_IMAGE_ID: "derate-local/qwen4-dflash:f8d35134 (linux/arm64, measured)",
+    QWEN4_IMAGE_ID: "vllm-gguf:gb10 (linux/arm64, measured)",
+    "sha256:011deb92ae13b2694c4126927ed14a91cccb8ca45fa9af7c0004093e69907edf":
+        "vllm-gguf:gb10 (manifest)",
+    "sha256:00ec9aa12b05177bb990fce7f84cfae9e1a41d344796f95e55ab0fb155871688":
+        "derate-local/qwen4-dflash:f8d35134 (linux/arm64, the nightly plus a DFlash patch, measured)",
     "sha256:f465c95474dafc03b91911e938bb9feb0b2f58b1c31e9fd62b9e95ac133129ad":
-        QWEN4_NIGHTLY + " (linux/amd64)",
+        "the upstream f8d35134 nightly (linux/amd64)",
     "sha256:8ff2a68cc617d42d5bdec17e6b564ecb3a88ba2f983a09dad2e6f74ae11b62f5":
-        QWEN4_NIGHTLY + " (linux/arm64)",
+        "the upstream f8d35134 nightly (linux/arm64)",
     "sha256:962500dbd74500dcedbb3fa25ade51912e33fe06794fb2dc58b2432acf5ae344":
-        QWEN4_NIGHTLY + " (containerd image store)",
+        "the upstream f8d35134 nightly (index)",
 }
+#: The catalog rows that are an approved build, as the refusals name them.
+QWEN4_VLLM_ROWS = ("vLLM at commit f8d35134 (release row vllm-gguf-gb10 on a DGX Spark, "
+                   "upstream-nightly-f8d35134 on x86)")
 QWEN4_RUNTIME = "vllm"
 QWEN4_KV_DTYPE = "fp8"
 #: SGLang is the second Qwen4 runtime, for the one build that carries the
@@ -80,7 +89,14 @@ QWEN4_SGLANG_IMAGE = "lmsysorg/sglang:qwen4"
 QWEN4_SGLANG_IMAGES = {
     "sha256:a574b8c4d271459718a64f9dacd5ba373fcd4e75ee99770abeab4203557eccbd":
         QWEN4_SGLANG_IMAGE + " (SGLang 0.5.24.dev1+gcd1dc28, linux/amd64, measured)",
+    # The amd64 build in that index, as the classic overlay2 store names it.
+    "sha256:108b438b4216ebaa08fa59786403ca472229887e31542a171fdf0f79029350a6":
+        QWEN4_SGLANG_IMAGE + " (linux/amd64, config digest)",
 }
+#: What a Qwen4 checkpoint may call itself; the approved builds register each.
+QWEN4_ARCHITECTURES = frozenset({
+    "Qwen4MoeForConditionalGeneration", "Qwen4ExpForConditionalGeneration", "Qwen4ExpForCausalLM",
+})
 QWEN4_RUNTIMES = (QWEN4_RUNTIME, QWEN4_SGLANG_RUNTIME)
 QWEN4_DEGREES = ("tensor_parallel", "pipeline_parallel", "expert_parallel", "data_parallel")
 QWEN4_ENGINE_OPTIONS = EngineOptions(
@@ -145,7 +161,8 @@ def qwen4_kv_dtype(shape: ModelShape, kv_dtype: str) -> str:
 
 def qwen4_placement(deployments, shape: ModelShape, runtime: str, nodes: list,
                     warnings: list[str]) -> list:
-    """The candidates whose own Docker holds an image Qwen4 is approved on.
+    """The candidates whose engine image is a build Qwen4 is approved on: the one
+    their Docker holds, or the one the reference's digest says a launch would pull.
 
     Asked of each node's agent, because the digest is what the launch guard
     compares and a tag can name different bytes on two machines. When none
@@ -153,13 +170,12 @@ def qwen4_placement(deployments, shape: ModelShape, runtime: str, nodes: list,
     """
     if shape.qwen4_cache is None or runtime not in QWEN4_RUNTIMES or len(nodes) < 2:
         return nodes
-    approved = QWEN4_SGLANG_IMAGES if runtime == QWEN4_SGLANG_RUNTIME else QWEN4_IMAGES
     adapter = deployments.adapter  # only asked of a Qwen4 shape: a fake may have none
 
     def held(node_id: str) -> bool:
         try:
             image = adapter.image_for(runtime, [node_id])
-            return adapter.image_id_for(image, [node_id]) in approved
+            return qwen4_image_approved(runtime, adapter.image_id_for(image, [node_id]))
         except Exception:
             # Absent, unreachable or unanswerable: not a machine to place on.
             return False
@@ -171,14 +187,25 @@ def qwen4_placement(deployments, shape: ModelShape, runtime: str, nodes: list,
         return nodes
     skipped = [n.node_id for n, ok in zip(nodes, found) if not ok]
     one = len(skipped) == 1
-    build = QWEN4_SGLANG_IMAGE if runtime == QWEN4_SGLANG_RUNTIME else (
-        f"vLLM at commit f8d35134 ({QWEN4_NIGHTLY})")
+    build = QWEN4_SGLANG_IMAGE if runtime == QWEN4_SGLANG_RUNTIME else QWEN4_VLLM_ROWS
     warnings.append(
         f"Qwen4 on {runtime} runs only on {build}, which "
         f"{', '.join(skipped)} {'does' if one else 'do'} not hold, so the planner left "
         f"{'it' if one else 'them'} out."
     )
     return keep
+
+
+def ple_tables_at(shape: ModelShape, runtime: str, head) -> str | None:
+    """Where a launch on *head* must put Qwen4's n-gram PLE tables to match what
+    the gate charged (``calculator.device_weight_bytes``): "host" off a discrete
+    card, "device" on a GPU sharing the machine's memory, None to say nothing
+    (no tables, or a discrete card charged for them because nobody read their size)."""
+    if is_discrete(head):
+        return "host" if shape.host_table_bytes is not None else None
+    *_, ple_layers, _state_bytes = from_json(shape.qwen4_cache, shape.num_layers) or (0, 0)
+    shared = head is not None and head.device_class.unified_memory
+    return "device" if runtime == QWEN4_RUNTIME and ple_layers and shared else None
 
 
 def supported_qwen4_launch(shape: ModelShape) -> dict | None:
@@ -202,6 +229,10 @@ def supported_qwen4_launch(shape: ModelShape) -> dict | None:
             "trust_remote_code": True,
         },
     }
+
+
+def qwen4_image_approved(runtime: str, image_id: str | None) -> bool:
+    return image_id in (QWEN4_SGLANG_IMAGES if runtime == QWEN4_SGLANG_RUNTIME else QWEN4_IMAGES)
 
 
 def require_qwen4_launch(shape, plan, runtime, image_id, kv_dtype, options,
@@ -242,14 +273,17 @@ def require_qwen4_launch(shape, plan, runtime, image_id, kv_dtype, options,
     )
     if incompatible == ["image_id"]:
         raise ValueError(
-            f"Qwen4 requires vLLM at commit f8d35134, and the selected node's vLLM image_id is "
-            f"{image_id or 'not present'}. Pin the upstream-nightly-f8d35134 row in "
-            f"Settings -> Engines (it pulls {QWEN4_NIGHTLY}, amd64 or arm64), or on a "
-            "DGX Spark use derate-local/qwen4-dflash:f8d35134; then verify the image."
+            f"Qwen4 requires {QWEN4_VLLM_ROWS}, and the selected node's vLLM image_id is "
+            f"{image_id or 'not present'}. Each is already that machine's default, except on an "
+            "RTX 3090-class card, so an older pin, DERATE_VLLM_IMAGE or the image a stored "
+            "deployment was made with is choosing this build: pin the row again in Settings -> "
+            "Engines, unset the variable, or launch the model anew. A 3090-class card can pin "
+            "the x86 row too, but it loads no GGUF. An x86 card outside compute capability 7.5 "
+            "to 12.0 has no such build."
         )
     if incompatible:
         raise ValueError(
-            "Qwen4 requires vLLM at commit f8d35134 (" + QWEN4_NIGHTLY + "), TP=PP=EP=DP=1, FP8 KV, "
+            "Qwen4 requires " + QWEN4_VLLM_ROWS + ", TP=PP=EP=DP=1, FP8 KV, "
             "prefix_caching=false, max_num_batched_tokens=2048, no memory/layout or "
             "environment overrides, speculation, extra_args or custom_command. "
             "Incompatible fields: " + ", ".join(incompatible)

@@ -18,7 +18,7 @@ import httpx
 import pytest
 
 from backend.models.Drate_infrince import command as cmd
-from backend.models.Drate_infrince.agentclient import AgentClient, AgentError, NodeRef, fan_out
+from backend.models.Drate_infrince.agentclient import OLD_BUILD, AgentClient, AgentError, NodeRef, fan_out
 from backend.models.Drate_infrince.cluster import placement_refusal
 from backend.models.Drate_infrince.launcher import (
     BASE_PORT,
@@ -27,12 +27,12 @@ from backend.models.Drate_infrince.launcher import (
     default_served_name,
     is_oom,
 )
-from backend.models.Drate_infrince.agentclient import OLD_BUILD
+from backend.models.Drate_infrince.engines import ENGINES
 from backend.models.Drate_infrince.prepare import container_path, weights_request
 from tests import fixtures as fx
 from tests.unit.fakes import GGUF_HOST_PATH, FakeAgentClient, FakeRegistry
 
-IMAGE = "ghcr.io/pizzaman213/derate/vllm-gguf:latest"  # the GB10 catalog row a Spark gets
+IMAGE = ENGINES["vllm"].default_image  # the GB10 catalog row a Spark gets
 GGUF = "Qwen/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf"
 NOT_FOUND = {"detail": "Not Found"}  # FastAPI's own 404: a build without the verb
 

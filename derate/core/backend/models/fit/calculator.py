@@ -284,9 +284,9 @@ def device_weight_bytes(
     memory on a discrete card: vLLM reads them from the checkpoint on disk
     (``--engram-config {"disk_offload": true}``) and SGLang keeps them in
     pinned host RAM (``--ple-offload-embedding``), each rendered for exactly
-    that card. On a unified pool (GB10) host RAM *is* the budget, so they stay
-    charged. Unmeasured tables, or no measured total to take them from,
-    change nothing.
+    that card. On a unified pool (GB10) they stay charged, once, and vLLM is told
+    to keep them on the device (`qwen4_cache.ple_tables_at`). Unmeasured tables,
+    or no measured total to take them from, change nothing.
     """
     tables = shape.host_table_bytes
     if not tables or not weight_bytes or not is_discrete(profile):

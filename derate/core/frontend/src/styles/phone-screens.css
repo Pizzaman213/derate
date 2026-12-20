@@ -453,4 +453,12 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+
+  /* The engine's sentence gets its own line, not a column beside its version. */
+  .mdl-runtime {
+    flex-wrap: wrap;
+  }
+  .mdl-runtime > p {
+    flex: 1 0 100%;
+  }
 }

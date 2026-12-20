@@ -324,9 +324,9 @@ class TorchNcclMeasurer:
     def _resolved_image(self) -> str:
         if self._image:
             return self._image
-        from backend.models.Drate_infrince.engines import spec_for
+        from backend.models.bench.computeprobe import resolved_image
 
-        return os.environ.get("DERATE_VLLM_IMAGE") or spec_for("vllm").default_image
+        return resolved_image()
 
     def measure(self, a: Endpoint, b: Endpoint) -> AnnotatedLink | None:
         from backend.cluster.links import collective

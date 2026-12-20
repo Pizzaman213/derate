@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.models.Drate_infrince import catalog, pinjob
+from backend.models.Drate_infrince.engines import ENGINES
 from backend.models.Drate_infrince.pins import EnginePinStore
 from backend.models.resolver import support
 from backend.serving.gateway.app import create_app
@@ -63,9 +64,9 @@ def test_the_listing_has_the_contracts_shape(world):
     assert set(vllm) == {"name", "pinned", "previous", "rows", "job", "problems", "deployments"}
     assert vllm["pinned"] is None and vllm["previous"] is None and vllm["job"] is None
     assert [r["id"] for r in vllm["rows"]] == ["vllm-gguf-gb10", "vllm-gguf-sm86", "vllm-audio-latest",
-                                                  "upstream-latest", "upstream-v0.34.0", "upstream-nightly-f8d35134"]
+                                                  "upstream-nightly-f8d35134", "upstream-latest", "upstream-v0.34.0"]
     row = vllm["rows"][0]
-    assert row["image"] == "ghcr.io/pizzaman213/derate/vllm-gguf:latest" and row["note"]
+    assert row["image"] == ENGINES["vllm"].default_image and row["note"]
     assert row["platform"] == {"os": "linux", "arch": "arm64", "accel": "cuda", "cc_min": 12.1, "cc_max": 12.1}
     # The fake agent says every ref is present on every node, once per node.
     assert row["present_on"] == ["spark-01", "spark-02", "ws-3090"]
@@ -124,7 +125,7 @@ def test_an_operator_file_that_does_not_parse_is_a_problem_line_not_a_500(world,
     vllm = res.json()["engines"][0]
     assert len(vllm["problems"]) == 1 and "not JSON" in vllm["problems"][0]
     assert [r["id"] for r in vllm["rows"]] == ["vllm-gguf-gb10", "vllm-gguf-sm86", "vllm-audio-latest",
-                                                  "upstream-latest", "upstream-v0.34.0", "upstream-nightly-f8d35134"]
+                                                  "upstream-nightly-f8d35134", "upstream-latest", "upstream-v0.34.0"]
 
 
 def test_pin_refuses_an_unknown_engine_or_row_and_a_missing_id(world):

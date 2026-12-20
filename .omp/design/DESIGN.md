@@ -366,7 +366,8 @@ Adding a type is one `LOADERS` entry and a member of `PackChartType`.
 ### Verbatim / VerbatimList
 
 `text`, `size: body|label|unit` (scale only — every size keeps `--ink`);
-`items: string[]` (empty → `null`). `white-space: pre-wrap`. No other
+`items: string[]` (empty → `null`). `white-space: pre-wrap`, and
+`overflow-wrap: anywhere`, because an image digest is one long word. No other
 behaviour, by design.
 
 ### SegmentBar / SegmentKey / ProportionBar

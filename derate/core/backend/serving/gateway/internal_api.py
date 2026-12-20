@@ -52,6 +52,7 @@ from backend.serving.providers import (
     UnknownProviderError,
     UpstreamError,
 )
+from backend.models.bench import computeprobe
 from backend.models.bench.kv_scrape import engine_version, launch_version
 from backend.models.fit.decode import weight_bytes_per_token
 from backend.models.fit import GateCharges, offload, proved
@@ -852,16 +853,6 @@ def _speculative_spec(resolution, asked, *, resolve_head=None, image_speculators
         ),
         None,
     )
-
-
-def _default_vllm_image() -> str:
-    """The image a tuning record is keyed by, from the one place that owns it.
-
-    `Drate_infrince/flags.py` holds the runtime specs, so the default lives there and
-    not in a second string here -- a copy would drift and a record keyed by the
-    drifted one would miss for ever while looking calibrated.
-    """
-    return spec_for("vllm").default_image
 
 
 def _placement_refusal(registry, runtime: str, node_id: str, profile) -> str | None:
@@ -1970,7 +1961,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         plan = dataclasses.replace(plan, measured_link_gbps=link.all_reduce_gbps)
 
     if shape.qwen4_cache is not None:
-        from backend.models.fit.qwen4_cache import require_qwen4_launch
+        from backend.models.fit.qwen4_cache import QWEN4_ARCHITECTURES, require_qwen4_launch
         from backend.models.resolver import support
 
         launch_options = _launch_options(payload)
@@ -1984,13 +1975,16 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
             speculative, speculative_tokens, launch_options["extra_args"],
             launch_options["custom_command"],
         )
-        found = support.probed(runtime)
-        if (found is None or found.image != image or found.image_id != image_id
-                or "Qwen4MoeForConditionalGeneration" not in found.architectures):
-            raise ValueError(f"Qwen4 requires verifying the selected engine image via /api/engines/{runtime}/verify; retry afterward")
-        runtime_ok, runtime_unsupported_reason = support.evaluate_runtime(runtime, resolution.architectures, shape.dtype).as_tuple()
-        if not runtime_ok:
-            raise ValueError(runtime_unsupported_reason)
+        # An approved build registers these architectures. `supported_by` above read
+        # THIS machine's image, which need not be the selected node's, so only the
+        # weights' format is asked of it here (no architecture: that half alone).
+        if not QWEN4_ARCHITECTURES.intersection(resolution.architectures):
+            raise ValueError(f"{', '.join(resolution.architectures) or 'this model'} is not a "
+                             "Qwen4 architecture the approved builds load")
+        weights = support.evaluate_runtime(runtime, (), shape.dtype)
+        if weights.level is support.SupportLevel.UNSUPPORTED:
+            raise ValueError(weights.reason)
+        runtime_ok, runtime_unsupported_reason = no_engine is None, no_engine
 
     plan_nodes = [n for n in nodes if n.node_id in set(plan.node_ids)] or nodes
 
@@ -2191,7 +2185,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             # answer available, and refusing to serve the link list over it
             # would be worse.
             inflight = set()
-        image = os.environ.get("DERATE_VLLM_IMAGE") or _default_vllm_image()
+        image = computeprobe.resolved_image()
         out = []
         for i, a in enumerate(node_ids):
             for b in node_ids[i + 1 :]:
@@ -2992,7 +2986,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 "invalid_request_error", "not_supported",
             )
 
-        image = os.environ.get("DERATE_VLLM_IMAGE") or _default_vllm_image()
+        image = computeprobe.resolved_image()
 
         def _run() -> None:
             try:
@@ -4641,7 +4635,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
             k: v for k, v in payload.items() if k not in ("contexts", "max_users")
         }
 
-        from backend.models.bench import computeprobe, measurements
+        from backend.models.bench import measurements
         from backend.models.fit.decode import bandwidth_ceiling_tps, prefill_floor_seconds
         from backend.models.fit.kv import effective_kv_dtype, kv_cache_bytes, kv_divisor
 
@@ -4804,7 +4798,7 @@ def create_router(ctx: GatewayContext) -> APIRouter:
     @router.post("/api/compute/measure")
     async def measure_compute(request: Request) -> Response:
         """Time a bf16 matmul on THIS host's GPU, in the serving image."""
-        from backend.models.bench import computeprobe, measurements
+        from backend.models.bench import measurements
 
         registry = ctx.deps.registry
         local = getattr(registry, "local_profile", None)

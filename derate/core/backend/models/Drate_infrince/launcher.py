@@ -22,13 +22,13 @@ from typing import Any
 from backend.cluster.registry.net import valid_host
 from backend.contracts import (
     guardrail_for,
-    is_discrete,
     EngineOptions,
     ModelShape,
     NodeProfile,
     ParallelismPlan,
     SpeculativeSpec,
 )
+from backend.models.fit import qwen4_cache as _qwen4
 
 from . import cluster, prepare
 from . import command as _command
@@ -223,28 +223,31 @@ class Launcher:
         return self._image_choice(spec, head).image
 
     def image_id_for(self, image: str, node_ids: list[str]) -> str:
-        """Present content identity from the selected node, never local Docker."""
+        """Which build *image* is on the selected node, never local Docker. One
+        the node does not hold is the build its digest names, which a launch
+        pulls; a tag alone says nothing about what a pull would bring."""
         try:
             refs = self.agent.refs(node_ids)
             row = self.agent.images_present(refs[0], [image]).get(image, {}) if refs else {}
         except AgentError as exc:
             raise ValueError(str(exc)) from exc
-        if not row.get("present") or not row.get("image_id"):
-            raise ValueError("Qwen4 requires a present, verified engine image on the selected node")
-        return row["image_id"]
+        ident = row.get("image_id") if row.get("present") else image.partition("@")[2]
+        if not ident:
+            why = "gave no id for it" if row.get("present") else "does not hold it, and a tag does not say what a pull brings"
+            raise ValueError(f"Which build is {image}? {', '.join(node_ids)} {why}. "
+                             "Pin its row in Settings -> Engines, which pulls and reads it.")
+        return ident
 
     def _qualify_qwen4(self, ctx: "_command.LaunchContext") -> str | None:
         if ctx.shape.qwen4_cache is None:
             return None
-        from backend.models.fit.qwen4_cache import qwen4_allocation, require_qwen4_launch
-
         ident = self.image_id_for(ctx.image, list(ctx.plan.node_ids))
-        require_qwen4_launch(
+        _qwen4.require_qwen4_launch(
             ctx.shape, ctx.plan, ctx.engine.name, ident, ctx.kv_dtype,
             ctx.engine_options, ctx.speculative, ctx.speculative_tokens,
             ctx.extra_args, ctx.custom_command,
         )
-        allocation = qwen4_allocation(
+        allocation = _qwen4.qwen4_allocation(
             ctx.shape, ctx.plan, ctx.context_length, ctx.max_concurrent_seqs, ctx.kv_dtype,
         )
         if ctx.nccl_env:
@@ -345,11 +348,7 @@ class Launcher:
             hosts=tuple(hosts),
             deployment_id=deployment_id,
             workload_id=workload_id,
-            engram_disk_offload=(
-                spec.name in ("vllm", "sglang")
-                and shape.host_table_bytes is not None
-                and is_discrete(head)
-            ),
+            ple_tables=_qwen4.ple_tables_at(shape, spec.name, head),
         )
 
     def preview(
@@ -397,7 +396,7 @@ class Launcher:
             engine_version=self.engine_version(runtime),
         )
         ident = self._qualify_qwen4(launch_ctx)
-        if ident is not None:
+        if ident is not None and not launch_ctx.image.endswith(ident):
             launch_ctx = dataclasses.replace(launch_ctx, image=ident)
         if len(launch_ctx.hosts) > 1:
             head = launch_ctx.hosts[0]
@@ -524,9 +523,10 @@ class Launcher:
                 raise LaunchError(_said(ref, outcome)) from outcome
         image_id = prepared[0]
         if approved_image_id is not None:
-            if any(ident != approved_image_id for ident in prepared):
-                raise LaunchError("Qwen4 prepared image identity changed; verify the engine image and retry")
-            launch_ctx = dataclasses.replace(launch_ctx, image=approved_image_id)
+            # A node that had to pull names the build by its own store's id.
+            if not all(_qwen4.qwen4_image_approved(runtime, ident) for ident in prepared):
+                raise LaunchError("Qwen4 prepared image identity changed: the pull brought " + ", ".join(i or "one the node could not name" for i in prepared))
+            launch_ctx = dataclasses.replace(launch_ctx, image=image_id)
 
         # 3. Ports, picked by the node that binds them.
         chosen_port = self._free_port(head, launch_ctx.port)
