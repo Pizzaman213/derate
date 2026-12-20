@@ -194,7 +194,9 @@ Each one has a full version, with the failure that taught it, in the README name
 - **Commit with explicit paths only.** A directory-scoped `git add` sweeps up a
   peer's work.
 
-Dont commit to git or ask unless I ask
+**Commit locally, in small commits** (`.omp/rules/validation.md`, step 2), so an
+edit can be read one piece at a time.
+Dont push, open a PR or ask to, unless I ask.
 
 ## Pull requests
 
@@ -214,9 +216,7 @@ guardrails and tooling. `.omp/RULES.md` is binding in every session: check the
 pack before creating, add to the pack first, and register and test what you
 add. `cd .omp && npm run check` is the UI design gate.
 
-**Every task ends with `cd .omp && npm run validate` and an independent review.**
-`.omp/rules/validation.md` names the reviewers: `duplication-reviewer`,
-`repo-steward` and `breaker` always, run as one parallel batch, plus
-`design-reviewer` for UI and `security-reviewer` for auth and keys. Fix or
-answer every finding. The verifiers need `DERATE_CHECK_ADMIN_USER`/`_PASSWORD`
+**Every task ends with `cd .omp && npm run validate`, then small local commits**
+(`.omp/rules/validation.md`). Reviewer agents run only when I ask for them.
+The verifiers need `DERATE_CHECK_ADMIN_USER`/`_PASSWORD`
 set. Enable the push gate once per clone: `git config core.hooksPath .githooks`.

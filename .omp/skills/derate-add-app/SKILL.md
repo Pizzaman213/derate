@@ -185,11 +185,9 @@ CHANGELOG, with what to do.
 ## 7. Finish
 
 `check <id> --image`, `python3 -m pytest -q tests/unit/test_apps_catalog.py`,
-the gate and reviewers in `.omp/rules/validation.md`. Then, also when you stop
+the gate and commits in `.omp/rules/validation.md`. Then, also when you stop
 early or something failed, `bash $A remove <id>` and only after it `bash $T
 down`: an app left behind keeps running with no derate that owns it.
-
-A subagent that cannot start reviewers says so in the report.
 
 Report in this order:
 
