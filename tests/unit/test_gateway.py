@@ -5962,11 +5962,12 @@ def test_a_link_carries_its_tuning_and_whether_a_probe_is_running(tmp_path, monk
     running") and which nothing had ever read. Survivable at thirty seconds a
     probe; a calibration is minutes.
     """
+    from backend.models.bench import computeprobe
     from backend.models.bench import measurements as M
 
     records = tmp_path / "nccl"
     monkeypatch.setattr(M, "nccl_records_dir", lambda: records)
-    image = "ghcr.io/pizzaman213/derate/vllm-gguf:latest"
+    image = computeprobe.resolved_image()
     for env, decode_us, bulk in (({}, 17.7, 8.1), ({"NCCL_MAX_NCHANNELS": "2"}, 17.4, 17.7)):
         for size, us, bw in ((M.DECODE_COLLECTIVE_BYTES, decode_us, 0.3),
                              (M.BULK_COLLECTIVE_BYTES, 1.0, bulk)):

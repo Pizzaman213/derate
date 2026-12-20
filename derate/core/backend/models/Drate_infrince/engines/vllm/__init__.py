@@ -83,8 +83,9 @@ SPEC = EngineSpec(
     #
     # And one more layer over that: vllm-gguf-plugin (docker/vllm-gguf.Dockerfile),
     # because vLLM removed its own GGUF loader and derate's vLLM always reads a
-    # GGUF. The catalog's first rows name this image on both platforms.
-    default_image="ghcr.io/pizzaman213/derate/vllm-gguf:latest",
+    # GGUF. The GB10 catalog row, by digest: a Spark kept whatever an older
+    # `:latest` pull left there, and served Qwen4 on none of those builds.
+    default_image="ghcr.io/pizzaman213/derate/vllm-gguf:gb10@sha256:011deb92ae13b2694c4126927ed14a91cccb8ca45fa9af7c0004093e69907edf",
     # Built FROM a DGX Spark nightly (docker/audio.Dockerfile), so arm64 and
     # sm121 only; `releases.json` beside this file is where an x86 machine --
     # a discrete-GPU box joined to the cluster -- gets upstream vLLM instead,

@@ -1,12 +1,12 @@
 {
   "engine": "vllm",
-  "_": "Read by Drate_infrince/catalog.py. First matching row wins, so order is preference: derate's own vLLM, which always carries vllm-gguf-plugin, comes first on both platforms. An operator adds rows in data_dir()/engines/vllm/releases.json, same schema, merged after these. Upstream tags are kept amd64-only on purpose: the arm64 variant Docker Hub publishes beside each is an sbsa (Grace) build nobody here has run on a GB10 or a Jetson; a row claiming it would be a claim, not evidence. cc ranges are what the image's CUDA build targets, not what derate has measured.",
+  "_": "Read by Drate_infrince/catalog.py. First matching row wins, so order is preference: derate's own vLLM, which always carries vllm-gguf-plugin, comes first on both platforms. An operator adds rows in data_dir()/engines/vllm/releases.json, same schema, merged after these. Upstream tags are kept amd64-only on purpose: the arm64 variant Docker Hub publishes beside each is an sbsa (Grace) build nobody here has run on a GB10 or a Jetson; a row claiming it would be a claim, not evidence. An image is named by digest where a moved or deleted tag would change what a node runs. cc ranges are what the image's CUDA build targets, not what derate has measured.",
   "rows": [
     {
       "id": "vllm-gguf-gb10",
-      "image": "ghcr.io/pizzaman213/derate/vllm-gguf:latest",
+      "image": "ghcr.io/pizzaman213/derate/vllm-gguf:gb10@sha256:011deb92ae13b2694c4126927ed14a91cccb8ca45fa9af7c0004093e69907edf",
       "platform": {"os": "linux", "arch": "arm64", "accel": "cuda", "cc_min": 12.1, "cc_max": 12.1},
-      "note": "derate's vLLM: vllm-audio:latest plus vllm-gguf-plugin built for sm121 (docker/vllm-gguf.Dockerfile), so a GGUF loads on vLLM like any checkpoint"
+      "note": "derate's vLLM for GB10: commit f8d35134 plus the audio layer and vllm-gguf-plugin built for sm121 (docker/vllm-gguf.Dockerfile), so Qwen4, a GGUF and speech all load with nothing pinned. By digest, so a node cannot serve an older build under the same tag"
     },
     {
       "id": "vllm-gguf-sm86",
@@ -21,6 +21,12 @@
       "note": "GB10 (sm121) build; docker/audio.Dockerfile, one pip layer over the DGX Spark nightly so audio models can decode an upload"
     },
     {
+      "id": "upstream-nightly-f8d35134",
+      "image": "vllm/vllm-openai:nightly-f8d35134050854e7f3fabae9d16a070d98132e05@sha256:962500dbd74500dcedbb3fa25ade51912e33fe06794fb2dc58b2432acf5ae344",
+      "platform": {"os": "linux", "arch": "amd64", "accel": "cuda", "cc_min": 7.5, "cc_max": 12.0},
+      "note": "vLLM 0.35.0rc1.dev290 at commit f8d35134, the default on x86: the build Qwen4's physical KV allocator (fit/qwen4_cache.py) is approved on. By digest, because Docker Hub no longer has the tag (read 2026-12-20). cc range from the image's own TORCH_CUDA_ARCH_LIST. No GGUF loader and no audio decoder. Qwen4 is measured on GB10 only"
+    },
+    {
       "id": "upstream-latest",
       "image": "vllm/vllm-openai:latest",
       "platform": {"os": "linux", "arch": "amd64", "accel": "cuda", "cc_min": 7.0, "cc_max": 12.0},
@@ -31,12 +37,6 @@
       "image": "vllm/vllm-openai:v0.34.0",
       "platform": {"os": "linux", "arch": "amd64", "accel": "cuda", "cc_min": 7.0, "cc_max": 12.0},
       "note": "upstream vLLM v0.34.0, the newest release tag on Docker Hub on 2026-12-04 (pushed 2026-11-16); a tag that does not move, for a pin that should not either"
-    },
-    {
-      "id": "upstream-nightly-f8d35134",
-      "image": "vllm/vllm-openai:nightly-f8d35134050854e7f3fabae9d16a070d98132e05",
-      "platform": {"os": "linux", "arch": "amd64", "accel": "cuda", "cc_min": 7.0, "cc_max": 12.0},
-      "note": "vLLM 0.35.0rc1.dev290 at commit f8d35134: the build Qwen4's physical KV allocator (fit/qwen4_cache.py) is approved on, and the first with Qwen4MoeForConditionalGeneration. Pin it to serve Qwen4 on x86; last so it is never the default. Qwen4 is measured on GB10 only"
     }
   ]
 }

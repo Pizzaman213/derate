@@ -208,7 +208,7 @@ def test_the_sglang_recipe_refuses_any_draft_but_a_named_dflash_head():
     from types import SimpleNamespace
     from backend.contracts import EngineOptions
     base = dict(shape=qualified_deployment().shape, engine_options=EngineOptions(),
-                max_concurrent_seqs=4, engram_disk_offload=False)
+                max_concurrent_seqs=4, ple_tables=None)
     assert "--speculative-algorithm" not in recipe.recipe_tokens(SimpleNamespace(**base, speculative=None))
     eagle = _replace(_dflash(), method=SpeculativeMethod.EAGLE3)
     with pytest.raises(ValueError, match="only with a named DFlash draft"):

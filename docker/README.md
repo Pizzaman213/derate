@@ -419,16 +419,13 @@ The model image, covered above under **Inference backends are not in this
 image**. What that section does not say is what is in the file.
 
 `ARG BASE` is `ghcr.io/spark-arena/dgx-vllm-eugr-nightly:latest` — not what
-`Drate_infrince/flags.py` pins for the `vllm` runtime, which has been
-`ghcr.io/pizzaman213/derate/vllm-audio:latest` since `audio.Dockerfile` landed,
-but the image *that* is one pip layer over. Same base either way, so the pip
-layers below are the only new bytes a node that has served anything has to
-fetch. `audio.Dockerfile` carries the same `ARG BASE` line; bump the two
+the `vllm` runtime uses (`vllm-gguf.Dockerfile`, below), but the base
+`vllm-audio:latest` is one pip layer over. `audio.Dockerfile` carries the same `ARG BASE` line; bump the two
 Dockerfiles together.
 
-Both Dockerfiles pin the base by digest. The two runtime images `Drate_infrince/engines/`
-names by default, `ghcr.io/pizzaman213/derate/vllm-audio:latest` and
-`ghcr.io/pizzaman213/derate/tts:latest`, are still moving tags: they are not
+Both Dockerfiles pin the base by digest. The catalog still names their results by
+moving tags, `ghcr.io/pizzaman213/derate/vllm-audio:latest` (a vLLM row nothing
+picks by default) and `ghcr.io/pizzaman213/derate/tts:latest`: they are not
 published, so no registry digest exists to pin. Each Spark builds them from
 these Dockerfiles over its local `sparkrun-eugr-vllm:latest` and tags the
 result with the ghcr name locally. What a launch actually ran is recorded on
@@ -479,17 +476,32 @@ image they load into, so this is a layer over the vLLM image derate already
 runs rather than a wheel:
 
 ```bash
-# GB10 (DGX Spark): over the vLLM image derate already serves there
+# GB10 (DGX Spark): Qwen4's measured build, the audio layer, then the plugin
+docker build -f docker/audio.Dockerfile \
+    --build-arg BASE=derate-local/qwen4-dflash:f8d35134 \
+    -t derate-local/vllm-audio:f8d35134 docker/
 docker build -f docker/vllm-gguf.Dockerfile \
-    --build-arg BASE=ghcr.io/pizzaman213/derate/vllm-audio:latest \
+    --build-arg BASE=derate-local/vllm-audio:f8d35134 \
     --build-arg TORCH_CUDA_ARCH_LIST=12.1 \
-    -t ghcr.io/pizzaman213/derate/vllm-gguf:latest .
+    -t ghcr.io/pizzaman213/derate/vllm-gguf:gb10 .
 # RTX 3090 (x86): over upstream vLLM
 docker build -f docker/vllm-gguf.Dockerfile \
     --build-arg BASE=vllm/vllm-openai:v0.35.0 \
     --build-arg TORCH_CUDA_ARCH_LIST=8.6 \
-    -t ghcr.io/pizzaman213/derate/vllm-gguf:latest .
+    -t ghcr.io/pizzaman213/derate/vllm-gguf:sm86 .
 ```
+
+**The GB10 row names its build by digest.** It named `:latest` until 2026-12-20,
+and a node pulls only an image it does not have: both Sparks kept vLLM 0.28.1
+under that tag after f8d35134 was published, and refused Qwen4 on their own
+default. So a rebuild reaches no Spark until its digest is in the
+`vllm-gguf-gb10` row and in `engines/vllm/__init__.py`, and Qwen4 is refused on
+it until its two ids are in `fit/qwen4_cache.py::QWEN4_IMAGES`. The sm86 row
+still names `:latest`, so a node that has an older build under that tag keeps it.
+
+`derate-local/qwen4-dflash:f8d35134` is the upstream arm64 nightly at that commit
+plus a DFlash patch. No Dockerfile here builds it: a rebuild needs a Spark that
+holds the tag.
 
 This is derate's vLLM: the first rows of `engines/vllm/releases.json`
 (`vllm-gguf-gb10`, `vllm-gguf-sm86`) name it, so every vLLM launch on those
@@ -499,15 +511,14 @@ a row claims only the capability its build was compiled for: another x86 card
 falls through to upstream, which has no GGUF loader, until a row for its build
 is added. On a Spark the plugin builds in under half a minute. It is pushed to
 ghcr.io (2026-12-10): `:gb10` (linux/arm64, sm_121) and `:sm86` (linux/amd64,
-sm_86), and `:latest` is the multi-arch index of the two, so a node pulls its
-own CPU's build. The package's visibility is set in GitHub's package settings,
+sm_86), and `:latest` is the multi-arch index of the two, which the sm86 row pulls. The package's visibility is set in GitHub's package settings,
 not here: while it is private, a node pulls it only with a `read:packages`
 login, and a node without one still needs a local build. The coordinator's image probe then reports `gguf`, and a hub GGUF plans
 and launches on vLLM. To republish after a rebuild, push the node's build as
-its GPU tag, then re-create the index (buildx is on the Sparks):
+its GPU tag, put the digest the push prints in the row, then re-create the index
+(buildx is on the Sparks):
 
 ```bash
-docker tag ghcr.io/pizzaman213/derate/vllm-gguf:latest ghcr.io/pizzaman213/derate/vllm-gguf:gb10
 docker push ghcr.io/pizzaman213/derate/vllm-gguf:gb10          # :sm86 from the 3090
 docker buildx imagetools create -t ghcr.io/pizzaman213/derate/vllm-gguf:latest \
     ghcr.io/pizzaman213/derate/vllm-gguf:gb10 ghcr.io/pizzaman213/derate/vllm-gguf:sm86
@@ -556,7 +567,7 @@ The two model images are consumed by name, from
 `derate/core/backend/models/Drate_infrince/flags.py::RUNTIMES`:
 
 ```python
-ENGINES["vllm"].default_image      # ghcr.io/pizzaman213/derate/vllm-gguf:latest
+ENGINES["vllm"].default_image      # ghcr.io/pizzaman213/derate/vllm-gguf:gb10@sha256:...
 ENGINES["vllm"].default_image_env  # DERATE_VLLM_IMAGE
 ENGINES["tts"].default_image       # ghcr.io/pizzaman213/derate/tts:latest
 ENGINES["tts"].default_image_env   # DERATE_TTS_IMAGE

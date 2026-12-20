@@ -77,7 +77,7 @@ def recipe_tokens(ctx: "LaunchContext") -> list[str]:
     if options.tool_call_parser is None:
         out += ["--tool-call-parser", DEFAULT_PARSER]
     out += ["--cuda-graph-max-bs-decode", str(int(ctx.max_concurrent_seqs))]
-    if ctx.engram_disk_offload:
+    if ctx.ple_tables == "host":
         out.append(PLE_OFFLOAD)
     spec = ctx.speculative
     if spec is not None:

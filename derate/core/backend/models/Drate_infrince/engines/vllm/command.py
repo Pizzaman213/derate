@@ -63,15 +63,16 @@ def multinode_tokens(ctx: LaunchContext, rank: int) -> list[str]:
 
 
 ENGRAM_CONFIG = "--engram-config"
-#: One argv token, a fixed literal: nothing an operator types reaches it.
-ENGRAM_DISK_OFFLOAD = '{"disk_offload": true}'
+#: `LaunchContext.ple_tables` -> one argv token, a fixed literal: nothing an
+#: operator types reaches it.
+ENGRAM = {"host": '{"disk_offload": true}', "device": '{"cpu_offload": false}'}
 
 
 def argv(ctx: LaunchContext, rank: int) -> list[str]:
     if not is_hub_gguf_blob(ctx.shape.model_id):
         out = serve_argv(ctx, model=ctx.shape.model_id, multinode=multinode_tokens(ctx, rank))
-        if ctx.engram_disk_offload:
-            out += [ENGRAM_CONFIG, ENGRAM_DISK_OFFLOAD]
+        if ctx.ple_tables is not None:
+            out += [ENGRAM_CONFIG, ENGRAM[ctx.ple_tables]]
         return out
     # A GGUF goes in by its path inside the cache mount -- part 1 of a split,
     # which the plugin finds the rest beside, as llama.cpp does -- once the

@@ -29,8 +29,7 @@ VLLM = flags.ENGINES["vllm"]
 def test_vllm_gets_upstream_on_amd64_and_the_spark_image_on_arm64(monkeypatch):
     monkeypatch.delenv("DERATE_VLLM_IMAGE", raising=False)
     # amd64 known by arch alone matches the first x86 row, derate's sm86 build
-    # (upstream vLLM plus vllm-gguf-plugin); arm64 the GB10 one. One tag, a
-    # build per platform, as with tts.
+    # (upstream vLLM plus vllm-gguf-plugin); arm64 the GB10 one, by digest.
     assert image_for(VLLM, "amd64") == "ghcr.io/pizzaman213/derate/vllm-gguf:latest"
     assert image_for(VLLM, "arm64") == VLLM.default_image
 

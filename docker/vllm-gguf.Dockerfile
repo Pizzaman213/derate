@@ -8,10 +8,7 @@
 # compiled here against the torch already in the base image -- a prebuilt
 # wheel built against another torch would fail to import at engine start.
 #
-#     docker build -f docker/vllm-gguf.Dockerfile \
-#         --build-arg BASE=derate-local/qwen4-dflash:f8d35134 \
-#         --build-arg TORCH_CUDA_ARCH_LIST=12.1 \
-#         -t derate-local/vllm-gguf:f8d35134 .
+# The build lines, one per GPU, are in docker/README.md.
 #
 # TORCH_CUDA_ARCH_LIST is the GPU the image is for: 12.1 for GB10 (DGX
 # Spark), 8.6 for an RTX 3090, 12.0 for an RTX 5090. The kernels are built

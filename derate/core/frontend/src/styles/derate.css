@@ -2362,6 +2362,11 @@ main:has(.mdl-bar-panel) {
   gap: var(--space-12);
   min-height: 100%;
 }
+
+/* The plain sentences here name an engine image too: `Verbatim`'s wrap, for them. */
+.mdl-detail :is(p, li) {
+  overflow-wrap: anywhere;
+}
 .mdl-detail > .subs {
   margin: 0;
 }

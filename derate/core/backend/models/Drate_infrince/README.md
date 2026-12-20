@@ -192,7 +192,7 @@ schema came back as the wrong fields with a 200.
 - **works** needs an entry in `proofs.json`: a live launch where the *effect* was
   seen. A flag on the command line proves nothing. The proof names the image, and
   the test fails when the engine's default becomes another one. A tag that moved
-  (`:latest`) is not noticed, so run the live check again after pulling one. ds4's
+  (`:latest`) is not noticed, so run the live check again after pulling one (a digest cannot move). ds4's
   tag is local, so its proofs name the commit in `docker/ds4.Dockerfile` as well.
 - **refused** and **not_offered** need a reason, which the operator reads.
 - A function with `choices` is picked in Advanced -> Functions and travels as

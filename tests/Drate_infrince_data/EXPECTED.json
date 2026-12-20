@@ -3488,8 +3488,8 @@
     "F31": {
       "argv": [
         "gb10=vllm-gguf-gb10",
-        "h100=upstream-latest",
-        "rtx4090=upstream-latest",
+        "h100=upstream-nightly-f8d35134",
+        "rtx4090=upstream-nightly-f8d35134",
         "orin=-",
         "pi=-",
         "x86cpu=-",
