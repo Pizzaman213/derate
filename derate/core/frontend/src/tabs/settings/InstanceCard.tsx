@@ -146,6 +146,7 @@ export function InstanceCard() {
                 cfg={routing.data?.find((c) => c.served_name === d.served_name) ?? null}
                 frame={frame}
                 window={window}
+                nodeId={node.profile.node_id}
               />
             ))
           )}
