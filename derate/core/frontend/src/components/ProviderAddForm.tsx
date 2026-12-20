@@ -100,20 +100,7 @@ export function ProviderAddForm({ providers, kinds, knownRefs, onAdded }: Provid
 
   return (
     <>
-      <div
-        className="unit"
-        style={{ marginTop: 'var(--space-12)', paddingTop: 'var(--space-10)', borderTop: '1px solid var(--rule)' }}
-      >
-        {signingIn
-          ? `Signing in stores ${signingIn === 'claude' ? 'Claude' : 'ChatGPT'}'s tokens on the coordinator, in oauth.json at 0600, where they are refreshed. They are never displayed, logged, or included in exports. Requests routed to this provider use your ${signingIn === 'claude' ? 'Claude subscription' : 'ChatGPT plan'} allowance, not a key.`
-          : spec && !spec.requires_key
-          ? `${spec.display_name} takes no key — it is a server you run, reached over the network. Only the address matters.`
-          : keyMode === 'key'
-            ? `Paste the key and it is stored on the coordinator, in secrets.json at 0600, under a reference. Only the reference is written to the provider record. Nothing sends the key back — there is no reveal control and adding one would be the bug.`
-            : `A reference is the name of an environment variable or of a secrets.json key, never the key itself. It is resolved at request time and the value never leaves the coordinator.`}
-      </div>
-
-      <div style={{ display: 'flex', gap: 'var(--space-8)', alignItems: 'flex-end', marginTop: 'var(--space-12)', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: 'var(--space-8)', alignItems: 'flex-start', flexWrap: 'wrap' }}>
         <div className="fld">
           <label htmlFor="pkind">Provider</label>
           <Select
@@ -134,8 +121,7 @@ export function ProviderAddForm({ providers, kinds, knownRefs, onAdded }: Provid
           />
           {spec && isLocalUrl(baseUrl || spec.base_url) ? (
             <div className="unit" style={{ marginTop: 'var(--space-4)' }}>
-              This address is dialled from the coordinator, so localhost means the
-              coordinator itself. For a server on another machine, use its address.
+              localhost here is the coordinator. For another machine, use its address.
             </div>
           ) : null}
         </div>
@@ -161,27 +147,35 @@ export function ProviderAddForm({ providers, kinds, knownRefs, onAdded }: Provid
             destination={destination}
           />
         </div>
-        {signingIn ? null : (
-          <button type="button" onClick={() => void add()} disabled={busy}>
-            {busy ? 'Adding…' : 'Add provider'}
-          </button>
+        {signingIn ? (
+          // A plan is added by signing in: the sign-in takes the place of the
+          // address and key fields, in the same row, under an empty label so
+          // its button lines up with the select.
+          <div className="fld" style={{ flex: 1, minWidth: 220 }}>
+            <label aria-hidden="true">&nbsp;</label>
+            <ProviderSignIn
+              key={`${signingIn}:${signInRun}`}
+              flow={signingIn}
+              onDone={() => {
+                invalidate()
+                setSignInRun((n) => n + 1)
+                onAdded?.()
+              }}
+              onCancel={() => chooseKind(firstKeyKind)}
+            />
+          </div>
+        ) : (
+          // In a field of its own with an empty label, so it lines up with the
+          // inputs rather than with the hints under them.
+          <div className="fld">
+            <label aria-hidden="true">&nbsp;</label>
+            <button type="button" onClick={() => void add()} disabled={busy}>
+              {busy ? 'Adding…' : 'Add provider'}
+            </button>
+          </div>
         )}
       </div>
 
-      {signingIn ? (
-        <div style={{ marginTop: 'var(--space-12)' }}>
-          <ProviderSignIn
-            key={`${signingIn}:${signInRun}`}
-            flow={signingIn}
-            onDone={() => {
-              invalidate()
-              setSignInRun((n) => n + 1)
-              onAdded?.()
-            }}
-            onCancel={() => chooseKind(firstKeyKind)}
-          />
-        </div>
-      ) : null}
 
       {error ? (
         <div className="label" style={{ color: 'var(--fault)', marginTop: 'var(--space-8)', whiteSpace: 'pre-wrap' }}>

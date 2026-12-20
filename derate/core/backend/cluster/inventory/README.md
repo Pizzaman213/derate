@@ -22,11 +22,11 @@ never a wrong row that no re-read will correct.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `service.py` | 674 | `ModelInventory`: the two refresh paths, the digests, and every read |
-| `db.py` | 249 | the SQLite schema, the connection, and `SCHEMA_VERSION` |
-| `api.py` | 235 | `GET /api/models`, and the payload the screen already reads |
-| `build.py` | 188 | the pure merge -- deployments, curated and providers on `model_id` |
-| `records.py` | 153 | `ModelRecord`, the three row types it carries, and `CacheScan` |
+| `service.py` | 691 | `ModelInventory`: the two refresh paths, the digests, and every read |
+| `db.py` | 253 | the SQLite schema, the connection, and `SCHEMA_VERSION` |
+| `api.py` | 244 | `GET /api/models`, and the payload the screen already reads |
+| `build.py` | 186 | the pure merge -- deployments, curated and providers on `model_id` |
+| `records.py` | 174 | `ModelRecord`, the three row types it carries, and `CacheScan` |
 | `__init__.py` | 37 | the export surface: ten names, and the only import path |
 
 ## `service.py`
@@ -84,7 +84,7 @@ order is not cosmetic.** WAL fixes the page size, and SQLite then refuses an
 auto_vacuum change without saying so -- the same ordering mistake in
 `telemetry/journal.py::_connect` cost a coordinator its entire telemetry record.
 
-`SCHEMA_VERSION` is 1 and a bump discards the file. `open_database()` reads the
+`SCHEMA_VERSION` is 3 and a bump discards the file. `open_database()` reads the
 stored version, drops every table when it disagrees, and logs that it is
 rebuilding from the live sources. Every row here is derived, so there is nothing
 to migrate and nothing is lost by starting over. `FAST_TABLES` names the five
@@ -173,6 +173,17 @@ HuggingFace search, and neither is one of the five things being folded.
 `hub`, which this process never emits. `RowProvider` carries `served` and
 `provider_enabled` as separate answers, and carries nothing key-shaped:
 `api_key_ref` is a name, not a value, and it is not here either.
+
+**`kind` is what a model is for -- text, vision, speech, transcription,
+embedding -- and null when nothing here says.** A deployment naming something
+other than text wins, then what the files on disk say. A deployment's "text" is
+not an answer, because a launch records it when nothing told it otherwise:
+`Qwen/Qwen3-Embedding-0.6B` launched as text is still an embedding model, and its
+own `modules.json` says so. Neither is a provider's modality, which
+`catalog/discovery.py` reads off the model's name. The rule that turns files into
+a kind is `models/resolver/kind.py`; a node sends only the evidence. A running or
+curated model whose files say nothing takes the resolver's cached answer, read
+per request and not stored.
 
 **`bytes_on_disk` is the largest figure any node reports, never the sum.** Two
 node records can share one physical cache -- this cluster registers a node and a

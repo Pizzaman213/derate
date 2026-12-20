@@ -95,7 +95,7 @@ export function keyFieldWarning(mode: KeyMode, value: string): string | null {
   // Paste mode. The inverse mistake: typing the name of an environment
   // variable into the field that takes the key itself.
   return /^[A-Za-z][A-Za-z0-9_]*$/.test(trimmed) && !looksLikeSecret(trimmed)
-    ? 'That looks like the name of an environment variable, not a key. Switch to “Name a reference” to use it.'
+    ? 'That looks like the name of an environment variable, not a key. Paste the key itself.'
     : null
 }
 

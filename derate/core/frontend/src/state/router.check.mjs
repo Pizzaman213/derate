@@ -254,6 +254,15 @@ check(
 
 check('context', parse('/models?ctx=32768').context, 32768)
 check('sequences', parse('/models?seq=4').concurrency, 4)
+// What the Models list is narrowed to: words and filters, as they are typed.
+const Q = 'task:vision on:spark-01 qwen 8b'
+check('search', parse(`/models?q=${encodeURIComponent(Q)}`).q, Q)
+check('search round trips', parse(href({ ...parse('/models'), q: Q })).q, Q)
+check('search survives opening a model', parse(href({ ...parse(href({ ...parse('/models'), q: Q })), model: HF })).q, Q)
+check('search is dropped off /models', href({ ...parse(`/models?q=qwen`), dest: 'cluster' }), '/cluster')
+check('search means nothing elsewhere', parse('/usage?q=qwen').q, null)
+check('a blank search is none', href({ ...parse('/models?q=%20'), }), '/models')
+check('search keeps odd characters', parse(href({ ...parse('/models'), q: 'a&b=c #d+e' })).q, 'a&b=c #d+e')
 check('numbers round trip', href(parse('/models?ctx=32768&seq=4')), '/models?ctx=32768&seq=4')
 // A REVERSAL, and the reason it is not a regression.
 //

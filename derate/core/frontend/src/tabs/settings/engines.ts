@@ -1,4 +1,4 @@
-import type { EngineRow, PinJob, ReleasePlatform } from '../../api/enginesTypes'
+import type { EngineNode, EngineRow, EngineVersion, PinJob, ReleasePlatform } from '../../api/enginesTypes'
 
 /** The Engines pane's decisions, React-free so `engines.check.mjs` can bundle
  *  them: which of the four states an engine is in, what its headline says,
@@ -11,6 +11,10 @@ export interface EngineRowView {
   image: string
   platform: string
   presentOn: number
+  /** Node ids that hold the image. */
+  presentOnIds: string[]
+  /** False for an operator's own row, which can be removed. */
+  shipped: boolean
   isCurrent: boolean
   isPrevious: boolean
   note: string
@@ -66,6 +70,8 @@ export function engineState(engine: EngineRow): EngineState {
     image: r.image,
     platform: platformText(r.platform),
     presentOn: r.present_on.length,
+    presentOnIds: r.present_on,
+    shipped: r.shipped ?? true,
     isCurrent: engine.pinned?.id === r.id,
     isPrevious: engine.previous?.id === r.id,
     note: r.note,
@@ -121,4 +127,28 @@ export function versionText(v: string | null): string {
 export function driftLine(id: string, launched: string | null, pinned: string): string {
   const was = launched == null || launched === UNPINNED ? 'launched before any pin' : `launched on ${launched}`
   return `${id}: ${was}; now pinned ${pinned}`
+}
+
+/** The engines Find versions can search: each has one published upstream
+ *  (`Drate_infrince/upstream.py::UPSTREAM`). TTS is built on each node. */
+export const SEARCHABLE = ['vllm', 'sglang', 'llamacpp'] as const
+
+/** The machines a found image could run on: its CPU architecture matches
+ *  (an unstated one matches none -- nothing is assumed), and a CUDA image
+ *  needs a CUDA machine. Registries state no compute capability, so this is
+ *  "could", and the pin job is what proves it. */
+export function machinesFor(v: Pick<EngineVersion, 'arches' | 'accel'>, nodes: EngineNode[]): string[] {
+  if (!v.arches) return []
+  return nodes
+    .filter((n) => {
+      if (!n.platform) return false
+      const [, arch, accel] = n.platform.split('/')
+      return v.arches!.includes(arch as 'amd64' | 'arm64') && (v.accel === 'cpu' || accel === v.accel)
+    })
+    .map((n) => n.node_id)
+}
+
+/** `11.5 GB` (decimal, as the registry counts the compressed download), or null. */
+export function downloadText(bytes: number | null): string | null {
+  return bytes == null ? null : `${(bytes / 1e9).toFixed(1)} GB`
 }

@@ -52,7 +52,7 @@ const spark = node('spark', {
   gpus: [card(0, 'NVIDIA GB10', 119.7)],
 })
 const mem = (id, gpus, over = {}) => ({ node_id: id, allocatable: 20 * GIB, static_ceiling: 50 * GIB, gpus, ...over })
-const noCache = { nodes: () => [], bytes: () => null }
+const noCache = { nodes: () => [], whole: () => [], bytes: () => null }
 
 function board(over = {}) {
   return B.buildBoard({

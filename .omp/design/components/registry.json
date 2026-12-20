@@ -435,7 +435,8 @@
         "node",
         "servedFolders",
         "onDelete",
-        "busy"
+        "busy",
+        "bare"
       ],
       "variants": {},
       "states": [
@@ -2362,28 +2363,14 @@
       "icons": []
     },
     {
-      "name": "FilesystemsCard",
+      "name": "DisksCard",
       "kind": "screen",
-      "path": "derate/core/frontend/src/tabs/storage/FilesystemsCard.tsx",
+      "path": "derate/core/frontend/src/tabs/storage/DisksCard.tsx",
       "tokens": [
         "fault",
         "ink-muted",
-        "space-10",
-        "space-3",
-        "space-4",
         "space-8",
         "warn"
-      ],
-      "icons": []
-    },
-    {
-      "name": "ModelCacheCard",
-      "kind": "screen",
-      "path": "derate/core/frontend/src/tabs/storage/ModelCacheCard.tsx",
-      "tokens": [
-        "fault",
-        "space-10",
-        "space-8"
       ],
       "icons": []
     },
@@ -3006,11 +2993,7 @@
       "name": "StatusButton",
       "kind": "shared",
       "path": "derate/core/frontend/src/shell/StatusButton.tsx",
-      "props": [
-        "nodes",
-        "healthy",
-        "serving"
-      ],
+      "props": [],
       "variants": {},
       "states": [
         "default",
@@ -3027,6 +3010,74 @@
       "tests": null,
       "spec": "DESIGN.md#nav",
       "added": "2026-12-17"
+    },
+    {
+      "name": "EngineMark",
+      "kind": "shared",
+      "path": "derate/core/frontend/src/components/EngineMark.tsx",
+      "props": [
+        "engine",
+        "small"
+      ],
+      "variants": {
+        "small": [
+          "true",
+          "false"
+        ]
+      },
+      "states": [
+        "logo",
+        "initials"
+      ],
+      "tokens": [],
+      "icons": []
+    },
+    {
+      "name": "SearchBox",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/models/SearchBox.tsx",
+      "tokens": [],
+      "icons": [
+        "close",
+        "search"
+      ]
+    },
+    {
+      "name": "FilterMenu",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/models/FilterMenu.tsx",
+      "tokens": [],
+      "icons": [
+        "check"
+      ]
+    },
+    {
+      "name": "Hits",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/models/Hits.tsx",
+      "tokens": [],
+      "icons": []
+    },
+    {
+      "name": "FindVersions",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/settings/FindVersions.tsx",
+      "tokens": [
+        "live"
+      ],
+      "icons": []
+    },
+    {
+      "name": "CostFields",
+      "kind": "screen",
+      "path": "derate/core/frontend/src/tabs/settings/CostFields.tsx",
+      "tokens": [
+        "fault",
+        "space-10",
+        "space-4",
+        "space-8"
+      ],
+      "icons": []
     }
   ]
 }

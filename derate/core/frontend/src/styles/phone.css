@@ -525,9 +525,6 @@
   .btn-below {
     margin-top: var(--space-8);
   }
-  .checkhint {
-    margin-left: var(--space-36) !important;
-  }
   .cmd {
     white-space: pre-wrap;
     overflow-wrap: anywhere;

@@ -108,6 +108,15 @@ def searching():
         yield c, deps.resolver
 
 
+@pytest.mark.parametrize("q, kept", [("qwen3 8b", True), ("8B qwen3", True), ("qwen3 llama", False)])
+def test_search_keeps_a_hub_hit_with_every_word_in_any_order(searching, q, kept):
+    """The hub answers "qwen3 8b" with Qwen3-8B. Asking for the phrase threw
+    its whole answer away, because no repository id has a space in it."""
+    c, _ = searching
+    ids = [r["model_id"] for r in c.get("/api/models/search", params={"q": q}).json()["results"]]
+    assert ("unsloth/Qwen3-8B-GGUF" in ids) is kept
+
+
 @pytest.mark.parametrize("param", ["author", "task"])
 def test_search_rejects_a_malformed_filter(searching, param):
     c, _ = searching

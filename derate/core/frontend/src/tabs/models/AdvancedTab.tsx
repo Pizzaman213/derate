@@ -1,4 +1,5 @@
 import { useId, useState, useRef } from 'react'
+import { EngineMark } from '../../components/EngineMark'
 import { Disclosure } from '../../components/Panel'
 import { Select, type SelectOption } from '../../components/Select'
 import { Verbatim } from '../../components/Verbatim'
@@ -12,11 +13,6 @@ import { SizeSection } from './SizeSection'
 import { SpeculativeField } from './SpeculativeField'
 import type { ModelSession } from './useModelSession'
 import { memorySummary } from './launchRequest'
-import ds4Logo from '../../../../../../.omp/design/logos/ds4.svg'
-import llamacppLogo from '../../../../../../.omp/design/logos/llamacpp.png'
-import ollamaLogo from '../../../../../../.omp/design/logos/ollama.svg'
-import sglangLogo from '../../../../../../.omp/design/logos/sglang.png'
-import vllmLogo from '../../../../../../.omp/design/logos/vllm.svg'
 import {
   ApiFields,
   CommandPreviewBlock,
@@ -33,23 +29,16 @@ import {
 
 /** What each engine is for, said once. Fixed copy, not a verdict: whether one
  *  can serve THIS model is the verdict box's answer after you pick it.
- *  `logo` is the project's own mark from `.omp/design/logos/`; the TTS server
- *  is derate's own and has none, so it keeps its initials. */
-const ENGINE: Record<Runtime, { tile: string; logo?: string; note: string }> = {
-  vllm: { tile: 'vL', logo: vllmLogo, note: 'The default. Widest model and speculative-decoding support.' },
+ *  The engine's mark is `EngineMark`, shared with Settings -> Engines. */
+const ENGINE: Record<Runtime, { note: string }> = {
+  vllm: { note: 'The default. Widest model and speculative-decoding support.' },
   sglang: {
-    tile: 'SG',
-    logo: sglangLogo,
     note: 'Radix prefix cache; strong when many requests share a long prompt. Speculates only for Qwen4 (DFlash), on the SGLang Qwen4 image.',
   },
-  tts: { tile: 'TT', note: 'derate’s own speech server, one checkpoint, one process.' },
-  llamacpp: { tile: 'LC', logo: llamacppLogo, note: 'GGUF on a machine with no GPU.' },
-  ds4: {
-    tile: 'DS',
-    logo: ds4Logo,
-    note: 'ds4: very large models at 2-bit on one DGX Spark. Loads only the files derate has measured on it.',
-  },
-  ollama: { tile: 'OL', logo: ollamaLogo, note: 'Pull a GGUF onto a provider machine; the gateway routes to it.' },
+  tts: { note: 'derate’s own speech server, one checkpoint, one process.' },
+  llamacpp: { note: 'GGUF on a machine with no GPU.' },
+  ds4: { note: 'ds4: very large models at 2-bit on one DGX Spark. Loads only the files derate has measured on it.' },
+  ollama: { note: 'Pull a GGUF onto a provider machine; the gateway routes to it.' },
 }
 
 /** The KV cache widths the gate prices AND the pinned engine accepts. */
@@ -141,9 +130,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                     disabled={wrongFormat && s.runtime !== o.value}
                     onChange={() => s.setRuntime(o.value)}
                   />
-                  <span className="mdl-tile" aria-hidden="true">
-                    {ENGINE[o.value].logo ? <img src={ENGINE[o.value].logo} alt="" /> : ENGINE[o.value].tile}
-                  </span>
+                  <EngineMark engine={o.value} />
                   <span className="mdl-engine-text">
                     <span className="label">{rt?.display_name ?? o.label}</span>
                     <span className="unit">

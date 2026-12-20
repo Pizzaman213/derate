@@ -92,6 +92,38 @@ FACTS: tuple[DerivedFact, ...] = (
         compare="members",
     ),
     DerivedFact(
+        name="searchable_engines",
+        canonical="backend.models.Drate_infrince.upstream:UPSTREAM",
+        why=(
+            "Find versions offers the engines that have a published upstream; "
+            "engines.check.mjs compares the two"
+        ),
+        copies=(),
+        restated_at=("derate/core/frontend/src/tabs/settings/engines.ts",),
+    ),
+    DerivedFact(
+        name="kind_of_hub_tag",
+        canonical="backend.models.resolver.kind:KIND_OF_TAG",
+        why=(
+            "the resolver decides what a model is for, and the page asks "
+            "Hugging Face for each kind by one of its tags; query.check.mjs "
+            "compares the two"
+        ),
+        copies=(),
+        restated_at=("derate/core/frontend/src/tabs/models/kinds.ts",),
+    ),
+    DerivedFact(
+        name="slow_decode_line",
+        canonical="backend.contracts.constants:DEGRADED_TPS_THRESHOLD",
+        why=(
+            "the fit gate calls a fit degraded below it, and the models list "
+            "puts its \"Slow\" heading on the same line; sorts.check.mjs "
+            "compares the two"
+        ),
+        copies=(),
+        restated_at=("derate/core/frontend/src/tabs/models/sorts.ts",),
+    ),
+    DerivedFact(
         name="binary_byte_formatter",
         canonical="backend.core.humanize:binary_bytes",
         why=(

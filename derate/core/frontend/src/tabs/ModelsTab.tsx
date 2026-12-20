@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import type { LaunchRequest, Profile } from '../api/types'
+import type { LaunchRequest, ModelKind, Profile } from '../api/types'
 import { useModalKeys } from '../components/focusTrap'
 import { SheetBar } from '../components/SheetBar'
 import { useRouter } from '../state/router'
@@ -8,13 +8,16 @@ import { useBackend } from '../state/backend'
 import { useCluster, useMemoryReport } from '../state/resources'
 import { useMetrics } from '../state/metrics'
 import type { CustomServe } from '../state/customServes'
-import { band, TERMINAL, type ModelRow, type Sort } from './models/rows'
-import { isListView, useModelList, type ListView } from './models/useModelList'
-import { parseHfLink } from './models/query'
+import { TERMINAL, type ModelRow } from './models/rows'
+import type { HubSort, Sort } from './models/sorts'
+import { useModelList, type HubSource } from './models/useModelList'
+import { useModelSearch } from './models/useModelSearch'
+import { countQuery, isListView, waysOut, type ListView, type WayOut } from './models/views'
+import { asBar, filterMenu } from './models/query'
 import { ModelToolbar } from './models/ModelToolbar'
 import { DownloadsPanel, useDownloadsBadge } from './models/DownloadsPanel'
-import { ModelRows, ListCaption, emptyNote } from './models/ModelRows'
-import { HubCards, hubFilters, type HubSource } from './models/HubCards'
+import { ModelRows, ListCaption, WaysOut, emptyNote } from './models/ModelRows'
+import { HubCards } from './models/HubCards'
 import { ProfilesList } from './models/ProfilesList'
 import { ProviderAddDialog } from '../components/ProviderAddDialog'
 import { WorthTrying } from './models/WorthTrying'
@@ -25,14 +28,16 @@ import { CustomServesCard } from './models/CustomServes'
 
 const VIEW_KEY = 'derate.models.view'
 
-/** A model opened from the list has no size yet. A number in the URL is one the
- *  operator named for that model, and `navigate` keeps what it is not told to
- *  clear, so the last model's would be planned as if typed for this one. */
-const FRESH = { dest: 'models', context: null, concurrency: null } as const
+/** A model opened from the list has no size and no machines yet. What the URL
+ *  names was chosen for the last model, and `navigate` keeps what it is not told
+ *  to clear, so it would be planned as if chosen for this one. */
+const FRESH = {
+  dest: 'models', context: null, concurrency: null, on: null, gpus: null, tp: null, pp: null, ep: null,
+} as const
 
 /** Models: what you could run here, as a list beside one model's detail.
  *
- *  The list is ONE merged list (`useModelList`) seen through four views; the
+ *  The list is ONE merged list (`useModelList`) seen through five views; the
  *  detail is one model's session (`ModelPane`). They share the URL and nothing
  *  else: the model is the path (`/models/<id>`), the numbers a verdict is
  *  taken at are `?ctx=`/`?seq=`, and the machines are `?on=` -- so a link is
@@ -50,7 +55,7 @@ export function ModelsTab() {
     [frame],
   )
 
-  const [query, setQuery] = useState('')
+  const { query, setQuery, recent, remember } = useModelSearch()
   // Which view, remembered: what somebody comes here to do does not change
   // between visits. The old `cards`/`rows` values fail validation and land on
   // the default.
@@ -62,12 +67,13 @@ export function ModelsTab() {
     setViewState(v)
     window.localStorage.setItem(VIEW_KEY, v)
   }
-  const [sort, setSort] = useState<Sort>('fit')
+  const [sort, setSort] = useState<Sort>('fits')
+  const [hubSort, setHubSort] = useState<HubSort>('trending')
   const [showWont, setShowWont] = useState(false)
   const [showDownloads, setShowDownloads] = useState(false)
   const [onlyFits, setOnlyFits] = useState(false)
   const [hubSource, setHubSource] = useState<HubSource>('original')
-  const [hubKind, setHubKind] = useState('all')
+  const [hubKind, setHubKind] = useState<ModelKind | 'all'>('all')
   const [addingProvider, setAddingProvider] = useState(false)
   const closeAddProvider = useCallback(() => setAddingProvider(false), [])
   // A saved setup the Profiles view's Load handed over, applied by the pane's
@@ -87,7 +93,12 @@ export function ModelsTab() {
   const [pendingQuant, setPendingQuant] = useState<string | null>(null)
   const [linkNote, setLinkNote] = useState('')
 
-  const list = useModelList(query, sort, view, showWont, hubFilters(hubSource, hubKind))
+  const list = useModelList(query, sort, view, showWont, {
+    source: hubSource,
+    kind: hubKind,
+    onlyFits,
+    sort: hubSort,
+  })
 
   const togglePin = (modelId: string) => {
     const current = [...list.pins]
@@ -149,12 +160,16 @@ export function ModelsTab() {
   const over = phone && selected != null && route.dest === 'models'
   useModalKeys(paneRef, over, closeModel)
 
+  // The model already open keeps what was chosen for it.
+  const openModel = (model: string) => navigate(model === selected ? { dest: 'models', model } : { ...FRESH, model })
+
   const open = (row: ModelRow) => {
     // A normal open is never a replay of a custom serve or a pasted link.
     setPendingCustomCommand(undefined)
     setPendingQuant(null)
     setPendingRequest(null)
-    navigate({ ...FRESH, model: row.model_id })
+    remember(query)
+    openModel(row.model_id)
   }
 
   // From a suggestion or a pasted link. A link names a repository that may be
@@ -163,10 +178,9 @@ export function ModelsTab() {
     setPendingCustomCommand(undefined)
     setPendingQuant(quant)
     setPendingRequest(null)
-    navigate({ ...FRESH, model: modelId })
+    openModel(modelId)
     if (fromLink) {
-      const link = parseHfLink(query)
-      const repo = link?.repo ?? modelId
+      const repo = list.parsed.link?.repo ?? modelId
       const known = list.rows.some((r) => r.model_id === repo)
       setLinkNote(
         known
@@ -186,14 +200,6 @@ export function ModelsTab() {
     navigate({ ...FRESH, model: serve.modelId })
   }
 
-  const visible = list.groups.flatMap((g) => g.rows)
-  const hubRows = onlyFits
-    ? visible.filter((r) => {
-        const b = band(r)
-        return b === 'running' || b === 'fits' || b === 'degraded'
-      })
-    : visible
-  const shownCount = view === 'hub' ? hubRows.length : visible.length + (list.hubOnlyGroup?.rows.length ?? 0)
   const suggestNodes = useMemo(() => {
     const free = new Map((memory.data?.nodes ?? []).map((m) => [m.node_id, m.allocatable ?? null]))
     return (cluster.data?.nodes ?? []).map((n) => {
@@ -205,27 +211,58 @@ export function ModelsTab() {
     })
   }, [cluster.data, memory.data, list.rows])
 
+  // Worked out only for an empty list; every step counts the whole list again.
+  const ways = useMemo(
+    () =>
+      list.shownCount || (!query.trim() && view !== 'hub') ? [] : waysOut(list.rows, query, list.scope),
+    [list.shownCount, list.rows, list.scope, query, view],
+  )
+  const pane = useRef<HTMLDivElement>(null)
+  const takeWayOut = (w: WayOut) => {
+    if ('view' in w) setView(w.view)
+    else if ('query' in w) setQuery(asBar(w.query))
+    else {
+      if (w.hub.kind) setHubKind(w.hub.kind)
+      if (w.hub.onlyFits === false) setOnlyFits(false)
+    }
+    // The button pressed is gone with the empty list, and the focus with it.
+    pane.current?.focus()
+  }
+  const context = useMemo(
+    () => ({
+      nodes: suggestNodes,
+      rows: list.rows,
+      pins: list.pins,
+      whole: list.scope.whole,
+      recent,
+      count: (q: string) => countQuery(list.rows, q, list.scope),
+    }),
+    [suggestNodes, list.rows, list.pins, list.scope, recent],
+  )
+
   return (
     <div className="mdl-tab">
       <ModelToolbar
         query={query}
         onQuery={setQuery}
+        context={context}
+        onSearched={remember}
         view={view}
         onView={setView}
         counts={list.counts}
         sort={sort}
         onSort={setSort}
-        nodes={suggestNodes}
-        rows={list.rows}
+        hubSort={hubSort}
+        onHubSort={setHubSort}
         filterTokens={list.parsed.filterTokens}
-        shownCount={shownCount}
+        menu={() => filterMenu({ nodes: suggestNodes, rows: list.rows, filters: list.parsed.filters }, list.countWith)}
+        shownCount={list.shownCount}
         showDownloads={showDownloads}
         onShowDownloads={setShowDownloads}
         downloadsBadge={badge}
         onOpen={onOpen}
         linkNote={linkNote}
         onDismissLinkNote={() => setLinkNote('')}
-        pins={list.pins}
         onAddProvider={() => setAddingProvider(true)}
       />
 
@@ -246,7 +283,7 @@ export function ModelsTab() {
         className={selected ? 'mdl-split' : 'mdl-split mdl-split-solo'}
         style={{ '--mdl-side': `${side * 100}%`, '--mdl-chrome': `${chrome}px` } as CSSProperties}
       >
-        <div className="card2 mdl-pane" id="mt-panel">
+        <div ref={pane} className="card2 mdl-pane" id="mt-panel" tabIndex={-1}>
           {/* A provider serving its whole catalogue because nobody ever chose.
               A statement about which rows are on the API, so it belongs to
               the view that is about providers. */}
@@ -257,11 +294,22 @@ export function ModelsTab() {
           {pinError ? <p className="label mdl-fatal">{pinError}</p> : null}
 
           {view === 'profiles' ? (
-            <ProfilesList profiles={list.profiles} words={list.parsed.words} onLoad={loadProfile} />
+            <ProfilesList
+              profiles={list.profiles}
+              shown={list.shownProfiles}
+              query={query}
+              ways={<WaysOut ways={ways} onPick={takeWayOut} />}
+              onLoad={loadProfile}
+            />
           ) : view === 'hub' ? (
             <HubCards
-              rows={hubRows}
-              query={list.parsed.words}
+              rows={list.groups.flatMap((g) => g.rows)}
+              query={query}
+              listed={list.scope.hub.ids.size}
+              unchecked={list.unchecked}
+              holdsKey={list.holdsKey}
+              failure={list.problems.find((p) => p.name === 'huggingface')?.message ?? null}
+              ways={<WaysOut ways={ways} onPick={takeWayOut} />}
               selectedId={selected}
               onOpen={open}
               loading={list.searching || list.loading}
@@ -283,11 +331,14 @@ export function ModelsTab() {
                 onTogglePin={togglePin}
                 view={view}
                 words={list.parsed.words}
+                narrowed={list.parsed.words !== '' || list.parsed.filters.length > 0}
                 selectedId={selected}
                 onOpen={open}
                 loading={list.loading}
                 fatal={list.fatal}
-                emptyNote={emptyNote(query)}
+                emptyNote={emptyNote(query, list.searching, view)}
+                waysOut={ways}
+                onWayOut={takeWayOut}
                 wontCount={list.wontCount}
                 showWont={showWont}
                 onShowWont={setShowWont}
