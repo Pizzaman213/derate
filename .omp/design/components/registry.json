@@ -1160,17 +1160,6 @@
       "icons": []
     },
     {
-      "name": "NodeTerminal",
-      "kind": "screen",
-      "path": "derate/core/frontend/src/inspectors/node/Terminal.tsx",
-      "tokens": [
-        "space-10",
-        "space-6",
-        "space-8"
-      ],
-      "icons": []
-    },
-    {
       "name": "WindowChips",
       "kind": "screen",
       "path": "derate/core/frontend/src/inspectors/node/WindowChips.tsx",

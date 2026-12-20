@@ -684,20 +684,6 @@ svg text.m {
   border-top: 1px solid var(--rule);
 }
 
-/* The terminal's own pane inside a .logbox. A fixed height rather than a
-   max-height: xterm measures its container to decide how many rows to ask the
-   pty for, and a container that sizes to its content has no height to measure
-   until there is content -- which is a chicken and egg that renders as one row.
-   Same 320px as the log beside it, so the column keeps its rhythm. */
-.termbody {
-  height: 320px;
-  padding: var(--space-6) var(--space-8);
-}
-.termbody .xterm-viewport {
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-
 /* The sheet header stays put while the page scrolls under it -- the window
    chips are the control that changes what every chart below is showing, and a
    control you have to scroll back up to reach reads as a one-time choice. */
@@ -3562,17 +3548,6 @@ main:has(.mdl-bar-panel) {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
-}
-
-/* ── The node terminal ───────────────────────────────────────────────────────
- * inspectors/node/Terminal.tsx mounts xterm into this div, and a definite
- * height is the whole requirement. FitAddon works out rows and columns by
- * measuring the parent, so an auto-height parent measures zero, the pty is
- * opened 0x0, and the pane draws nothing at all -- which reads as "the shell
- * did not connect" rather than as a missing CSS rule. */
-.termbody {
-  height: 340px;
-  padding: var(--space-6) var(--space-8);
 }
 
 /* A publisher's mark at list size -- the head rows in the Serve panel's

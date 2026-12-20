@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import type { DeploymentDTO, RoutingConfig } from '../../api/types'
 import type { SafeMetricsFrame } from '../../state/useMetrics'
+import { Icon } from '../../components/Icon'
 import { Lamp } from '../../components/Lamp'
 import { Chart } from '../../tabs/dashboard/Chart'
 import { useSelection } from '../../state/selection'
@@ -51,6 +53,8 @@ export function ServingBlock({
 
   const totals = requestTotals(h)
 
+  const [open, setOpen] = useState(false)
+
   return (
     <div style={{ marginBottom: 'var(--space-16)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 'var(--space-8)' }}>
@@ -65,7 +69,20 @@ export function ServingBlock({
             {dep.served_name}
           </button>
         </span>
-        <span className="unit">{dep.state}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+          <span className="unit">{dep.state}</span>
+          <button
+            type="button"
+            className="ghost"
+            aria-expanded={open}
+            aria-label={open ? `Collapse ${dep.served_name} details` : `Expand ${dep.served_name} details`}
+            title={open ? 'Collapse' : 'Expand'}
+            onClick={() => setOpen(!open)}
+            style={{ display: 'flex', alignItems: 'center', minHeight: 'var(--space-24)', color: 'var(--ink-muted)' }}
+          >
+            <Icon name={open ? 'minus' : 'plus'} size={12} decorative />
+          </button>
+        </span>
       </div>
 
       <div className="unit" style={{ margin: 'var(--space-2) 0 var(--space-8)' }}>
@@ -74,61 +91,65 @@ export function ServingBlock({
         {dep.started_at != null ? relativeTime(dep.started_at) : '—'}
       </div>
 
-      <div className="quad">
-        <Cell value={fmt(depFrame?.tokens_per_sec ?? null, 0)} unit="tok/s all streams" />
-        <Cell value={fmt(counters?.decode_tps ?? null, 0)} unit="tok/s per stream" />
-        <Cell value={fmt(depFrame?.ttft_ms ?? null, 0)} unit="ms to first token" />
-        <Cell value={fmt(depFrame?.queue_depth ?? null, 0)} unit="queued now" />
-      </div>
-
-      <div className="chartgrid" style={{ marginTop: 'var(--space-10)' }}>
-        <Chart title="Throughput" unit="tok/s" points={tps} note={note(tps.length)} />
-        <Chart
-          title={fromLive ? 'Time to first token' : 'Time to first token, p50'}
-          unit="ms"
-          points={ttft}
-          note={note(ttft.length)}
-        />
-        <Chart
-          title={fromLive ? 'Queued' : 'Failed'}
-          unit={fromLive ? 'reqs' : 'reqs'}
-          points={third}
-          note={note(third.length)}
-        />
-      </div>
-
-      {totals ? (
+      {open ? (
         <>
-          <div className="row" style={{ marginTop: 'var(--space-8)' }}>
-            <span>requests</span>
-            <span className="mono">
-              {fmt(totals.n, 0)} · {fmt(totals.ok, 0)} ok · {fmt(totals.failed, 0)} failed ·{' '}
-              {fmt(totals.tokens, 0)} tokens
-              {totals.cost != null ? ` · $${totals.cost.toFixed(4)}` : ''}
-            </span>
+          <div className="quad">
+            <Cell value={fmt(depFrame?.tokens_per_sec ?? null, 0)} unit="tok/s all streams" />
+            <Cell value={fmt(counters?.decode_tps ?? null, 0)} unit="tok/s per stream" />
+            <Cell value={fmt(depFrame?.ttft_ms ?? null, 0)} unit="ms to first token" />
+            <Cell value={fmt(depFrame?.queue_depth ?? null, 0)} unit="queued now" />
           </div>
-          <div className="row">
-            <span>time to first token</span>
-            <span className="mono">
-              {fmtUnit(totals.ttft.p50, 0, 'ms')} p50 · {fmtUnit(totals.ttft.p90, 0, 'ms')} p90 ·{' '}
-              {fmtUnit(totals.ttft.p99, 0, 'ms')} p99
-            </span>
+
+          <div className="chartgrid" style={{ marginTop: 'var(--space-10)' }}>
+            <Chart title="Throughput" unit="tok/s" points={tps} note={note(tps.length)} />
+            <Chart
+              title={fromLive ? 'Time to first token' : 'Time to first token, p50'}
+              unit="ms"
+              points={ttft}
+              note={note(ttft.length)}
+            />
+            <Chart
+              title={fromLive ? 'Queued' : 'Failed'}
+              unit={fromLive ? 'reqs' : 'reqs'}
+              points={third}
+              note={note(third.length)}
+            />
           </div>
-          <div className="row">
-            <span>whole request</span>
-            <span className="mono">
-              {fmtUnit(totals.duration.p50, 0, 'ms')} p50 ·{' '}
-              {fmtUnit(totals.duration.p90, 0, 'ms')} p90 ·{' '}
-              {fmtUnit(totals.duration.p99, 0, 'ms')} p99
-            </span>
-          </div>
-          <div className="unit">
-            Real percentiles, merged bucket-wise from the archive&rsquo;s histograms — an hourly
-            p99 is that hour&rsquo;s p99 and not a mean of sixty of them. They are taken from the
-            busiest bucket in this window rather than summed, because a percentile cannot be
-            added. Everything in the four readouts above is a moving average from the live
-            frame instead.
-          </div>
+
+          {totals ? (
+            <>
+              <div className="row" style={{ marginTop: 'var(--space-8)' }}>
+                <span>requests</span>
+                <span className="mono">
+                  {fmt(totals.n, 0)} · {fmt(totals.ok, 0)} ok · {fmt(totals.failed, 0)} failed ·{' '}
+                  {fmt(totals.tokens, 0)} tokens
+                  {totals.cost != null ? ` · $${totals.cost.toFixed(4)}` : ''}
+                </span>
+              </div>
+              <div className="row">
+                <span>time to first token</span>
+                <span className="mono">
+                  {fmtUnit(totals.ttft.p50, 0, 'ms')} p50 · {fmtUnit(totals.ttft.p90, 0, 'ms')} p90 ·{' '}
+                  {fmtUnit(totals.ttft.p99, 0, 'ms')} p99
+                </span>
+              </div>
+              <div className="row">
+                <span>whole request</span>
+                <span className="mono">
+                  {fmtUnit(totals.duration.p50, 0, 'ms')} p50 ·{' '}
+                  {fmtUnit(totals.duration.p90, 0, 'ms')} p90 ·{' '}
+                  {fmtUnit(totals.duration.p99, 0, 'ms')} p99
+                </span>
+              </div>
+              <div className="unit">
+                Real percentiles, merged bucket-wise from the archive&rsquo;s histograms — an hourly
+                p99 is that hour&rsquo;s p99 and not a mean of sixty of them. They are taken from the
+                busiest bucket in this window rather than summed, because a percentile cannot be
+                added. Everything in the four readouts above is a moving average from the live
+                frame instead.
+              </div>
+            </>
+          ) : null}
         </>
       ) : null}
     </div>

@@ -21,7 +21,6 @@ import { EventsAndLogs } from './EventsAndLogs'
 import { ResidentProcesses } from './ResidentProcesses'
 import { NodeRuntimeCard } from './NodeRuntimeCard'
 import { NodeApps } from './NodeApps'
-import { NodeTerminal } from './Terminal'
 import { RenameNode } from './RenameNode'
 import { splitLaunchFailure } from '../../state/launchFailure'
 
@@ -34,17 +33,12 @@ interface Props {
   onClose: () => void
 }
 
-/** On its way in: DeploymentInspector's `arriving` allowlist, the one
- *  /api/activity uses -- STOPPING is leaving, not arriving. */
-const arriving = (d: { state: string }) => d.state === 'planned' || d.state === 'launching'
-
 /** The node page.
  *
  *  Left column is what the machine IS: its live readouts, its four traces, its
  *  hardware, its links to the other machines. Right column is what it is
  *  DOING: every model it serves with that model's own numbers, the requests
- *  that ran here, what happened to it, what is holding its GPU, and -- when
- *  none of those said enough -- a prompt on the machine itself.
+ *  that ran here, what happened to it, and what is holding its GPU.
  *
  *  The window chips at the top govern the whole page. `live` is the 60-second
  *  ring this browser accumulates from the 1 Hz frame; the rest come off the
@@ -184,9 +178,9 @@ export function NodeInspector({ node, deployments, routing, frame, stale, onClos
                   {previous.state === 'failed' ? 'failed' : 'stopped'}
                   {previous.started_at != null ? ` (started ${relativeTime(previous.started_at)})` : ''}.
                 </div>
-                {/* derate's own sentence only: the dump under it is in this
-                    deployment's log in the terminal section, and printed here
-                    it was a wall of traceback. */}
+                {/* derate's own sentence only: the full dump lives in this
+                    deployment's log, and printed here it was a wall of
+                    traceback. */}
                 {previousWhy ? <Verbatim text={previousWhy} size="label" /> : null}
               </div>
             ) : (
@@ -218,17 +212,6 @@ export function NodeInspector({ node, deployments, routing, frame, stale, onClos
           <NodeRuntimeCard nodeId={p.node_id} />
 
           <EventsAndLogs nodeId={p.node_id} window={window} />
-
-          {/* Last in the column, and the escalation from everything above
-              it: the recorded lines did not say enough, so go and look. A
-              launch still in flight leads it with its own live log. */}
-          <NodeTerminal
-            nodeId={p.node_id}
-            launching={here.filter(arriving)}
-            // Everything else here -- serving, stopping -- and, when nothing
-            // is, the one that was: each with its log, in the same section.
-            logged={here.length > 0 ? here.filter((d) => !arriving(d)) : previous ? [previous] : []}
-          />
         </div>
       </div>
     </div>

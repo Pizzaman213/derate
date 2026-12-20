@@ -3,11 +3,11 @@
 Where the UI talks to the coordinator. Eighty-six files under `derate/core/frontend/src/` import
 from this folder, seventy-six of them types only: they call a `Backend` method
 and get back a shape from `types.ts` without ever writing a route or knowing
-that a coordinator base can be configured. Three files outside this folder do
-spell a path. `inspectors/node/Terminal.tsx` and `tabs/cluster/providerLogo.ts`
-compose one and hand it to `wsUrl`/`apiUrl`, so a configured base still
-applies; `tabs/models/owner.ts:157` is the one that bypasses this folder
-outright — a bare `fetch('/api/publishers/avatars?owners=…')` with no `apiUrl`
+that a coordinator base can be configured. Two files outside this folder do
+spell a path. `tabs/cluster/providerLogo.ts` composes one and hands it to
+`apiUrl`, so a configured base still applies; `tabs/models/owner.ts:157` is
+the one that bypasses this folder outright — a bare
+`fetch('/api/publishers/avatars?owners=…')` with no `apiUrl`
 around it, which is why publisher marks are the one thing still asking the
 page's own origin when the base points somewhere else. The client is **live
 only**: `fixtures.ts` and `VITE_API_MODE` went out with the derate port
@@ -224,8 +224,8 @@ answering the same path are not answering the same question.
 The rest of the imports are narrow. `state/useMetrics.ts` takes `StreamState`;
 `inspectors/node/NodeRuntimeCard.tsx`, `tabs/models/gates.ts`,
 `tabs/models/useModelSession.ts` and `tabs/models/PullCard.tsx` take `ApiError` to branch on a status.
-`inspectors/node/Terminal.tsx` takes `wsUrl`, `tabs/cluster/providerLogo.ts`
-takes `apiUrl`, and `tabs/settings/CoordinatorCard.tsx` takes the four an
+`tabs/cluster/providerLogo.ts` takes `apiUrl`, and
+`tabs/settings/CoordinatorCard.tsx` takes the four an
 operator's Test-and-save needs — `describeBase`, `normalizeBase`,
 `probeCoordinator`, `setCoordinatorBase`, plus the `ProbeResult` type — and
 never `apiUrl`. `tabs/settings/keyfield.ts` takes `keyshape`,
