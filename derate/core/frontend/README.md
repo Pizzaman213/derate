@@ -193,6 +193,11 @@ the QUERY names what is selected  ?node=spark-01        a machine
                                   ?tp=1&pp=1&ep=2       the degrees, as a set: all three
                                                         or none. No ?dp= -- placement.ts
                                                         pairs it to ?ep=
+                                  ?q=task:vision%20qwen what the models list is
+                                                        narrowed to, as typed in its
+                                                        bar; kept when a model opens,
+                                                        written with replace so typing
+                                                        is not a trail of Back steps
                                   ?win=7d               a usage pane's window
                                                         (overview: 24h, 7d, 30d, absent
                                                         is all; requests: 24h, 7d, 30d,
@@ -499,8 +504,9 @@ can add one without this client launching past it.
 scrubs every response on the way in as a backstop; `api_key_ref` is a reference
 name and is kept, anything key-shaped is replaced. Do not add an inverse.
 
-A key can be *sent* — Settings -> Providers offers "Paste a key" beside "Name a
-reference", and the coordinator writes it to `secrets.json` and keeps only the
+A key can be *sent* — Settings -> Providers takes a pasted key (the "Name a
+reference" option was removed from the screen; the API still takes
+`api_key_ref`), and the coordinator writes it to `secrets.json` and keeps only the
 name — but nothing sends one back, so the rule above is unchanged. The two
 modes exist because one masked field labelled "Key reference" was the whole
 bug: it looked exactly like somewhere to paste a key, took the name of an
@@ -1062,7 +1068,7 @@ sanitized reasons and retry delays in `attempt_chain`, including logical
 429s received after a translated stream's HTTP 200 headers were sent.
 
 This list said `/storage` and did not say `/setup`. Storage has never been a
-destination -- `tabs/storage/*` is four cards composed inside `SettingsTab`
+destination -- `tabs/storage/*` is three cards composed inside `SettingsTab`
 -- and a `Dest` that is not in `SEGMENT` parses as the dashboard and renders
 `/undefined`, silently, which is why `router.check.mjs` now walks the whole
 `Dest` union rather than a hand-kept list of paths.

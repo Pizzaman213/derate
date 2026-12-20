@@ -19,29 +19,38 @@ email it is signed in as.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `ProvidersCard.tsx` | 552 | one row per provider: key state and source, spend, the served/published count, Set key / Sign in again |
+| `ProvidersCard.tsx` | 585 | one row per provider: key state and source, spend, the served/published count, Set key / Sign in again |
 | `ProviderSignIn.tsx` | — | shared ChatGPT / unofficial Claude subscription start, paste and done controller/view |
-| `AddNodeCard.tsx` | 332 | where a node's join token comes from, and there is nowhere else to look |
-| `ProviderBackupPanel.tsx` | 213 | the alias map — which local name a provider's model answers to |
-| `keyfield.check.mjs` | 203 | the verifier that computes its expectations by running the server's own Python |
+| `AddNodeCard.tsx` | 336 | where a node's join token comes from, and there is nowhere else to look |
+| `ProviderBackupPanel.tsx` | 204 | the alias map — which local name a provider's model answers to |
+| `keyfield.check.mjs` | 210 | the verifier that computes its expectations by running the server's own Python |
 | `TailscaleCard.tsx` | — | a button that reveals the commands to put `/v1` on your tailnet (`tailscale.ts` builds them; `tailscale.check.mjs` verifies) |
-| `CoordinatorCard.tsx` | 175 | which gateway this browser tab talks to, and a probe that finds out if it answers |
-| `NodesCard.tsx` | 167 | the node table, plus discovered candidates and the one click that admits them |
-| `ContainmentCard.tsx` | 165 | the three mutable cost and locality settings, each showing its `SettingSource` |
-| `allowlist.check.mjs` | 138 | the verifier that proves only switched-on provider models reach a screen |
-| `KeyField.tsx` | 137 | the two-mode credential field, shared by the add form and the per-row editor |
-| `keyfield.ts` | 131 | the pure half: shape warnings, minted names, predicted ids, key-state prose |
-| `ScopeCards.tsx` | 101 | three read-only cards — planned, reversed, and never |
+| `CoordinatorCard.tsx` | 182 | which gateway this browser tab talks to, and a probe that finds out if it answers |
+| `NodesCard.tsx` | 255 | the node table, plus discovered candidates and the one click that admits them |
+| `ContainmentCard.tsx` | 47 | the Local only switch, alone, last under Policy |
+| `CostFields.tsx` | 112 | the daily cap and the electricity rate, rendered inside `PricingCard` |
+| `allowlist.check.mjs` | 140 | the verifier that proves only switched-on provider models reach a screen |
+| `KeyField.tsx` | 107 | the two-mode credential field, shared by the add form and the per-row editor |
+| `keyfield.ts` | 139 | the pure half: shape warnings, minted names, predicted ids, key-state prose |
+| `ScopeCards.tsx` | 105 | three read-only cards — planned, reversed, and never |
 | `InstanceCard.tsx` | — | pick a node and, optionally, a deployment on it; renders NodeInspector's own panels plus `NodeLogFiles` |
-| `ReliabilityCard.tsx` | 61 | one toggle, `auto_restart_crashed_deployments`, with its source |
+| `ReliabilityCard.tsx` | 49 | one toggle, `auto_restart_crashed_deployments` |
 | `ClusterCard.tsx` | 42 | five read-only cluster facts, and two rows deliberately absent |
-| `AppearanceCard.tsx` | 29 | the theme select, moved out of the header |
+| `AppearanceCard.tsx` | 32 | the theme select, moved out of the header |
 | `UpdateCard.tsx` / `update.ts` | 98 / 20 | the Update tab: the branch this node follows (read off its image name), whether a newer build exists, and a pull-and-swap button |
-| `EnginesSection.tsx` / `engines.ts` / `engines.check.mjs` | — | the Engines tab: one card per inference engine with its pinned release, the previous one, and the catalog rows that can be pinned (`api/enginesTypes.ts` is the wire shape) |
+| `EnginesSection.tsx` / `engines.ts` / `engines.check.mjs` | — | the Engines tab: the machines once, then one row per inference engine that opens to its pin, the previous one, its releases (Pin on each) and deployments (`api/enginesTypes.ts` is the wire shape) |
+| `FindVersions.tsx` | — | the Engines tab's Find versions panel: each engine's registry, newest first, with Add as release |
 
 ## `EnginesSection.tsx`
 
-One `.card2` per engine from `GET /api/engines`. A pin is a job, not a write:
+A Machines card lists every node once, reachable first, with its platform key
+or the refusal. Then one table row per engine from `GET /api/engines`, drawn
+like a provider's: the engine's own logo (`components/EngineMark.tsx`, shared
+with Models -> Advanced), the pin, counts, and a state that names the
+uncovered machines and, when the newest published release is not in the
+catalog yet, `· v0.35.0 published`. Rows start closed and the whole bar
+toggles; the panel holds the pin, rollback, the releases table and the
+deployments. A pin is a job, not a write:
 `POST /api/engines/{engine}/pin {id}` answers 202 and the coordinator pulls
 the image on every node, probes its version, checks every flag the engine's
 renderer can emit against the image's own parser, and only then writes
@@ -60,6 +69,15 @@ is the per-node line while pulling; `driftedDeployments` is the list of
 deployments launched on a version other than the pin. `engines.check.mjs`
 pins all of it from fixture payloads built to the contract.
 
+`FindVersions.tsx` is `GET /api/engines/{engine}/versions` for vLLM, SGLang
+and llama.cpp (TTS is built on each node and has nothing to search), filtered
+by tag text, engine and a nightlies toggle. Every field a registry does not
+state reads `not stated`. "Could run on" (`engines.ts::machinesFor`) matches
+the architecture and CUDA versus CPU only, and an unstated architecture
+matches nothing: no registry states the GPU generation, which is why the
+footnote says to pin. "Add as release" posts the tag alone; the row it writes
+is `pin_only` and can be removed again while it is neither pin.
+
 Shown but never decided here: `problems` (a malformed operator
 `releases.json`, a node no row covers) and each machine's platform key or
 the derive refusal, both through `Verbatim`. The row list is buttons, not a
@@ -67,26 +85,65 @@ picker: `present on N/M nodes` says where a pull would still cost something.
 
 ## `ProvidersCard.tsx`
 
-One table row per provider: display name, key reference and whether it
-resolves, served-of-published model count, `$/Mtok`, today's spend against its
-budget, admission state, when the catalogue was last refreshed, and three
-buttons — Backs up, Set key, Remove. The middle one reads Replace key once
-`key_state` is `set`, because a provider that already authenticates is not
-being given a first key.
+A `Providers` heading with an **Add provider** button beside it, then one
+closed row per provider. The card has no intro paragraph. The button opens
+`ProviderAddForm` in a shaded *Add a provider* panel under the table, styled
+like a provider's own panel; it closes on Cancel or once a provider is added.
+While there is no provider at all it starts open, since an empty list with a
+closed form is a dead end. The form carries no standing help text: only
+warnings that depend on what was typed (a key-shaped name, a localhost
+address), the reference a pasted key will be stored under, and the Claude
+plan's risk notice.
 
-**Model cooldowns are not provider failures.** A read-only “Model status”
-disclosure under each provider lists only its served models, with each model's
-admission reason, remaining cooldown and full upstream error. It opens by
-default when a model is blocked; other models keep their own admitting states.
-Served aliases retain the upstream ID so the source of a limit is unambiguous.
-Provider-wide auth, transport and budget failures stay on the provider row;
-circuit state is matched to the exact model target. The 15-second provider poll
-refreshes the server's remaining-time reason and removes expired errors.
-`providers-status.check.mjs` in `.omp/tests/ui/` checks the production card's
-attribution, recovery, keyboard disclosure, axe and responsive overflow.
-Provider and model rows link to Usage → Rate limits, where historical 429s
-remain visible after cooldown expiry. “Catalogue refreshed” labels model-list
-freshness explicitly; it is not the time of the last request or rate limit.
+**Closed, a row is what an operator scans:** a chevron, a `Lamp` for the
+state, the display name, served-of-published model count, today's spend
+(against `daily_budget_usd` when one is set), the state in words, and
+Enable/Disable. The state is, in order: `sign-in expired` (a `reauth`
+sign-in kind, prefixed `disabled ·` when off), `disabled`, `unreachable` with
+`last_error` and the retry countdown, the provider's `admission_block`,
+`retrying` with `last_error`, `available · key warning`, or `available`.
+
+**Open, the panel under it is where everything is acted on**, in three
+sections:
+
+- **Key** (**Account** for a sign-in kind): the reference or
+  `sign_in_account`, whether it resolves and from where, the last key check,
+  `key_warning` verbatim, the environment note, the expiry-warning days input
+  when `key_expires_at` is known, then Test key and Set key / Replace key /
+  Sign in again. Replace key reads so once `key_state` is `set`, because a
+  provider that already authenticates is not being given a first key. The key
+  editor and `ProviderSignIn` open inside this section.
+- **Models**: every served model with its own `output_cost_per_mtok`, its
+  admission reason and circuit, the full upstream error, and a Rate limits
+  link. The name links to the model's page on the Models tab. Served aliases
+  keep the upstream id under them so the source of a limit is unambiguous.
+- **Provider**: when the catalogue was last refreshed (model-list freshness,
+  not the last request), the provider-wide rate-limit history, Backs up… (which
+  opens `ProviderBackupPanel` in place) and Remove provider, set apart on the
+  right.
+
+**Every line of the card stays one line.** Table cells do not wrap. The free
+text columns (State on the row, State and Upstream error in a panel's models
+table) take the width that is left and clip with an ellipsis, the full sentence
+in the tooltip; the panel adds nothing to the table's minimum width, so a long
+model table cannot push the row's buttons off the card. Warnings are written to
+fit one line at 1100 px.
+
+**Every row starts closed, and a closed row still shows a problem.** Its lamp
+and state text carry an expired sign-in, an unreachable provider, a key
+warning or a retry, so the operator decides what to open. The panel opens by
+itself only for something started inside it: the key editor, the backup panel,
+or the notice an action on that row left.
+A click anywhere on the row's bar opens or closes it, except on a control in
+the row (Enable, Disable) or while text is selected; the chevron button is the
+keyboard control. An operator's own open/close wins from then on.
+
+**Model cooldowns are not provider failures.** Each model keeps its own
+admitting state in the Models section; provider-wide auth, transport and budget
+failures stay on the closed row. Circuit state is matched to the exact model
+target. The 15-second provider poll refreshes the server's remaining-time
+reason and removes expired errors. Rate limits link to Usage → Rate limits,
+where historical 429s remain visible after cooldown expiry.
 
 **A kind with a non-null `sign_in` is added by signing in, never by a key.**
 Choosing it hides Base URL, `KeyField` and Add and renders `ProviderSignIn`
@@ -127,8 +184,7 @@ machine and failed as a bare connection timeout. `isLocalUrl` is the residue of
 that second half, warning that `localhost` in this field means the coordinator
 and not the box the operator is picturing.
 
-`$/Mtok` is the single model's `output_cost_per_mtok`, dashed unless the
-provider serves exactly one model and that model carries a price. A provider's
+`$/Mtok` is per model, in the panel, never on the provider row: a provider's
 own accounting is provider-wide, so there is no honest single rate for one
 serving many at different prices.
 
@@ -259,15 +315,27 @@ model can actually have.
 
 ## `ContainmentCard.tsx`
 
-Local-only routing, the daily spend cap, and the electricity rate — the only
-place these three are mutable — each with `SOURCE_LABEL` printing its
-`SettingSource` as "set by env", "file" or "default".
+The Local only switch on a card of its own, last under Policy. It is the only
+place `local_only` is mutable.
+
+**No setting on Policy shows its `SettingSource`.** The "set by env" / "file" /
+"default" line under each control was removed: a saved value always wins over
+the environment (`settings_store.resolve` is file > env > default), so the
+label never changed what a control does.
+
+## `CostFields.tsx`
+
+The daily spend cap and the electricity rate — the only place these two are
+mutable — moved out of `ContainmentCard` into Local model pricing
+(`PricingCard` renders them under its intro), beside the per-model rates they
+belong with. The cap keeps its one note: the 501 sentence when
+`daily_spend_cap_enforceable` is false, with the input disabled.
 
 **`commitCap` returns early when `capInput` is still `null`.** Untouched means
 the value on screen is the server's own, arriving through the `capValue`
 fallback; committing anyway would PATCH that value straight back, which moves
-it into the settings file and flips its source hint from "set by env" or
-"default" to "file" purely because focus passed through the input. Blank means
+it into the settings file (where it then beats the environment) purely because
+focus passed through the input. Blank means
 "no cap" and sends `null`; a typed number including zero is a real instruction
 and must reach the server as that number rather than collapsing into the same
 `null` a cleared field sends.
@@ -310,15 +378,16 @@ line.
 
 ## `KeyField.tsx`
 
-The two ways to give a provider a credential, as one field with a radio pair:
-"Paste a key" and "Name a reference". Shared by the add-provider form and the
-per-row Set key editor, because they are the same decision made at two moments
-and catch the same mistake.
+The key field, on one line under its label: paste a key and the coordinator
+stores it. The "Paste a key / Name a reference" switch was removed from the
+screen to keep the field one line, so the UI no longer names a reference; the
+`ref` mode and its input are still in the component (callers always pass
+`key`), and the API still takes `api_key_ref`. Shared by the add-provider form
+and the per-row Set key editor.
 
 **`idPrefix` is required and unique per instance.** Two of these are on screen
-at once — the add form and whichever row is being edited — and a shared radio
-`name` makes them one group, so choosing "Paste a key" in the row would
-silently switch the form above it.
+at once — the add form and whichever row is being edited — so their ids must
+differ.
 
 The reference input is deliberately not `type="password"`. A reference is a
 name, and masking it is what invited a key into the field in the first place;
@@ -399,9 +468,7 @@ serving log (`DeploymentLog`) and not the structured archive
 
 ## `ReliabilityCard.tsx`
 
-One switch — `auto_restart_crashed_deployments` — with `SOURCE_LABEL` under it
-saying whether the value came from the environment, the settings file or the
-default. Split out of `ContainmentCard` rather than folded into it: bringing a
+One switch — `auto_restart_crashed_deployments`. Split out of `ContainmentCard` rather than folded into it: bringing a
 crashed deployment back is a reliability concern and not a cost or locality
 one, and each card's heading names exactly one policy family.
 
@@ -440,8 +507,9 @@ the fourteen files directly; `KeyField`, `keyfield.ts` and
 
 ```tsx
 <div id="st-policy" role="tabpanel" aria-labelledby="st-tab-policy" hidden={sub !== 'policy'}>
-  <ContainmentCard />
   <ReliabilityCard />
+  <PricingCard />      {/* with CostFields: daily cap, electricity rate */}
+  <ContainmentCard />  {/* Local only, last */}
 </div>
 ```
 
@@ -504,7 +572,7 @@ Models tab. The reverse is not offered here either: a bulk control that could
 only take things away would be the old list with half its verbs.
 
 **A provider's spend figures are provider-wide, not per-model.** That is why
-`$/Mtok` is dashed for anything but a single-model provider, and why the Today
+`$/Mtok` lives on each model in the panel rather than on the provider row, and why the Today
 column reads `$x of $y` only when `daily_budget_usd` is set.
 
 **The `key_source` distinction is not cosmetic.** A key in `secrets.json` is one

@@ -711,6 +711,12 @@ the canonical value.
 - **Checked copies**: `backend.core.redaction:KEY_PATTERN`
 - **Restated (not checkable)**: `derate/core/frontend/src/api/redact.ts`, `derate/core/frontend/src/shell/screens.check.mjs`
 
+### `kind_of_hub_tag`
+
+- **Canonical**: `backend.models.resolver.kind:KIND_OF_TAG` = `{'text-generation': 'text', 'image-text-to-text': 'vision', 'image-to-text': 'vision', 'any-to-any': 'vision', 'text-to-speech': 'speech', 'automatic-speech-recognition': 'transcription', 'feature-extraction': 'embedding', 'sentence-similarity': 'embedding', 'text-ranking': 'embedding'}`
+- **Why not in `contracts/`**: the resolver decides what a model is for, and the page asks Hugging Face for each kind by one of its tags; query.check.mjs compares the two
+- **Restated (not checkable)**: `derate/core/frontend/src/tabs/models/kinds.ts`
+
 ### `login_lock_username_cap`
 
 - **Canonical**: `backend.contracts.auth:LOGIN_LOCK_USERNAME_MAX_S` = `300`
@@ -740,9 +746,21 @@ the canonical value.
 - **Why not in `contracts/`**: the engine table owns which runtimes exist, because a runtime without an EngineSpec cannot be launched whatever else claims to know it
 - **Checked copies**: `backend.models.resolver.support:RUNTIMES`
 
+### `searchable_engines`
+
+- **Canonical**: `backend.models.Drate_infrince.upstream:UPSTREAM` = `{'vllm': {'registry': 'dockerhub', 'repo': 'vllm/vllm-openai', 'tags': [["re.compile('v\\\\d+\\\\.\\\\d+\\\\.\\\\d+(rc\\\\d+)?(-cu\\\\d+)?')", 'release', 'cuda'], ["re.compile('(cu\\\\d+-)?nightly-[0-9a-f]{40}')", 'nightly', 'cuda']], 'hub_names': {'release': 'v', 'nightly': 'nightly-'}}, 'sglang': {'registry': 'dockerhub', 'repo': 'lmsysorg/sglang', 'tags': [["re.compile('v\\\\d+\\\\.\\\\d+\\\\.\\\\d+(\\\\.post\\\\d+)?(-cu\\\\d+)?')", 'release', 'cuda'], ["re.compile('nightly-dev-(cu\\\\d+-)?\\\\d{8}-[0-9a-f]{8}')", 'nightly', 'cuda']], 'hub_names': {'release': 'v', 'nightly': 'nightly-dev-'}}, 'llamacpp': {'registry': 'ghcr', 'repo': 'ggml-org/llama.cpp', 'tags': [["re.compile('server-cuda(13)?-b\\\\d+')", 'release', 'cuda'], ["re.compile('server-b\\\\d+')", 'release', 'cpu']], 'hub_names': None}}`
+- **Why not in `contracts/`**: Find versions offers the engines that have a published upstream; engines.check.mjs compares the two
+- **Restated (not checkable)**: `derate/core/frontend/src/tabs/settings/engines.ts`
+
+### `slow_decode_line`
+
+- **Canonical**: `backend.contracts.constants:DEGRADED_TPS_THRESHOLD` = `10.0`
+- **Why not in `contracts/`**: the fit gate calls a fit degraded below it, and the models list puts its "Slow" heading on the same line; sorts.check.mjs compares the two
+- **Restated (not checkable)**: `derate/core/frontend/src/tabs/models/sorts.ts`
+
 ## HTTP surface
 
-### Coordinator gateway (188 routes)
+### Coordinator gateway (191 routes)
 
 | Method | Path |
 |---|---|
@@ -815,8 +833,11 @@ the canonical value.
 | GET | `/api/engines` |
 | GET | `/api/engines/{engine}/job` |
 | POST | `/api/engines/{engine}/pin` |
+| POST | `/api/engines/{engine}/releases` |
+| DELETE | `/api/engines/{engine}/releases/{row_id}` |
 | POST | `/api/engines/{engine}/rollback` |
 | POST | `/api/engines/{engine}/verify` |
+| GET | `/api/engines/{engine}/versions` |
 | GET | `/api/enroll` |
 | POST | `/api/enroll` |
 | DELETE | `/api/enroll/{token_id}` |

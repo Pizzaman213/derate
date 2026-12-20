@@ -11,23 +11,35 @@ import { StackTable } from './StackTable'
  *  `onDelete` and `busy` are all optional, and the actions column simply
  *  does not render without them. `inUse` degrades to "unknown" rather than
  *  "not in use" when `servedFolders` is absent, because the proportion bar
- *  otherwise has no honest tone to draw. */
+ *  otherwise has no honest tone to draw. `bare` drops the node-name header
+ *  for a caller that already names the node (Settings → Storage's Disks card
+ *  puts the table inside that node's row) and keeps only the cache path. */
 export function CacheTable({
   node,
   servedFolders,
   onDelete,
   busy,
+  bare = false,
 }: {
   node: NodeStorage
   servedFolders?: Set<string>
   onDelete?: (nodeId: string, m: CachedModel) => void
   busy?: string | null
+  bare?: boolean
 }) {
   const cache = node.models
 
   if (!cache) return null
 
   if (!cache.available) {
+    if (bare) {
+      return (
+        <div style={{ marginTop: 'var(--space-8)' }}>
+          <span className="unit">model cache not measured</span>
+          {cache.reason ? <Verbatim text={cache.reason} size="label" /> : null}
+        </div>
+      )
+    }
     return (
       <div style={{ marginBottom: 'var(--space-12)' }}>
         <div className="row">
@@ -40,6 +52,13 @@ export function CacheTable({
   }
 
   if (!cache.repos.length) {
+    if (bare) {
+      return (
+        <div className="unit" style={{ marginTop: 'var(--space-8)' }}>
+          nothing downloaded · {cache.path}
+        </div>
+      )
+    }
     return (
       <div className="row" style={{ marginBottom: 'var(--space-12)' }}>
         <span className="mono">{node.node_id}</span>
@@ -55,15 +74,21 @@ export function CacheTable({
 
   return (
     <div style={{ marginBottom: 'var(--space-14)' }}>
-      <div
-        className="row"
-        style={{ borderBottom: '1px solid var(--rule)', paddingBottom: 'var(--space-4)' }}
-      >
-        <span className="mono">{node.node_id}</span>
-        <span className="unit">
-          {cache.repos.length} models · {sizeLabel(cache.total_bytes)} · {cache.path}
-        </span>
-      </div>
+      {bare ? (
+        <div className="unit" style={{ marginTop: 'var(--space-8)' }}>
+          downloads in {cache.path}
+        </div>
+      ) : (
+        <div
+          className="row"
+          style={{ borderBottom: '1px solid var(--rule)', paddingBottom: 'var(--space-4)' }}
+        >
+          <span className="mono">{node.node_id}</span>
+          <span className="unit">
+            {cache.repos.length} models · {sizeLabel(cache.total_bytes)} · {cache.path}
+          </span>
+        </div>
+      )}
 
       <div style={{ overflowX: 'auto' }}>
         <StackTable>

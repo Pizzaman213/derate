@@ -123,31 +123,6 @@ export function costSeries(
   return series(side, (b) => folded.get(b.bucket), from, to, bucket, { empty: 0, gaps })
 }
 
-/** The muted lines under the spend tile: what the total leaves out, and for
- *  local traffic, what to do about it. */
-export function totalsNotes(t: WindowTotals): string[] {
-  const notes: string[] = []
-  // `2 local requests`, `1 cloud request`.
-  const n = (v: number, side: string) =>
-    `${v.toLocaleString('en-US')} ${side} ${v === 1 ? 'request' : 'requests'}`
-  if (t.localUnpriced > 0) {
-    notes.push(`${n(t.localUnpriced, 'local')} unpriced: set a rate for the model under Settings → Pricing`)
-  }
-  if (t.cloudUnpriced > 0) {
-    notes.push(`${n(t.cloudUnpriced, 'cloud')} went to models the provider publishes no price for`)
-  }
-  return notes
-}
-
-/** `metered $1.20 · estimated $0.3400`: only the halves somebody reported;
- *  null when neither was. */
-export function totalsBasis(t: Pick<WindowTotals, 'metered' | 'estimated'>): string | null {
-  const parts: string[] = []
-  if (t.metered != null) parts.push(`metered ${money(t.metered)}`)
-  if (t.estimated != null) parts.push(`estimated ${money(t.estimated)}`)
-  return parts.length ? parts.join(' · ') : null
-}
-
 // ── Tables ───────────────────────────────────────────────────────────────────
 
 /** Cost desc (unpriced last), then requests desc, then value. */

@@ -18,8 +18,8 @@ and the tile said "spent today" over both. `providers/runtime.py` had counted
 |---|---|---|
 | `rows.ts` | 179 | `SpendBasis`, `cloudSpend`, `fleetSpend`, `publishedRange`, `formatRange`, `money`, `basisNote` — the By target rate card |
 | `rows.check.mjs` | 234 | 28 hermetic checks plus a pass over every provider the live coordinator serves. `// requires: coordinator` |
-| `usage.ts` | 213 | The window above By target: `startFor`/`bucketFor`/`windowLabel` for `?win=`, `windowTotals`, `costSeries`, `totalsNotes`, `totalsBasis`, and the table helpers `bySpend`, `capRows`, `share`, `shareTitle`, `floorOf`, `cachedTitle`, `budgetOf`, `budgetText`, `kindByModel` |
-| `usage.check.mjs` | 162 | 41 hermetic checks on literal `/api/usage` rows. No `// requires:` line |
+| `usage.ts` | 193 | The window above By target: `startFor`/`bucketFor`/`windowLabel` for `?win=`, `windowTotals`, `costSeries`, and the table helpers `bySpend`, `capRows`, `share`, `shareTitle`, `floorOf`, `cachedTitle`, `budgetOf`, `budgetText`, `kindByModel` |
+| `usage.check.mjs` | 161 | 41 hermetic checks on literal `/api/usage` rows. No `// requires:` line |
 
 ## `usage.ts`
 

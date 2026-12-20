@@ -45,7 +45,10 @@ Under the field: `Stored on the coordinator and never shown again, not even to
 you.`
 
 **Settings → Providers, any time.** See [`../screenshots/settings.png`](../screenshots/settings.png).
-The card is a table of what you have and a row of fields under it:
+The card is a list of what you have, one row per provider, with an **Add
+provider** button beside its heading. Pressing it opens a shaded *Add a
+provider* panel under the list (it is open from the start while there is no
+provider at all):
 
 1. **Provider** — the dropdown. Choosing one fills the **Base URL** field with
    that kind's own default rather than leaving a blank the coordinator fills in
@@ -54,7 +57,7 @@ The card is a table of what you have and a row of fields under it:
    whole job, and the card warns you why:
 
    ```
-   This address is dialled from the coordinator, so localhost means the coordinator itself. For a server on another machine, use its address.
+   localhost here is the coordinator. For another machine, use its address.
    ```
 
    So a box at `192.168.1.24` wants `http://192.168.1.24:11434/v1`, not the
@@ -62,27 +65,19 @@ The card is a table of what you have and a row of fields under it:
    openedai-speech, faster-whisper-server, an inference server somebody else on
    the network runs. A base URL is required and a key is not.
 3. **The key field** — labelled with the provider's own name, `OpenRouter key`,
-   and carrying two radio buttons: `Paste a key` and `Name a reference`. The
+   where you paste the key. The
    next section is entirely about this. For a kind that needs no key the field
-   is not shown at all, and the card says why:
+   is not shown at all.
+4. **Add provider**. The panel closes once the provider is added.
 
-   ```
-   Ollama takes no key — it is a server you run, reached over the network. Only the address matters.
-   ```
-4. **Add provider**.
-
-The catalogue is read immediately, so the row appears with a model count and a
-`Refreshed` time already on it. After that it is re-read every six hours.
+The catalogue is read immediately, so the row appears with a model count
+already on it, and its open panel says when the catalogue was refreshed. After that it is re-read every six hours.
 
 ## 2. The key: pasted or named, never shown
 
-The card states its own contract above the table:
+The key is stored on the coordinator and never shown again.
 
-```
-A key you paste is written to secrets.json at 0600 and only its reference is kept on the provider. Keys are resolved at request time and are never displayed, logged, or included in exports. Each row says whether its reference resolves and which of the environment and secrets.json answered — the whole of what can be shown about a key — and Set key gives one to a provider that already exists, or replaces the one it has.
-```
-
-**Paste a key** is the default because it needs nothing set up first. The
+**Pasting a key** is the only way the screen takes one. The
 coordinator writes the value into `secrets.json` at mode 0600 and keeps only
 the *name* on the provider record. The field tells you the name before you
 commit to it:
@@ -97,7 +92,8 @@ you add becomes `openrouter-2` and its key lands under
 a provider safe to delete its secret — a reference you brought yourself may be
 shared with something else and is never touched.
 
-**Name a reference** is for keys you already manage. The value is the name of
+**A reference** is for keys you already manage. The screen no longer offers it;
+send `api_key_ref` to `/api/providers` instead. The value is the name of
 an environment variable, or of a key in `secrets.json`, and never the key
 itself. The environment is read first, so a variable of that name wins over the
 file.
@@ -115,7 +111,8 @@ does not resolve
 no key needed
 ```
 
-To change a key later, press `Set key` on the row (`Replace key` if it already
+To change a key later, open the provider's row and press `Set key` in its Key
+section (`Replace key` if it already
 has one), which opens the same two-mode field, then `Save key`. A pasted
 replacement always lands under derate's own minted name, and if the provider
 was on a reference of yours, the field says so before you save: *This provider
@@ -203,8 +200,8 @@ traffic only once every local replica stops admitting.
 
 That hinges on the two names being equal, and they usually are not — your
 deployment is `Llama-3.1-8B-Instruct` and OpenRouter's is
-`meta-llama/llama-3.1-8b-instruct`. The **Backs up** button on the provider's
-row is where you make them equal. Its own summary:
+`meta-llama/llama-3.1-8b-instruct`. **Backs up…**, in the Provider
+section of the provider's open row, is where you make them equal. Its own summary:
 
 ```
 A model answering to a name this cluster already serves becomes that name's backup: one entry on /v1/models, two targets behind it. Routing picks local_first for a name served both ways on its own, and sends the provider traffic only once every local replica stops admitting — then returns to the cluster the moment one frees. A name nothing here serves is a rename, not a backup.
@@ -246,7 +243,7 @@ says that rather than reporting it as free:
   generation` when no electricity rate is set.
 - `418 requests went to models openrouter publishes no price for`
 - `set an electricity rate to price local generation` — that is Settings →
-  Containment → `Electricity $/kWh`. Local cost comes from measured power draw
+  Policy → Local model pricing → `Electricity $/kWh`. Local cost comes from measured power draw
   at that rate, and with no rate it is left blank rather than reported as zero.
 
 A provider's `Today` column in Settings shows `$0.42`, or `$0.42 of $5.00` when
@@ -269,13 +266,7 @@ curl -X PATCH http://<coordinator>:8080/api/providers/openrouter \
 
 ## What can go wrong here
 
-**A key in the field that takes a name.** The form warns before you send it:
-
-```
-That looks like a key, not a name. Switch to “Paste a key” and it will be stored in secrets.json for you.
-```
-
-And the coordinator refuses it if you send it anyway:
+**A key sent as `api_key_ref`.** The coordinator refuses it:
 
 ```
 Could not add provider. ValueError: api_key_ref must be the NAME of an environment variable or secrets.json key, not the key itself -- send the key as "api_key" and it will be stored in secrets.json under a reference for you
@@ -336,7 +327,8 @@ Served, but OpenRouter is not answering. The name is on this cluster’s /v1 and
 ```
 
 Take that last clause loosely: the Settings card has no refresh button today,
-only a `Refreshed` column saying when the catalogue was last read. What
+only a `catalogue refreshed` line in each provider's open row saying when the
+catalogue was last read. What
 actually clears it is the probe described above, which happens on its own.
 
 **A model list that fails to refresh.** The cached list is kept and the
