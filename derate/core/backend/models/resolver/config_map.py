@@ -570,6 +570,13 @@ def map_config(config: dict[str, Any]) -> Mapped:
                     # under any of the names above, so without it the planner
                     # would offer a context length vLLM then refuses to start.
                     "max_target_positions",
+                    # The rest of the names vLLM reads it from
+                    # (`model_arch_config_convertor.py`, 0.35). Inkling 2 and
+                    # Kimi Linear state only the first.
+                    "model_max_length",
+                    "max_sequence_length",
+                    "max_seq_length",
+                    "seq_len",
                 ),
             )
         ),
