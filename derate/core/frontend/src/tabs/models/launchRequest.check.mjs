@@ -153,7 +153,7 @@ const roundTrip = (req) => {
 {
   const k = { ...M.knobsFromRequest(full, ladder).knobs, modelId: 'Qwen/Qwen4-27B', engineOptions: {}, flags: [] }
   const resolve = (patch = {}, automatic = true, supported = ['qwen3', 'qwen4']) =>
-    M.reasoningOptions({ ...k, ...patch }, automatic, supported)
+    M.parserOptions({ ...k, ...patch }, { reasoning: automatic, tools: false }, { reasoning: supported, tools: ['qwen4'] })
   check(resolve().reasoning_parser === 'qwen4', 'fresh Auto picks Qwen4 from the shared family mapping')
   check(resolve({ modelId: 'Qwen/Qwen3-8B' }).reasoning_parser === 'qwen3', 'Auto follows the selected model family')
   check(!resolve({}, true, ['qwen3']).reasoning_parser && !resolve({}, true, []).reasoning_parser, 'unsupported parser and runtime without parsers do not inject a default')
@@ -170,6 +170,14 @@ const roundTrip = (req) => {
   const none = M.withOption({ reasoning_parser: null }, { max_num_batched_tokens: 2048 })
   check(none.reasoning_parser === null && M.engineOptionsOf({ engineOptions: none, envRows: [] }).reasoning_parser === null, 'None survives other knob edits and wire serialization')
   check(!('reasoning_parser' in M.withOption(none, { reasoning_parser: undefined })), 'choosing Auto clears the explicit None')
+  const tools = (patch = {}, automatic = true, supported = ['hermes', 'inkling', 'qwen3_coder', 'qwen4']) =>
+    M.parserOptions({ ...k, ...patch }, { reasoning: false, tools: automatic }, { reasoning: [], tools: supported }).tool_call_parser
+  check(tools({ modelId: 'thinkingmachines/Inkling-2-Mini' }) === 'inkling' && tools({ modelId: 'Qwen/Qwen3-8B' }) === 'hermes', 'Auto picks the tool-call parser of the family')
+  check(tools({ modelId: 'other/unknown' }) === undefined && tools({}, true, ['hermes']) === undefined, 'an unknown family or an engine without that parser gets none')
+  check(tools({}, false) === undefined, 'a loaded request without a tool-call parser stays without one')
+  check(tools({ engineOptions: { tool_call_parser: null } }) === null && tools({ engineOptions: { tool_call_parser: 'manual' } }) === 'manual', 'a chosen None or name wins over Auto')
+  check(tools({ flags: [{ k: '--tool-call-parser=x', v: '' }] }) === undefined && tools({ customCommand: true, customCommandText: 'vllm serve x' }) === undefined, 'a typed flag or custom command suppresses Auto')
+  check(M.withOption({ tool_call_parser: null }, { max_num_batched_tokens: 2048 }).tool_call_parser === null, 'a tool-call None survives other knob edits')
   check(roundTrip({ ...full, engine_options: { reasoning_parser: null } }).built.engine_options.reasoning_parser === null, 'explicit None survives a saved request roundtrip')
 }
 

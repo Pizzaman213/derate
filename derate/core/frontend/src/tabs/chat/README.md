@@ -100,7 +100,7 @@ Thinking keeps its reasoning profile. A `toggle` reads `chat_template_kwargs.ena
 or `.thinking` (Qwen3/4, Gemma 4, GLM, Granite, Nemotron 3, DeepSeek-V3.1/3.2/4),
 an `effort` ladder sends `reasoning_effort` (gpt-oss, Inkling, OpenAI o-series),
 `always` thinks with no switch (R1, QwQ, GLM-5.3, MiniMax M2, the Thinking
-checkpoints). `launchedParser` reads
+checkpoints). `toolParserFor(id)` is the same match for the tool-call parser. `launchedParser` reads
 `--reasoning-parser` out of the deployment's `extra_args`/`custom_command`, then
 its typed `engine_options.reasoning_parser` for a generated command. Chat and
 the launch form's Auto setting share this one family table.

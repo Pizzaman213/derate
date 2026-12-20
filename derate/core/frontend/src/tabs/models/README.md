@@ -477,10 +477,11 @@ cannot be turned on is disabled and says why, and one that is already on stays
 changeable. `engineFunctions.takes` hides the controls the picked engine refuses
 (eager mode, KV precision, sampling defaults, ...) unless one still holds a value.
 
-Thinking output starts at **Auto** in a fresh session or after Reset. The pure
-`launchRequest.reasoningOptions` helper reuses Chat's `profileFor` family table
-(including Qwen4), and selects its parser only if `/api/runtimes` advertises it
-for the selected engine. The effective option is shared by plan, preview, save
+Thinking output and Tool calls start at **Auto** in a fresh session or after
+Reset. The pure `launchRequest.parserOptions` helper reuses Chat's family tables
+(`profileFor`, `toolParserFor`), and selects a parser only if `/api/runtimes`
+advertises it for the selected engine. Without one, thinking lands in the answer
+and a tool call is refused: Inkling 2 Mini launched that way on 2026-12-20. The effective option is shared by plan, preview, save
 and launch. **None** is explicit; a manual choice, custom parser flag or custom
 command wins. Loading a profile or previous run restores its exact settings:
 an older request without a parser stays None, rather than silently acquiring

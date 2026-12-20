@@ -76,6 +76,41 @@ export function profileFor(modelId: string): ReasoningProfile {
   return NONE
 }
 
+/** The parser that reads each family's tool calls, by the name vLLM's
+ *  tool-calling guide gives it. A family whose template needs replacing first
+ *  (Llama 3, DeepSeek V3.1) is left out: the parser alone would not fix it. */
+const TOOL_PARSERS: readonly (readonly [RegExp, string | null])[] = [
+  [/embed|rerank|-asr|-tts|deepseek-r1/i, null],
+  [/inkling/i, 'inkling'],
+  [/qwen4/i, 'qwen4'],
+  [/qwen3-coder|qwen3\.[5-9]|nemotron-3-/i, 'qwen3_coder'],
+  [/qwen3|qwen2\.5(?!-vl|-omni)|qwq|holo2/i, 'hermes'],
+  [/gpt-oss/i, 'openai'],
+  [/gemma-?4/i, 'gemma4'],
+  [/granite-4\.0/i, 'granite4'],
+  [/granite-4\.2/i, 'granite_toolcall_parser'],
+  [/granite-3\.[1-3]/i, 'granite'],
+  [/glm-4\.[56]/i, 'glm45'],
+  [/glm-(4\.7|5)/i, 'glm47'],
+  [/deepseek-v3\.2/i, 'deepseek_v32'],
+  [/deepseek-v4(?!\.)/i, 'deepseek_v4'],
+  [/kimi-k2/i, 'kimi_k2'],
+  [/kimi-k3/i, 'kimi_k3'],
+  [/minimax-m2/i, 'minimax_m2'],
+  [/minicpm5/i, 'minicpm5'],
+  [/mimo-v2\.6/i, 'mimo'],
+  [/step-3\.[57]/i, 'step3p5'],
+  [/olmo-3[^/]*-(instruct|think)/i, 'olmo3'],
+  [/seed-oss/i, 'seed_oss'],
+  [/ling-3/i, 'ling3'],
+  [/hunyuan-a13b/i, 'hunyuan_a13b'],
+]
+
+export function toolParserFor(modelId: string): string | null {
+  const name = modelId.split('/').pop() ?? modelId
+  return TOOL_PARSERS.find(([re]) => re.test(name))?.[1] ?? null
+}
+
 const FLAG = '--reasoning-parser'
 
 export function launchedParser(

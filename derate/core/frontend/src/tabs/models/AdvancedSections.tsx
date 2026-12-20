@@ -18,7 +18,7 @@ import { useBackend } from '../../state/backend'
 import { profilePill } from './profiles'
 import type { ModelSession } from './useModelSession'
 import { withOption } from './launchRequest'
-import { profileFor } from '../chat/reasoning'
+import { toolParserFor } from '../chat/reasoning'
 import { takes } from './engineFunctions'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -416,22 +416,43 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
   const [err, setErr] = useState<string | null>(null)
   /** Minting a key re-authenticates the signed-in admin. */
   const [currentPassword, setCurrentPassword] = useState('')
-  // Unset is "the planner picks", not "none": for Qwen4 the server fills
-  // its own tool-call parser on both engines (fit/qwen4_cache.qwen4_defaults)
-  // whatever the image lists, so the empty choice names it -- and says so
-  // when this image does not advertise it. There is deliberately no "None"
-  // row: the server has no way to launch a Qwen4 model without its parser.
-  const autoTool =
-    profileFor(s.detail?.model_id ?? s.subjectId).family === 'Qwen4' ? 'qwen4' : null
-  const parserOptions = (names: string[], chosen: string | null | undefined): SelectOption<string>[] => [
-    {
-      value: '',
-      label: !autoTool ? 'None'
-        : names.includes(autoTool) ? `Auto (${autoTool})` : `Auto (${autoTool}, not advertised)`,
-    },
-    ...names.map((n) => ({ value: n, label: n })),
-    ...(chosen && !names.includes(chosen) ? [{ value: chosen, label: `${chosen} (not advertised)` }] : []),
-  ]
+  // The server fills Qwen4's own tool-call parser whatever the request says
+  // (fit/qwen4_cache.qwen4_defaults), so for it there is no None to choose.
+  const qwen4 = toolParserFor(s.detail?.model_id ?? s.subjectId) === 'qwen4'
+  const parserSelect = (
+    which: 'reasoning' | 'tools',
+    label: string,
+    names: string[],
+    chosen: string | null | undefined,
+  ) => {
+    const auto = s.autoParsers[which]
+    if (!names.length && !(chosen && !auto)) return null
+    const always = which === 'tools' && qwen4
+    const picked = always ? (names.includes('qwen4') ? 'qwen4' : 'qwen4, not advertised') : s.parsers[which] ?? 'none'
+    const options: SelectOption<string>[] = [
+      { value: '', label: auto || always ? `Auto (${picked})` : 'Auto (model family)' },
+      ...(always ? [] : [{ value: '__none__', label: 'None' }]),
+      ...names.map((n) => ({ value: n, label: n })),
+      ...(chosen && !names.includes(chosen) ? [{ value: chosen, label: `${chosen} (not advertised)` }] : []),
+    ]
+    const id = `${uid}-${which}`
+    return (
+      <div className="fld">
+        <label htmlFor={id}>{label}</label>
+        <Select
+          id={id}
+          value={auto ? '' : chosen ?? (always ? '' : '__none__')}
+          options={options}
+          onChange={(v) => {
+            s.setAutoParsers({ ...s.autoParsers, [which]: v === '' })
+            s.setEngineOptions(withOption(o, {
+              [which === 'tools' ? 'tool_call_parser' : 'reasoning_parser']: v === '' ? undefined : v === '__none__' ? null : v,
+            }))
+          }}
+        />
+      </div>
+    )
+  }
   // `/v1` and the key allowlist name a model by its SERVED name, never its repo
   // id: the running deployment's, else the one the launch will default to
   // (Drate_infrince/launcher.py::default_served_name -- the repo's last segment).
@@ -461,37 +482,8 @@ export function ApiFields({ s, info }: { s: ModelSession; info: RuntimeInfo | nu
   }
   return (
     <div className="mdl-stack">
-      {info?.reasoning_parsers.length || (info && o.reasoning_parser && !s.autoReasoning) ? (
-        <div className="fld">
-          <label htmlFor={`${uid}-reason`}>Thinking output</label>
-          <Select
-            id={`${uid}-reason`}
-            value={s.autoReasoning ? '' : o.reasoning_parser ?? '__none__'}
-            options={[
-              { value: '', label: s.autoReasoning ? `Auto (${s.automaticReasoningParser ?? 'none'})` : 'Auto (model family)' },
-              { value: '__none__', label: 'None' },
-              ...info.reasoning_parsers.map((n) => ({ value: n, label: n })),
-              ...(o.reasoning_parser && !info.reasoning_parsers.includes(o.reasoning_parser)
-                ? [{ value: o.reasoning_parser, label: `${o.reasoning_parser} (not advertised)` }] : []),
-            ]}
-            onChange={(v) => {
-              s.setAutoReasoning(v === '')
-              s.setEngineOptions(withOption(o, { reasoning_parser: v === '' ? undefined : v === '__none__' ? null : v }))
-            }}
-          />
-        </div>
-      ) : null}
-      {info?.tool_call_parsers.length || (info && o.tool_call_parser) ? (
-        <div className="fld">
-          <label htmlFor={`${uid}-tools`}>Tool calls</label>
-          <Select
-            id={`${uid}-tools`}
-            value={o.tool_call_parser ?? ''}
-            options={parserOptions(info.tool_call_parsers, o.tool_call_parser)}
-            onChange={(v) => s.setEngineOptions(withOption(o, { tool_call_parser: v || null }))}
-          />
-        </div>
-      ) : null}
+      {info ? parserSelect('reasoning', 'Thinking output', info.reasoning_parsers, o.reasoning_parser) : null}
+      {info ? parserSelect('tools', 'Tool calls', info.tool_call_parsers, o.tool_call_parser) : null}
       {takes(info).sampling || o.generation_overrides ? <fieldset className="mdl-sampling">
         <legend className="label">Default sampling</legend>
         {SAMPLING.map((f) => (
