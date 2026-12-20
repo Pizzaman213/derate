@@ -144,7 +144,7 @@ order: `header`/`.dest`,
 the sidebar and its `.rail` pull tab, the cluster floor (`.clusterstage`,
 `.machine`, `.band`, `.edge`), the node page, the deployment sheet, the charts,
 chat, the model cards and master/detail split, the toolbar controls, the
-machine board, and the node terminal. Eleven `@media` blocks — nine of them
+machine board. Eleven `@media` blocks — nine of them
 width breakpoints — and four `@keyframes`.
 
 `--rail` is defined on `.wrap`, not in `tokens.css`, and that is correct: it is

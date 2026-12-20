@@ -33,7 +33,6 @@ bottom, then the right.
 | `NodeRuntimeCard.tsx` | 296 | a runtime already listening here, and the one click that makes it a target |
 | `EventsAndLogs.tsx` | 173 | what happened on this machine, in its own words, capped and saying so |
 | `NodeLogFiles.tsx` | — | `node.log`/`proxy.log`, tailed over `GET /api/nodes/{id}/logs` -- not rendered by `NodeInspector` itself; Settings -> Instance is its only caller so far |
-| `Terminal.tsx` | 329 | xterm over a WebSocket to the node, loaded on demand; a launch's live log above it |
 
 ## `NodeInspector.tsx`
 
@@ -372,62 +371,6 @@ Not yet wired into `NodeInspector` itself — its only caller today is
 `tabs/settings/InstanceCard.tsx`, which renders it alongside this folder's
 other panels for the node/deployment an operator picks there.
 
-## `Terminal.tsx`
-
-`NodeTerminal({ nodeId, launching })` is xterm over a WebSocket to
-`/api/nodes/{id}/shell`, and it is the last thing in the right column — the
-escalation from everything above it, when the recorded lines did not say enough.
-
-**A launch in flight leads the section with its own log.** `launching` is this
-node's deployments in `planned` or `launching` (`NodeInspector` filters `here`
-with `DeploymentInspector`'s `arriving` allowlist -- `stopping` is leaving, not
-arriving), and each gets its served name and a `DeploymentLog` under the
-heading — the launcher's output with the weight download's tqdm bar and rate,
-then the container's. It renders whether or not the shell is on: watching a
-download is the usual reason somebody scrolls here, and before this the answer
-was "DERATE_SHELL is not set on the coordinator" with the log one click away on
-the deployment sheet. `DeploymentLog` polls only the free `buffer` source, so it
-costs nothing on the machine.
-
-**The one dependency this UI takes that it could not have written, and it is
-loaded on demand.** Rendering a pty means implementing VT100 — alternate screen
-buffers, scroll regions, wide characters, mouse reporting — and the version of
-that which fits in a few hundred lines renders `top` and `vim` wrong, which is
-most of what a node shell is for. So `open()` `await`s three dynamic imports
-(`@xterm/xterm`, `@xterm/addon-fit`, and the package's CSS), which makes Vite
-emit them as their own chunks: `derate/core/frontend/dist/assets/xterm-*.js` is 332 kB on disk
-beside a 5 kB `xterm-*.css`, fetched the first time somebody opens a shell and
-never otherwise. The type-only `import type` lines at the top are erased at
-compile time and pull in nothing.
-
-**No terminal byte goes through React state.** xterm owns its own DOM; this
-component owns the socket and gets out of the way. `socket.onmessage` writes
-straight through with no decode, because an escape sequence can split across
-two frames and anything trying to be helpful about encoding would corrupt the
-stream. The chat transcript's approach — re-mapping a turn array per delta
-frame — is fine at token rates and would melt at the throughput of a `find /`.
-
-`keyIsCarriable()` tests the key against the RFC 6455 token grammar before
-opening anything. The key travels as the second WebSocket subprotocol after
-`derate-shell` (the same constant as `derate/core/backend/cluster/registry/shell_route.py`
-and `gateway/shell_api.py`), and a key containing a space, comma or quote
-cannot be carried in one at all — checked here so the answer is a sentence
-rather than a handshake that fails for no stated reason.
-
-`readTheme()` reads `--panel`, `--ink`, `--panel-sunk`, `--fault`, `--live`,
-`--warn` and `--flow` off the live computed style, because xterm needs literal
-colours and this page is themed with custom properties that move under
-`prefers-color-scheme` and the theme switch. Without it the terminal is a black
-rectangle dropped into a cream panel.
-
-The privilege sentence is deliberately hedged and that is the point: what you
-get is whatever user the node agent runs as, and whether it reaches the host
-depends on `--pid=host`. Asserting the worst case would be wrong on half the
-fleet, and this product's rule about not rendering a figure it did not measure
-applies to a claim about privilege at least as much as to a number. The prompt
-says which once it opens. The warning about the connection being unencrypted,
-and about SSH keys the node's container mounts, is not hedged.
-
 ## The seam with the rest of the UI
 
 `NodeInspector` itself is imported by exactly one file, `shell/Sheet.tsx`,
@@ -510,10 +453,10 @@ each other, and two different relative clocks do not line up.
 
 **Every server refusal is rendered as the server wrote it.** `Verbatim` carries
 `node.ineligible_reason`, `Provenance`'s 503, the kill result's `detail`, the
-runtime card's error, `EventsAndLogs`' log messages and the terminal's close
-reason. Three others take the same sentence unchanged through a fault-coloured
-element rather than through `Verbatim` — the rename error, in place of the
-helper line under the field; the measure error; and the kill error. The gateway
+runtime card's error and `EventsAndLogs`' log messages. Three others take the
+same sentence unchanged through a fault-coloured element rather than through
+`Verbatim` — the rename error, in place of the helper line under the field; the
+measure error; and the kill error. The gateway
 is the thing that knows the limit, the threshold, or which of two states the
 machine was in.
 
@@ -538,22 +481,6 @@ machine was in.
   the peer list and the other peers keep their buttons. `error.peer` is stored
   and not drawn, so with several peers the line does not yet say which button
   produced it.
-- **The shell is switched off.** `useShellStatus()` reports `enabled: false`
-  and the terminal renders the server's reason, or the fallback "Set
-  DERATE_SHELL=1 on the coordinator and on the node to turn it on."
-- **The xterm chunk cannot be fetched.** Phase returns to `closed` with a
-  sentence saying the terminal is fetched separately the first time it is
-  opened, so this is usually a network problem between here and the
-  coordinator.
-- **The shell socket closes without a reason.** Any code other than 1000 or
-  1005 gets "The connection closed before a session started. The node may have
-  the shell switched off, or the key may be wrong." A refusal happens before
-  the socket is accepted, so `event.reason` is how the node's own sentence
-  reaches the page, and it wins when there is one.
-- **The sheet switches nodes.** The `useEffect` keyed on `nodeId` closes the
-  socket and disposes the terminal. Without it, switching machines leaves the
-  previous socket open — and on the far side that is a shell nobody is looking
-  at any more.
 
 ## Deliberately not built
 

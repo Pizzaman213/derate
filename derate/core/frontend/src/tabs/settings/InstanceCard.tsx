@@ -32,9 +32,9 @@ import { splitLaunchFailure } from '../../state/launchFailure'
  *
  *  Deliberately narrower than the node sheet: `NodeCharts`, `HardwareRows`,
  *  `Interconnect` and `RenameNode` stay there, one click away via "Open the
- *  node sheet" below, along with the terminal. This card is about what an
- *  instance is DOING and what it has said, not the machine's hardware or its
- *  links to the rest of the floor. */
+ *  node sheet" below. This card is about what an instance is DOING and what
+ *  it has said, not the machine's hardware or its links to the rest of the
+ *  floor. */
 export function InstanceCard() {
   const cluster = useCluster()
   const routing = useRouting()

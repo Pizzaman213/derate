@@ -138,11 +138,11 @@ closes it: a log somebody asked for does not close itself under them.
 
 ## `node/`
 
-Thirteen files and 1890 lines behind one export, `NodeInspector`, with its own
+Fourteen files and 1834 lines behind one export, `NodeInspector`, with its own
 README beside this one. It is a folder rather than a file because the node
-sheet is twelve panes composed into two columns — charts, provenance,
+sheet is eleven panes composed into two columns — charts, provenance,
 hardware, links, rename, a serving block per model, requests, GPU processes, a
-detected runtime, events, log, terminal — and each one holds its own resource,
+detected runtime, events and log — and each one holds its own resource,
 its own window and its own failure. The only thing that crosses back this way
 is `openSheet({ kind: 'dep', id: served_name })`.
 
