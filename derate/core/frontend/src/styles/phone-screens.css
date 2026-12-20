@@ -347,6 +347,21 @@
     border-radius: var(--radius);
     background: var(--panel-raised);
   }
+  /* The field is one finger tall, and so is what is pressed in it. */
+  .mdl-search-text {
+    --mdl-chip-h: var(--touch-h);
+  }
+  .mdl-search-box > .mdl-search-clear,
+  .mdl-filter-remove {
+    height: var(--touch-h);
+    margin-top: 0;
+  }
+  .mdl-slash {
+    display: none;
+  }
+  .mdl-fmenu > .mdl-search-btn {
+    width: 100%;
+  }
   .mdl-search-btn,
   .mdl-search .ddtrigger {
     justify-content: center;
@@ -416,6 +431,16 @@
   .mdl-repo-main a {
     display: grid;
   }
+  /* A repository's verdict and its Use go under its name, not past the edge. */
+  .mdl-repo {
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+  }
+  .mdl-repo > .mdl-repo-main {
+    grid-column: 2 / -1;
+  }
+  .mdl-repo > .mdl-repo-fit {
+    grid-column: 2;
+  }
   .mdl-recipe {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -438,6 +463,10 @@
     overflow: visible;
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  /* Alone on its line, the name has no other cell to share a baseline with. */
+  .eng-toggle {
+    align-items: center;
   }
   .prov-panel-row > td > .prov-panel {
     width: auto;
