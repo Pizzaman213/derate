@@ -346,8 +346,10 @@ log stream and 81% of every row in the archive**. They are no longer recorded
 (`NOISY_LOGGERS` in `derate/core/backend/cluster/telemetry/config.py`, overridable with
 `DERATE_TELEMETRY_QUIET_LOGGERS`), so the chip now does what it says.
 
-On `live` both boxes are replaced by one sentence: events and log lines are
-recorded, not streamed to this page. Messages render through `Verbatim` — a log
+On `live` the section renders nothing: events and log lines are recorded, not
+streamed to this page, and a heading whose only content is that explanation is
+itself the noise. Under an archive window both boxes answer. Messages render
+through `Verbatim` — a log
 line paraphrased is not a log line, and these are already redacted by the
 handler that shipped them. `module:lineno` goes in the row's `title` attribute:
 it is what you want once you have decided a line matters, and noise on every

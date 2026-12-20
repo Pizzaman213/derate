@@ -39,17 +39,10 @@ export function EventsAndLogs({
   const events = useNodeEvents(nodeId, window)
   const logs = useNodeLogs(nodeId, level, window)
 
-  if (window === 'live') {
-    return (
-      <>
-        <div className="sub">what happened here</div>
-        <div className="unit">
-          Events and log lines are recorded, not streamed to this page. Pick a longer window to
-          read them.
-        </div>
-      </>
-    )
-  }
+  // The live window is a 60-second ring; events and logs are recorded on the
+  // archive's timescale, not streamed to this page. A section that could only
+  // say so rendered nothing worth reading, so under `live` there is no section.
+  if (window === 'live') return null
 
   return (
     <>
