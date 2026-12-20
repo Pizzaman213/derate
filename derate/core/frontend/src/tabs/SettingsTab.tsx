@@ -17,8 +17,7 @@ import { AppearanceCard } from './settings/AppearanceCard'
 import { UpdateCard } from './settings/UpdateCard'
 import { EnginesSection } from './settings/EnginesSection'
 import { ScopeCards } from './settings/ScopeCards'
-import { FilesystemsCard } from './storage/FilesystemsCard'
-import { ModelCacheCard } from './storage/ModelCacheCard'
+import { DisksCard } from './storage/DisksCard'
 import { EstateCard } from './storage/EstateCard'
 import { CollectionCard } from './storage/CollectionCard'
 import { AuditTab } from './audit/AuditTab'
@@ -143,8 +142,7 @@ export function SettingsTab() {
       </div>
 
       <div id="st-storage" role="tabpanel" aria-labelledby="st-tab-storage" hidden={sub !== 'storage'}>
-        <FilesystemsCard />
-        <ModelCacheCard />
+        <DisksCard />
         <EstateCard />
         <CollectionCard />
       </div>
@@ -159,11 +157,13 @@ export function SettingsTab() {
       </div>
 
       <div id="st-policy" role="tabpanel" aria-labelledby="st-tab-policy" hidden={sub !== 'policy'}>
-        <ContainmentCard />
         <ReliabilityCard />
-        {/* What a local model's tokens cost, for the dollar limits on keys.
-            Policy, because it decides what a request is charged. */}
+        {/* What a local model's tokens cost, for the dollar limits on keys,
+            with the electricity rate and daily cap beside it. Policy,
+            because it decides what a request is charged. */}
         <PricingCard />
+        {/* Local only, last: one switch, on its own card. */}
+        <ContainmentCard />
       </div>
 
       <div id="st-admins" role="tabpanel" aria-labelledby="st-tab-admins" hidden={sub !== 'admins'}>

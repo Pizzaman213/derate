@@ -3,6 +3,7 @@ import type { LocalPrice } from '../../api/types'
 import { Verbatim } from '../../components/Verbatim'
 import { useBackend, useResource } from '../../state/backend'
 import { useModels } from '../../state/resources'
+import { CostFields } from './CostFields'
 import { isPriced, parseRate, pricingRows, rateText, type PricingRow } from './pricing'
 
 /** What a local model costs, for dollar limits and the per-key cost column.
@@ -30,40 +31,48 @@ export function PricingCard() {
         unpriced: an unpriced request counts toward no dollar limit. A model is priced only when
         both rates are set.
       </div>
-      {error ? <Verbatim text={error.message} size="unit" /> : null}
-      {!ready ? (
-        error ? null : (
-          <div className="unit" aria-busy="true" aria-live="polite">
-            Reading local models and prices…
+      <CostFields />
+      {/* One rule between the cost settings and the per-model prices, in
+          every state -- loading, error, empty and the table -- so the
+          section below it does not jump when the prices arrive. */}
+      <div style={{ marginTop: 'var(--space-12)', paddingTop: 'var(--space-10)', borderTop: '1px solid var(--rule)' }}>
+        {error ? <Verbatim text={error.message} size="unit" /> : null}
+        {!ready ? (
+          error ? null : (
+            <div className="unit" aria-busy="true" aria-live="polite">
+              Reading local models and prices…
+            </div>
+          )
+        ) : rows.length === 0 ? (
+          <div className="unit">
+            No local models to price yet.
           </div>
-        )
-      ) : rows.length === 0 ? (
-        <div className="unit">No model is served locally yet — deploy one from Models.</div>
-      ) : (
-        <div style={{ overflowX: 'auto', marginTop: 'var(--space-10)' }}>
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Model</th>
-                <th scope="col" style={{ textAlign: 'right' }}>
-                  $ / 1M input tokens
-                </th>
-                <th scope="col" style={{ textAlign: 'right' }}>
-                  $ / 1M output tokens
-                </th>
-                <th scope="col">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <PriceRow key={r.model} row={r} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Model</th>
+                  <th scope="col" style={{ textAlign: 'right' }}>
+                    $ / 1M input tokens
+                  </th>
+                  <th scope="col" style={{ textAlign: 'right' }}>
+                    $ / 1M output tokens
+                  </th>
+                  <th scope="col">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <PriceRow key={r.model} row={r} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -142,6 +151,7 @@ function PriceRow({ row }: { row: PricingRow }) {
           inputMode="decimal"
           value={inText}
           placeholder="unpriced"
+          style={{ width: 150 }}
           aria-label={`${row.model}: dollars per million input tokens`}
           aria-invalid={fieldError ? true : undefined}
           aria-describedby={fieldError ? errId : undefined}
@@ -155,6 +165,7 @@ function PriceRow({ row }: { row: PricingRow }) {
           inputMode="decimal"
           value={outText}
           placeholder="unpriced"
+          style={{ width: 150 }}
           aria-label={`${row.model}: dollars per million output tokens`}
           aria-invalid={fieldError ? true : undefined}
           aria-describedby={fieldError ? errId : undefined}

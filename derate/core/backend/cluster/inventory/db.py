@@ -27,10 +27,11 @@ from backend.core.fsutil import private_sqlite
 
 log = logging.getLogger(__name__)
 
-#: 1 is the first. A bump discards the file and rebuilds from the live
+#: 2 adds what each model is for: `model_cache.kind` and a deployment's
+#: `modality`. A bump discards the file and rebuilds from the live
 #: sources: every row here is derived, so there is nothing to migrate and
 #: nothing is lost by starting over. See ``ModelInventory.__init__``.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 #: Bumped on every committed refresh. Serves as the ETag and lets a reader
 #: tell "nothing changed" from "not refreshed yet".
@@ -73,7 +74,8 @@ CREATE TABLE IF NOT EXISTS model_deployments(
   state         TEXT NOT NULL,
   runtime       TEXT NOT NULL,
   node_ids      TEXT NOT NULL DEFAULT '[]',
-  last_error    TEXT
+  last_error    TEXT,
+  modality      TEXT
 ) WITHOUT ROWID;
 
 CREATE INDEX IF NOT EXISTS ix_model_deployments_model
@@ -127,6 +129,7 @@ CREATE TABLE IF NOT EXISTS model_cache(
   folder     TEXT NOT NULL,
   bytes      INTEGER NOT NULL,
   blob_count INTEGER,
+  kind       TEXT,
   PRIMARY KEY(model_id, node_id, folder)
 ) WITHOUT ROWID;
 

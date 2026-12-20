@@ -1,7 +1,7 @@
 """What the spec-decode poller scrapes, and how it reaches it.
 
 ``telemetry/engine_metrics.EngineMetricsPoller`` wants a ``deployments_fn``
-naming every READY local text deployment by id, server root and runtime, and
+naming every READY local text or embedding deployment by id, server root and runtime, and
 an HTTP client with an awaitable ``get``. Both come from things the gateway
 already owns -- the router's index and the proxy's per-origin clients -- so
 the poller opens no connection pool of its own.
@@ -30,7 +30,8 @@ def _server_root(backend_url: str) -> str:
 
 
 def engines(ctx: GatewayContext) -> list[EngineRef]:
-    """Every READY local text deployment the router can route to now."""
+    """Every READY local deployment with an LLM engine behind it that the
+    router can route to now. An embedding model runs on the same one."""
     out: list[EngineRef] = []
     seen: set[str] = set()
     for dep in ctx.router.index().deployments.values():
@@ -38,7 +39,7 @@ def engines(ctx: GatewayContext) -> list[EngineRef]:
             dep is None
             or dep.deployment_id in seen
             or dep.state is not DeploymentState.READY
-            or dep.modality is not Modality.TEXT
+            or dep.modality not in (Modality.TEXT, Modality.EMBEDDING)
             or not dep.backend_url
         ):
             continue

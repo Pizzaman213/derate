@@ -934,7 +934,7 @@ function LaunchProgress({
         let onDisk: number | null = null
         for (const node of storage?.nodes ?? []) {
           const repo = node.models?.repos?.find((r) => r.repo_id === row.model_id)
-          if (repo) onDisk = (onDisk ?? 0) + repo.bytes
+          if (repo) onDisk = (onDisk ?? 0) + (repo.model_bytes ?? repo.bytes)
         }
         const now = Date.now()
         if (onDisk !== null) {

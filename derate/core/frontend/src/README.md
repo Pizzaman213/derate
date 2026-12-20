@@ -133,8 +133,8 @@ a gigabyte, MiB (one decimal below 10 MiB, none above), and a floor of 1 KiB so
 nothing on the storage screen is a file of no size.
 
 **Two files have a private twin of it that disagrees.**
-`components/CacheTable.tsx` and `tabs/storage/ModelCacheCard.tsx` each declare
-their own `sizeLabel` at the top of the file — identical to each other, and
+`components/CacheTable.tsx` declares its own `sizeLabel` at the top of the
+file (exported, and imported by `tabs/storage/DisksCard.tsx`) —
 different from the exported one in both units and rounding: `GB` / `MB` / `KB`
 rather than GiB / MiB / KiB, no decimal on MB at any size, and an em dash for
 `null` that the exported version will not take, since its parameter is a bare
@@ -183,7 +183,7 @@ Each has its own README. One line of thesis here; the argument is over there.
 | [`api/`](./api/README.md) | 86 | Almost every call to the coordinator, and the one place that should hold them all. Live only, and every response is scrubbed of keys on the way in |
 | [`state/`](./state/README.md) | 65 | Everything the UI knows that is not a component: the URL scheme, polled resources, the one SSE stream, and the vocabulary every screen agrees on |
 | [`components/`](./components/README.md) | 34 | The shared primitives — `Verbatim`, `Readout`, `Lamp`, `Panel`, `Bars`, `Popover`, `Copyable`, `OverrideGate`, `CacheTable` |
-| [`tabs/`](./tabs/README.md) | 7 | The destinations. Seven screen components, each with a folder of its own parts behind it, plus `storage/`, which is four cards composed inside Settings |
+| [`tabs/`](./tabs/README.md) | 7 | The destinations. Seven screen components, each with a folder of its own parts behind it, plus `storage/`, which is three cards composed inside Settings |
 | [`shell/`](./shell/README.md) | 1 | The frame: header, app shell, the one sheet — and `screens.check.mjs`, the only verifier that opens a browser |
 | [`sidebar/`](./sidebar/README.md) | 1 | The right-hand rail: roster, activity, the scoped plan, that deployment's routing and its cost per Mtok |
 | [`inspectors/`](./inspectors/README.md) | 1 | Deployment detail and its log, plus `node/` — the thirteen parts of a machine's page |

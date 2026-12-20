@@ -118,6 +118,11 @@ check(
   setLiteral(rows, 'TERMINAL'),
   manifest.derived.deployment_terminal_states.value,
 )
+check(
+  'rows.ts SERVING mirrors backend.models.deploy.fsm.SERVING',
+  setLiteral(rows, 'SERVING'),
+  manifest.derived.deployment_serving_states.value,
+)
 
 // ---------------------------------------------------------------------------
 // Cross-language ports: a TypeScript function that reimplements a Python one.
@@ -199,7 +204,7 @@ if (unmirrored.length) {
 
 const mirrored = enums.length - unmirrored.length
 console.log(
-  `\n${failures === 0 ? 'PASS' : 'FAIL'}: ${mirrored} enum(s), 1 derived set and 1 cross-language port checked` +
+  `\n${failures === 0 ? 'PASS' : 'FAIL'}: ${mirrored} enum(s), 2 derived sets and 1 cross-language port checked` +
     (failures ? `, ${failures} mismatch(es)` : ''),
 )
 if (failures) {

@@ -71,7 +71,7 @@ def test_byte_budget(monkeypatch):
     blob = _header(0, 1) + _s("big") + struct.pack("<I", _ARRAY) + struct.pack(
         "<IQ", _UINT32, (2 << 20) // 4
     )
-    with pytest.raises(MetadataUnavailable, match="exceeds 256 MiB"):
+    with pytest.raises(MetadataUnavailable, match="exceeds 1 MiB"):
         _read(blob)
 
 

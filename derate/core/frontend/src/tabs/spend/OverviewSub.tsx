@@ -26,8 +26,6 @@ import {
   share,
   shareTitle,
   startFor,
-  totalsBasis,
-  totalsNotes,
   windowLabel,
   windowTotals,
   type WindowTotals,
@@ -381,7 +379,6 @@ function WindowSummary({
   const local = costSeries(result.rows, 'local', result.from, result.to, result.bucket, result.gaps)
   const cloud = costSeries(result.rows, 'cloud', result.from, result.to, result.bucket, result.gaps)
   const note = `${local.length} × ${result.bucket}`
-  const basis = totalsBasis(totals)
 
   return (
     <>
@@ -407,12 +404,6 @@ function WindowSummary({
               total that omits some of its own inputs is a lower bound. */}
           <div className="big">{money(totals.cost, totals.floor)}</div>
           <div className="unit">spent</div>
-          {basis ? <div className="unit">{basis}</div> : null}
-          {totalsNotes(totals).map((n) => (
-            <div className="unit muted" key={n}>
-              {n}
-            </div>
-          ))}
         </div>
         <div>
           <div className="big">{count(totals.requests)}</div>

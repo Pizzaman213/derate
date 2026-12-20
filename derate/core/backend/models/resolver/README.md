@@ -42,6 +42,7 @@ full  = resolver.resolve_full("openai/gpt-oss-120b")  # + warnings, support, rea
 | `imageprobe.py` | 547 | asks the runtime image what it can load, instead of keeping a list |
 | `types.py` | 275 | `Resolution`, `RuntimeSupport`, `QuantVariant` — the provenance `ModelShape` has no room for |
 | `gguf_names.py` | 167 | what a `.gguf` filename tells you, and that a projector is not a model |
+| `kind.py` | 96 | what a model is for, from its files and the hub's tag, never its name |
 | `stub.py` | 78 | the day-0 `ResolverPort`; an unknown id is an error, not a guess |
 | `__init__.py` | 64 | the export surface, and the import path other packages use |
 | `NOTES.md` | 79 | six things the type signature does not tell a downstream caller |
@@ -338,6 +339,23 @@ a lookup already in flight so the next batch pays for it again. Stragglers keep
 running behind the answer, held in `_running` because a bare task is
 collectable and a collected task is a fetch that silently never happened.
 
+## `kind.py`
+
+`kind_for(architectures, pipeline_tag=, pools=, vision=)` answers text, vision,
+speech, transcription, embedding or `None`. It is not `Modality`: that is the
+endpoint family, which has no vision and must always have an answer. A hub tag
+with no kind (`translation`, `text-to-image`) ends the search as unknown rather
+than falling through to the class name, because the publisher already said what
+the model is. A `Resolution`
+carries the same evidence, so a launched embedding model records
+`Modality.EMBEDDING`; a reranker's kind is embedding but it keeps the text
+route, because it answers on `/v1/rerank`. `ModelResolver.known_kind` reads the
+cache and never the hub.
+
+`KIND_OF_TAG` is the only table from a tag to a kind; hub search hits carry the
+`kind` it gives them. The browser holds the one tag per kind it asks the hub's
+search for, and `query.check.mjs` holds each to this table.
+
 ## `quant_detect.py`
 
 `detect(config, model_id, *, override=None, hf_quant_config=None)` returns
@@ -620,7 +638,7 @@ compatible.
   seconds, and a step that timed out would be recorded as degraded *and* throw
   the answer away.
 - **`gateway/internal_api.py`** prefers `resolve_full` when the port has it,
-  falls back to `resolve`, and imports `support.modality_for` to decide which
+  falls back to `resolve`, and reads `Resolution.modality` to record which
   endpoint family a deployment answers on. It also owns the two avatar routes:
   `GET /api/publishers/avatars` resolves a batch, `GET
   /api/publishers/{owner}/avatar` serves only what is already cached.
@@ -699,9 +717,9 @@ on a 120B model, which is the difference between fitting and not.
 into the cache.** `_architectures_for` looks the shape's own model id up in the
 resolution cache under both `None` and its dtype. A shape that was never
 resolved here — a fixture — reports no architecture and the support check says
-unverified rather than inventing a verdict. Same limitation on `modality_of`,
-where the fallback is "text", which means the model stays on the routes it
-always had.
+unverified rather than inventing a verdict. Same limitation on `known_kind`,
+which answers None, and a launch then records "text", which means the model
+stays on the routes it always had.
 
 **The probe result is recorded in a module-level dict and preferred over the
 static tables for every question `support.py` answers.** `record_probe` is

@@ -3,7 +3,7 @@ import type { Provider } from '../../api/types'
 import { useProviderKinds, useProviderSecretRefs, useProviders, useRouting } from '../../state/resources'
 import { useBackend } from '../../state/backend'
 import { relativeTime } from '../../format'
-import { Disclosure } from '../../components/Panel'
+import { Lamp } from '../../components/Lamp'
 import { href, parse } from '../../state/routes'
 import { plainClick, useRouter } from '../../state/router'
 import { keyStateNote, keyStateTone, mintedRef, type KeyMode } from './keyfield'
@@ -65,8 +65,13 @@ export function ProvidersCard() {
   // The warn-days field while it is being typed in; absent means "show what
   // the server has".
   const [warnDraft, setWarnDraft] = useState<Record<string, string>>({})
+  // The add form, behind a button: adding a provider is rare, so the everyday
+  // view is the list alone. Null means "not chosen yet", which opens it while
+  // there is no provider at all -- an empty table with a closed form is a dead end.
+  const [adding, setAdding] = useState<boolean | null>(null)
 
   const list = providers.data ?? []
+  const addOpen = adding ?? (providers.data != null && list.length === 0)
   const specs = kinds.data ?? []
   const knownRefs = secretRefs.data ?? []
 
@@ -187,59 +192,64 @@ export function ProvidersCard() {
 
   return (
     <div className="card2">
-      <div className="unit" style={{ marginBottom: 'var(--space-10)' }}>
-        A key you paste is written to secrets.json at 0600 and only its reference is kept on the
-        provider. Keys are resolved at request time and are never displayed, logged, or included
-        in exports. Each row says whether its reference resolves and which of the environment and
-        secrets.json answered — the whole of what can be shown about a key — and Set key gives one
-        to a provider that already exists, or replaces the one it has. Test key asks the provider
-        whether the key works right now; it also runs at startup and with every catalogue refresh.
-        OpenRouter reports when a key expires, and the row warns that many days ahead — 7 unless
-        you change it.
+      <div className="prov-head">
+        <h3>Providers</h3>
+        <button
+          type="button"
+          className="prov-btn"
+          aria-expanded={addOpen}
+          aria-controls="prov-add"
+          onClick={() => setAdding(!addOpen)}
+        >
+          {addOpen ? 'Cancel' : 'Add provider'}
+        </button>
       </div>
       <div style={{ overflowX: 'auto' }}>
-        <table>
+        <table className="prov-table">
           <thead>
             <tr>
               <th>Provider</th>
-              <th>Key reference</th>
               <th style={{ textAlign: 'right' }}>Models</th>
-              <th style={{ textAlign: 'right' }}>$/Mtok</th>
               <th style={{ textAlign: 'right' }}>Today</th>
               <th>State</th>
-              <th>Catalogue refreshed</th>
               <th></th>
             </tr>
           </thead>
           <tbody>
             {list.map((p) => {
-              const modelStatesOpen = modelRows[p.provider_id]
-                ?? p.models.some((m) => m.admitting === false)
-              const state =
-                !p.enabled ? (
-                  <span style={{ color: 'var(--ink-muted)' }}>disabled</span>
-                ) : p.healthy === false ? (
-                  <>
-                    <span style={{ color: 'var(--fault)' }}>unreachable</span>
-                    <div className="unit">
-                      {p.last_error}
-                      {p.retry_in_s != null && p.retry_in_s > 0 ? ` · retrying in ${Math.ceil(p.retry_in_s)} s` : ''}
-                    </div>
-                  </>
-                ) : p.admission_block ? (
-                  <>
-                    <span style={{ color: 'var(--warn)' }}>{p.admission_block}</span>
-                  </>
-                ) : p.last_error ? (
-                  <>
-                    <span style={{ color: 'var(--warn)' }}>retrying</span>
-                    <div className="unit">
-                      {p.last_error}
-                    </div>
-                  </>
-                ) : (
-                  'provider available'
-                )
+              const signIn = specs.find((s) => s.kind === p.kind)?.sign_in ?? null
+              const checkable = !signIn && !!specs.find((s) => s.kind === p.kind)?.supports_key_check
+              const envNote = signIn ? null : environmentKeyNote(p.key_source, p.api_key_ref)
+              const checkTone = keyCheckTone(p.key_check)
+              const keyTone = keyStateTone(p.key_state)
+              const editing = keyRow === p.provider_id
+              const showingBackup = backupRow === p.provider_id
+              const served = p.model_count ?? p.models.length
+              const rotatesTo = mintedRef(p.provider_id)
+
+              // Every row starts closed. A problem still shows on the closed
+              // row (its lamp and state text); the panel opens on its own only
+              // for something the operator started inside it -- the key editor,
+              // the backup panel, or the notice an action of theirs left.
+              const open =
+                modelRows[p.provider_id] ??
+                (editing || showingBackup || rowNotice?.id === p.provider_id)
+              const toggle = () => setModelRows((rows) => ({ ...rows, [p.provider_id]: !open }))
+
+              const [signal, stateText, stateDetail]: ['live' | 'warn' | 'fault' | 'idle', string, string | null] =
+                p.key_state === 'reauth'
+                  ? ['warn', p.enabled ? 'sign-in expired' : 'disabled · sign-in expired', null]
+                  : !p.enabled
+                  ? ['idle', 'disabled', null]
+                  : p.healthy === false
+                    ? ['fault', 'unreachable', `${p.last_error ?? ''}${p.retry_in_s != null && p.retry_in_s > 0 ? ` · retrying in ${Math.ceil(p.retry_in_s)} s` : ''}`]
+                    : p.admission_block
+                      ? ['warn', p.admission_block, null]
+                      : p.last_error
+                        ? ['warn', 'retrying', p.last_error]
+                        : p.key_warning
+                          ? ['warn', 'available · key warning', null]
+                          : ['live', 'available', null]
 
               const today =
                 p.spend_today_usd == null
@@ -248,305 +258,301 @@ export function ProvidersCard() {
                     ? `$${p.spend_today_usd.toFixed(2)} of $${p.daily_budget_usd.toFixed(2)}`
                     : `$${p.spend_today_usd.toFixed(2)}`
 
-              const onlyModel = p.models.length === 1 ? p.models[0] : null
-              const price =
-                onlyModel && onlyModel.output_cost_per_mtok != null
-                  ? `$${onlyModel.output_cost_per_mtok.toFixed(3)}`
-                  : '—'
-
-              const editing = keyRow === p.provider_id
-              const signIn = specs.find((s) => s.kind === p.kind)?.sign_in ?? null
-              const checkable = !signIn && !!specs.find((s) => s.kind === p.kind)?.supports_key_check
-              const envNote = signIn ? null : environmentKeyNote(p.key_source, p.api_key_ref)
-              const checkTone = keyCheckTone(p.key_check)
-              const showingBackup = backupRow === p.provider_id
-              const served = p.model_count ?? p.models.length
-              const rotatesTo = mintedRef(p.provider_id)
+              const panelId = `prov-panel-${p.provider_id}`
 
               return (
                 <Fragment key={p.provider_id}>
-                  <tr>
-                    <td className="mono">{p.display_name}</td>
-                    {/* The reference, and whether it resolves. Both are names --
-                        a variable and a place -- and between them they are the
-                        whole of what may be said about a key here. */}
-                    <td className="unit">
-                      {/* A sign-in kind has no reference: the account it is
-                          signed in as is the name that says whose plan it is. */}
-                      <div className="mono">{signIn ? p.sign_in_account || '—' : p.api_key_ref || '—'}</div>
-                      <div
-                        style={{
-                          color:
-                            keyStateTone(p.key_state) === 'ok'
-                              ? 'var(--live)'
-                              : keyStateTone(p.key_state) === 'warn'
-                                ? 'var(--warn)'
-                                : 'var(--ink-muted)',
-                        }}
-                      >
-                        {keyStateNote(p.key_state, p.key_source)}
-                      </div>
-                      {checkable ? (
-                        <div
-                          style={{
-                            color:
-                              checkTone === 'ok'
-                                ? 'var(--live)'
-                                : checkTone === 'fault'
-                                  ? 'var(--fault)'
-                                  : 'var(--ink-muted)',
-                          }}
-                        >
-                          {keyCheckNote(p.key_check, Date.now() / 1000)}
-                        </div>
-                      ) : null}
-                      {/* The server's sentence, verbatim: the sidebar alert
-                          carries the same one. */}
-                      {p.key_warning ? (
-                        <div style={{ color: 'var(--warn)' }}>
-                          <Icon name="alert-triangle" size={12} decorative /> {p.key_warning}
-                        </div>
-                      ) : null}
-                      {envNote ? <div style={{ color: 'var(--ink-muted)' }}>{envNote}</div> : null}
-                      {p.key_expires_at != null ? (
-                        <label>
-                          warn{' '}
-                          <input
-                            type="number"
-                            min={0}
-                            max={365}
-                            step={1}
-                            style={{ width: 'var(--space-66)' }}
-                            aria-label={`Days before ${p.display_name}'s key expires to warn`}
-                            value={warnDraft[p.provider_id] ?? String(p.key_expiry_warn_days ?? 7)}
-                            onChange={(e) => {
-                              const text = e.target.value
-                              setWarnDraft((d) => ({ ...d, [p.provider_id]: text }))
-                            }}
-                            onBlur={() => void saveWarnDays(p)}
-                          />{' '}
-                          days before expiry
-                        </label>
-                      ) : null}
-                      {rowNotice?.id === p.provider_id ? (
-                        <div style={{ color: 'var(--fault)', whiteSpace: 'pre-wrap' }}>{rowNotice.message}</div>
-                      ) : null}
-                    </td>
-                    {/* Served, out of published -- a figure, and no longer a
-                        way in. This cell used to open a flat list of every
-                        model the provider publishes, each with a checkbox. At
-                        OpenRouter's several hundred that list was a bulk edit
-                        with no model in front of it: no context window, no
-                        price, no verdict, nothing but a name and a tick. The
-                        decision it was asking for is a decision about ONE
-                        model, so it is made on that model's own page, next to
-                        the facts that answer it, by pressing Serve.
-
-                        The count stays because it is the fact this row is for:
-                        the gap between served and published is the allowlist,
-                        and seeing it is what sends somebody to the Models tab.
-
-                        The reverse is deliberately not offered here either.
-                        Switching a model off is the same one-model decision as
-                        switching it on, and a bulk control that could only
-                        take things away would be the old list with half its
-                        verbs. */}
-                    <td className="num">
-                      {served}
-                      {p.catalogue_count != null ? ` of ${p.catalogue_count}` : ''}
-                    </td>
-                    <td className="num">{price}</td>
-                    <td className="num">{today}</td>
-                    <td className="unit">
-                      {state}
-                      <div><a href={href({ ...parse('/usage/rate-limits'), fprovider: p.provider_id, win: '30d' })} onClick={openHistory}>Rate-limit history</a></div>
-                    </td>
-                    <td className="unit">{p.last_refreshed ? relativeTime(p.last_refreshed) : '—'}</td>
+                  <tr
+                    className="prov-row"
+                    data-open={open || undefined}
+                    // The whole bar opens and closes the panel. The chevron
+                    // button stays the keyboard and screen-reader control; a
+                    // click on another control in the row (Enable, Disable)
+                    // or a text selection leaves the panel alone.
+                    onClick={(e) => {
+                      const t = e.target as HTMLElement
+                      if (t.closest('button, a, input, select, label, textarea')) return
+                      if (window.getSelection()?.toString()) return
+                      toggle()
+                    }}
+                  >
                     <td>
-                      {/* Five actions no longer fit one line beside the key
-                          column at a laptop width; they wrap, right-aligned,
-                          rather than pushing Remove out of the card. */}
-                      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 'var(--space-6)', minWidth: 'calc(var(--space-96) * 3)' }}>
                       <button
                         type="button"
-                        style={{ padding: 'var(--space-3) var(--space-9)' }}
+                        className="prov-toggle"
+                        aria-expanded={open}
+                        aria-controls={panelId}
+                        onClick={toggle}
+                      >
+                        <span className="prov-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
+                        <Lamp signal={signal} label={stateText} />
+                        <span className="mono">{p.display_name}</span>
+                      </button>
+                    </td>
+                    {/* Served, out of published. The gap is the allowlist, and
+                        each model is served or not from its own page on the
+                        Models tab, next to the facts that decide it. */}
+                    <td className="num">
+                      {served}
+                      {p.catalogue_count != null ? <span className="unit"> of {p.catalogue_count}</span> : null}
+                    </td>
+                    <td className="num">{today}</td>
+                    <td className="unit prov-fill">
+                      <div
+                        className="prov-clip"
+                        title={stateText}
+                        style={{ color: signal === 'idle' ? 'var(--ink-muted)' : signal === 'live' ? 'var(--ink)' : `var(--${signal})` }}
+                      >
+                        {stateText}
+                      </div>
+                      {/* One line; the whole sentence is the tooltip. */}
+                      {stateDetail ? <div className="prov-clip" title={stateDetail}>{stateDetail}</div> : null}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button
+                        type="button"
+                        className="prov-btn"
                         aria-pressed={p.enabled}
                         onClick={() => void toggleEnabled(p)}
                         disabled={busy === `enable:${p.provider_id}`}
                       >
                         {busy === `enable:${p.provider_id}` ? 'Saving…' : p.enabled ? 'Disable' : 'Enable'}
                       </button>
-                      {checkable && p.key_state === 'set' ? (
-                        <button
-                          type="button"
-                          style={{ padding: 'var(--space-3) var(--space-9)' }}
-                          onClick={() => void testKey(p)}
-                          disabled={busy === `check:${p.provider_id}`}
-                        >
-                          {busy === `check:${p.provider_id}` ? 'Testing…' : 'Test key'}
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        style={{ padding: 'var(--space-3) var(--space-9)' }}
-                        aria-expanded={showingBackup}
-                        aria-controls={`pbackuprow-${p.provider_id}`}
-                        onClick={() => setBackupRow(showingBackup ? null : p.provider_id)}
-                      >
-                        Backs up
-                      </button>
-                      <button
-                        type="button"
-                        style={{ padding: 'var(--space-3) var(--space-9)' }}
-                        aria-expanded={editing}
-                        aria-controls={`pkeyrow-${p.provider_id}`}
-                        onClick={() => (editing ? closeKeyRow() : openKeyRow(p.provider_id))}
-                      >
-                        {editing
-                          ? 'Cancel'
-                          : signIn
-                            ? 'Sign in again'
-                            : p.key_state === 'set'
-                              ? 'Replace key'
-                              : 'Set key'}
-                      </button>
-                      <button
-                        type="button"
-                        style={{ padding: 'var(--space-3) var(--space-9)' }}
-                        onClick={() => void remove(p)}
-                        disabled={busy === p.provider_id}
-                      >
-                        {busy === p.provider_id ? 'Removing…' : 'Remove'}
-                      </button>
-                      </div>
                     </td>
                   </tr>
-                  {p.models.length > 0 ? (
-                    <tr>
-                      <td colSpan={8}>
-                        <Disclosure
-                          summary={`Model status for ${p.display_name}`}
-                          open={modelStatesOpen}
-                          onToggle={() => setModelRows((rows) => ({
-                            ...rows, [p.provider_id]: !modelStatesOpen,
-                          }))}
-                        >
-                          <table aria-label={`Model status for ${p.display_name}`}>
-                            <thead><tr><th>Model</th><th>State</th><th>Upstream error</th><th>History</th></tr></thead>
-                            <tbody>
-                              {p.models.map((m) => {
-                                const circuit = (routing.data ?? [])
-                                  .flatMap((c) => c.targets)
-                                  .find((t) => t.target_id === `${p.provider_id}:${m.upstream_id}`)?.circuit
-                                return (
-                                  <tr key={m.upstream_id}>
-                                    <td className="mono" style={{ overflowWrap: 'anywhere' }}>
-                                      {m.served_name}
-                                      {m.served_name !== m.upstream_id ? <div className="unit">{m.upstream_id}</div> : null}
-                                    </td>
-                                    <td className="unit" style={{ color: m.admitting === false ? 'var(--warn)' : 'var(--ink-muted)' }}>
-                                      {m.admission_block ?? (m.admitting == null ? 'state unknown' : m.admitting ? 'admitting' : 'not admitting')}
-                                      {circuit && circuit !== 'closed' ? <div>circuit {circuit.replace('_', ' ')}</div> : null}
-                                    </td>
-                                    <td className="unit" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                                      {m.last_error ?? '—'}
-                                    </td>
-                                    <td><a
-                                      aria-label={`Rate-limit history for ${m.served_name}`}
-                                      onClick={openHistory}
-                                      href={href({
-                                        ...parse('/usage/rate-limits'), dep: m.served_name,
-                                        fprovider: p.provider_id,
-                                        ftarget: `${p.provider_id}:${m.upstream_id}`, win: '30d',
-                                      })}
-                                    >Rate limits</a></td>
+                  {open ? (
+                    <tr id={panelId} className="prov-panel-row">
+                      <td colSpan={5}>
+                        <div className="prov-panel">
+                          {/* ── Key ─────────────────────────────────────── */}
+                          <section className="prov-sec">
+                            <h4 className="label">{signIn ? 'Account' : 'Key'}</h4>
+                            <div className="prov-kv">
+                              {/* The reference and whether it resolves: both are
+                                  names -- a variable and a place -- and between
+                                  them the whole of what may be said about a key. */}
+                              <span className="mono">{signIn ? p.sign_in_account || '—' : p.api_key_ref || '—'}</span>
+                              <span
+                                className="unit"
+                                style={{ color: keyTone === 'ok' ? 'var(--live)' : keyTone === 'warn' ? 'var(--warn)' : 'var(--ink-muted)' }}
+                              >
+                                {keyStateNote(p.key_state, p.key_source)}
+                              </span>
+                              {checkable ? (
+                                <span
+                                  className="unit"
+                                  style={{ color: checkTone === 'ok' ? 'var(--live)' : checkTone === 'fault' ? 'var(--fault)' : 'var(--ink-muted)' }}
+                                >
+                                  {keyCheckNote(p.key_check, Date.now() / 1000)}
+                                </span>
+                              ) : null}
+                            </div>
+                            {/* The server's sentence, verbatim: the sidebar
+                                alert carries the same one. */}
+                            {p.key_warning ? (
+                              <div className="unit" style={{ color: 'var(--warn)' }}>
+                                <Icon name="alert-triangle" size={12} decorative /> {p.key_warning}
+                              </div>
+                            ) : null}
+                            {envNote ? <div className="unit" style={{ color: 'var(--ink-muted)' }}>{envNote}</div> : null}
+                            {p.key_expires_at != null ? (
+                              <label className="unit">
+                                warn{' '}
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={365}
+                                  step={1}
+                                  style={{ width: 'var(--space-66)' }}
+                                  aria-label={`Days before ${p.display_name}'s key expires to warn`}
+                                  value={warnDraft[p.provider_id] ?? String(p.key_expiry_warn_days ?? 7)}
+                                  onChange={(e) => {
+                                    const text = e.target.value
+                                    setWarnDraft((d) => ({ ...d, [p.provider_id]: text }))
+                                  }}
+                                  onBlur={() => void saveWarnDays(p)}
+                                />{' '}
+                                days before expiry
+                              </label>
+                            ) : null}
+                            <div className="prov-actions">
+                              {checkable && p.key_state === 'set' ? (
+                                <button
+                                  type="button"
+                                  className="prov-btn"
+                                  onClick={() => void testKey(p)}
+                                  disabled={busy === `check:${p.provider_id}`}
+                                >
+                                  {busy === `check:${p.provider_id}` ? 'Testing…' : 'Test key'}
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                className="prov-btn"
+                                aria-expanded={editing}
+                                aria-controls={`pkeyrow-${p.provider_id}`}
+                                onClick={() => (editing ? closeKeyRow() : openKeyRow(p.provider_id))}
+                              >
+                                {editing ? 'Cancel' : signIn ? 'Sign in again' : p.key_state === 'set' ? 'Replace key' : 'Set key'}
+                              </button>
+                            </div>
+                            {rowNotice?.id === p.provider_id ? (
+                              <div className="unit" style={{ color: 'var(--fault)', whiteSpace: 'pre-wrap' }}>{rowNotice.message}</div>
+                            ) : null}
+                            {editing ? (
+                              <div id={`pkeyrow-${p.provider_id}`} className="prov-editor">
+                                {signIn ? (
+                                  <ProviderSignIn
+                                    key={`${signIn}:${p.provider_id}`}
+                                    flow={signIn}
+                                    providerId={p.provider_id}
+                                    onDone={() => {
+                                      closeKeyRow()
+                                      invalidate()
+                                    }}
+                                    onCancel={closeKeyRow}
+                                  />
+                                ) : (
+                                  <>
+                                    <div style={{ display: 'flex', gap: 'var(--space-8)', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                                      <div className="fld" style={{ flex: 1, minWidth: 260 }}>
+                                        <KeyField
+                                          idPrefix={`pk-${p.provider_id}`}
+                                          label={`API key for ${p.display_name}`}
+                                          mode={rowMode}
+                                          onMode={setRowMode}
+                                          apiKey={rowKey}
+                                          onApiKey={setRowKey}
+                                          apiKeyRef={rowRef}
+                                          onApiKeyRef={setRowRef}
+                                          knownRefs={knownRefs}
+                                          // Where a pasted key lands for a provider
+                                          // that already exists: always the minted
+                                          // name, because that is what the
+                                          // coordinator does with it -- keeping its
+                                          // own reference and never overwriting one
+                                          // the operator brought.
+                                          destination={rotatesTo}
+                                          displaced={p.api_key_ref && p.api_key_ref !== rotatesTo ? p.api_key_ref : null}
+                                        />
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => void setKey(p)}
+                                        disabled={busy === `key:${p.provider_id}` || !(rowMode === 'key' ? rowKey.trim() : rowRef.trim())}
+                                      >
+                                        {busy === `key:${p.provider_id}` ? 'Saving…' : 'Save key'}
+                                      </button>
+                                    </div>
+                                    {rowError ? (
+                                      <div className="label" style={{ color: 'var(--fault)', marginTop: 'var(--space-8)', whiteSpace: 'pre-wrap' }}>
+                                        {rowError}
+                                      </div>
+                                    ) : null}
+                                  </>
+                                )}
+                              </div>
+                            ) : null}
+                          </section>
+
+                          {/* ── Models ──────────────────────────────────── */}
+                          <section className="prov-sec">
+                            <h4 className="label">
+                              Models <span className="unit">· {served} served{p.catalogue_count != null ? ` of ${p.catalogue_count} published` : ''}</span>
+                            </h4>
+                            {p.models.length ? (
+                              <table className="prov-models" aria-label={`Models served from ${p.display_name}`}>
+                                <thead>
+                                  <tr>
+                                    <th>Model</th>
+                                    <th style={{ textAlign: 'right' }}>$/Mtok out</th>
+                                    <th>State</th>
+                                    <th>Upstream error</th>
+                                    <th></th>
                                   </tr>
-                                )
-                              })}
-                            </tbody>
-                          </table>
-                        </Disclosure>
-                      </td>
-                    </tr>
-                  ) : null}
-                  {editing ? (
-                    <tr id={`pkeyrow-${p.provider_id}`}>
-                      <td colSpan={8} style={{ background: 'var(--panel-recessed)' }}>
-                        {signIn ? (
-                          <ProviderSignIn
-                            key={`${signIn}:${p.provider_id}`}
-                            flow={signIn}
-                            providerId={p.provider_id}
-                            onDone={() => {
-                              closeKeyRow()
-                              invalidate()
-                            }}
-                            onCancel={closeKeyRow}
-                          />
-                        ) : (
-                        <>
-                        <div
-                          style={{
-                            display: 'flex',
-                            gap: 'var(--space-8)',
-                            alignItems: 'flex-end',
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <div className="fld" style={{ flex: 1, minWidth: 260 }}>
-                            <KeyField
-                              idPrefix={`pk-${p.provider_id}`}
-                              label={`API key for ${p.display_name}`}
-                              mode={rowMode}
-                              onMode={setRowMode}
-                              apiKey={rowKey}
-                              onApiKey={setRowKey}
-                              apiKeyRef={rowRef}
-                              onApiKeyRef={setRowRef}
-                              knownRefs={knownRefs}
-                              // Where a pasted key lands for a provider that
-                              // already exists: always the minted name, because
-                              // that is what the coordinator does with it --
-                              // keeping its own reference and never overwriting
-                              // one the operator brought.
-                              destination={rotatesTo}
-                              displaced={
-                                p.api_key_ref && p.api_key_ref !== rotatesTo ? p.api_key_ref : null
-                              }
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => void setKey(p)}
-                            disabled={
-                              busy === `key:${p.provider_id}` ||
-                              !(rowMode === 'key' ? rowKey.trim() : rowRef.trim())
-                            }
-                          >
-                            {busy === `key:${p.provider_id}` ? 'Saving…' : 'Save key'}
-                          </button>
+                                </thead>
+                                <tbody>
+                                  {p.models.map((m) => {
+                                    const circuit = (routing.data ?? [])
+                                      .flatMap((c) => c.targets)
+                                      .find((t) => t.target_id === `${p.provider_id}:${m.upstream_id}`)?.circuit
+                                    return (
+                                      <tr key={m.upstream_id}>
+                                        <td className="mono">
+                                          <a href={href({ ...parse('/models'), model: m.served_name })} onClick={openHistory}>
+                                            {m.served_name}
+                                          </a>
+                                          {m.served_name !== m.upstream_id ? <div className="unit">{m.upstream_id}</div> : null}
+                                        </td>
+                                        <td className="num">
+                                          {m.output_cost_per_mtok != null ? `$${m.output_cost_per_mtok.toFixed(3)}` : '—'}
+                                        </td>
+                                        <td className="unit prov-fill" style={{ color: m.admitting === false ? 'var(--warn)' : 'var(--ink-muted)' }}>
+                                          {(() => {
+                                            const st = m.admission_block ?? (m.admitting == null ? 'state unknown' : m.admitting ? 'admitting' : 'not admitting')
+                                            return <div className="prov-clip" title={st}>{st}</div>
+                                          })()}
+                                          {circuit && circuit !== 'closed' ? <div>circuit {circuit.replace('_', ' ')}</div> : null}
+                                        </td>
+                                        <td className="unit prov-fill">
+                                          <div className="prov-clip" title={m.last_error ?? undefined}>{m.last_error ?? '—'}</div>
+                                        </td>
+                                        <td className="unit">
+                                          <a
+                                            aria-label={`Rate-limit history for ${m.served_name}`}
+                                            onClick={openHistory}
+                                            href={href({
+                                              ...parse('/usage/rate-limits'), dep: m.served_name,
+                                              fprovider: p.provider_id,
+                                              ftarget: `${p.provider_id}:${m.upstream_id}`, win: '30d',
+                                            })}
+                                          >Rate limits</a>
+                                        </td>
+                                      </tr>
+                                    )
+                                  })}
+                                </tbody>
+                              </table>
+                            ) : (
+                              <div className="unit">Nothing served yet. Serve a model from its page on the Models tab.</div>
+                            )}
+                          </section>
+
+                          {/* ── Provider ────────────────────────────────── */}
+                          <section className="prov-sec">
+                            <h4 className="label">Provider</h4>
+                            <div className="prov-kv unit">
+                              <span>catalogue refreshed {p.last_refreshed ? relativeTime(p.last_refreshed) : '—'}</span>
+                              <a href={href({ ...parse('/usage/rate-limits'), fprovider: p.provider_id, win: '30d' })} onClick={openHistory}>
+                                Rate-limit history
+                              </a>
+                            </div>
+                            <div className="prov-actions">
+                              <button
+                                type="button"
+                                className="prov-btn"
+                                aria-expanded={showingBackup}
+                                aria-controls={`pbackuprow-${p.provider_id}`}
+                                onClick={() => setBackupRow(showingBackup ? null : p.provider_id)}
+                              >
+                                {showingBackup ? 'Hide backups' : 'Backs up…'}
+                              </button>
+                              <button
+                                type="button"
+                                className="prov-btn prov-remove"
+                                onClick={() => void remove(p)}
+                                disabled={busy === p.provider_id}
+                              >
+                                {busy === p.provider_id ? 'Removing…' : 'Remove provider'}
+                              </button>
+                            </div>
+                            {showingBackup ? (
+                              <div id={`pbackuprow-${p.provider_id}`} className="prov-editor">
+                                <ProviderBackupPanel providerId={p.provider_id} />
+                              </div>
+                            ) : null}
+                          </section>
                         </div>
-                        {rowError ? (
-                          <div
-                            className="label"
-                            style={{
-                              color: 'var(--fault)',
-                              marginTop: 'var(--space-8)',
-                              whiteSpace: 'pre-wrap',
-                            }}
-                          >
-                            {rowError}
-                          </div>
-                        ) : null}
-                        </>
-                        )}
-                      </td>
-                    </tr>
-                  ) : null}
-                  {showingBackup ? (
-                    <tr id={`pbackuprow-${p.provider_id}`}>
-                      <td colSpan={8} style={{ background: 'var(--panel-recessed)' }}>
-                        <ProviderBackupPanel providerId={p.provider_id} />
                       </td>
                     </tr>
                   ) : null}
@@ -556,7 +562,17 @@ export function ProvidersCard() {
           </tbody>
         </table>
       </div>
-      <ProviderAddForm providers={list} kinds={specs} knownRefs={knownRefs} />
+      {addOpen ? (
+        <section id="prov-add" className="prov-panel prov-add">
+          <h4 className="label">Add a provider</h4>
+          <ProviderAddForm
+            providers={list}
+            kinds={specs}
+            knownRefs={knownRefs}
+            onAdded={() => setAdding(false)}
+          />
+        </section>
+      ) : null}
 
       {error ? (
         <div className="label" style={{ color: 'var(--fault)', marginTop: 'var(--space-8)', whiteSpace: 'pre-wrap' }}>

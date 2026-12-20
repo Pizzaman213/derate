@@ -105,6 +105,7 @@ def _add_running(
             record.served_names.append(served_name)
         plan = getattr(dep, "plan", None)
         state = getattr(dep, "state", None)
+        modality = getattr(dep, "modality", None)
         record.deployments.append(
             RowDeployment(
                 deployment_id=getattr(dep, "deployment_id", ""),
@@ -113,6 +114,7 @@ def _add_running(
                 runtime=getattr(dep, "runtime", "") or "",
                 node_ids=list(getattr(plan, "node_ids", None) or []),
                 last_error=getattr(dep, "last_error", None),
+                modality=getattr(modality, "value", modality),
             )
         )
 

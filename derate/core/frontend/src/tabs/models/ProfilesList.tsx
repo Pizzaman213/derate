@@ -1,7 +1,9 @@
+import type { ReactNode } from 'react'
 import type { Profile } from '../../api/types'
 import type { Resource } from '../../state/backend'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf } from './owner'
+import { describeQuery } from './query'
 import { lastResultLine, profilePill, profileSummary } from './profiles'
 
 /** The Profiles view: every saved launch setup, across every model, newest
@@ -9,32 +11,34 @@ import { lastResultLine, profilePill, profileSummary } from './profiles'
  *  setup through the session's `applyRequest`; it never launches. */
 export function ProfilesList({
   profiles,
-  words,
+  shown,
+  query,
+  ways,
   onLoad,
 }: {
   profiles: Resource<Profile[]>
-  words: string
+  /** The ones the bar keeps. */
+  shown: Profile[]
+  query: string
+  /** What to press when the bar keeps none of them. */
+  ways: ReactNode
   onLoad(profile: Profile): void
 }) {
   useAvatars()
-  const all = profiles.data ?? []
-  const needle = words.trim().toLowerCase()
-  const shown = needle
-    ? all.filter(
-        (p) => p.name.toLowerCase().includes(needle) || p.model_id.toLowerCase().includes(needle),
-      )
-    : all
 
   if (profiles.error) return <p className="label mdl-fatal">{profiles.error.message}</p>
   if (!shown.length)
     return (
-      <p className="unit">
-        {profiles.loading && !profiles.data
-          ? 'Loading…'
-          : needle
-            ? `No saved profile matches ${words.trim()}.`
-            : 'No saved profiles yet. Open a model, tune it on the Advanced tab, and save it as a profile.'}
-      </p>
+      <div>
+        <p className="unit">
+          {profiles.loading && !profiles.data
+            ? 'Loading…'
+            : query.trim()
+              ? `No saved profile matches ${describeQuery(query)}.`
+              : 'No saved profiles yet. Open a model, tune it on the Advanced tab, and save it as a profile.'}
+        </p>
+        {profiles.loading && !profiles.data ? null : ways}
+      </div>
     )
 
   return (
