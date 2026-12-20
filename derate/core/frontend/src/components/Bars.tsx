@@ -7,6 +7,8 @@ export interface Segment {
   bytes: number
   /** The term the fit gate named as limiting. Marked, not merely coloured. */
   limiting?: boolean
+  /** Drawn as this many equal slices of one weight, and still named once. */
+  parts?: number
 }
 
 interface SegmentBarProps {
@@ -55,7 +57,11 @@ function paint(
       left,
       beyond,
       style: {
-        background: beyond ? 'var(--fault)' : 'var(--ink)',
+        backgroundColor: beyond ? 'var(--fault)' : 'var(--ink)',
+        backgroundImage:
+          s.parts && s.parts > 1
+            ? `repeating-linear-gradient(to right, transparent 0 calc(${100 / s.parts}% - 1px), var(--panel) calc(${100 / s.parts}% - 1px) ${100 / s.parts}%)`
+            : undefined,
         opacity: shade(i, segments.length),
         // The term the fit gate named is outlined, not recoloured: colour
         // in this interface reports state, not category.

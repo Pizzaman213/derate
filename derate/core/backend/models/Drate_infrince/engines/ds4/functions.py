@@ -22,7 +22,7 @@ FUNCTIONS: tuple[EngineFunction, ...] = (
     EngineFunction("stop", WORKS),
     EngineFunction("key", WORKS),
     EngineFunction("too_long", WORKS, flags=("--ctx",), why="Set by Context."),
-    EngineFunction("concurrency", WORKS, flags=("--batched-session",), why="Set by Sequences."),
+    EngineFunction("concurrency", WORKS, flags=("--batched-session",), why="Set by Requests at once."),
     EngineFunction("prompt_reuse", WORKS, why="One chat per user is kept in memory."),
     # What the operator picks, in the order the screen shows it.
     EngineFunction(

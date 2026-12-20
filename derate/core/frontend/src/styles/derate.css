@@ -2811,10 +2811,6 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 .mdl-numfld input {
   width: 104px;
 }
-.mdl-chips-inline {
-  margin: 0;
-  align-items: center;
-}
 .mdl-link {
   display: flex;
   align-items: center;
@@ -2969,67 +2965,7 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   overflow-wrap: anywhere;
 }
 
-/* ServeTab: the users chart and the hub download controls. */
-.mdl-users {
-  display: grid;
-  gap: var(--space-10);
-}
-.mdl-users-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-10);
-}
-.mdl-users-head .mdl-seg {
-  margin-left: auto;
-}
-/* "Context per user" and its chips, read as part of the chart rather than a
-   control bolted under it: no box, the chart's small type, centred under the
-   plot like an axis caption, the chosen one underlined the way the precision
-   tabs mark theirs. */
-.mdl-users-ctx {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-8);
-  margin-top: calc(-1 * var(--space-6));
-  font-size: var(--size-micro);
-  color: var(--ink-muted);
-}
-.mdl-users-ctx > .unit:first-child {
-  font-size: inherit;
-  cursor: help;
-}
-.mdl-users-chips {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.mdl-users-chips button {
-  padding: var(--space-1) var(--space-4);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  font-size: inherit;
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
-}
-.mdl-users-chips button:hover {
-  color: var(--ink);
-}
-.mdl-users-chips button[aria-checked='true'] {
-  color: var(--ink);
-  font-weight: 500;
-  border-bottom-color: var(--ink);
-}
-.mdl-users-measure {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-10);
-}
+/* ServeTab: the hub download controls. */
 .mdl-dl-actions {
   display: flex;
   align-items: center;

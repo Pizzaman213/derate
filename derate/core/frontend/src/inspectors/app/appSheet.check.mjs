@@ -24,6 +24,10 @@ check(notRec.kind === 'not-recorded' && notRec.text === 'usage not recorded (tel
 const noKey = A.usageView(entry({ installed: null }), null)
 check(noKey.kind === 'no-key' && noKey.text === 'Usage appears once Hermes Agent has its key.', 'installing, no key yet: says when')
 
+const foreign = entry({ installed: null, foreign: true })
+check(!A.sections(foreign).includes('logs'), "another derate's app: no logs, which the server refuses")
+check(A.usageView(foreign, null).text === 'Its usage is counted by the derate that installed it.', 'and its usage is not promised here')
+
 // Logs open on their own when something is wrong
 check(!A.logsOpen(entry()), 'running: logs closed')
 check(A.logsOpen(entry({ state: 'dead' })) && A.logsOpen(entry({ state: 'absent' })), 'dead or missing container: logs open')

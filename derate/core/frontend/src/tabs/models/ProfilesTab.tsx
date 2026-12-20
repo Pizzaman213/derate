@@ -6,7 +6,7 @@ import { useBackend } from '../../state/backend'
 import { useBenchmarks, useProfiles } from '../../state/resources'
 import { benchResult } from './BenchmarksTab'
 import { lastResultLine, planBodyFrom, profilePill, profileSummary, type ProfilePill } from './profiles'
-import { planWord, type Word } from './verdictView'
+import { planWord, type Word, REFUSED_WORDS } from './verdictView'
 import type { ModelSession } from './useModelSession'
 
 /** Saved setups and auto-saved runs for this model, newest first. Loading
@@ -175,7 +175,7 @@ function ProfileCard({
             className="ghost"
             onClick={onServe}
             disabled={now?.wont === true}
-            title={now?.wont ? 'Won’t fit right now' : undefined}
+            title={now?.wont ? now.label : undefined}
           >
             Serve
           </button>
@@ -225,7 +225,7 @@ function useFitsNow(req: LaunchRequest): (Word & { wont: boolean }) | null {
         : w.label === 'Slow' ? 'Slow right now'
         : w.label === 'Won’t fit' || w.label === 'Not now' ? 'Won’t fit right now'
         : w.label
-      setWord({ ...w, label, wont: w.label === 'Won’t fit' || w.label === 'Not now' })
+      setWord({ ...w, label, wont: REFUSED_WORDS.includes(w.label) })
     })
     return () => {
       live = false

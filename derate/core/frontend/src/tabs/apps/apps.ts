@@ -11,6 +11,7 @@ import type { AppEntry, AppJobAction, AppState } from '../../api/appsTypes'
 import { absTime, expiresText } from '../keys/rows'
 
 export type CardState =
+  | 'foreign' // another derate on this machine installed it; nothing here acts on it
   | 'unavailable' // this host cannot run it at all (arch, docker)
   | 'empty' // not installed, nothing in the way
   | 'refused' // not installed, and no served model can run it (start_model is null)
@@ -88,7 +89,8 @@ export function lampOf(state: AppState, installed: boolean, stale = false): Lamp
  *  the server's `start_model` (local before provider, then the longest
  *  context), and the model is changed inside the app afterwards, through the
  *  app's own key, which reaches every model /v1 serves. `tail` is muted. */
-export function modelLine(e: Pick<AppEntry, 'title' | 'installed' | 'start_model'>): { lead: string; tail: string } | null {
+export function modelLine(e: Pick<AppEntry, 'title' | 'installed' | 'foreign' | 'start_model'>): { lead: string; tail: string } | null {
+  if (e.foreign) return null
   if (e.installed) return { lead: `started on ${e.installed.model}`, tail: `; change it in ${e.title}` }
   if (e.start_model) return { lead: `starts on ${e.start_model}`, tail: `; change it in ${e.title} after install` }
   return null
@@ -106,6 +108,21 @@ export function viewOf(e: AppEntry, docker = true): CardView {
       label: WORKING[e.job.action] ?? 'Working…',
       sentence: e.job.message || e.job.step || null,
       can: NONE,
+    }
+  }
+
+  // Its container is here and this derate did not make it. The server refuses
+  // every action on it, so none is offered, and it is not called running: this
+  // derate neither started it nor serves it.
+  if (e.foreign) {
+    return {
+      ...base,
+      state: 'foreign',
+      lamp: { signal: 'idle', hollow: false },
+      label: 'Not this derate’s',
+      sentence: e.refusal,
+      // What can go is this derate's own leftover record, never the app.
+      can: { ...NONE, remove: !!e.installed },
     }
   }
 

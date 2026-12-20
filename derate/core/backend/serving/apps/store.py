@@ -5,13 +5,14 @@ it would have to protect: which model, which key id, who installed it. The
 key's secret and the dashboard password are never written here -- they exist
 in memory for the length of one request and in the app's own volume, and
 nowhere else. Same file discipline as ``gateway/profiles_store.py``: one lock,
-an atomic 0600 write, a version envelope, a corrupt file read as empty.
+an atomic 0600 write, a version envelope. A file that is there and cannot be
+read is refused, never taken as empty: every app would read as another derate's,
+and the next write would lose the records for good.
 """
 
 from __future__ import annotations
 
 import json
-import logging
 import shutil
 import threading
 from dataclasses import asdict, dataclass
@@ -21,8 +22,7 @@ from backend.core import fsutil
 from backend.core.paths import data_dir
 
 from .catalog import custom_root as default_custom_root
-
-log = logging.getLogger(__name__)
+from .errors import AppError
 
 SCHEMA_VERSION = 1
 
@@ -35,6 +35,9 @@ class AppRecord:
     installed_at: float
     installed_by: str
     login_user: str | None = None
+    #: Whether its container was made with a stamp. Kept beside the rows in the
+    #: file, not in them: an older derate refuses or drops a row with a new field.
+    stamped: bool = False
 
 
 def apps_path(root: Path | None = None) -> Path:
@@ -60,25 +63,31 @@ class AppStore:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
-        except (OSError, json.JSONDecodeError) as exc:
-            log.warning("apps file unreadable, ignoring it: %s: %s", self.path, exc)
-            return {}
+        except (OSError, ValueError) as exc:  # ValueError: not JSON, or not UTF-8
+            raise self._unreadable(str(exc)) from None
         if not isinstance(raw, dict) or raw.get("version") != SCHEMA_VERSION:
-            log.warning("apps file has an unknown shape, ignoring it: %s", self.path)
-            return {}
-        out: dict[str, AppRecord] = {}
-        for row in raw.get("installed") or []:
-            try:
-                rec = AppRecord(**row)
-            except TypeError:
-                continue
-            out[rec.app_id] = rec
-        return out
+            raise self._unreadable(f"it is not version {SCHEMA_VERSION} of the format")
+        try:
+            stamped = set(raw.get("stamped") or [])
+            return {row["app_id"]: AppRecord(**row, stamped=row["app_id"] in stamped)
+                    for row in raw.get("installed") or []}
+        except (TypeError, KeyError):
+            raise self._unreadable("it has an entry this version does not know") from None
+
+    def _unreadable(self, why: str) -> AppError:
+        return AppError(
+            "records_unreadable",
+            f"derate cannot read which apps it installed: {self.path}: {why}. No app can be changed until that "
+            "file is repaired, or moved away if it is lost.",
+            503,
+        )
 
     def _save(self, records: dict[str, AppRecord]) -> None:
+        rows = [asdict(r) for _, r in sorted(records.items())]
         body = {
             "version": SCHEMA_VERSION,
-            "installed": [asdict(r) for _, r in sorted(records.items())],
+            "stamped": [row["app_id"] for row in rows if row.pop("stamped")],
+            "installed": rows,
         }
         fsutil.write_private_atomic(self.path, json.dumps(body, indent=2, sort_keys=True))
 

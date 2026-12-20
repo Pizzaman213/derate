@@ -1514,8 +1514,8 @@ def _variant_verdicts(
         row_context = context
         own_context: dict[str, int] = {}
         if row_context is None:
-            # But a file measured on its own engine is judged where `/api/plan`
-            # would serve it: nobody measured it at the others' context.
+            # But a file measured on its own engine is judged at the longest it
+            # was measured at that fits: nobody measured it at the others'.
             for shape, label, _ in shapes:
                 engine = proved.serving(runtime, shape.model_id)
                 if proved.proved_engine(engine):

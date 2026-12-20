@@ -1,6 +1,7 @@
 // TypeScript mirrors of the frozen contracts in 00-architecture.md section 4.
 // These describe the gateway's HTTP surface only. Nothing here is invented: every
 // field appears in the architecture doc or in one of its example payloads.
+import type { SizeChoice } from './sizeTypes'
 
 export type DeviceClass = 'gb10' | 'discrete' | 'apple' | 'cpu' | 'unknown'
 export type NodeRole = 'coordinator' | 'worker'
@@ -892,6 +893,10 @@ export interface PlanResponse {
    *  never echoed them. */
   context?: number
   concurrency?: number
+  /** Whose numbers those are and why, in the server's sentence. */
+  size_reason?: string
+  /** The sizes this plan could be served at. Absent on an older gateway. */
+  sizes?: SizeChoice[]
   /** null when the fit port is unwired -- `internal_api.py` returns
    *  `"fit": null` on that path, and this type used to claim otherwise, so
    *  every render dereferenced null and blanked the box. */
@@ -2065,8 +2070,6 @@ export interface CuratedModel {
   model_id: string
   label: string
   detail: string
-  default_context: number
-  default_concurrency: number
 }
 
 /** One deployment of a model.
@@ -2159,8 +2162,6 @@ export interface RegistryModel {
   model_id: string
   label: string
   detail: string
-  default_context: number | null
-  default_concurrency: number | null
   /** Deduplicated, in canonical order, never empty. */
   where: ModelFacet[]
   served_names: string[]
@@ -3571,61 +3572,6 @@ export interface CommandPreview {
   kv_cache_memory_bytes: number | null
   nccl_env: Record<string, string>
   notes: string[]
-}
-
-/** `POST /api/plan/concurrency`: the `/api/plan` body plus the curve's axes. */
-export interface ConcurrencyRequest extends PlanRequest {
-  /** 1..4 entries, each 512..native_window. */
-  contexts: number[]
-  /** 1..256, default 64. */
-  max_users?: number
-}
-
-export interface ConcurrencyPoint {
-  users: number
-  /** Null when the serving node's memory bandwidth is unknown (a card not in
-   *  the probe's table reports 0): a ceiling from 0 GB/s is no ceiling, so
-   *  the server sends none rather than a number. */
-  ceiling_tps_each: number | null
-  ceiling_tps_total: number | null
-  /** Past the KV wall: these users wait for a slot. */
-  queued: boolean
-  /** Seconds before the first token, as a FLOOR: every user sends a prompt of
-   *  `prompt_tokens` at once and only the weights' matmuls are counted, on
-   *  compute measured here. Null past the wall or with no compute record. */
-  ttft_floor_s: number | null
-}
-
-export interface ConcurrencySeries {
-  context: number
-  wall_users: number
-  /** The prompt length the first-token floor assumes: the series' context. */
-  prompt_tokens: number
-  points: ConcurrencyPoint[]
-}
-
-export interface ConcurrencyResponse {
-  series: ConcurrencySeries[]
-  /** Null when unknown. */
-  bandwidth_gbps: number | null
-  basis: 'live' | 'static'
-  /** Render verbatim. */
-  caveat: string
-  /** The measured matmul rate the first-token floor used; null when this
-   *  plan's GPU has no record for this image. */
-  compute: { tflops: number; gpu_name: string; measured_at: number } | null
-  /** Render verbatim. */
-  ttft_caveat: string
-}
-
-/** `POST /api/compute/measure` and `GET /api/compute`. */
-export interface ComputeRecord {
-  gpu_name: string
-  image: string
-  dtype: string
-  tflops: number
-  node_id: string
-  measured_at: number
 }
 
 export interface PlanDegrees {

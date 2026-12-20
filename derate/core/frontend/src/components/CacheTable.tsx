@@ -1,17 +1,8 @@
 import { ProportionBar } from './Bars'
 import { Verbatim } from './Verbatim'
-import { relativeTime } from '../format'
+import { relativeTime, sizeLabel } from '../format'
 import type { CachedModel, NodeStorage } from '../api/types'
 import { StackTable } from './StackTable'
-
-const GiB = 1024 ** 3
-
-function sizeLabel(b: number | null | undefined): string {
-  if (b == null) return '—'
-  if (b >= GiB) return `${(b / GiB).toFixed(1)} GB`
-  if (b >= 1024 ** 2) return `${(b / 1024 ** 2).toFixed(0)} MB`
-  return `${(b / 1024).toFixed(0)} KB`
-}
 
 /** One node's downloaded weights, largest first.
  *

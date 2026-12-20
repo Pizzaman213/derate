@@ -16,7 +16,7 @@ import {
   type Tier,
 } from './quantPicks'
 import type { ModelSession } from './useModelSession'
-import { gib } from './verdictView'
+import { cannotRun, gib, planLamp } from './verdictView'
 
 type Format = 'all' | 'safetensors' | 'gguf'
 type Tab = 'recommended' | Tier
@@ -98,6 +98,13 @@ export function QuantSection({ s }: { s: ModelSession }) {
   const selectedKey = variant ? variantKey(variant) : null
   const pickedTier = variant && !picks.some((p) => variantKey(p.variant) === selectedKey) ? tierOf(variant) : null
   const tab: Tab = tabChosen ?? pickedTier ?? 'recommended'
+  // Rows are judged at one request and one shared context so they compare. The
+  // selected one has a verdict of its own above, and says that instead.
+  const lampFor = (v: QuantVariant) =>
+    onCluster && s.result && !s.checking && variantKey(v) === selectedKey ? planLamp(s.result) : fitLamp(v, onCluster)
+  // Refused above for something that is not memory. These rows weigh memory
+  // alone, so none of them may read as an offer.
+  const refused = onCluster && s.result != null && !s.checking && cannotRun(s.result)
   const isRecommended = (v: QuantVariant) =>
     ladder.recommended != null &&
     v.repo_id === ladder.recommended.repo_id &&
@@ -132,7 +139,7 @@ export function QuantSection({ s }: { s: ModelSession }) {
           nothing -- and without this line that read as the board being
           ignored. Off-cluster the rows are not judged here at all. */}
       {onCluster && ladder.sized_on ? (
-        <p className="unit mdl-weights-note">{sizedOnCaption(ladder.sized_on)}</p>
+        <p className="unit mdl-weights-note">{sizedOnCaption(ladder.sized_on)}{refused ? ' These rows weigh memory only: the refusal above may apply to them too.' : ''}</p>
       ) : null}
 
       <div className="mdl-tiers" role="tablist" aria-label="Precision">
@@ -165,7 +172,7 @@ export function QuantSection({ s }: { s: ModelSession }) {
         <div className="mdl-picks">
           {picks.map((p) => {
             const key = variantKey(p.variant)
-            const lamp = fitLamp(p.variant, onCluster)
+            const lamp = lampFor(p.variant)
             return (
               <button
                 key={key}
@@ -174,7 +181,7 @@ export function QuantSection({ s }: { s: ModelSession }) {
                 aria-pressed={key === selectedKey}
                 onClick={() => s.selectVariant(key)}
               >
-                <span className="mdl-pick-title">{p.title}</span>
+                <span className="mdl-pick-title">{refused ? (key === selectedKey ? 'SELECTED' : 'MEMORY ONLY') : p.title}</span>
                 <span className="mdl-pick-label mono">
                   {isUnslothDynamic(p.variant) ? <OwnerMark owner="unsloth" variant="inline" /> : null}
                   {p.variant.label}
@@ -184,7 +191,7 @@ export function QuantSection({ s }: { s: ModelSession }) {
                   <Lamp signal={lamp.signal} hollow={lamp.signal === 'idle'} label={lamp.label} />
                   {lamp.label}
                 </span>
-                <span className="unit mdl-pick-why">{p.why}</span>
+                <span className="unit mdl-pick-why">{refused ? (key === selectedKey ? 'Refused; the reason is above.' : 'Its memory was checked, not whether it loads.') : p.why}</span>
               </button>
             )
           })}
@@ -205,7 +212,7 @@ export function QuantSection({ s }: { s: ModelSession }) {
           <div className="mdl-qlist" role="radiogroup" aria-label={`${TIER_LABEL[tab]} quantizations`}>
             {tierRows.map((v) => {
               const key = variantKey(v)
-              const lamp = fitLamp(v, onCluster)
+              const lamp = lampFor(v)
               const loadable = servableKeys.has(key)
               const id = `${uid}-q-${key}`
               const why = !loadable && runtime === 'vllm' ? v.vllm_refusal ?? null : null
@@ -262,6 +269,7 @@ export function QuantSection({ s }: { s: ModelSession }) {
           measured file size rather than a transfer nobody is watching: the
           control plane does not download weights, the runtime container does. */}
       {onCluster &&
+      s.cacheKnown &&
       variant &&
       variant.launchable &&
       variant.file_bytes != null &&

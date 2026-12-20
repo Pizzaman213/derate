@@ -37,7 +37,8 @@ export type UsageView =
  *    off): say that, rather than draw charts that read as "nothing sent".
  *  - Otherwise the key's own stats. A never-called app shows KeyStats' zeros,
  *    which is the true answer. */
-export function usageView(e: Pick<AppEntry, 'title' | 'installed'>, topo: Pick<TopologyApp, 'usage'> | null): UsageView {
+export function usageView(e: Pick<AppEntry, 'title' | 'installed' | 'foreign'>, topo: Pick<TopologyApp, 'usage'> | null): UsageView {
+  if (e.foreign) return { kind: 'not-recorded', text: 'Its usage is counted by the derate that installed it.' }
   if (!e.installed?.key_id) return { kind: 'no-key', text: `Usage appears once ${e.title} has its key.` }
   if (topo && topo.usage === null) return { kind: 'not-recorded', text: 'usage not recorded (telemetry off)' }
   return { kind: 'stats', keyId: e.installed.key_id }
@@ -56,9 +57,9 @@ export type Section = 'controls' | 'logs' | 'about'
 
 /** What you act on, then what it printed, then what it is. A section with
  *  nothing to show is left out. */
-export function sections(e: Pick<AppEntry, 'installed' | 'state' | 'has_readme' | 'has_changelog'>): Section[] {
+export function sections(e: Pick<AppEntry, 'installed' | 'state' | 'foreign' | 'has_readme' | 'has_changelog'>): Section[] {
   const left: Section[] = ['controls']
-  if (e.installed || e.state !== 'absent') left.push('logs')
+  if (!e.foreign && (e.installed || e.state !== 'absent')) left.push('logs')
   if (e.has_readme || e.has_changelog) left.push('about')
   return left
 }

@@ -76,6 +76,9 @@ function hubOnly(row: ModelRow): boolean {
   return !row.where.some((w) => w === 'running' || w === 'ondisk' || w === 'catalog')
 }
 
+/** How many rows each view holds, and how many of "Fits here" are unjudged. */
+export type ListCounts = Record<ListView | 'unchecked', number>
+
 /** Whether a row belongs to a view. `showWont` only widens `fits`: the other
  *  views are about where a model is, not whether it fits. */
 function inView(row: ModelRow, view: ListView, showWont: boolean): boolean {
@@ -375,8 +378,15 @@ export function useModelList(
   }, [queried, view, words, showWont, sort, pins, hubIds, hubSort])
 
   const counts = useMemo(() => {
-    const out = { fits: 0, cluster: 0, hub: 0, providers: 0, profiles: 0 } as Record<ListView, number>
-    for (const r of rows) for (const v of LIST_VIEWS) if (inView(r, v.id, false)) out[v.id] += 1
+    const out = { fits: 0, cluster: 0, hub: 0, providers: 0, profiles: 0, unchecked: 0 } as ListCounts
+    for (const r of rows) for (const v of LIST_VIEWS) {
+      if (!inView(r, v.id, false)) continue
+      // The view also keeps rows nobody has judged and rows that need a node
+      // freed first; "Fits here" may count neither.
+      const b = band(r)
+      if (v.id === 'fits' && !FITS_BANDS[b]) out.unchecked += 1
+      else if (v.id !== 'fits' || b !== 'notnow') out[v.id] += 1
+    }
     out.hub = hubIds.size
     out.profiles = profiles.data?.length ?? 0
     return out

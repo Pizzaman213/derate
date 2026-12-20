@@ -177,14 +177,11 @@ class ModelInventory:
 
     def _write_record(self, record: ModelRecord, now: float) -> None:
         self._conn.execute(
-            "INSERT INTO models(model_id, label, detail, default_context, "
-            "default_concurrency, observed_at) VALUES(?,?,?,?,?,?)",
+            "INSERT INTO models(model_id, label, detail, observed_at) VALUES(?,?,?,?)",
             (
                 record.model_id,
                 record.label,
                 record.detail or "",
-                record.default_context,
-                record.default_concurrency,
                 now,
             ),
         )
@@ -409,8 +406,6 @@ class ModelInventory:
                     model_id=row["model_id"],
                     label=row["label"],
                     detail=row["detail"] or "",
-                    default_context=row["default_context"],
-                    default_concurrency=row["default_concurrency"],
                     observed_at=row["observed_at"],
                 )
             for row in self._conn.execute("SELECT * FROM model_facets"):
@@ -624,7 +619,6 @@ def _digest(records: Sequence[ModelRecord]) -> str:
         h.update(record.model_id.encode())
         h.update(record.label.encode())
         h.update((record.detail or "").encode())
-        h.update(repr((record.default_context, record.default_concurrency)).encode())
         h.update(repr(record.facets).encode())
         h.update(repr(record.served_names).encode())
         for dep in sorted(record.deployments, key=lambda d: d.deployment_id):

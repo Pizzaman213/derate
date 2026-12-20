@@ -17,7 +17,7 @@ FUNCTIONS: tuple[EngineFunction, ...] = (
         why="On the image derate runs, Qwen's picture models either do not start or call every picture white. "
             "Use vLLM for pictures."),
     EngineFunction("drafting", REFUSED, why="derate can ask SGLang for it only with Qwen4 and its DFlash draft. Use vLLM for other models."),
-    EngineFunction("concurrency", WORKS, why="Set by Sequences.", flags=("--max-running-requests",)),
+    EngineFunction("concurrency", WORKS, why="Set by Requests at once.", flags=("--max-running-requests",)),
     EngineFunction("prompt_reuse", WORKS, why="Always on."),
     EngineFunction("saved_chats", NOT_OFFERED, why="It needs a storage service derate does not run."),
     EngineFunction("key", WORKS),

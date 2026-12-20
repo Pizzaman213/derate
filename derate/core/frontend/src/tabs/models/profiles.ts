@@ -9,8 +9,8 @@ import type { DeploymentDTO, LaunchRequest, PlanRequest, Profile } from '../../a
 export const LABELS: Record<string, string> = {
   model_id: 'variant',
   runtime: 'engine',
-  context: 'context',
-  concurrency: 'sequences',
+  context: 'conversation length',
+  concurrency: 'requests at once',
   node_ids: 'machines',
   parallelism: 'parallelism',
   kv_dtype: 'kv type',
@@ -165,4 +165,10 @@ export function lastResultLine(p: Profile): string | null {
   if (r.tps_each_1 != null) parts.push(`${r.tps_each_1.toFixed(1)} tok/s`)
   if (r.ttft_ms_1 != null) parts.push(`first token ${Math.round(r.ttft_ms_1)} ms`)
   return parts.length ? parts.join(' · ') : null
+}
+
+/** Newest first, with one that has not started yet above them all. */
+export function newestFirst(a: { started_at?: number | null }, b: { started_at?: number | null }): number {
+  if (a.started_at == null || b.started_at == null) return Number(b.started_at == null) - Number(a.started_at == null)
+  return b.started_at - a.started_at
 }

@@ -94,14 +94,21 @@ ok(!L.isArriving('degraded'), 'degraded is serving badly, not arriving')
 
 {
   const v = L.launchView(dep('launching'), null, [], 0)
-  ok(at(v) === 1, 'launching with nothing reporting holds at Downloading weights')
+  ok(at(v) === 0, 'launching with nothing reporting claims no download')
   ok(v.steps[1].detail === '', 'and shows no size, because none was reported')
-  // The load-bearing one. The control plane cannot see inside the runtime's
-  // own fetch, so the two middle steps cannot be told apart from here. Holding
-  // at the download is the choice that stays true either way: a launch spends
-  // its time there, and "Loading onto the GPU" would assert the weights had
-  // landed. Never assert the stronger of two claims you cannot check.
   ok(v.steps[2].state === 'todo', 'and never claims the weights are on the GPU')
+}
+{
+  // The step is the server's word, read off what the engine prints. A model
+  // already on disk said "Downloading weights" for its whole launch.
+  const on = (phase) => at(L.launchView(dep('launching'), { ...launch(0), phase }, [], 0))
+  ok(on('preparing') === 0 && on('downloading') === 1 && on('loading') === 2, "the server's step is the step")
+  ok(on('starting') === 2, 'the engine starting is past the download and not yet serving')
+  const word = (phase) => L.launchView(dep('launching'), { ...launch(0), phase }, [], 0).steps[2].label
+  ok(word('starting') === 'Starting the engine' && word('loading') === 'Loading onto the GPU', 'and it is called what the caption beside it calls it')
+  ok(on(null) === 0 && on('a step from a newer server') === 0, 'no word, or one this build does not know, claims nothing')
+  const done = pull({ completed: 4 * GiB, total: 4 * GiB, done: true })
+  ok(at(L.launchView(dep('launching'), { ...launch(0), phase: 'downloading' }, [done], 0)) === 1, 'and it outranks a pull')
 }
 
 {
@@ -120,7 +127,7 @@ ok(
   const p = pull({ completed: 1.5 * GiB, total: 4 * GiB, status: 'pulling' })
   const v = L.launchView(dep('launching'), null, [p], 0)
   ok(at(v) === 1, 'a pull in flight keeps it on Downloading weights')
-  ok(v.steps[1].detail === '1.5 / 4.0 GB', 'and fills in the real bytes against the real total')
+  ok(v.steps[1].detail === '1.5 / 4.0 GiB', 'and fills in the real bytes against the real total')
 }
 {
   const p = pull({ completed: 4 * GiB, total: 4 * GiB, done: true })
@@ -135,15 +142,15 @@ ok(
 }
 {
   const v = L.launchView(dep('launching'), null, [pull({ model: 'some/other-model' })], 0)
-  ok(at(v) === 1 && v.steps[1].detail === '', "another model's pull is not this one's")
+  ok(at(v) === 0 && v.steps[1].detail === '', "another model's pull is not this one's")
 }
 {
   const v = L.launchView(dep('launching'), null, [pull({ error: 'no space left on device' })], 0)
-  ok(at(v) === 1, 'a failed pull is not read as progress')
+  ok(at(v) === 0, 'a failed pull is not read as progress')
 }
 {
   const v = L.launchView({ state: 'launching', model_id: '' }, null, [pull({ model: '' })], 0)
-  ok(at(v) === 1 && v.steps[1].detail === '', 'an empty model id matches no pull')
+  ok(at(v) === 0 && v.steps[1].detail === '', 'an empty model id matches no pull')
 }
 
 // ── The clock ───────────────────────────────────────────────────────────────

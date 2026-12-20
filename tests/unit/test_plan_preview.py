@@ -1,7 +1,7 @@
 """POST /api/plan/command and POST /api/plan/concurrency.
 
 The command preview must be the launch's own rendering and refusal, and the
-users chart's one-user point must be the Verdict card's number exactly.
+users curve's one-user point must be the Verdict card's number exactly.
 """
 
 from __future__ import annotations

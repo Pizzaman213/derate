@@ -90,7 +90,7 @@ def bandwidth_ceiling_tps(
 
     One step reads the active weights once and every sequence's cache. At one
     user this IS `predict_decode_tps` -- it is computed by it -- which is what
-    ties the users chart to the number on the Verdict card: the LOW end of the
+    ties the users curve to the number on the Verdict card: the LOW end of the
     estimate there. With more users it is a ceiling in one respect only: past a
     few, decode turns compute-bound, and nothing here models that.
     """
@@ -241,3 +241,10 @@ def speculative_best_k(
             )
         )
     return points
+
+
+def rate_range(full: float, empty: float) -> str:
+    """The two ends of one estimate, as a range. "50 at short context, falling
+    to 20" read as two promises; ``decode_basis`` says what the ends are."""
+    low, high = (f"{rate:.1f}" if rate < 10 else f"{rate:.0f}" for rate in sorted((full, empty)))
+    return low if low == high else f"between {low} and {high}"

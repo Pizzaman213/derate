@@ -128,35 +128,36 @@ an input to the planner, not to the gate.
 
 ## What you do not have to fill in
 
-There are no context and concurrency fields on the default path, because on the
-default path there is nothing to type. The coordinator solves for the largest
-context that actually fits at the best quantization that holds it, clamps it to
-the model's own trained window, and reports what it chose.
+There are no size fields on the default path, because there is nothing to type.
+The coordinator aims for conversations of 64k tokens (or the model's own limit,
+if that is shorter), then adds more requests at once, using up to half of the
+memory left after the first one. The rest stays free for something else.
 
-They are still reachable, behind a disclosure that states which mode you are in:
+The boxes under the verdict are the sizes to pick from, each with its requests at
+once, its length and the memory it takes:
 
-```
-Advanced — context and sequences are chosen for you
-```
+- **More requests**: more at a time, shorter where they have to be. It may use all
+  that is free.
+- **Balanced**: the default, above.
+- **Longest**: one conversation, as long as fits. Where Balanced already has all
+  the tokens the model can take, this is **Smallest**: one conversation, in less
+  memory.
 
-```
-Advanced — you have overridden context or sequences
-```
-
-Open it and there are two boxes, `Context` and `Seqs`, showing the numbers the
-verdict beside them was actually taken at. Type in either and a third control
-appears — `Choose for me` — which is the way back; without it, an override is a
-one-way door, because there is no number you can type that means "you pick".
-The caption underneath switches from
+One that comes out the same as Balanced is not drawn. For anything else, open Advanced and the
+section that says whose choice the size is:
 
 ```
-The coordinator picks the largest window that fits, capped at this model’s own.
+Size — chosen for you: 65,536 tokens, 8 requests at once
 ```
 
-to
+The bar in it is the memory the plan charges: the model first, then one
+slice for each conversation. For an exact number, type in `Conversation length`
+(what an engine calls context) or `Requests at once` (sequences). `Choose for me`
+puts the choice back. One sentence below says why the numbers are what they are,
+for example
 
 ```
-Every verdict on this screen is taken at these numbers.
+Chosen for you: 64k tokens first, then more requests, in up to half of the memory left after the first.
 ```
 
 Both write to the URL as `?ctx=` and `?seq=`, so "does it fit at 128k" is a

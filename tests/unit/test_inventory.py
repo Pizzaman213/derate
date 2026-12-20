@@ -47,8 +47,6 @@ class FakeCurated:
     model_id: str
     label: str
     detail: str = ""
-    default_context: int | None = None
-    default_concurrency: int | None = None
 
 
 def provider_fact(provider_id="openrouter", **kw):

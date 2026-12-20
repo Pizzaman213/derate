@@ -14,14 +14,14 @@ import { ownerOf } from './owner'
 import { bandWord } from './verdictView'
 import { usePhone } from '../../state/usePhone'
 import { LIST_VIEWS } from './useModelList'
-import type { ListView } from './useModelList'
+import type { ListCounts, ListView } from './useModelList'
 
 export interface ModelToolbarProps {
   query: string
   onQuery(q: string): void
   view: ListView
   onView(v: ListView): void
-  counts: Record<ListView, number>
+  counts: ListCounts
   sort: Sort
   onSort(s: Sort): void
   nodes: SuggestNode[]
@@ -269,7 +269,7 @@ export function ModelToolbar({
   }
 
   const viewOptions = LIST_VIEWS.map(
-    (v): SelectOption<ListView> => ({ value: v.id, label: `${v.label} · ${counts[v.id]}` }),
+    (v): SelectOption<ListView> => ({ value: v.id, label: `${v.label} · ${counts[v.id]}${v.id === 'fits' && counts.unchecked ? `, ${counts.unchecked} not checked` : ''}` }),
   )
   const sortOptions = SORTS.map((s): SelectOption<Sort> => ({ value: s.id, label: s.label }))
 

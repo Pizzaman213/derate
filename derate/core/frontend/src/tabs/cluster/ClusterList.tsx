@@ -49,7 +49,7 @@ export function ClusterList({
             sub={[
               b.rows.length === 0 ? 'no models running here' : modelCount(b.rows.length),
               b.memory.total != null && b.memory.used != null
-                ? `${gbytes(b.memory.used, 1)} of ${gbytes(b.memory.total, 1)} GB used`
+                ? `${gbytes(b.memory.used, 1)} of ${gbytes(b.memory.total, 1)} GiB used`
                 : null,
             ]
               .filter(Boolean)

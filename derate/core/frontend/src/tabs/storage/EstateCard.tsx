@@ -12,9 +12,9 @@ const MiB = 1024 ** 2
  *  a single fixed unit renders most rows as "0.0". */
 function bytesLabel(b: number | null): string {
   if (b == null) return '—'
-  if (b >= 1024 ** 3) return `${gbytes(b, 2)} GB`
-  if (b >= MiB) return `${(b / MiB).toFixed(1)} MB`
-  if (b >= 1024) return `${(b / 1024).toFixed(0)} KB`
+  if (b >= 1024 ** 3) return `${gbytes(b, 2)} GiB`
+  if (b >= MiB) return `${(b / MiB).toFixed(1)} MiB`
+  if (b >= 1024) return `${(b / 1024).toFixed(0)} KiB`
   return `${b} B`
 }
 

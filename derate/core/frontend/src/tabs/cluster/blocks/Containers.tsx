@@ -73,7 +73,7 @@ export function MachineBlock({ data, selected }: NodeProps<BlockNode<'machine'>>
               height={8}
             />
             <span className="unit mono">
-              {gbytes(b.memory.used ?? 0, 1)} used{planned > 0 ? ` · ${gbytes(planned, 1)} planned` : ''} of {gbytes(b.memory.total, 1)} GB
+              {gbytes(b.memory.used ?? 0, 1)} used{planned > 0 ? ` · ${gbytes(planned, 1)} planned` : ''} of {gbytes(b.memory.total, 1)} GiB
             </span>
           </div>
         ) : null}

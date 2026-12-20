@@ -1,12 +1,13 @@
 import { PhoneNote } from '../../components/PhoneNote'
 import { useId, useState } from 'react'
-import type { FitResult, ParallelismPlan } from '../../api/types'
+import type { FitResult, MemoryReport, ParallelismPlan } from '../../api/types'
 import { SegmentBar, SegmentKey, type Segment } from '../../components/Bars'
 import { Lamp } from '../../components/Lamp'
 import { Select } from '../../components/Select'
 import { Verbatim, VerbatimList } from '../../components/Verbatim'
 import { sizeLabel } from '../../format'
 import { toggle, toggleGpu, type BoardRow, type GpuTile } from './board'
+import { leftOn } from './memoryDrift'
 import type { ModelSession } from './useModelSession'
 import { gib } from './verdictView'
 
@@ -52,6 +53,12 @@ export function NodeBars({ s }: { s: ModelSession }) {
   // known: no bar then, rather than one that says the model is free.
   const shown = judged && judged.breakdown.total > 0 ? judged : null
   const perNode = shown?.breakdown.total ?? null
+  // Against the memory the verdict was taken on, never the newest reading: a
+  // row said "short 0.5 GiB" under "Fits". The session re-plans when the two
+  // drift apart.
+  const judgedOn = new Map((result?.capacity?.nodes ?? []).map((m) => [m.node_id, m]))
+  const leftFor = (row: BoardRow): Left | null =>
+    shown && row.inPlan && row.allocatable != null ? leftAt(shown, judgedOn.get(row.nodeId)) : null
   // One array for every card's bar and the key under them, so they agree.
   const terms = shown ? rankSegments(shown) : null
   const many = board.effective.length > 1 || (result?.plan.node_ids.length ?? 0) > 1
@@ -82,7 +89,7 @@ export function NodeBars({ s }: { s: ModelSession }) {
             value={ownerValue}
             options={[
               { value: 'planner', label: 'Planner picks' },
-              { value: 'you', label: 'You picked' },
+              { value: 'you', label: MACHINES_FROM[s.nodesOwner] },
             ]}
             onChange={pickOwner}
           />
@@ -96,6 +103,7 @@ export function NodeBars({ s }: { s: ModelSession }) {
           checked={r.ticked || (s.nodeIds == null && r.inPlan)}
           onlyTicked={r.ticked && board.effective.length === 1}
           perNode={perNode}
+          left={leftFor(r)}
           rankTerms={terms}
           onToggleGpu={(index, on) => {
             // A card choice is sent only for machines the operator named, so
@@ -187,11 +195,30 @@ function rankSegments(fit: FitResult): Segment[] {
   }))
 }
 
+const MACHINES_FROM = { planner: 'You picked', you: 'You picked', 'last-run': 'From your last run', saved: 'From your saved setup' }
+
+/** What the plan leaves on a machine, and on each of its cards. */
+interface Left {
+  node: number
+  card: (index: number) => number
+}
+
+function leftAt(fit: FitResult, m: MemoryReport | undefined): Left {
+  const cards = m?.gpus ?? []
+  const card = (i: number) => leftOn(fit, cards.find((g) => g.index === i)?.allocatable ?? null)
+  // With several cards the machine's own figure is their sum, which is not
+  // what one rank has: each card's row says its own.
+  return { node: leftOn(fit, cards.length > 1 ? null : (m?.allocatable ?? null)), card }
+}
+
+const leftText = (n: number) => (n < 0 ? `short ${gib(-n)}` : `${gib(n)} left`)
+
 function NodeBar({
   row,
   checked,
   onlyTicked,
   perNode,
+  left,
   rankTerms,
   onToggle,
   onToggleGpu,
@@ -200,21 +227,15 @@ function NodeBar({
   checked: boolean
   onlyTicked: boolean
   perNode: number | null
+  left: Left | null
   rankTerms: Segment[] | null
   onToggle: (on: boolean) => void
   onToggleGpu: (index: number, on: boolean) => void
 }) {
   const id = `${useId()}-node`
-  const over = row.allocatable != null && perNode != null && perNode > row.allocatable
-
   let note: JSX.Element
   if (row.allocatable == null) note = <span className="unit">not read yet</span>
-  else if (row.inPlan && perNode != null)
-    note = over ? (
-      <span className="unit mdl-sig-fault">{`short ${gib(perNode - row.allocatable)}`}</span>
-    ) : (
-      <span className="unit">{`${gib(row.allocatable - perNode)} left`}</span>
-    )
+  else if (left) note = <span className={left.node < 0 ? 'unit mdl-sig-fault' : 'unit'}>{leftText(left.node)}</span>
   else note = <span className="unit">{`${gib(row.allocatable)} free`}</span>
 
   return (
@@ -248,6 +269,7 @@ function NodeBar({
               tile={g}
               rank={row.inPlan && g.ticked ? rankTerms : null}
               perRank={perNode}
+              left={left && row.gpus.length > 1 ? left.card(g.index) : (left?.node ?? null)}
               onToggle={(on) => onToggleGpu(g.index, on)}
             />
           ))}
@@ -280,21 +302,24 @@ function GpuRow({
   tile,
   rank,
   perRank,
+  left,
   onToggle,
 }: {
   tile: GpuTile
   rank: Segment[] | null
   perRank: number | null
+  left: number | null
   onToggle: (on: boolean) => void
 }) {
   const id = `${useId()}-gpu`
-  const free = tile.allocatable
+  const ranked = rank != null && perRank != null && left != null && tile.allocatable != null
+  // The line the verdict was measured against, so bar and note are one figure.
+  const free = ranked ? perRank + left : tile.allocatable
   let note: string
   if (free == null) note = tile.used != null ? `${gib(tile.used)} in use` : 'not read per card'
-  else if (rank && perRank != null)
-    note = perRank > free ? `short ${gib(perRank - free)}` : `${gib(free - perRank)} left`
+  else if (ranked) note = leftText(left)
   else note = `${gib(free)} free`
-  const short = rank != null && perRank != null && free != null && perRank > free
+  const short = ranked && left < 0
   return (
     <div className="mdl-gpu">
       <input

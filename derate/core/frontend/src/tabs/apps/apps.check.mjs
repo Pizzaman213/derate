@@ -56,6 +56,14 @@ check(v.state === 'refused' && /Nothing is served/.test(v.sentence) && !v.can.in
 check(M.viewOf(base).reasons.length === 0, 'with a start model nothing is listed against the others')
 v = M.viewOf({ ...base, installable: false, refusal: 'Built for amd64 only.' })
 check(v.state === 'unavailable' && !v.can.install && v.sentence === 'Built for amd64 only.', 'arch refusal blocks install')
+v = M.viewOf({ ...base, foreign: true, installable: false, state: 'running', state_label: 'Running', refusal: 'Installed by another derate on this machine.' })
+check(v.state === 'foreign' && Object.values(v.can).every((on) => !on), "another derate's app: no action at all")
+check(
+  Object.entries(M.viewOf({ ...base, foreign: true, installed: { model: 'm' }, state: 'running' }).can).filter(([, on]) => on).join() === 'remove,true',
+  'with a record left from before, only that record can go',
+)
+check(v.lamp.signal === 'idle' && v.label !== 'Running', "another derate's app is not called running")
+check(v.sentence === 'Installed by another derate on this machine.', "and the server's sentence says whose it is")
 v = M.viewOf(base, false)
 check(v.state === 'unavailable' && !v.can.install, 'no docker: nothing installs')
 

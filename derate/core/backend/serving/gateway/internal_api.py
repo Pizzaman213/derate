@@ -44,12 +44,8 @@ from backend.contracts import (
     Verdict,
 )
 from backend.models.fit.qwen4_cache import qwen4_defaults, qwen4_placement
-from backend.models.fit.capacity import (
-    MAX_DERIVED_CONCURRENCY,
-    MIN_USEFUL_CONTEXT,
-    concurrency_for,
-    context_for,
-)
+from backend.models.fit.capacity import MIN_USEFUL_CONTEXT
+from backend.models.fit.sizing import Size, Sizer
 from backend.serving.providers import (
     AdapterUnsupportedError,
     SignInError,
@@ -238,9 +234,15 @@ class _PlanOutcome:
     #: The window the plan sized against: the trained one, times rope_factor.
     native_window: int | None = None
     #: What the gate charged beyond the shape (`GateCharges`), so a caller
-    #: that asks the gate a second question -- the users chart -- asks it of
+    #: that asks the gate a second question -- the users curve -- asks it of
     #: the same request rather than re-reading the weights.
     charges: GateCharges = GateCharges()
+    #: What the size was worked out with, for the sizes `/api/plan` offers
+    #: beside it. A launch never asks for those.
+    sizer: Sizer | None = None
+    #: Whose size this is and why, in one sentence (`Sizer.why`).
+    size_reason: str = ""
+
 
 _ENGINE_ENV_VALUE = re.compile(r"^[A-Za-z0-9_.,:/=+-]*$")
 _MM_KEYS = ("image", "video", "audio")
@@ -1884,7 +1886,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
 
     extra_replicated = _extra_replicated(engine_options, runtime, shape.model_id)
     # Everything the gate charges beyond the shape, built once: the placement,
-    # both derivations, the gate itself and the users chart all take this.
+    # both derivations, the gate itself and the users curve all take this.
     # What the engine holds beyond the pool it is told to fill -- SGLang's on
     # one discrete card -- is among it, so an approved plan leaves its pool
     # room for the weights (engines/sglang::outside_pool).
@@ -2000,63 +2002,27 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
     if not budgets and live_reason is None:
         live_reason = "every node was excluded from the live memory budget"
 
-    # Before anything is derived from it, or derate's own pick fails its own gate.
-    billed = charges_on(plan, context_length or MIN_USEFUL_CONTEXT)
+    asked = engine_options
 
-    if concurrency is None:
-        concurrency = spec_for(runtime).default_max_seqs
-    if concurrency is None:
-        concurrency = await asyncio.to_thread(
-            partial(
-                concurrency_for,
-                ctx.deps.fit,
-                shape,
-                plan,
-                plan_nodes,
-                kv_dtype=kv_dtype,
-                ceiling=MAX_DERIVED_CONCURRENCY,
-                allocatable=budgets or None,
-                # At the context the request named, when it named one: the
-                # reference context is for when both are being chosen.
-                context=context_length or MIN_USEFUL_CONTEXT,
-                charges=billed.kwargs(),
-            )
-        )
+    def with_functions(size: Size) -> Size:
+        """*size* with what its engine turns on by itself at it, and the charge."""
+        options = _with_automatic_functions(
+            asked, runtime, shape.model_id, size.context, size.concurrency, min(budgets.values(), default=0))
+        if options.functions == asked.functions:
+            return dataclasses.replace(size, options=options)
+        return dataclasses.replace(size, options=options, charges=dataclasses.replace(
+            size.charges, extra_replicated_bytes=_extra_replicated(options, runtime, shape.model_id)))
 
-    if context_length is None:
-        async def longest() -> int:
-            return await asyncio.to_thread(partial(
-                context_for, ctx.deps.fit, shape, plan, plan_nodes, max_seqs=concurrency,
-                kv_dtype=kv_dtype, allocatable=budgets or None,
-                native_window=proved.window(runtime, shape, native_window, concurrency),
-                charges=billed.kwargs(),
-            ))
-
-        context_length = await longest()
-        known = charges_on(plan, context_length)
-        if known != billed:  # a launch like this one was measured: choose again knowing it
-            billed = known
-            context_length = await longest()
-        # And once more for a record nearer the new choice. Only ever shorter,
-        # so two records cannot send it back and forth.
-        while (known := charges_on(plan, context_length)) != billed:
-            billed = known
-            context_length = min(context_length, await longest())
-    asked = engine_options.functions
-    engine_options = _with_automatic_functions(
-        engine_options, runtime, shape.model_id, context_length, concurrency, min(budgets.values(), default=0))
-    if engine_options.functions != asked:
-        billed = dataclasses.replace(
-            billed, extra_replicated_bytes=_extra_replicated(engine_options, runtime, shape.model_id))
-    req = FitRequest(
-        shape=shape,
-        context_length=context_length,
-        max_concurrent_seqs=concurrency,
-        kv_dtype=kv_dtype,
-        plan=plan,
-        native_window=native_window,
-        **billed.kwargs(),
+    sizer = Sizer(
+        fit=ctx.deps.fit, shape=shape, plan=plan, nodes=plan_nodes, kv_dtype=kv_dtype, runtime=runtime,
+        budgets=budgets, native_window=native_window, charges_on=partial(charges_on, plan),
+        engine_concurrency=spec_for(runtime).default_max_seqs, with_functions=with_functions,
     )
+    named = context_length, concurrency
+    size = await asyncio.to_thread(sizer.pick, *named)
+    context_length, concurrency = size.context, size.concurrency
+    engine_options = size.options
+    req = sizer.request(size)
 
     fit, fit_live, unavailable = await asyncio.to_thread(
         livefit.dual_check, ctx.deps.fit, req, plan_nodes, budgets
@@ -2161,7 +2127,9 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         engine_options=engine_options,
         original_window=original_window,
         native_window=native_window,
-        charges=billed,
+        charges=size.charges,
+        sizer=sizer,
+        size_reason=sizer.why(*named, size, fit_live or fit),
     )
 
 
@@ -4483,6 +4451,11 @@ def create_router(ctx: GatewayContext) -> APIRouter:
         except Exception as exc:
             log.exception("planning %s failed", model_id)
             return _plan_error_response(exc, model_id)
+        try:
+            sizes = await asyncio.to_thread(out.sizer.choices)
+        except Exception:  # noqa: BLE001 -- an offer beside the verdict, never its price
+            log.warning("sizes for %s unavailable", model_id, exc_info=True)
+            sizes = []
         return JSONResponse(
             {
                 "shape": serialize.shape_payload(out.shape),
@@ -4504,6 +4477,10 @@ def create_router(ctx: GatewayContext) -> APIRouter:
                 # screen beside it is not checkable.
                 "context": out.context_length,
                 "concurrency": out.concurrency,
+                # Whose numbers those are and why, and the other sizes this
+                # plan could be served at. Neither depends on the two above.
+                "size_reason": out.size_reason,
+                "sizes": sizes,
                 # The one field the UI reads for the button. Which verdict
                 # governs is decided here, not in the client.
                 "serve": out.serve,

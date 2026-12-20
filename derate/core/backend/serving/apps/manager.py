@@ -36,11 +36,11 @@ from backend.cluster.registry.probe import local_arch
 from backend.core.netports import port_is_free
 from backend.core.redaction import Redactor
 
-from . import draft as draftmod
+from . import draft as draftmod, ownership
 from .catalog import Catalog, load_catalog
 from .definitions import Definitions
 from .pictures import Pictures
-from .docker import Docker, DockerError
+from .docker import AppState, Docker, DockerError
 from .errors import AppError
 from .fitness import best as best_fit
 from .fitness import check as check_fit
@@ -203,7 +203,7 @@ class AppManager:
         if spec is not None:
             return spec
         if orphan_ok and self._is_orphan(app_id):
-            return self._orphan_spec(app_id)
+            return ownership.orphan_spec(app_id)
         raise AppError("unknown_app", f"There is no app called {app_id!r} in the catalog.", 404)
 
     # An installed app whose definition stopped loading -- a custom file edited
@@ -216,27 +216,13 @@ class AppManager:
             return False
         return self._store.get(app_id) is not None or app_id in (self._states_now() or {})
 
-    @staticmethod
-    def _orphan_spec(app_id: str) -> AppSpec:
-        # Enough to name its container and volume; `data` set so Remove with
-        # "also delete data" removes the volume it may have.
-        return AppSpec(id=app_id, title=app_id, image="", ui_port=0, data="/", source="orphan")
-
-    def _orphan_reason(self, app_id: str) -> str:
-        said = [p.problem for p in self.catalog().problems if p.folder == app_id]
-        why = f" It says: {said[0]}" if said else " Its definition is gone."
-        return (
-            f"{app_id} is installed but its definition no longer loads, so it can only be stopped, "
-            f"started or removed.{why}"
-        )
-
     @property
     def base_url(self) -> str:
         return f"http://127.0.0.1:{self._port}/v1"
 
     # -- reading --------------------------------------------------------------
 
-    def _states_now(self, *, fresh: bool = False) -> dict[str, tuple[str, str]] | None:
+    def _states_now(self, *, fresh: bool = False) -> dict[str, AppState] | None:
         now = self._clock()
         with self._lock:
             cached = self._states
@@ -288,23 +274,22 @@ class AppManager:
 
     def entry(self, spec: AppSpec, *, states, records, index) -> dict:
         record = records.get(spec.id)
-        state, detail = ("unknown", None) if states is None else states.get(spec.id, ("absent", None))
+        state, detail, _ = ("unknown", None, "") if states is None else states.get(spec.id, ("absent", None, ""))
         with self._lock:
             job = self._jobs.get(spec.id)
         orphan = spec.source == "orphan"
+        seen = (states or {}).get(spec.id)
+        foreign = seen is not None and not ownership.is_ours(record, seen) and not (job and job.running)
         refusal = (
-            self._orphan_reason(spec.id) if orphan
+            ownership.foreign_reason(spec, record is not None) if foreign
+            else ownership.orphan_reason(spec.id, self.catalog().problems) if orphan
             else self._arch_refusal(spec) or self._port_refusal(spec)
         )
         chosen = best_fit(spec, index) if index is not None and not orphan else None
         installed = None
         if record is not None:
             installed = {
-                "model": record.model,
-                "key_id": record.key_id,
-                "installed_at": record.installed_at,
-                "installed_by": record.installed_by,
-                "login_user": record.login_user,
+                **{f: getattr(record, f) for f in ("model", "key_id", "installed_at", "installed_by", "login_user")},
                 **self._key_payload(record),
             }
         return {
@@ -326,6 +311,7 @@ class AppManager:
             "overrides": spec.overrides,
             "editable": spec.source == "custom",
             "orphan": orphan,
+            "foreign": foreign,
             "needs": {"tools": spec.needs_tools, "min_context": spec.min_context},
             "has_login": spec.has_login,
             "password_reset": spec.has_login and spec.login_reset,
@@ -372,21 +358,22 @@ class AppManager:
         }
 
     def _orphans(self, states, records) -> list[AppSpec]:
-        known = self.catalog().specs
-        ids = (set(records) | set(states or {})) - set(known)
-        return [self._orphan_spec(i) for i in sorted(ids)]
+        ids = (set(records) | set(states or {})) - set(self.catalog().specs)
+        return [ownership.orphan_spec(i) for i in sorted(ids)]
 
     def one(self, app_id: str) -> dict:
         spec = self._spec(app_id, orphan_ok=True)
-        return self.entry(
-            spec, states=self._states_now(), records=self._store.all(), index=self._index_or_none()
-        )
+        return self.entry(spec, states=self._states_now(), records=self._store.all(), index=self._index_or_none())
 
     def on_node(self) -> list[dict]:
-        """What the Cluster tab draws: every app with a container, as a client
-        of /v1 wired off API Output, with what its own key has used."""
+        """What the Cluster tab draws: every app of ours with a container, as a
+        client of /v1 wired off API Output, with what its own key has used."""
         states = self._states_now() or {}
-        records = self._store.all()
+        try:
+            records = self._store.all()
+        except AppError as exc:  # said in full on the Apps page; the cluster still draws
+            log.debug("%s", exc.detail)  # polled every few seconds
+            return []
         specs = {**{s.id: s for s in self._orphans(states, records)}, **self.catalog().specs}
         used: dict[str, dict] = {}
         if self._usage is not None:
@@ -396,26 +383,23 @@ class AppManager:
                 log.debug("app usage unavailable", exc_info=True)
         out = []
         for app_id, spec in sorted(specs.items()):
-            state = states.get(app_id)
-            if state is None:
+            state, record = states.get(app_id), records.get(app_id)
+            if state is None or not ownership.is_ours(record, state):
                 continue
-            record = records.get(app_id)
             out.append({
                 "id": spec.id, "title": spec.title, "state": state[0],
                 "state_label": STATE_LABELS.get(state[0], state[0]), "state_detail": state[1],
-                "model": record.model if record else None,
+                "model": record.model,
                 "ui_port": spec.ui_port, "ui_path": spec.ui_path,
                 "icon_url": self.pictures.payload(app_id)["icon_url"],
-                "key_id": record.key_id if record else None,
+                "key_id": record.key_id,
                 "last_used_at": self._last_used(record),
                 # None when telemetry is off; zeros are a measurement of nothing.
-                "usage": used.get(record.key_id) if record else None,
+                "usage": used.get(record.key_id),
             })
         return out
 
-    def _last_used(self, record: AppRecord | None) -> float | None:
-        if record is None:
-            return None
+    def _last_used(self, record: AppRecord) -> float | None:
         try:
             key = self._keys().get_key(record.key_id)
         except Exception:  # noqa: BLE001
@@ -468,7 +452,7 @@ class AppManager:
         if self._busy(app_id):
             raise AppError("already_running", "A change to this app is still running. Wait for it to finish.", 409)
 
-    def _require_docker(self) -> dict[str, tuple[str, str]]:
+    def _require_docker(self) -> dict[str, AppState]:
         states = self._states_now(fresh=True)
         if states is None:
             raise AppError(
@@ -518,7 +502,9 @@ class AppManager:
         if refusal:
             raise AppError("not_installable", refusal)
         states = self._require_docker()
-        if self._store.get(app_id) is not None or app_id in states:
+        if app_id in states:
+            ownership.require_ours(self._store.get(app_id), spec, states, "install")
+        if app_id in self._store.all():
             raise AppError(
                 "already_installed", f"{spec.title} is already installed. Remove it first to install again.", 409
             )
@@ -532,46 +518,54 @@ class AppManager:
             )
         login = new_login() if spec.has_login else None
         self._begin(app_id, "install", f"Installing {spec.title}.")
-        minted_key: list[str] = []
+        undoing: list[AppRecord] = []
 
         def body() -> None:
             self._step(spec.id, "pull", f"Pulling {spec.image}.")
             self._docker.pull(spec.image)
             self._step(spec.id, "key", "Creating its key.")
             minted = self.keys.mint(spec, actor)
-            minted_key.append(minted.key.key_id)
-            self._store.put(
-                AppRecord(spec.id, model, minted.key.key_id, self._clock(), actor, login[0] if login else None)
-            )
-            self._deploy(spec, model, minted.secret_once, login)
+            record = AppRecord(spec.id, model, minted.key.key_id, self._clock(), actor,
+                               login[0] if login else None, stamped=True)
+            undoing.append(record)
+            self._store.put(record)
+            self._deploy(spec, record, minted.secret_once, login, replace_old=False)
 
         def undo() -> None:
             # An install either finishes or leaves nothing behind but the volume.
-            if minted_key:
-                self._rollback(spec, minted_key[0], actor)
+            if undoing:
+                self._rollback(spec, undoing[0], actor)
 
         self._spawn(
             lambda: self._run_job(spec, f"{spec.title} was not installed.", body, undo), f"derate-app-{app_id}"
         )
         return {"started": True, "login": login_answer(login)}
 
-    def _deploy(self, spec: AppSpec, model: str, secret: str, login: tuple[str, str] | None,
-                *, all_files: bool = True) -> None:
-        """Recreate the container from *spec* and wait for it to answer.
+    def _deploy(self, spec: AppSpec, record: AppRecord, secret: str, login: tuple[str, str] | None,
+                *, all_files: bool = True, replace_old: bool = True) -> None:
+        """Create the container from *spec* and wait for it to answer.
+
+        Only a change replaces the one that is there, and only if it is ours
+        still. An install never does: a name taken while it was pulling is
+        another derate's app, and docker refuses the second one by name.
 
         *all_files* False is a key rotation or a new password: only the files
         that carry the key are rewritten, so whatever the operator changed
         inside the app -- Hermes' own default model in config.yaml -- survives
         the monthly rotation instead of snapping back to derate's first pick.
         """
-        values = Values(self.base_url, secret, model, self._context(model, spec))
+        values = Values(self.base_url, secret, record.model, self._context(record.model, spec))
         rendered = render(spec, values, login=login)
         files = rendered.files if all_files else {
             dest: text for dest, text in rendered.files.items() if "api_key" in placeholders_in(spec.files[dest])
         }
         self._step(spec.id, "container", "Creating the container.")
-        self._docker.remove(spec)
-        self._docker.create(spec, rendered.env, rendered.command)
+        if replace_old:
+            ownership.require_ours(record, spec, self._require_docker(), "replace")
+            self._docker.remove(spec)
+        self._docker.create(spec, rendered.env, rendered.command, ownership.stamp(record))
+        if not record.stamped:
+            self._store.put(replace(record, stamped=True))
         if files:
             self._docker.copy_in(spec, build_tar(spec.data or "/", files, clock=self._clock))
         self._docker.start(spec)
@@ -601,22 +595,28 @@ class AppManager:
                 )
             self._sleep(READY_POLL_S)
 
-    def _rollback(self, spec: AppSpec, key_id: str, actor: str) -> None:
-        for undo in (
-            lambda: self._docker.remove(spec),
-            lambda: self.keys.delete(key_id, actor),
-            lambda: self._store.delete(spec.id),
-        ):
-            try:
-                undo()
-            except Exception:  # noqa: BLE001 -- every undo is attempted
-                log.warning("rollback step failed for app %s", spec.id, exc_info=True)
+    def _rollback(self, spec: AppSpec, record: AppRecord, actor: str) -> None:
+        # The container first: one left behind without its record would be
+        # nobody's, and Remove would refuse it.
+        try:
+            if ownership.made_by(record, self._require_docker().get(spec.id)):
+                self._docker.remove(spec)
+            self._forget(record, actor)
+        except Exception:  # noqa: BLE001 -- what is left is on the card, with Remove
+            log.warning("rollback stopped for app %s", spec.id, exc_info=True)
+
+    def _forget(self, record: AppRecord, actor: str) -> None:
+        """Its key and its record, the key even when the record cannot be written."""
+        try:
+            self.keys.delete(record.key_id, actor)
+        except Exception:  # noqa: BLE001 -- a key already gone is the goal
+            log.warning("could not delete app key %s", record.key_id, exc_info=True)
+        self._store.delete(record.app_id)
 
     def _installed(self, app_id: str) -> tuple[AppSpec, AppRecord]:
         spec = self._spec(app_id)
         record = self._store.get(app_id)
-        if record is None:
-            raise AppError("not_installed", f"{spec.title} is not installed.", 409)
+        ownership.require_ours(record, spec, self._require_docker(), "change")
         return spec, record
 
     def _current_login(self, spec: AppSpec, record: AppRecord) -> tuple[str, str] | None:
@@ -630,7 +630,6 @@ class AppManager:
     def _change(self, app_id: str, action: str, *, actor: str, model: Any = None) -> dict:
         how = CHANGES[action]
         spec, record = self._installed(app_id)
-        self._require_docker()
         self._require_idle(app_id)
         model = self._require_fit(spec, model) if action == "model" else record.model
         login, new_password = login_for_change(
@@ -656,11 +655,10 @@ class AppManager:
                 minted = self.keys.renewed(spec, record.key_id, actor)
             else:
                 minted = self.keys.rotated(record.key_id, actor)
-            self._store.put(replace(
-                record, model=model, key_id=minted.key.key_id,
-                login_user=login[0] if login else record.login_user,
-            ))
-            self._deploy(spec, model, minted.secret_once, login, all_files=action == "model")
+            user = login[0] if login else record.login_user
+            changed = replace(record, model=model, key_id=minted.key.key_id, login_user=user)
+            self._store.put(changed)
+            self._deploy(spec, changed, minted.secret_once, login, all_files=action == "model")
 
         self._spawn(
             lambda: self._run_job(spec, f"{spec.title} could not be changed.", body), f"derate-app-{app_id}"
@@ -692,6 +690,7 @@ class AppManager:
         spec = self._spec(app_id, orphan_ok=True)
         self._require_idle(app_id)
         states = self._require_docker()
+        ownership.require_ours(self._store.get(app_id), spec, states, op)
         if app_id not in states:
             raise AppError("not_installed", f"{spec.title} has no container to {op}.", 409)
         try:
@@ -722,8 +721,11 @@ class AppManager:
                 self._jobs.pop(app_id, None)
 
     def _uninstall(self, spec: AppSpec, app_id: str, *, purge: bool, actor: str) -> dict:
-        self._require_docker()
-        record = self._store.get(app_id)
+        record, states = self._store.get(app_id), self._require_docker()
+        if record and not ownership.is_ours(record, states.get(app_id)):
+            self._forget(record, actor)  # what is there now is another derate's
+            return {"removed": True, "purged": False}
+        ownership.require_ours(record, spec, states, "remove")
         try:
             self._docker.remove(spec)
             if purge and spec.data:
@@ -731,17 +733,13 @@ class AppManager:
         except DockerError as exc:
             raise AppError("docker_failed", str(exc), 502) from None
         self._forget_states()
-        if record is not None:
-            try:
-                self.keys.delete(record.key_id, actor)
-            except Exception:  # noqa: BLE001 -- a key already gone is the goal
-                log.warning("could not delete app key %s", record.key_id, exc_info=True)
-            self._store.delete(app_id)
+        self._forget(record, actor)
         return {"removed": True, "purged": bool(purge and spec.data)}
 
     def logs(self, app_id: str, tail: int = 50) -> dict:
         spec = self._spec(app_id, orphan_ok=True)
         tail = max(1, min(int(tail), MAX_LOG_LINES))
+        ownership.require_ours(self._store.get(app_id), spec, self._require_docker(), "read logs from")
         try:
             text = self._docker.logs(spec, tail)
         except DockerError as exc:
@@ -750,14 +748,18 @@ class AppManager:
 
     # -- definitions (the form's), delegated ----------------------------------
 
+    def _container_of_ours(self, app_id: str) -> str | None:
+        seen = (self._states_now(fresh=True) or {}).get(app_id)
+        return seen.state if seen and ownership.is_ours(self._store.get(app_id), seen) else None
+
     def save_definition(self, app_id: str, *, text: Any = None, draft: Any = None) -> dict:
         self._require_idle(app_id)
-        running = (self._states_now(fresh=True) or {}).get(app_id, ("absent",))[0] == "running"
+        running = self._container_of_ours(app_id) == "running"
         self.definitions.save(app_id, text=text, draft=draft, running=running)
         return {"ok": True, "app": self.one(app_id)}
 
     def delete_definition(self, app_id: str) -> dict:
-        in_use = self._busy(app_id) or app_id in (self._states_now(fresh=True) or {})
+        in_use = self._busy(app_id) or self._container_of_ours(app_id) is not None
         with self.definitions.lock:  # never mid-way through a picture change
             self.definitions.delete(app_id, in_use=in_use)
         return {"deleted": True}
