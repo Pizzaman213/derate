@@ -1,6 +1,6 @@
 // The mechanical half of "a task is done": the checks a person or an agent forgets.
 // Judgement calls (does this match the ask, is it a duplicate in spirit, will it be
-// maintainable) belong to the reviewers, see .omp/rules/validation.md. Exit 1 on any failure.
+// maintainable) need a reader; this gate does not judge them. Exit 1 on any failure.
 //
 //   cd .omp && npm run validate                  everything
 //   cd .omp && npm run validate -- --fast        static checks only (no pytest, no UI suite)
@@ -40,5 +40,5 @@ for (const { name, run: check } of [...statics.steps, ...duplicates.steps, ...bu
   if (failures.length > 40) console.log(`      ... ${failures.length - 40} more`)
   if (failures.length) failed.push(name)
 }
-console.log(failed.length ? `\nNot done: ${failed.join('; ')}` : '\nGate green. Reviewers are next: see .omp/rules/validation.md')
+console.log(failed.length ? `\nNot done: ${failed.join('; ')}` : '\nGate green. Commit in small pieces next: see .omp/rules/validation.md')
 process.exit(failed.length ? 1 : 0)
