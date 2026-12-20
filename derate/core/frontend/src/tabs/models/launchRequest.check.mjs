@@ -82,7 +82,7 @@ const roundTrip = (req) => {
 {
   const custom = {
     model_id: 'Qwen/Qwen3-8B', context: 4096, concurrency: 1, runtime: 'vllm',
-    custom_command: 'vllm serve Qwen/Qwen3-8B --max-model-len 4096',
+    custom_command: 'vllm serve Qwen/Qwen3-8B --max-model-len 4096', trust_remote_code: false,
   }
   check(eq(roundTrip(custom).built, custom), 'a custom command round-trips alone')
   const knobs = M.knobsFromRequest(full, ladder).knobs
@@ -100,7 +100,8 @@ const roundTrip = (req) => {
 {
   const minimal = { model_id: 'Qwen/Qwen3-8B', context: 8192, concurrency: 4, runtime: 'vllm' }
   const { built } = roundTrip(minimal)
-  check(eq(built, minimal), 'defaults send no keys: absent, never null')
+  check(eq(built, { ...minimal, trust_remote_code: false }),
+    'defaults send no keys, except remote code, which is always said')
   check(Object.values(built).every((v) => v !== null), 'no null values on the wire')
 }
 

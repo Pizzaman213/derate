@@ -76,7 +76,8 @@ function canon(v: unknown): string {
 }
 
 function flat(req: LaunchRequest): Map<string, string> {
-  const out = new Map<string, string>()
+  // A profile saved before the box was always sent left it out when off.
+  const out = new Map<string, string>([['trust_remote_code', 'false']])
   for (const [k, v] of Object.entries(req)) {
     if (v === undefined) continue
     // Overrides are permissions granted against one plan, never a setting.

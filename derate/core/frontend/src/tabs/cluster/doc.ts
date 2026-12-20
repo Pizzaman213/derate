@@ -744,7 +744,7 @@ export function relaunchesOf(doc: Doc, s: ServerSnapshot): RelaunchPlan[] {
         speculative_tokens: d.speculative_tokens ?? 0,
         ...(keep.length > 0 ? { extra_args: keep.join(' ') } : {}),
         ...(d.custom_command?.length ? { custom_command: d.custom_command.join(' ') } : {}),
-        ...(d.trust_remote_code ? { trust_remote_code: true } : {}),
+        trust_remote_code: d.trust_remote_code ?? false,
       },
     })
   }
