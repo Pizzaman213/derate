@@ -77,8 +77,8 @@ def launch_request_from(dep: Deployment) -> dict:
         body["enforce_eager"] = True
     if dep.cudagraph_capture_sizes:
         body["cudagraph_capture_sizes"] = list(dep.cudagraph_capture_sizes)
-    if dep.trust_remote_code:
-        body["trust_remote_code"] = True
+    # Always said, on or off: a relaunch repeats the choice, never the default.
+    body["trust_remote_code"] = dep.trust_remote_code
     options = engine_options_wire(dep.engine_options)
     if options:
         body["engine_options"] = options

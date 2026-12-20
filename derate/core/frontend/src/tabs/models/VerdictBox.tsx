@@ -9,8 +9,8 @@ import { usePhone } from '../../state/usePhone'
 import { gbytes } from '../../format'
 import { claimFor } from './gates'
 import { NodeBars } from './NodeBars'
-import { partitionForRuntime } from './ollamaTarget'
-import { isUnslothDynamic } from './quantPicks'
+import { partitionForRuntime, variantKey } from './ollamaTarget'
+import { isUnslothDynamic, runnableInstead } from './quantPicks'
 import { TERMINAL } from './rows'
 import type { ModelSession } from './useModelSession'
 import { degreeText } from './ladder'
@@ -87,14 +87,19 @@ function headOf(s: ModelSession) {
         ? `${gib(shown.breakdown.total)} per node`
         : ''
 
-  return { word, where, figure, fit, live, shown, onCluster, loadable }
+  // This FILE is what cannot run, not the model: offer the version that can.
+  const fileRefused = !loadable || (variant?.gguf_file != null && result != null && cannotRun(result))
+  const instead =
+    variant && fileRefused && !running && !s.routing ? runnableInstead(s.ladder, s.runtime, variant) : null
+
+  return { word, where, figure, fit, live, shown, onCluster, loadable, instead }
 }
 
 /** The button the verdict earns, or nothing when it earns none. */
 function ServeButton({ s }: { s: ModelSession }) {
   const { navigate } = useRouter()
   const { variant, running } = s
-  const { onCluster, loadable } = headOf(s)
+  const { onCluster, loadable, instead } = headOf(s)
   const cached = variant
     ? s.cache.complete(variant.repo_id, variant.file_bytes) === true
     : s.cache.whole(s.subjectId).length > 0
@@ -113,6 +118,13 @@ function ServeButton({ s }: { s: ModelSession }) {
         {s.launching ? 'Pulling…' : `Pull onto ${s.provider.display_name}`}
       </button>
     ) : null
+  }
+  if (instead) {
+    return (
+      <button type="button" className="mdl-primary" onClick={() => s.selectVariant(variantKey(instead))}>
+        {`Use ${instead.label} instead`}
+      </button>
+    )
   }
   if (!s.canServe || !loadable) return null
   return (

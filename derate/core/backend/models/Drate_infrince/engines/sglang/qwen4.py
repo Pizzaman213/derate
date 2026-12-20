@@ -4,9 +4,8 @@ Measured 2026-12-08 on an RTX 5090 (sm120, 32 GB, 30 GB host RAM) against
 ``lmsysorg/sglang:qwen4`` (SGLang 0.5.24.dev1+gcd1dc28): every flag below
 was read off that image's own ``ServerArgs`` argparse table and the command
 served ``RadixArk/Qwen4-35B-A3B-NVFP4`` with DFlash2. It is a block rather
-than engine options because no other model takes these flags and the image
-that owns them is the only one the Qwen4 gate lets SGLang run on
-(``fit/qwen4_cache.QWEN4_SGLANG_IMAGES``). None of it is operator text.
+than engine options because no other model takes these flags. None of it is
+operator text.
 
 Not in ``RENDERED_FLAGS``: pin verification holds EVERY SGLang image to that
 list, and the DGX Spark image (0.5.9) has none of these flags.

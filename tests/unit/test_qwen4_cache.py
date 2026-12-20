@@ -111,14 +111,13 @@ def test_unsupported_degrees_refuse(degree):
 
 def qualified_deployment(concurrency=1):
     from backend.contracts import EngineOptions
-    from backend.models.fit.qwen4_cache import QWEN4_IMAGE_ID
     shape, plan = qwen_resolution().shape, fx.single_node_plan()
     allocation = qwen4_allocation(shape, plan, 1048576, concurrency, "fp8")
     return Deployment(
         "d-q", "q", shape, plan,
         replace(fx.fits(), breakdown=replace(fx.fits().breakdown, kv_cache=allocation.total_bytes)),
         "vllm", DeploymentState.READY, "http://h:8100", 1048576, concurrency, 1., None,
-        kv_dtype="fp8", image_id=QWEN4_IMAGE_ID,
+        kv_dtype="fp8", image_id="sha256:any-build",
         engine_options=EngineOptions(prefix_caching=False, max_num_batched_tokens=2048),
     )
 
@@ -152,7 +151,7 @@ def test_whole_slot_admission_and_release(concurrency):
 
 
 @pytest.mark.parametrize("changes", [
-    {"image_id": ""}, {"image_id": "sha256:wrong"}, {"kv_dtype": "fp16"},
+    {"kv_dtype": "fp16"},
     {"extra_args": ("--dtype", "float32")}, {"custom_command": ("vllm",)},
     {"speculative_tokens": 1},
     {"engine_options": {"prefix_caching": None}}, {"engine_options": {"max_num_batched_tokens": 4096}},
@@ -165,13 +164,12 @@ def test_unqualified_recipe_refuses(changes):
         changes = {**changes, "engine_options": replace(qualified_deployment().engine_options, **changes["engine_options"])}
     dep = replace(qualified_deployment(), **changes)
     with pytest.raises(ValueError, match="Qwen4 requires"):
-        require_qwen4_launch(dep.shape, dep.plan, dep.runtime, dep.image_id, dep.kv_dtype,
+        require_qwen4_launch(dep.shape, dep.plan, dep.runtime, dep.kv_dtype,
                              dep.engine_options, dep.speculative, dep.speculative_tokens,
                              dep.extra_args, dep.custom_command)
 
 
-def test_launch_binds_prepared_identity_and_reservation():
-    from backend.models.Drate_infrince.launcher import LaunchError
+def test_launch_binds_the_reservation():
     from tests.unit.test_launcher import _launcher, IMAGE
     dep = qualified_deployment()
     launcher, agent = _launcher(fx.SPARK_01)
@@ -185,13 +183,8 @@ def test_launch_binds_prepared_identity_and_reservation():
         launcher.preview(*args, **{**kw, "kv_cache_memory_bytes": 1})
     preview = launcher.preview(*args, **kw)[0]
     assert preview.argv[preview.argv.index("--kv-cache-memory-bytes") + 1] == str(kw["kv_cache_memory_bytes"])
-    agent.script["GET spark-01 /agent/images"] = [presence(dep.image_id), presence("sha256:changed")]
-    with pytest.raises(LaunchError, match="identity changed"):
-        launcher.launch(*args, **kw)
-    assert not agent.of("POST", r"^/agent/workloads$")
-    agent.script["GET spark-01 /agent/images"] = presence(dep.image_id)
     result = launcher.launch(*args, **kw)
-    assert result.starts[0].image == dep.image_id
+    assert result.starts[0].image == IMAGE
     assert result.starts[0].argv[result.starts[0].argv.index("--kv-cache-dtype") + 1] == "fp8"
 
 
@@ -201,7 +194,6 @@ def test_detail_recommends_only_validated_geometry_and_request_previews(tmp_path
     from backend.models.resolver import support
     from backend.models.resolver.imageprobe import ImageProbe
     from backend.models.resolver.stub import StubResolver
-    from backend.models.fit.qwen4_cache import QWEN4_IMAGE_ID
     from tests.unit.test_plan_preview import _preview_client
 
     resolution = replace(
@@ -216,10 +208,8 @@ def test_detail_recommends_only_validated_geometry_and_request_previews(tmp_path
         ctx = client.app.state.ctx
         adapter = ctx.deps.deployments.adapter
         image = adapter.image_for("vllm", ["spark-01"])
-        monkeypatch.setattr(adapter, "image_id_for", lambda *args: QWEN4_IMAGE_ID, raising=False)
-        monkeypatch.setattr(adapter._real, "image_id_for", lambda *args: QWEN4_IMAGE_ID)
         monkeypatch.setitem(support._PROBED, "vllm", ImageProbe(
-            "vllm", image, QWEN4_IMAGE_ID, "f8d35134",
+            "vllm", image, "sha256:any", "f8d35134",
             frozenset({"Qwen4MoeForConditionalGeneration"}),
         ))
         detail = client.get("/api/models/detail", params={"model_id": resolution.shape.model_id})
@@ -229,7 +219,6 @@ def test_detail_recommends_only_validated_geometry_and_request_previews(tmp_path
             assert recommendation is None
             return
         assert recommendation["label"] == "Use supported Qwen4 settings"
-        assert recommendation["image_id"] == QWEN4_IMAGE_ID
         request = recommendation["request"]
         assert request["model_id"] == resolution.shape.model_id
         assert request["context"] == 4096 and request["concurrency"] == 1
@@ -270,11 +259,6 @@ def test_detail_recommends_only_validated_geometry_and_request_previews(tmp_path
         refused = client.post("/api/plan", json={**request, "kv_dtype": "fp16"})
         assert refused.status_code == 400, refused.text
         assert "kv_dtype names fp16" in refused.json()["error"]["message"]
-        wrong_image = "sha256:another-image"
-        monkeypatch.setattr(adapter, "image_id_for", lambda *args: wrong_image)
-        refused = client.post("/api/plan", json=request)
-        assert refused.status_code == 400, refused.text
-        assert "image_id" in refused.json()["error"]["message"]
 
 
 def test_stale_parallelism_and_speculation_still_refused_with_field_names():
@@ -285,7 +269,7 @@ def test_stale_parallelism_and_speculation_still_refused_with_field_names():
     with pytest.raises(ValueError) as caught:
         require_qwen4_launch(
             dep.shape, replace(dep.plan, tensor_parallel=2), dep.runtime,
-            dep.image_id, dep.kv_dtype, dep.engine_options,
+            dep.kv_dtype, dep.engine_options,
             SpeculativeSpec(SpeculativeMethod.NGRAM, 3, 0, 0), 0, (), (),
         )
     assert "parallelism.tensor_parallel" in str(caught.value)
@@ -303,46 +287,6 @@ def test_catalogue_judges_qwen4_at_its_one_servable_kv_width():
     )
     assert rows[0].verdict != "error", rows[0]
     assert rows[0].fits
-
-
-def test_planner_places_qwen4_only_where_the_proved_image_is(tmp_path, monkeypatch):
-    """Two machines, one holding the digest: the plan must land on that one."""
-    from backend.models.resolver import support
-    from backend.models.resolver.imageprobe import ImageProbe
-    from backend.models.resolver.stub import StubResolver
-    from backend.models.fit.qwen4_cache import QWEN4_IMAGE_ID
-    from tests.unit.test_gateway import make_node_profile
-    from tests.unit.test_plan_preview import _preview_client
-
-    resolution = replace(
-        qwen_resolution(), architectures=("Qwen4MoeForConditionalGeneration",),
-        remote_code=True, max_position_embeddings=8192,
-    )
-    monkeypatch.setattr(StubResolver, "resolve_full", lambda *args, **kwargs: resolution)
-    with _preview_client(tmp_path) as client:
-        ctx = client.app.state.ctx
-        ctx.deps.registry.states.insert(0, fx.node_state(make_node_profile("spark-00")))
-        adapter = ctx.deps.deployments.adapter
-        image = adapter.image_for("vllm", ["spark-01"])
-
-        def image_id_for(_image, node_ids):
-            return QWEN4_IMAGE_ID if list(node_ids) == ["spark-01"] else "sha256:other"
-
-        monkeypatch.setattr(adapter, "image_id_for", image_id_for, raising=False)
-        monkeypatch.setattr(adapter._real, "image_id_for", image_id_for)
-        monkeypatch.setitem(support._PROBED, "vllm", ImageProbe(
-            "vllm", image, QWEN4_IMAGE_ID, "f8d35134",
-            frozenset({"Qwen4MoeForConditionalGeneration"}),
-        ))
-        body = {"model_id": resolution.shape.model_id, "context": 4096, "concurrency": 1,
-                "trust_remote_code": True}
-        for named in (None, ["spark-00", "spark-01"]):
-            result = client.post("/api/plan", json={**body, **({"node_ids": named} if named else {})})
-            assert result.status_code == 200, result.text
-            out = result.json()
-            assert out["plan"]["node_ids"] == ["spark-01"], out["plan"]
-            warnings = out["placement"]["warnings"]
-            assert any("spark-00" in w and "vllm-gguf-gb10" in w for w in warnings), warnings
 
 
 def test_vllm_qwen4_defaults_name_both_parsers_and_the_build_accepts_them():
@@ -374,11 +318,11 @@ def test_the_qwen4_gate_takes_the_parsers_it_filled():
     dep = qualified_deployment()
     assert dep.engine_options.tool_call_parser in (None, "qwen4")
     require_qwen4_launch(
-        dep.shape, dep.plan, "vllm", dep.image_id, "fp8",
+        dep.shape, dep.plan, "vllm", "fp8",
         QWEN4_ENGINE_OPTIONS, None, 0, (), (),
     )
     require_qwen4_launch(
-        dep.shape, dep.plan, "vllm", dep.image_id, "fp8",
+        dep.shape, dep.plan, "vllm", "fp8",
         EngineOptions(prefix_caching=False, max_num_batched_tokens=2048), None, 0, (), (),
     )
 

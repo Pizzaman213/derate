@@ -20,29 +20,19 @@ which is the largest of them".
 `qwen4_cache.py` owns the verified Qwen4 baseline as well as its physical
 allocation. `/api/models/detail` adds `supported_launch` only when the resolved
 shape carries validated Qwen4 cache geometry; other shapes return `null`.
-The metadata contains a label, the Spark default's image id, and a complete launch
+The metadata contains a label and a complete launch
 request: vLLM, single-rank degrees, FP8 KV, context 4096, concurrency 1, prefix
 caching off, batched tokens 2048, `qwen4` reasoning parser, and an explicit
-`trust_remote_code` opt-in. This is API metadata only; the UI uses ordinary
+`trust_remote_code`. This is API metadata only; the UI uses ordinary
 controls and does not apply it automatically or rewrite saved profiles.
-It does not select or verify an image. The launch guard still requires the selected node's
-image to be one of `QWEN4_IMAGES` and refuses incompatible requests, naming the fields
-that disagree. A node that does not hold the image yet is judged by the digest in its
-reference, which is what the launch pulls, and the id the pull brought is checked again
-before the engine starts. A tag without a digest is refused there, naming the row to pin.
+The launch guard refuses incompatible settings, naming the fields that disagree.
 
-`QWEN4_IMAGES` is every image ID the recipe may run on, and all of them are vLLM
-0.35.0rc1.dev290 at commit f8d35134, so the allocator here is one piece of code in each:
-the arm64 `derate-local/qwen4-dflash:f8d35134` it was measured on, which adds only a DFlash
-patch that this recipe's no-speculation rule never exercises, and the upstream
-`vllm/vllm-openai:nightly-f8d35134...` it was built from. The nightly is listed by config
-digest (the classic overlay2 store's `Id`) and by index digest (the containerd store's).
-derate's own GB10 image, the default there (row `vllm-gguf-gb10`), is the measured build plus
-the audio layer and vllm-gguf-plugin, so a Spark serves Qwen4 with nothing pinned. An x86
-machine such as an RTX 5090 gets the nightly by default (row `upstream-nightly-f8d35134`), by
-digest because Docker Hub dropped the tag. An RTX 3090-class card does not: its default is
-vLLM 0.35.0, which changed the block pool and the cache coordinator, so it is not approved. Qwen4 is measured
-on GB10 only; on any other card the first launch is the evidence.
+No list of builds decides where Qwen4 may run. The image's own model registry does, when
+that image is the one that was probed; any other build is tried, and its engine answers.
+The pool here is vLLM f8d35134's, which is every default but the RTX 3090-class one
+(vLLM 0.35.0, which changed the block pool and the cache coordinator). On another build the
+figure is an estimate, and Qwen4 is measured on GB10 only: elsewhere the first launch is
+the evidence.
 
 On a Spark the launcher adds `--engram-config {"cpu_offload": false}`
 (`ple_tables_at`). vLLM's default holds the n-gram tables in pinned host
@@ -56,9 +46,7 @@ gives an absent `kv_dtype` FP8 and absent `prefix_caching` /
 `max_num_batched_tokens` the recipe's values, in `_plan_and_fit`, so plan,
 preview and launch see one request. A value the caller named is kept and
 refused by field. A contrary `kv_dtype` is refused there, before planning,
-because the gate cannot price this pool at any other width. When there are
-several candidate machines, the planner keeps only those whose image is one of
-`QWEN4_IMAGES`, held or to be pulled by digest, and says which it left out. The catalogue
+because the gate cannot price this pool at any other width. The catalogue
 (`capacity.py`) judges a Qwen4 row at FP8 through `qwen4_kv_dtype`, whatever the
 request's default width.
 

@@ -222,28 +222,11 @@ class Launcher:
         head = self._profile(node_ids[0]) if node_ids else None
         return self._image_choice(spec, head).image
 
-    def image_id_for(self, image: str, node_ids: list[str]) -> str:
-        """Which build *image* is on the selected node, never local Docker. One
-        the node does not hold is the build its digest names, which a launch
-        pulls; a tag alone says nothing about what a pull would bring."""
-        try:
-            refs = self.agent.refs(node_ids)
-            row = self.agent.images_present(refs[0], [image]).get(image, {}) if refs else {}
-        except AgentError as exc:
-            raise ValueError(str(exc)) from exc
-        ident = row.get("image_id") if row.get("present") else image.partition("@")[2]
-        if not ident:
-            why = "gave no id for it" if row.get("present") else "does not hold it, and a tag does not say what a pull brings"
-            raise ValueError(f"Which build is {image}? {', '.join(node_ids)} {why}. "
-                             "Pin its row in Settings -> Engines, which pulls and reads it.")
-        return ident
-
-    def _qualify_qwen4(self, ctx: "_command.LaunchContext") -> str | None:
+    def _qualify_qwen4(self, ctx: "_command.LaunchContext") -> None:
         if ctx.shape.qwen4_cache is None:
-            return None
-        ident = self.image_id_for(ctx.image, list(ctx.plan.node_ids))
+            return
         _qwen4.require_qwen4_launch(
-            ctx.shape, ctx.plan, ctx.engine.name, ident, ctx.kv_dtype,
+            ctx.shape, ctx.plan, ctx.engine.name, ctx.kv_dtype,
             ctx.engine_options, ctx.speculative, ctx.speculative_tokens,
             ctx.extra_args, ctx.custom_command,
         )
@@ -258,7 +241,6 @@ class Launcher:
         # to compare.
         if ctx.engine.name == "vllm" and ctx.kv_cache_memory_bytes != allocation.total_bytes:
             raise ValueError("Qwen4 requires the exact physical KV reservation and no environment overrides")
-        return ident
 
     def _pinned_image_id(self, runtime: str) -> str | None:
         """The image id the current pin verified, for the check in
@@ -379,8 +361,7 @@ class Launcher:
         original_window: int | None = None,
         image: str | None = None,
     ) -> list[WorkloadStart]:
-        """Render the launch, using placeholder ports. Qwen4 also verifies the
-        selected node's image identity; ordinary previews ask no agent."""
+        """Render the launch, using placeholder ports. It asks no agent."""
         launch_ctx = self._context(
             plan, shape, runtime, ctx, max_seqs,
             served_name=served_name, port=port,
@@ -395,9 +376,7 @@ class Launcher:
             workload_id=PREVIEW_WORKLOAD_ID, deployment_id=PREVIEW_DEPLOYMENT_ID,
             engine_version=self.engine_version(runtime),
         )
-        ident = self._qualify_qwen4(launch_ctx)
-        if ident is not None and not launch_ctx.image.endswith(ident):
-            launch_ctx = dataclasses.replace(launch_ctx, image=ident)
+        self._qualify_qwen4(launch_ctx)
         if len(launch_ctx.hosts) > 1:
             head = launch_ctx.hosts[0]
             launch_ctx = dataclasses.replace(
@@ -482,7 +461,7 @@ class Launcher:
                 deployment_id=deployment_id or workload_id,
                 engine_version=self.engine_version(runtime),
             )
-            approved_image_id = self._qualify_qwen4(launch_ctx)
+            self._qualify_qwen4(launch_ctx)
             # The command's own grammar, before a single byte is pulled: a
             # refusal here is the same sentence render would give at step 5.
             _command.check_context(launch_ctx)
@@ -522,11 +501,6 @@ class Launcher:
             if isinstance(outcome, Exception):
                 raise LaunchError(_said(ref, outcome)) from outcome
         image_id = prepared[0]
-        if approved_image_id is not None:
-            # A node that had to pull names the build by its own store's id.
-            if not all(_qwen4.qwen4_image_approved(runtime, ident) for ident in prepared):
-                raise LaunchError("Qwen4 prepared image identity changed: the pull brought " + ", ".join(i or "one the node could not name" for i in prepared))
-            launch_ctx = dataclasses.replace(launch_ctx, image=image_id)
 
         # 3. Ports, picked by the node that binds them.
         chosen_port = self._free_port(head, launch_ctx.port)

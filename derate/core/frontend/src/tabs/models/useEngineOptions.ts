@@ -16,7 +16,7 @@ export interface EngineOptionControls {
   setTrustRemoteCode: (next: boolean) => void
 }
 
-/** Runtime-specific launch options, including the remote-code opt-in beside
+/** Runtime-specific launch options, including the remote-code choice beside
  *  the typed options. Family policy stays in the pure request helper. */
 export function useEngineOptions(
   input: Pick<SessionKnobs, 'modelId' | 'flags' | 'customCommand' | 'customCommandText'>,
@@ -31,10 +31,9 @@ export function useEngineOptions(
     autoReasoning,
     runtimes?.find((r) => r.name === runtime)?.reasoning_parsers ?? [],
   )
-  // Opt-in to the repo's own Python. tts needs it because every architecture
-  // that server supports is remote code transformers does not ship.
-  const [trustRemoteCode, setTrustRemoteCode] = useState(() => runtime === 'tts')
-  // A profile restores its runtime and opt-in together; a runtime change must
+  // The repo's own Python: on by default, and off only when unticked.
+  const [trustRemoteCode, setTrustRemoteCode] = useState(true)
+  // A profile restores its runtime and this choice together; a runtime change must
   // not reset the value that same restore just supplied.
   const keepTrust = useRef(false)
   useEffect(() => {
@@ -42,7 +41,7 @@ export function useEngineOptions(
       keepTrust.current = false
       return
     }
-    setTrustRemoteCode(runtime === 'tts')
+    setTrustRemoteCode(true)
     // One engine's functions mean nothing to the next, which refuses them.
     setEngineOptions((o) => (o.functions ? withOption(o, { functions: {} }) : o))
   }, [runtime])

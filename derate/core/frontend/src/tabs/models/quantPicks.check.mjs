@@ -402,4 +402,13 @@ check(namedPlacement(['a', 'b', 'c', 'd'], { tensor_parallel: 2, pipeline_parall
   'a hybrid split names both degrees, as the Verdict card spells them')
 check(!sizedOnCaption({ ...LADDER.sized_on, nodes: ['a', 'b'], tensor_parallel: 1 }).includes('PP'),
   'a basis from a server without pipeline_parallel states no split it was not given')
+
+// A file vLLM cannot load gets the version it can, never another GGUF.
+const refusedFile = LADDER.variants.find((v) => v.label === 'Q4_K_M')
+const swap = M.runnableInstead(LADDER, 'vllm', refusedFile)
+check(swap != null && swap.gguf_file == null && swap.fits === true, 'a refused GGUF is answered with a row vllm loads and that fits')
+check(M.runnableInstead(plugin, 'vllm', refusedFile)?.gguf_file == null, 'and not with another GGUF where the plugin reads some')
+check(M.runnableInstead({ ...LADDER, variants: LADDER.variants.map((v) => ({ ...v, fits: false })) }, 'vllm', refusedFile) === null, 'nothing that fits, nothing offered')
+check(M.runnableInstead({ ...LADDER, recommended: null, variants: LADDER.variants.map((v) => ({ ...v, fits: null })) }, 'vllm', refusedFile)?.source === 'self', 'on an unsized ladder, the page\'s own checkpoint is offered')
+check(M.runnableInstead(onlyGguf, 'vllm', onlyGguf.variants[0]) === null, 'a repository of GGUF files alone offers no swap')
 done()

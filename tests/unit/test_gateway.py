@@ -182,6 +182,7 @@ class FakeDeployments:
         revision=None, speculative_tokens=0,
         enforce_eager=False, cudagraph_capture_sizes=None, kv_dtype=None,
         engine_options=None, original_window=None, lifecycle=None,
+        trust_remote_code=True,
     ):
         if extra_args and custom_command:
             raise ValueError(
@@ -5342,7 +5343,7 @@ def test_create_deployment_maps_a_launch_value_error_to_400():
     """M-11: a launch-time input validation error is a 400, not a 502."""
 
     class RejectingDeployments(FakeDeployments):
-        def launch(self, shape, plan, fit, runtime, ctx, max_seqs, *, modality=None, extra_args=(), custom_command=(), revision=None, speculative_tokens=0, enforce_eager=False, cudagraph_capture_sizes=None):
+        def launch(self, shape, plan, fit, runtime, ctx, max_seqs, *, modality=None, extra_args=(), custom_command=(), revision=None, speculative_tokens=0, enforce_eager=False, cudagraph_capture_sizes=None, trust_remote_code=True):
             raise ValueError("model id is not a safe command argument")
 
     deployments = RejectingDeployments()
@@ -5375,7 +5376,7 @@ def test_a_launch_onto_a_node_already_running_the_model_is_a_409():
     )
 
     class OccupiedDeployments(FakeDeployments):
-        def launch(self, shape, plan, fit, runtime, ctx, max_seqs, *, modality=None, extra_args=(), custom_command=(), revision=None, speculative_tokens=0, enforce_eager=False, cudagraph_capture_sizes=None):
+        def launch(self, shape, plan, fit, runtime, ctx, max_seqs, *, modality=None, extra_args=(), custom_command=(), revision=None, speculative_tokens=0, enforce_eager=False, cudagraph_capture_sizes=None, trust_remote_code=True):
             raise DuplicateDeployment(running, clash="model")
 
     deps = build_deps(deployments=OccupiedDeployments())
@@ -5403,7 +5404,7 @@ def test_a_launch_that_really_did_fail_is_still_a_502():
     """The 409 is keyed on the conflict, not on any exception reaching here."""
 
     class BrokenDeployments(FakeDeployments):
-        def launch(self, shape, plan, fit, runtime, ctx, max_seqs, *, modality=None, extra_args=(), custom_command=(), revision=None, speculative_tokens=0, enforce_eager=False, cudagraph_capture_sizes=None):
+        def launch(self, shape, plan, fit, runtime, ctx, max_seqs, *, modality=None, extra_args=(), custom_command=(), revision=None, speculative_tokens=0, enforce_eager=False, cudagraph_capture_sizes=None, trust_remote_code=True):
             raise RuntimeError("docker create exited 1")
 
     deps = build_deps(deployments=BrokenDeployments())

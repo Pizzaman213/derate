@@ -17,6 +17,8 @@ const base = {
 
 check(M.changedKeys(null, base).length === 0, 'planner defaults have nothing to have changed from')
 check(M.changedKeys(base, { ...base }).length === 0, 'an identical request changes nothing')
+check(M.changedKeys(base, { ...base, trust_remote_code: false }).length === 0, 'a profile saved without remote code had it off')
+check(M.changedKeys(base, { ...base, trust_remote_code: true }).join(',') === 'remote code', 'turning remote code on is a change')
 check(
   M.changedKeys(base, { ...base, engine_options: { env: { NCCL_ALGO: 'Ring', NCCL_MAX_NCHANNELS: '2' }, max_num_batched_tokens: 4096 } }).length === 0,
   'key order is not a change',

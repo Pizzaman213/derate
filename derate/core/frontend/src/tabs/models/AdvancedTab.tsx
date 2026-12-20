@@ -318,8 +318,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                 onChange={(e) => s.setServedName(e.target.value)}
               />
             </div>
-            {/* Opt-in, beside the warning that names what it would run: no
-                launch executes a repository's own Python unless ticked. */}
+            {/* On by default, beside the warning that names what it runs. */}
             {result?.remote_code ? (
               <label className="mdl-check label">
                 <input
@@ -329,7 +328,7 @@ export function AdvancedTab({ s }: { s: ModelSession }) {
                 />
                 <span>
                   Trust remote code — run this repository’s own Python inside the model container
-                  (--trust-remote-code). Leave it off unless you trust the repository named above. The launch is
+                  (--trust-remote-code). On by default: turn it off if you do not trust the repository named above. The launch is
                   not given your HuggingFace token unless the repository is gated.
                 </span>
               </label>

@@ -225,7 +225,8 @@ export function buildLaunchRequest(s: LaunchInputs): LaunchRequest {
     // A custom command has no speculative flag to carry; the pair is refused.
     ...(speculative && !custom ? { speculative } : {}),
     ...(!custom && s.speculativeTokens > 0 ? { speculative_tokens: s.speculativeTokens } : {}),
-    ...(s.trustRemoteCode ? { trust_remote_code: true } : {}),
+    // Always said, on or off, so the server's default never answers for the box.
+    trust_remote_code: s.trustRemoteCode,
     ...(engine ? { engine_options: engine } : {}),
     ...(s.lifecycle ? { lifecycle: s.lifecycle } : {}),
     // Only gates somebody has read and ticked against THIS plan.

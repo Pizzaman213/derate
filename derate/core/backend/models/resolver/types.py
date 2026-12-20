@@ -247,6 +247,9 @@ class Resolution:
     #: The repository ships Python (``auto_map`` in config.json, or a ``.py``
     #: file) that ``--trust-remote-code`` would execute inside the container.
     remote_code: bool = False
+    #: ``auto_map`` names ``AutoConfig``: reading the config at all may need that
+    #: Python. A ``.py`` file alone does not (Qwen4 ships one and no auto_map).
+    remote_config: bool = False
     #: What the model is for, as evidence: the hub's own tag, whether the repo
     #: says its output is pooled into one vector, whether it has a vision
     #: tower. ``kind`` reads them.

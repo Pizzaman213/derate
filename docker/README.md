@@ -495,8 +495,7 @@ docker build -f docker/vllm-gguf.Dockerfile \
 and a node pulls only an image it does not have: both Sparks kept vLLM 0.28.1
 under that tag after f8d35134 was published, and refused Qwen4 on their own
 default. So a rebuild reaches no Spark until its digest is in the
-`vllm-gguf-gb10` row and in `engines/vllm/__init__.py`, and Qwen4 is refused on
-it until its two ids are in `fit/qwen4_cache.py::QWEN4_IMAGES`. The sm86 row
+`vllm-gguf-gb10` row and in `engines/vllm/__init__.py`. The sm86 row
 still names `:latest`, so a node that has an older build under that tag keeps it.
 
 `derate-local/qwen4-dflash:f8d35134` is the upstream arm64 nightly at that commit

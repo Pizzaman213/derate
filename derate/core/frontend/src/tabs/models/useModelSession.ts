@@ -759,8 +759,7 @@ export function useModelSession(p: {
     forcedQuant: sentQuant,
     spec: result ? specFromRequest(result.speculative) : spec,
     speculativeTokens: 0,
-    // Sent only when the resolver said there is remote code AND the box is
-    // ticked; absent means false on the server.
+    // On only when the resolver said there is remote code AND the box is ticked.
     trustRemoteCode: Boolean((result ? result.remote_code : true) && engineState.controls.trustRemoteCode),
     engineOptions: effectiveEngineOptions,
     lifecycle,

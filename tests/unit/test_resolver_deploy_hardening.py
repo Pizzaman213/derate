@@ -115,6 +115,18 @@ def test_remote_code_survives_the_cache_round_trip(tmp_path):
     assert from_dict(json.loads(json.dumps(to_dict(res)))).remote_code is True
 
 
+@pytest.mark.parametrize("auto_map,needed", [
+    ({"AutoConfig": "x.Config"}, True), ({"AutoModel": "x.Model"}, False), (None, False)])
+def test_only_an_auto_map_with_its_own_config_class_needs_trust(tmp_path, auto_map, needed):
+    """Qwen4 ships Python and no auto_map, and was refused as untrusted code."""
+    from backend.models.resolver.cache import from_dict, to_dict
+
+    resolver = ModelResolver(cache=ShapeCache(directory=tmp_path / "c"))
+    res = resolver.resolve_config(dict(_config("llama-3.3-70b"), auto_map=auto_map), "a/b")
+    assert res.remote_config is needed
+    assert from_dict(json.loads(json.dumps(to_dict(res)))).remote_config is needed
+
+
 # -- R3: local paths are confined ------------------------------------------
 
 
@@ -226,6 +238,14 @@ def test_launch_audit_row_carries_what_the_command_was(tmp_path):
     assert after["speculative_tokens"] == 0
     assert after["trust_remote_code"] is True
     assert after["image"].startswith("ghcr.io/example/vllm@sha256:")
+
+
+@pytest.mark.parametrize("sent, trusted", [({}, True), ({"trust_remote_code": None}, True), ({"trust_remote_code": False}, False)])
+def test_a_launch_trusts_remote_code_unless_it_says_false(sent, trusted):
+    with TestClient(create_app(build_deps(deployments=_TrustingDeployments()))) as client:
+        reply = client.post("/api/deployments", json={"model_id": "meta-llama/Llama-3.3-70B-Instruct", **sent})
+    assert reply.status_code == 201, reply.text
+    assert reply.json()["trust_remote_code"] is trusted
 
 
 def test_launch_body_trust_remote_code_must_be_a_bool():

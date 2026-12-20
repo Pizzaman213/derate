@@ -154,6 +154,7 @@ def test_defaults_send_only_the_placement_and_the_model():
     body = launch_request_from(_deployment())
     assert set(body) == {
         "model_id", "served_name", "runtime", "context", "concurrency",
-        "node_ids", "parallelism",
+        "node_ids", "parallelism", "trust_remote_code",
     }
+    assert body["trust_remote_code"] is False
     assert _parse_engine_options(body) == EngineOptions()

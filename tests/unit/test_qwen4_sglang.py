@@ -70,7 +70,7 @@ def test_sglang_qwen4_gate_names_what_is_wrong():
     from backend.contracts import EngineOptions, SpeculativeMethod, SpeculativeSpec
     from backend.models.fit.qwen4_cache import require_qwen4_launch
     shape, plan = qwen_resolution().shape, fx.single_node_plan()
-    ok = dict(shape=shape, plan=plan, runtime="sglang", image_id=SGLANG_ID, kv_dtype="fp8",
+    ok = dict(shape=shape, plan=plan, runtime="sglang", kv_dtype="fp8",
               options=EngineOptions(), speculative=_dflash(), speculative_tokens=0,
               extra_args=(), custom_command=())
     require_qwen4_launch(**ok)
@@ -78,8 +78,6 @@ def test_sglang_qwen4_gate_names_what_is_wrong():
     # The parsers move no memory, so the gate takes them.
     require_qwen4_launch(**{**ok, "options": EngineOptions(reasoning_parser="qwen3",
                                                             tool_call_parser="hermes")})
-    with pytest.raises(ValueError, match="requires lmsysorg/sglang:qwen4"):
-        require_qwen4_launch(**{**ok, "image_id": "sha256:other"})
     eagle = SpeculativeSpec(method=SpeculativeMethod.EAGLE3, num_speculative_tokens=3,
                             draft_bytes=1, draft_params=1, model="x/y")
     for change, field in ((dict(speculative=eagle), "speculative"),

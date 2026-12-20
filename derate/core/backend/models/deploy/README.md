@@ -265,18 +265,18 @@ SGLang's `--api-key` is on its command line.
 (SGLang, tts) and nothing otherwise (logged as unpinned), so remote code, when
 it is trusted, is the code the resolver read, not whatever `main` is at launch.
 
-**Remote code is opt-in.** No engine renders `--trust-remote-code` on its own.
-`launch(..., trust_remote_code=True)` (the launch body's `trust_remote_code`,
-default false) adds `EngineSpec.trust_remote_code_arg` as one of the pins
+**Remote code is on by default** (the operator's choice, 2026-12-20; it was
+opt-in before). The launch body's `trust_remote_code` is true unless it says
+false, which runs the repository's own Python in the engine's container. The
+page and `relaunch.py` always send the value, so a launch that had it off stays
+off across a restart. `launch(..., trust_remote_code=True)` adds `EngineSpec.trust_remote_code_arg` as one of the pins
 rendered LAST, on the generated and the custom command alike;
 `check_extra_args_safe` refuses the flag as an `extra_args`/`custom_command`
 token, so the only way to set it is the field the `deployment_launched` audit
 row records. The resolver says which repos need it: `Resolution.remote_code`
 and a warning naming `auto_map` or the repo's `.py` files. A model that needs
-it and was launched without it fails at load. The Serve panel's "Trust remote
-code" box defaults to unchecked, except on the `tts` runtime, where it defaults
-to checked: every architecture in `TTS_ARCHITECTURES` (`ArkttsModel`) is remote
-code that transformers does not ship. Every launch also records `image` (the
+it and was launched without it fails at load. The page's "Trust remote code"
+box shows only for a repository that ships code, and starts ticked. Every launch also records `image` (the
 reference run, env override included), `image_id` (what the head node's agent
 reports for it) and `engine_version`.
 
