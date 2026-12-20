@@ -302,6 +302,37 @@ def _rwkv_state(cfg: dict[str, Any], hidden: int, heads: int) -> int:
     return heads * head_size * head_size * 4 + 2 * hidden * 2
 
 
+def _inkling_layers(
+    cfg: dict[str, Any], num_layers: int, kv_heads: int, head_dim: int, hidden: int,
+) -> list[Slot]:
+    """Every cache an Inkling model keeps: one per layer, or per pass over a
+    looped layer, and beside each the short convolution's state.
+
+    vLLM stores that state as a 4-token window (`InklingConvState`): K, V and
+    both sublayer outputs, rounded up to a power of two a head. It is small in
+    use and large in what a prefill chunk reserves: at 8,192 tokens, 3.0 of the
+    4.1 GiB a sequence of Inkling 2 Mini is counted at (spark-26af, 2026-12-20).
+    """
+    local = {i for i in cfg["local_layer_ids"] if type(i) is int}
+    window = _positive(cfg.get("sliding_window_size")) or STAND_IN_WINDOW
+    kernel = (_positive(cfg.get("sconv_kernel_size")) or 4) if cfg.get("use_sconv", True) else 0
+    near = (_positive(cfg.get("swa_num_key_value_heads")) or kv_heads,
+            _positive(cfg.get("swa_head_dim")) or head_dim)
+    loop = cfg.get("loop_config") if isinstance(cfg.get("loop_config"), dict) else {}
+    core = range(_int(loop.get("core_start")) or 0, min(num_layers, _int(loop.get("core_end")) or 0))
+    passes = _positive(loop.get("num_passes")) or 1
+    refuse_absurd(num_layers + (passes - 1) * len(core))
+    layers: list[Slot] = []
+    for i in range(num_layers):
+        heads, dim = near if i in local else (kv_heads, head_dim)
+        held: list[Slot] = [("window", heads, dim, window, 0) if i in local else ("full", heads, dim, 0, 0)]
+        if kernel:
+            width = 1 << (2 * dim + 2 * (hidden // max(1, heads)) - 1).bit_length()
+            held.append(("window", heads, width // 2, kernel, 0))
+        layers += held * (passes if i in core else 1)
+    return layers
+
+
 _BLOCK_MARKS = {
     "*": "attention", "attention": "attention", "full_attention": "attention",
     "M": "mamba", "m": "mamba", "mamba": "mamba",
@@ -444,6 +475,9 @@ def from_config(
         size = _rwkv_state(cfg, hidden_size, num_heads)
         per_layer = [("state", 0, 0, 0, size)] * num_layers
         window = None
+
+    if str(cfg.get("model_type")).startswith("inkling") and isinstance(cfg.get("local_layer_ids"), list):
+        per_layer = _inkling_layers(cfg, num_layers, kv_heads, head_dim, hidden_size)
 
     layer_types = take("layer_types")
     if per_layer is None and cfg.get("model_type") == "deepseek_v4":
@@ -735,6 +769,8 @@ def from_json(value: object, num_layers: int) -> tuple[Group, ...] | None:
         ):
             raise ValueError(f"cache_layout group {group!r} is inconsistent")
         groups.append((kind, layers, heads, dim, window, state))
-    if sum(g[1] for g in groups) != num_layers:
+    # More than the layers is a model that keeps several caches for one
+    # (`_inkling_layers`); fewer leaves a layer uncharged.
+    if sum(g[1] for g in groups) < num_layers:
         raise ValueError("cache_layout does not cover every layer")
     return tuple(groups)

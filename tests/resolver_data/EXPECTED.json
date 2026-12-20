@@ -561,6 +561,68 @@
       12
     ]
   },
+  "inkling-2-mini": {
+    "experts": 128,
+    "fit": {
+      "bidirectional_images": false,
+      "cache_layout": [
+        [
+          "window",
+          40,
+          8,
+          128,
+          1024,
+          0
+        ],
+        [
+          "window",
+          48,
+          8,
+          512,
+          4,
+          0
+        ],
+        [
+          "full",
+          8,
+          8,
+          128,
+          0,
+          0
+        ]
+      ],
+      "cache_warnings": [],
+      "gated_mlp": true,
+      "head_dim": 128,
+      "intermediate_size": 1152,
+      "kv_lora_rank": null,
+      "layers_with_full_attention": 8,
+      "linear_attention_layers": 0,
+      "min_chunk_tokens": 0,
+      "mla_latent_dim": null,
+      "moe_intermediate_size": 1152,
+      "mtp_dedicated_embeddings": true,
+      "ngram_embedding_params": 0,
+      "num_experts_per_token": 8,
+      "num_loops": 1,
+      "num_nextn_predict_layers": 0,
+      "num_shared_experts": 0,
+      "position_table_bytes": 0,
+      "qk_nope_head_dim": null,
+      "qk_rope_head_dim": null,
+      "shared_expert_intermediate_size": 0,
+      "sliding_window": 1024,
+      "tie_word_embeddings": true,
+      "v_head_dim": null,
+      "vocab_size": 201024
+    },
+    "shape": [
+      24,
+      2304,
+      24,
+      8
+    ]
+  },
   "kokoro-82m": {
     "experts": 0,
     "fit": {
