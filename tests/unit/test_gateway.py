@@ -386,6 +386,27 @@ class TestADeploymentCanBeTakenOffTheApiWithoutStoppingIt:
         index = self._index(on, off)
         assert [t.target_id for t in index.targets["llama"]] == ["d1"]
 
+    def test_a_model_is_routable_the_moment_it_is_ready(self):
+        """Requests in the second after READY were refused with "not ready to
+        serve. Current state: ready.": the index was the one built before."""
+        dep = make_deployment(
+            "d1", "llama", backend_url="http://127.0.0.1:8001/v1",
+            state=DeploymentState.LAUNCHING,
+        )
+        off = make_deployment(
+            "d2", "off", backend_url="http://127.0.0.1:8002/v1", serving=False
+        )
+        router = create_app(build_deps(
+            deployments=FakeDeployments([dep, off]),
+            settings=GatewaySettings(index_ttl_s=3600.0),
+        )).state.ctx.router
+        assert "llama" in router.index().pending
+        dep.state = DeploymentState.READY
+        index = router.index()
+        assert "llama" in index.targets and "llama" not in index.pending
+        # One switched off stays pending, and does not force a rebuild each time.
+        assert "off" in index.pending and router.index() is index
+
     def test_the_flag_survives_a_store_round_trip(self):
         """It has to be DURABLE. `admission.py`'s blocks are in-memory and
         `reconcile()` re-derives them twice a second, so a switch held there
