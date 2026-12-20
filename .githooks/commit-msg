@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Refuse one commit that covers too many code files (.omp/rules/validation.md).
+
+Enable once per clone:  git config core.hooksPath .githooks
+Tests, docs and data are not counted: they belong with the change they describe.
+"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+LIMIT = 10
+CODE = re.compile(r"\.(py|js|mjs|ts|tsx|css|sh)$")
+TEST = re.compile(r"(^|/)tests?/|\.check\.mjs$")
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True).stdout
+
+
+message = Path(sys.argv[1]).read_text()
+if git("rev-parse", "-q", "--verify", "MERGE_HEAD") or re.search(r"^One-change:[ \t]*\S", message, re.M):
+    sys.exit(0)
+staged = git("diff", "--cached", "--name-only", "-z").split("\0")
+code = [name for name in staged if CODE.search(name) and not TEST.search(name)]
+if len(code) <= LIMIT:
+    sys.exit(0)
+sys.exit(f"""This commit changes {len(code)} code files; the limit is {LIMIT}. It is probably more than one change.
+
+  {chr(10).join(code).replace(chr(10), chr(10) + "  ")}
+
+Split it: `git reset`, then stage and commit one change at a time, naming each file.
+If it really is one change (a rename, say), add a line to the message that says why:
+  One-change: <reason>""")

@@ -220,4 +220,4 @@ add. `cd .omp && npm run check` is the UI design gate.
 **Every task ends with `cd .omp && npm run validate`, then small local commits**
 (`.omp/rules/validation.md`). Reviewer agents run only when I ask for them.
 The verifiers need `DERATE_CHECK_ADMIN_USER`/`_PASSWORD`
-set. Enable the push gate once per clone: `git config core.hooksPath .githooks`.
+set. Enable the git hooks once per clone: `git config core.hooksPath .githooks`.

@@ -36,7 +36,13 @@ Before reporting ANY task done (anything beyond a one-line or docs-only change):
 
 Reviewer agents (`.omp/agents/`) are not part of finishing a task. Run one only when the operator asks.
 
-The pre-push hook in `.githooks/` runs step 1; step 2 is on you.
+Hooks hold this up, for every agent that plans or commits here:
+- `.claude/hooks/plan_commits.py` sends back a Claude Code plan with no `## Commits` list;
+- `.githooks/commit-msg` refuses a commit of more than 10 code files (tests, docs and data are
+  not counted). A change that really is that wide says why on a `One-change: <reason>` line;
+- `.githooks/pre-push` runs step 1.
+
+The git hooks need `git config core.hooksPath .githooks` once per clone.
 
 ## Every agent, not only the main one
 
