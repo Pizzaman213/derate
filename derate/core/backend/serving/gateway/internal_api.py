@@ -1253,24 +1253,17 @@ def speculative_refusal(runtime: str, method: str, *, qwen4: bool = False) -> st
         return None
 
 
-def _modality_of(architectures) -> Modality:
-    """The endpoint family these architectures answer on.
+def _modality_of(resolution) -> Modality:
+    """The endpoint family this model answers on.
 
     Taken from the resolution in hand rather than from a later cache lookup:
     `_architectures_for` reaches back into the shape cache, and a cold or
     cleared cache would report no architecture, silently recording a speech
     model as text. The gateway would then refuse the very requests the
     deployment exists to serve, with nothing on screen connecting the two.
-
-    Imported lazily so `resolver/` stays an optional dependency of the gateway,
-    exactly as `resolve_full` and `supported_by` already are.
     """
     try:
-        from backend.models.resolver.support import modality_for
-    except Exception:
-        return Modality.TEXT
-    try:
-        return Modality(modality_for(architectures))
+        return Modality(getattr(resolution, "modality", Modality.TEXT))
     except ValueError:
         # The resolver knows a family this build has no Modality for. Text
         # keeps it on the routes it was already offered on.
@@ -1719,7 +1712,7 @@ async def _plan_and_fit(ctx: GatewayContext, payload: dict):
         remote_code = bool(getattr(resolution, "remote_code", False))
         weight_bytes = resolution.effective_weight_bytes()
         load_file_bytes = int(getattr(resolution, "load_file_bytes", 0) or 0)
-        modality = _modality_of(resolution.architectures)
+        modality = _modality_of(resolution)
         if speculative_tokens > 0:
             mtp = int((resolution.param_breakdown or {}).get("mtp") or 0)
             if mtp <= 0:

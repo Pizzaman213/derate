@@ -144,7 +144,11 @@ export function alignmentAudit(tolerance = 1) {
       range.selectNodeContents(node)
       const rect = range.getClientRects()[0]
       if (!rect) continue
-      ctx.font = getComputedStyle(node.parentElement).font
+      // A computed `font` shorthand is '' when a longhand it cannot spell is
+      // set (tabular-nums on .num/.mono), and the canvas then measures its
+      // 10px default: build it from the longhands instead.
+      const fs = getComputedStyle(node.parentElement)
+      ctx.font = fs.font || `${fs.fontStyle} ${fs.fontWeight} ${fs.fontSize} ${fs.fontFamily}`
       const ascent = ctx.measureText(node.textContent.trim()).fontBoundingBoxAscent
       lines.push({ cell, base: rect.top + ascent })
     }

@@ -5,6 +5,7 @@ import type {
   CuratedModel,
   DeploymentDTO,
   DeploymentState,
+  ModelKind,
   ModelRegistryResponse,
   ModelSearchResponse,
   Provider,
@@ -57,6 +58,9 @@ export const TERMINAL: ReadonlySet<DeploymentState> = new Set<DeploymentState>([
   'stopped',
 ])
 
+/** Deployments that answer requests: `backend.models.deploy.fsm.SERVING`. */
+export const SERVING: ReadonlySet<DeploymentState> = new Set<DeploymentState>(['degraded', 'ready'])
+
 /** The deployments still holding a machine.
  *
  *  `/api/deployments` is a ledger, not a roster -- it keeps every attempt,
@@ -72,7 +76,7 @@ export const TERMINAL: ReadonlySet<DeploymentState> = new Set<DeploymentState>([
  *  Live duplicates are NOT collapsed. Two deployments of one served name that
  *  are both up are two runners -- the ledger was the duplication, not the
  *  cluster. */
-export function runners(deployments: readonly DeploymentDTO[]): DeploymentDTO[] {
+export function runners<D extends Pick<DeploymentDTO, 'state'>>(deployments: readonly D[]): D[] {
   return deployments.filter((d) => !TERMINAL.has(d.state))
 }
 
@@ -114,6 +118,9 @@ export type Band =
   | 'running'
   | 'fits'
   | 'degraded'
+  /** Too big as published; the gate found a smaller format that would hold.
+   *  Nothing says anybody made one, so this is never counted as fitting. */
+  | 'smaller'
   | 'notnow'
   | 'unchecked'
   | 'wont'
@@ -162,6 +169,8 @@ export interface ModelRow {
   /** What the repository actually holds. This is the one to reason about. */
   nativeDtype: string | null
   requantized: boolean
+  /** The idle hardware's answer stepped down too. */
+  staticRequantized?: boolean
   warnings: string[]
   /** A batched capacity request naming this model is in flight. Not a fourth
    *  verdict and not a band: the row keeps its place and its hollow lamp, and
@@ -170,6 +179,9 @@ export interface ModelRow {
 
   // ── On disk. Joined from `/api/storage` by repo id. ───────────────────────
   cachedOn: string[]
+  /** The nodes of `cachedOn` that hold the weights. Resolving a model leaves
+   *  its config in the same folder, so the folder alone is not a download. */
+  weightsOn: string[]
   bytesOnDisk: number | null
 
   // ── Running here, and served elsewhere. ───────────────────────────────────
@@ -190,6 +202,8 @@ export interface ModelRow {
   gated: boolean | string | null
   tags: string[]
   pipelineTag: string | null
+  /** What the model is for, as the server judged it. Null is "unknown". */
+  kind: ModelKind | null
   quantHint: string | null
 
   /** The curated one-liner. Only a catalog contributor sets one. */
@@ -236,6 +250,7 @@ const EMPTY = {
   warnings: [] as string[],
   checking: false,
   cachedOn: [] as string[],
+  weightsOn: [] as string[],
   bytesOnDisk: null,
   deployments: [] as RowDeployment[],
   providers: [] as RowProvider[],
@@ -247,6 +262,7 @@ const EMPTY = {
   gated: null,
   tags: [] as string[],
   pipelineTag: null,
+  kind: null,
   quantHint: null,
   detail: '',
   remoteOnly: false,
@@ -323,7 +339,11 @@ export function capacityIndex(
 }
 
 export interface CacheIndex {
+  /** False until the disks have answered, which is not an answer of nothing. */
+  known: boolean
   nodes(repoId: string): string[]
+  /** Of those, the ones holding whole weights. A node too old to say counts. */
+  whole(repoId: string): string[]
   bytes(repoId: string): number | null
   /** Whether what is on disk is the whole download, given a size that was
    *  actually measured. Only the variant ladder knows one; a base repository
@@ -353,6 +373,7 @@ const COMPLETE_FRACTION = 0.99
  *  fact; how many nodes hold it is `nodes()`, carried separately. */
 export function cacheIndex(report: StorageReport | null | undefined): CacheIndex {
   const nodes = new Map<string, string[]>()
+  const whole = new Map<string, string[]>()
   const bytes = new Map<string, number>()
   for (const n of report?.nodes ?? []) {
     for (const repo of n.models?.repos ?? []) {
@@ -366,11 +387,15 @@ export function cacheIndex(report: StorageReport | null | undefined): CacheIndex
       const list = nodes.get(repo.repo_id)
       if (list) list.push(n.node_id)
       else nodes.set(repo.repo_id, [n.node_id])
-      bytes.set(repo.repo_id, Math.max(bytes.get(repo.repo_id) ?? 0, repo.bytes))
+      if (repo.evidence?.weights !== false)
+        whole.set(repo.repo_id, [...(whole.get(repo.repo_id) ?? []), n.node_id])
+      bytes.set(repo.repo_id, Math.max(bytes.get(repo.repo_id) ?? 0, repo.model_bytes ?? repo.bytes))
     }
   }
   return {
+    known: report != null,
     nodes: (id) => nodes.get(id) ?? [],
+    whole: (id) => whole.get(id) ?? [],
     bytes: (id) => bytes.get(id) ?? null,
     complete: (id, expected) => {
       if (expected == null || expected <= 0) return null
@@ -388,11 +413,16 @@ export function cacheIndex(report: StorageReport | null | undefined): CacheIndex
 function withFit(row: ModelRow, cap: CapacityIndex, cache: CacheIndex): ModelRow {
   const c = cap.row(row.model_id)
   const s = cap.staticRow(row.model_id)
-  const cachedOn = cache.nodes(row.model_id)
   return {
     ...row,
-    cachedOn,
-    bytesOnDisk: cache.bytes(row.model_id),
+    // Until the disks answer, what the registry already said about them stands.
+    ...(cache.known
+      ? {
+          cachedOn: cache.nodes(row.model_id),
+          weightsOn: cache.whole(row.model_id),
+          bytesOnDisk: cache.bytes(row.model_id),
+        }
+      : {}),
     ...(c
       ? {
           // `'error'` is a walk failure, not a verdict; it must not draw as one.
@@ -406,6 +436,7 @@ function withFit(row: ModelRow, cap: CapacityIndex, cache: CacheIndex): ModelRow
           dtype: c.dtype,
           nativeDtype: c.native_dtype,
           requantized: c.requantized,
+          staticRequantized: s?.requantized === true,
           warnings: c.warnings,
           staticVerdict: s?.verdict ?? null,
           needBytes: c.total,
@@ -470,6 +501,7 @@ export function hubRows(hits: ModelSearchResponse | null | undefined): ModelRow[
       gated: h.gated ?? null,
       tags: h.tags ?? [],
       pipelineTag: h.pipeline_tag ?? null,
+      kind: h.kind ?? null,
       quantHint: h.quant_hint ?? null,
     }))
 }
@@ -622,10 +654,12 @@ export function registryRows(
     where: m.where as Facet[],
     servedNames: m.served_names,
     detail: m.detail,
+    kind: m.kind ?? null,
     deployments: m.deployments,
     providers: m.providers,
     offers: m.offers,
     cachedOn: m.cached_on,
+    weightsOn: m.cached_on,
     bytesOnDisk: m.bytes_on_disk,
     remoteOnly: m.where.length === 1 && m.where[0] === 'provider',
     unservedOnly: m.where.length === 1 && m.where[0] === 'offered',
@@ -672,6 +706,7 @@ export function withHubHits(
       gated: prev.gated ?? h.gated,
       tags: prev.tags.length ? prev.tags : h.tags,
       pipelineTag: prev.pipelineTag ?? h.pipelineTag,
+      kind: prev.kind ?? h.kind,
       quantHint: prev.quantHint ?? h.quantHint,
     })
   }
@@ -709,6 +744,7 @@ export function mergeRows(lists: ModelRow[][]): ModelRow[] {
         gated: prev.gated ?? row.gated,
         tags: prev.tags.length ? prev.tags : row.tags,
         pipelineTag: prev.pipelineTag ?? row.pipelineTag,
+        kind: prev.kind ?? row.kind,
         quantHint: prev.quantHint ?? row.quantHint,
       })
     }
@@ -767,13 +803,13 @@ export function band(row: ModelRow): Band {
   // after, so a stray answer from a batch cannot lift a price-sheet row up
   // among the models this cluster actually runs.
   if (row.unservedOnly) return 'unserved'
-  // Refused against what is free now, held by the hardware when idle: the
-  // remedy is to free a node, not to buy one, so it is not "Needs more memory".
-  if (
-    row.verdict === 'wont_fit' &&
-    (row.staticVerdict === 'fits' || row.staticVerdict === 'fits_degraded')
-  )
-    return 'notnow'
+  // Refused against what is free now, or let in only smaller than published,
+  // and held as it is by the hardware when idle: the remedy is to free a node,
+  // not to buy one or to find another file.
+  const idleFits =
+    !row.staticRequantized && (row.staticVerdict === 'fits' || row.staticVerdict === 'fits_degraded')
+  if (idleFits && (row.verdict === 'wont_fit' || row.requantized)) return 'notnow'
+  if (row.requantized && (row.verdict === 'fits' || row.verdict === 'fits_degraded')) return 'smaller'
   switch (row.verdict) {
     case 'fits':
       return 'fits'
@@ -788,6 +824,37 @@ export function band(row: ModelRow): Band {
   }
 }
 
+/** Whether it is running here or would launch now. One answer, because the
+ *  `fits` filter, the view's count and the hub view's box all ask it. */
+export function fitsNow(row: ModelRow): boolean {
+  const b = band(row)
+  return b === 'running' || b === 'fits' || b === 'degraded'
+}
+
+/** A deployment that answers requests. Starting and stopping ones hold a
+ *  machine and do not. */
+export function serving(row: ModelRow): boolean {
+  return row.deployments.some((d) => SERVING.has(d.state))
+}
+
+/** Every machine it is running on or downloaded to. A launch that failed holds
+ *  no machine, and a config is not a download. */
+export function machines(row: ModelRow): string[] {
+  return [
+    ...new Set([
+      ...row.weightsOn,
+      ...runners(row.deployments).flatMap((d) => d.node_ids),
+    ]),
+  ].sort()
+}
+
+/** Every format the model is in. Not the one the gate stepped down to, which
+ *  is arithmetic about a file nobody may have made. */
+export function formats(row: ModelRow): string[] {
+  const all = [row.requantized ? null : row.dtype, row.nativeDtype, row.quantHint]
+  return [...new Set(all.filter((q): q is string => !!q).map((q) => q.toLowerCase()))]
+}
+
 /** Deployment state as a lamp signal. Exported so the list, the history tab
  *  and the cluster screen cannot disagree about what `degraded` looks like. */
 export function deploymentSignal(state: DeploymentState): 'live' | 'warn' | 'fault' {
@@ -800,6 +867,7 @@ export const BAND_TITLE: Record<Band, string> = {
   running: 'Running here',
   fits: 'Fits here',
   degraded: 'Loads, but decode is slow',
+  smaller: 'Fits only in a smaller format',
   notnow: 'Fits after freeing a node',
   unchecked: 'On disk, not checked',
   wont: 'Too big for this cluster',
@@ -814,10 +882,11 @@ export const BAND_TITLE: Record<Band, string> = {
  *  a statement about THIS hardware and a provider model was never a candidate
  *  for it. Keeping the top of the list local is what makes one flat list
  *  readable when a provider publishes several hundred models. */
-const BAND_ORDER: Band[] = [
+export const BAND_ORDER: Band[] = [
   'running',
   'fits',
   'degraded',
+  'smaller',
   'notnow',
   'unchecked',
   'wont',
@@ -828,7 +897,7 @@ const BAND_ORDER: Band[] = [
   'unserved',
 ]
 
-/** The only band that draws collapsed.
+/** The bands that draw collapsed: the two with no local verdict in them.
  *
  *  A provider publishes several hundred models and this cluster serves the few
  *  somebody picked. The rest belong on the screen -- they are one click from
@@ -836,11 +905,11 @@ const BAND_ORDER: Band[] = [
  *  you choose -- but they are a vendor's catalogue, not an answer to "what runs
  *  here", and expanded they would bury every band above them.
  *
- *  Pure, and here rather than in the component, so `rows.check.mjs` can hold it
- *  to the rule: exactly one band hides itself, and it is the one with no local
- *  verdict in it. */
+ *  An unchecked model has no answer yet, and there can be hundreds of those
+ *  too. Pure, and here rather than in the component, so `rows.check.mjs` can
+ *  hold it to the rule. */
 export function isCollapsibleBand(band: Band): boolean {
-  return band === 'unserved'
+  return band === 'unserved' || band === 'unchecked'
 }
 
 /** Who publishes the models in a band, in words.
@@ -848,191 +917,62 @@ export function isCollapsibleBand(band: Band): boolean {
  *  Named rather than counted, the way the capacity caption names machines:
  *  "428 from OpenRouter" is something somebody can check, and "428 from your
  *  providers" is not. Null for every band that is not about offers. */
-export function bandSubtitle(group: Group): string | null {
-  if (group.band !== 'unserved') return null
+export function bandSubtitle(rows: ModelRow[]): string | null {
   const names = [
-    ...new Set(group.rows.flatMap((r) => r.offers.map((o) => o.display_name))),
+    ...new Set(rows.flatMap((r) => r.offers.map((o) => o.display_name))),
   ].sort()
   if (!names.length) return null
   if (names.length === 1) return `from ${names[0]}`
   return `from ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-/** The descriptive half of a catalogue row, in order, as plain strings.
+export const wordsOf = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean)
+
+/** Every word, in any order, somewhere in what the row knows.
  *
- *  Out here rather than inside `ModelRows.tsx` for the reason `ladder.ts`
- *  and `speculative.ts` are: `rows.check.mjs` bundles with esbuild's
- *  `platform: 'neutral'` and cannot import a module that pulls in React, so a
- *  decision left in the component is a decision nothing can check. This one
- *  went unchecked and was wrong -- see the runtime clause below.
- *
- *  Strings only. `gated` and the cache pill stay in the component because they
- *  are styled spans, not facts. */
-export function rowFacts(row: ModelRow): string[] {
-  const parts: string[] = []
-  if (row.detail) parts.push(row.detail)
-  // ARITHMETIC, not an offer. `capacity._walk` steps down
-  // `QUANT_SUGGESTION_ORDER` and answers which scheme WOULD hold -- it never
-  // asks whether anybody published the model at that scheme, so "requantized
-  // to q2_k" can name a build that does not exist. The real offer is the
-  // variant ladder on the model's own page, where every row is a repository
-  // that was sized; the model pane's quantization section is it. So this says what it is.
-  if (row.requantized && row.dtype) parts.push(`would fit at ${row.dtype}`)
-  if (row.quantHint) parts.push(row.quantHint)
-  if (row.pipelineTag) parts.push(row.pipelineTag)
-  // One label per RUNNING runtime, distinct -- never one per deployment
-  // record. The server keeps terminal deployments deliberately (a FAILED one
-  // is still the answer to "what happened to this model"), so a crash-looping
-  // model carries hundreds of them: `gpt-oss-20b` reached 200 and printed
-  // "vllm" two hundred times into one subtitle. Distinct, and live, because a
-  // row with nothing running should say nothing here -- it still bands by its
-  // verdict and still says what went wrong. Named rather than counted, the
-  // same rule `bandSubtitle` above states.
-  for (const runtime of [
-    ...new Set(
-      row.deployments
-        .filter((d) => !TERMINAL.has(d.state))
-        .map((d) => d.runtime)
-        .filter(Boolean),
-    ),
-  ].sort())
-    parts.push(runtime)
-  // Who publishes it without serving it, and on what terms. The price is the
-  // whole of what switching it on costs, so it belongs on the row rather than
-  // only behind a click. Null prices print as "not priced", never as $0 -- the
-  // wire keeps "never published a price" and "free" apart on purpose.
-  for (const o of row.offers) {
-    parts.push(
-      o.input_cost_per_mtok != null && o.output_cost_per_mtok != null
-        ? `${o.display_name} · $${o.input_cost_per_mtok.toFixed(2)} / $${o.output_cost_per_mtok.toFixed(2)} per Mtok`
-        : `${o.display_name} · not priced`,
-    )
-  }
-  if (row.downloads != null) parts.push(`${row.downloads.toLocaleString()} downloads`)
-  if (row.likes != null && row.likes > 0) parts.push(`${row.likes.toLocaleString()} likes`)
-  return parts
-}
-
-export type Sort = 'fit' | 'trending' | 'downloads' | 'fastest' | 'smallest' | 'updated'
-
-export const SORTS: { id: Sort; label: string }[] = [
-  { id: 'fit', label: 'Best fit' },
-  { id: 'trending', label: 'Trending' },
-  { id: 'downloads', label: 'Most downloads' },
-  { id: 'fastest', label: 'Fastest' },
-  { id: 'smallest', label: 'Smallest' },
-  { id: 'updated', label: 'Recently updated' },
-]
-
-/** Nulls last; otherwise descending (or ascending when `asc`). */
-function byKey(a: number | null, b: number | null, asc = false): number {
-  if (a == null && b == null) return 0
-  if (a == null) return 1
-  if (b == null) return -1
-  return asc ? a - b : b - a
-}
-
-function time(iso: string | null): number | null {
-  if (!iso) return null
-  const t = Date.parse(iso)
-  return Number.isNaN(t) ? null : t
-}
-
-/** Sort within a band. Never across one -- the band is the answer, and a sort
- *  that reorders a "will not fit" above a "fits" would be a second opinion on
- *  the question the fit gate already settled. */
-function compare(a: ModelRow, b: ModelRow, sort: Sort): number {
-  let c = 0
-  switch (sort) {
-    case 'fastest':
-      c = byKey(a.predicted_decode_tps, b.predicted_decode_tps)
-      break
-    case 'smallest':
-      // Parameters against parameters only; never a byte count.
-      c = byKey(a.total_params, b.total_params, true)
-      break
-    case 'trending':
-      c = byKey(a.trendingScore, b.trendingScore)
-      break
-    case 'updated':
-      c = byKey(time(a.lastModified), time(b.lastModified))
-      break
-    case 'downloads':
-      c = byKey(a.downloads, b.downloads)
-      break
-    case 'fit':
-      // Already banded; inside a band, something on disk beats something that
-      // has to be pulled first.
-      c = (a.cachedOn.length ? 0 : 1) - (b.cachedOn.length ? 0 : 1)
-      break
-  }
-  return c || a.label.localeCompare(b.label)
-}
-
-export interface Group {
-  title: string
-  band: Band
-  rows: ModelRow[]
-}
-
-/** Rows into the sections the list draws.
- *
- *  Bands first, then the source's own grouping inside a band that has no fit
- *  meaning (running, providers), so a deployment list still reads by publisher
- *  rather than as one undifferentiated block. */
-export function groupRows(rows: ModelRow[], sort: Sort): Group[] {
-  const byBand = new Map<Band, ModelRow[]>()
-  for (const r of rows) {
-    const b = band(r)
-    const bucket = byBand.get(b)
-    if (bucket) bucket.push(r)
-    else byBand.set(b, [r])
-  }
-
-  const out: Group[] = []
-  for (const b of BAND_ORDER) {
-    const bucket = byBand.get(b)
-    if (!bucket?.length) continue
-    out.push({
-      title: BAND_TITLE[b],
-      band: b,
-      rows: [...bucket].sort((x, y) => compare(x, y, sort)),
-    })
-  }
-  return out
-}
-
-/** Substring match over everything the row actually knows.
- *
- *  The old filter read `model_id` and `label` only, so typing "MoE" or "mxfp4"
- *  -- both of which are printed on the row -- matched nothing. */
+ *  The phrase used to be one needle, so `qwen 8b` missed Qwen3-8B. Each field
+ *  is tested on its own: joined, a word could match across the seam of two. */
 export function matches(row: ModelRow, needle: string): boolean {
-  if (!needle) return true
-  const n = needle.toLowerCase()
-  return (
-    row.model_id.toLowerCase().includes(n) ||
-    row.label.toLowerCase().includes(n) ||
-    row.detail.toLowerCase().includes(n) ||
-    (row.dtype?.toLowerCase().includes(n) ?? false) ||
-    (row.quantHint?.toLowerCase().includes(n) ?? false) ||
-    (row.pipelineTag?.toLowerCase().includes(n) ?? false) ||
-    row.tags.some((t) => t.toLowerCase().includes(n)) ||
+  const fields = [
+    row.model_id,
+    row.label,
+    row.detail,
+    row.dtype,
+    row.quantHint,
+    row.pipelineTag,
+    ...row.tags,
     // The name you would actually send as `model` at /v1. Typing
     // "gpt-oss-120b" must find the repo it is served from.
-    row.servedNames.some((s) => s.toLowerCase().includes(n)) ||
-    // "openrouter" should find everything OpenRouter serves.
-    row.providers.some(
-      (p) =>
-        p.display_name.toLowerCase().includes(n) ||
-        p.provider_id.toLowerCase().includes(n),
-    ) ||
+    ...row.servedNames,
+    // "openrouter" should find everything OpenRouter serves...
+    ...row.providers.flatMap((p) => [p.display_name, p.provider_id]),
     // ...including the ones it publishes and does not serve, which is how a
     // search reaches inside the collapsed band without expanding it.
-    row.offers.some(
-      (o) =>
-        o.display_name.toLowerCase().includes(n) ||
-        o.provider_id.toLowerCase().includes(n) ||
-        o.served_name.toLowerCase().includes(n),
-    )
-  )
+    ...row.offers.flatMap((o) => [o.display_name, o.provider_id, o.served_name]),
+  ].flatMap((f) => (f ? [f.toLowerCase()] : []))
+  return wordsOf(needle).every((w) => fields.some((f) => f.includes(w)))
+}
+
+/** Whether the name alone answers the words. Those rows come first: somebody
+ *  typing `qwen 8b` wants the model called that, not one tagged with it. */
+export function nameMatches(row: ModelRow, needle: string): boolean {
+  const id = row.model_id.toLowerCase()
+  return wordsOf(needle).every((w) => id.includes(w))
+}
+
+/** Where each word lands in a text, in order and never overlapping, so the
+ *  list and the suggestions can mark why a row matched. */
+export function hitRanges(text: string, needle: string): [number, number][] {
+  const low = text.toLowerCase()
+  const found = wordsOf(needle)
+    .map((w): [number, number] => [low.indexOf(w), low.indexOf(w) + w.length])
+    .filter(([at]) => at >= 0)
+    .sort((a, b) => a[0] - b[0])
+  const out: [number, number][] = []
+  for (const [from, to] of found) {
+    const last = out[out.length - 1]
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to)
+    else out.push([from, to])
+  }
+  return out
 }

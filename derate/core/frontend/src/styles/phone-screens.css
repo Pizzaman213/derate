@@ -338,7 +338,9 @@
   .mdl-search > .ddwrap:first-child {
     flex-basis: 50%;
   }
+  /* The suggestions hang from the field, not from the buttons under it. */
   .mdl-search > .mdl-search-box {
+    position: relative;
     order: -1;
     flex: 1 0 100%;
     border: 1px solid var(--edge);
@@ -353,9 +355,10 @@
   .mdl-search .ddtrigger {
     justify-content: space-between;
   }
+  /* The columns share the width, so the counts reach the edge and two fit
+     where they can. */
   .mdl-fmenu-groups {
-    grid-template-columns: minmax(0, 1fr);
-    width: auto;
+    grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr));
   }
   .mdl-fmenu-item,
   .mdl-suggest-item {
@@ -365,51 +368,15 @@
     display: none;
   }
 
-  /* A row: its name and verdict, then its four figures, each under its name. */
+  /* A row's figures go under its name by the list's own width (`@container` in
+     derate.css), and each says its unit. */
   .mdl-list,
   .mdl-hub {
     grid-template-columns: minmax(0, 1fr);
   }
-  .mdl-thead {
-    display: none;
-  }
-  .mdl-row.mdl-row-grid {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-8);
-    padding: var(--space-12) var(--space-4);
-  }
-  .mdl-row > .mdl-cell-model {
-    flex: 1 1 60%;
-  }
-  .mdl-row > .mdl-cell-verdict {
-    order: 1;
-    flex: 0 0 34%;
-    justify-content: flex-end;
-  }
-  .mdl-row-wrap .mdl-cell-verdict {
-    padding-right: var(--space-32);
-  }
-  .mdl-row > [data-label] {
-    order: 2;
-    flex: 1 1 20%;
-    min-width: 0;
-    text-align: left;
-    color: var(--ink);
-  }
-  .mdl-row > [data-label]::before {
-    content: attr(data-label);
-    display: block;
-    color: var(--ink-muted);
-    font-family: var(--font-sans);
-  }
   .mdl-row .mdl-ellipsis {
     white-space: normal;
     overflow-wrap: anywhere;
-  }
-  .mdl-row > [data-label]:empty::after {
-    content: '—';
   }
   .mdl-suggest-text {
     white-space: normal;
@@ -452,5 +419,29 @@
   .mdl-recipe {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  /* ── Settings: Providers and Engines ────────────────────────────────────── */
+  /* One line per cell is for a wide table. A stacked row has the whole width,
+     so the sentences a desktop clips are read in full. */
+  .prov-row > td,
+  .prov-models td {
+    white-space: normal;
+  }
+  .prov-row > .prov-fill,
+  .prov-models .prov-fill,
+  .prov-models .eng-fits {
+    width: auto;
+    max-width: none;
+  }
+  .prov-clip {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .prov-panel-row > td > .prov-panel {
+    width: auto;
+    min-width: 0;
+    margin-left: 0;
   }
 }

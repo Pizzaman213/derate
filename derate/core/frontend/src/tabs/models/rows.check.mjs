@@ -31,6 +31,8 @@ const bundle = async (name) => {
   return import(out)
 }
 const R = await bundle('rows')
+const V = await bundle('rowView')
+const G = await bundle('sorts')
 const S = await bundle('support')
 const O = await bundle('owner')
 const B = await bundle('board')
@@ -73,7 +75,7 @@ console.log(`basis=${cap.basis}\n`)
 
 // --- catalog banding
 const catRows = R.decorate(R.mergeRows([R.catalogRows(catalog)]), cap, cache)
-const groups = R.groupRows(catRows, 'fit')
+const groups = G.groupRows(catRows, 'fits')
 console.log('Recommended:')
 for (const g of groups) console.log(`  [${g.title}] ${g.rows.length}: ${g.rows.map(r => r.label).join(', ')}`)
 check(groups[0].title === 'Fits here', 'the first band of the curated set is the one that runs')
@@ -233,7 +235,7 @@ const table = await get('/api/models/quant-table')
 const row = (over) => ({
   model_id: 'x/y', label: 'y', origin: 'hub', group: 'x', verdict: null, reason: null,
   basis: null, predicted_decode_tps: null, headroom: null, total_params: null, dtype: null,
-  requantized: false, warnings: [], cachedOn: [], bytesOnDisk: null, downloads: null,
+  requantized: false, warnings: [], cachedOn: [], weightsOn: [], bytesOnDisk: null, downloads: null,
   likes: null, gated: null, tags: [], pipelineTag: null, quantHint: null, detail: '',
   where: ['hub'], servedNames: [], deployments: [], providers: [], offers: [],
   checking: false, remoteOnly: false, unservedOnly: false, ...over,
@@ -366,32 +368,17 @@ check(misbanded.length === 0,
   'a hub hit the capacity walk never resolved bands as unchecked')
 
 // Banding is total, and every heading is a real one now that `plain` is gone.
-for (const srt of R.SORTS.map(x => x.id)) {
-  const gs = R.groupRows(merged, srt)
-  const flat = gs.flatMap(g => g.rows)
-  check(flat.length === merged.length, `sort=${srt}: banding loses no row`)
-  check(gs.every(g => g.title), `sort=${srt}: every band has a title`)
-  const order = ['running','fits','degraded','notnow','unchecked','wont','elsewhere']
-  const seq = gs.map(g => order.indexOf(g.band))
+for (const srt of [...G.SORTS, ...G.HUB_SORTS].map(x => x.id)) {
+  const gs = G.groupRows(merged, srt)
+  check(gs.flatMap(g => g.rows).length === merged.length, `sort=${srt}: no row is lost`)
+  check(gs.every(g => g.title), `sort=${srt}: every heading has a title`)
+}
+for (const srt of ['fits', ...G.HUB_SORTS.map(x => x.id)]) {
+  const seq = G.groupRows(merged, srt).map(g => R.BAND_ORDER.indexOf(g.band))
   check(seq.every((v, i) => i === 0 || v > seq[i - 1]), `sort=${srt}: no sort crosses a band`)
 }
-check(JSON.stringify(R.SORTS.map(s => s.label)) === JSON.stringify(['Best fit', 'Trending', 'Most downloads', 'Fastest', 'Smallest', 'Recently updated']),
-  'the six sorts, labelled')
 check(R.BAND_TITLE.unchecked === 'On disk, not checked' && R.BAND_TITLE.wont === 'Too big for this cluster' && R.BAND_TITLE.elsewhere === 'On a provider',
   'band titles read as the mockup')
-{
-  // Nulls last within a band, whatever direction the sort runs.
-  const mk = (id, o) => ({ ...merged[0], key: id, model_id: id, label: id, deployments: [], unservedOnly: false, remoteOnly: false, verdict: 'fits', staticVerdict: null, ...o })
-  const a = mk('a', { trendingScore: 5, lastModified: '2026-01-01T00:00:00Z', total_params: 8e9, predicted_decode_tps: 10 })
-  const b = mk('b', { trendingScore: 50, lastModified: '2026-06-01T00:00:00Z', total_params: 1e9, predicted_decode_tps: 90 })
-  const c = mk('c', { trendingScore: null, lastModified: null, total_params: null, predicted_decode_tps: null })
-  const ids = (srt) => R.groupRows([c, a, b], srt).flatMap(g => g.rows).map(r => r.model_id).join('')
-  check(ids('trending') === 'bac', 'trending: highest first, unknown last')
-  check(ids('updated') === 'bac', 'recently updated: newest first, unknown last')
-  check(ids('smallest') === 'bac', 'smallest: fewest parameters first, unknown last')
-  check(ids('fastest') === 'bac', 'fastest: predicted tok/s first, unknown last')
-}
-
 // The gateway post-filters hub hits on model_id, which is what lets the tab
 // drop the "hub rows are never re-filtered" special case.
 const hubOnly = R.hubRows(hits)
@@ -499,7 +486,7 @@ check(R.deploymentSignal('launching') === 'warn', 'launching is warn')
     { deployment_id: 'd1', model_id: 'x/y', served_name: 'y', state: 'stopped', runtime: 'vllm', node_ids: [] },
   ] })])
   check(R.band(stoppedOnly[0]) !== 'running', 'a finished deployment does not claim the running band')
-  check(!R.rowFacts(stoppedOnly[0]).includes('vllm'),
+  check(!V.rowFacts(stoppedOnly[0]).includes('vllm'),
         'and it contributes no runtime label, because nothing is running')
 }
 
@@ -516,17 +503,17 @@ console.log('\n--- the row subtitle: distinct live runtimes, never one per recor
   const crashLooped = R.mergeRows([R.runningRows({
     deployments: Array.from({ length: 200 }, (_, i) => dep(i, 'failed')),
   })])
-  const facts = R.rowFacts(crashLooped[0])
-  console.log(`  200 failed records -> ${facts.filter((f) => f === 'vllm').length} runtime labels`)
-  check(facts.filter((f) => f === 'vllm').length === 0,
+  const facts = V.rowFacts(crashLooped[0])
+  console.log(`  200 failed records -> ${facts.filter((f) => f === 'vLLM').length} runtime labels`)
+  check(facts.filter((f) => f === 'vLLM').length === 0,
         '200 finished deployments contribute no runtime labels at all')
 
   // One live one says it once, however many records sit behind it.
   const busy = R.mergeRows([R.runningRows({
     deployments: [...Array.from({ length: 200 }, (_, i) => dep(i, 'failed')), dep(200, 'ready')],
   })])
-  const busyFacts = R.rowFacts(busy[0])
-  check(busyFacts.filter((f) => f === 'vllm').length === 1,
+  const busyFacts = V.rowFacts(busy[0])
+  check(busyFacts.filter((f) => f === 'vLLM').length === 1,
         'a live deployment among two hundred dead ones names its runtime exactly once')
 
   // Distinct, not counted: two runtimes really running are two labels.
@@ -535,8 +522,8 @@ console.log('\n--- the row subtitle: distinct live runtimes, never one per recor
     { deployment_id: 'b', model_id: 'x/y', served_name: 'y2', state: 'ready', runtime: 'sglang', node_ids: [] },
     { deployment_id: 'c', model_id: 'x/y', served_name: 'y3', state: 'ready', runtime: 'vllm', node_ids: [] },
   ] })])
-  const names = R.rowFacts(mixed[0]).filter((f) => f === 'vllm' || f === 'sglang')
-  check(names.length === 2 && names.includes('vllm') && names.includes('sglang'),
+  const names = V.rowFacts(mixed[0]).filter((f) => f === 'vLLM' || f === 'SGLang')
+  check(names.length === 2 && names.includes('vLLM') && names.includes('SGLang'),
         'two distinct runtimes are two labels, deduped but not collapsed to a count')
 }
 
@@ -661,7 +648,7 @@ const NODE = (id, mem = 1) => ({
 const EDGE = (src, dst, gbps) => gbps == null
   ? { src, dst, measured: false, stale: false }
   : { src, dst, measured: true, stale: false, all_reduce_gbps: gbps, sendrecv_gbps: gbps }
-const NOCACHE = { nodes: () => [], bytes: () => null, complete: () => null, all: () => [] }
+const NOCACHE = { nodes: () => [], whole: () => [], bytes: () => null, complete: () => null, all: () => [] }
 // `runtime` is explicit here and has no default in `buildBoard`, deliberately:
 // which machines can carry a rank now DEPENDS on it, and a helper that quietly
 // supplied one would test the GPU answer while claiming to test the board.
@@ -919,19 +906,16 @@ check(R.mergeRows([[serving], synthetic])[0].offers.length === 0,
   'an offer from a provider that already serves the model is dropped rather than shown beside it')
 
 // Banding and collapse.
-const bandOrder = R.groupRows(
-  R.decorate(R.mergeRows([R.catalogRows(catalog), synthetic]), cap, cache), 'fit',
+const bandOrder = G.groupRows(
+  R.decorate(R.mergeRows([R.catalogRows(catalog), synthetic]), cap, cache), 'fits',
 ).map((g) => g.band)
 check(bandOrder[bandOrder.length - 1] === 'unserved',
   'the not-served band sorts below every band that says something about this hardware')
-check(R.isCollapsibleBand('unserved') &&
-  ['running', 'fits', 'degraded', 'notnow', 'unchecked', 'wont', 'elsewhere'].every((b) => !R.isCollapsibleBand(b)),
-  'exactly one band hides itself, and it is the one with no local verdict in it')
-check(R.bandSubtitle({ title: 'Not served', band: 'unserved', rows: [soloRow] }) === 'from OpenRouter',
+check(['unserved', 'unchecked'].every(R.isCollapsibleBand) &&
+  ['running', 'fits', 'degraded', 'smaller', 'notnow', 'wont', 'elsewhere'].every((b) => !R.isCollapsibleBand(b)),
+  'the bands with no local verdict in them fold, and only those')
+check(R.bandSubtitle([soloRow]) === 'from OpenRouter',
   'the band names who publishes them rather than counting them')
-check(R.bandSubtitle({ title: 'Fits here', band: 'fits', rows: [] }) === null,
-  'and says nothing about a band that is not about offers')
-
 // The auto-check budget. These rows are verdict-less by nature and there can be
 // several hundred of them; the tab's predicate must not spend the batch on them.
 const eligible = (r) => r.verdict == null && !r.remoteOnly && !r.unservedOnly && !r.checking

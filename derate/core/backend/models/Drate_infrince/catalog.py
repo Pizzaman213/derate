@@ -14,11 +14,18 @@ manifest; ``cc_min``/``cc_max`` bound the CUDA compute capabilities the
 build targets and are None for an accelerator that has none. The schema is
 read strictly -- an unknown key, a missing one, a wrong type -- because a row
 that half-parses would match a platform it did not mean to.
+
+A row with ``"pin_only": true`` is never chosen by `select`: it is used only
+once a pin job has proved it (`images.image_source` serves a verified pin
+before any catalog row). Settings -> Engines -> Find versions writes rows
+this way (`add_operator_row`), so a tag found in a registry is a candidate
+to pin, never an image a launch picks up unproved.
 """
 
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -34,7 +41,7 @@ if TYPE_CHECKING:
 ACCELS = ("cuda", "cpu")
 ARCHES = ("arm64", "amd64")
 OS = "linux"
-ROW_KEYS = frozenset({"id", "image", "platform", "note"})
+ROW_KEYS = frozenset({"id", "image", "platform", "note", "pin_only"})
 PLATFORM_KEYS = frozenset({"os", "arch", "accel", "cc_min", "cc_max"})
 _ID_MAX = 64
 
@@ -51,6 +58,8 @@ class ReleaseRow:
     #: False for an operator's own row.
     shipped: bool = True
     os: str = OS
+    #: Used only through a pin, never picked by `select` (module docstring).
+    pin_only: bool = False
 
     def matches(self, platform: "Platform") -> bool:
         """Whether this row's image runs on *platform*. An unknown on the
@@ -89,6 +98,8 @@ class ReleaseRow:
                 "cc_max": self.cc_max,
             },
             "note": self.note,
+            "pin_only": self.pin_only,
+            "shipped": self.shipped,
         }
 
 
@@ -122,10 +133,11 @@ def load(engine: str, *, root: Path | None = None) -> tuple[list[ReleaseRow], li
 
 
 def select(engine: str, platform: "Platform", *, rows: list[ReleaseRow] | None = None) -> ReleaseRow | None:
-    """The first row of *engine* that matches *platform*, or None."""
+    """The first row of *engine* that matches *platform*, or None. A
+    ``pin_only`` row is skipped: it reaches a launch only as a pin."""
     if rows is None:
         rows, _ = load(engine)
-    return next((row for row in rows if row.matches(platform)), None)
+    return next((row for row in rows if not row.pin_only and row.matches(platform)), None)
 
 
 def row(engine: str, row_id: str, *, rows: list[ReleaseRow] | None = None) -> ReleaseRow | None:
@@ -185,6 +197,9 @@ def _parse_row(raw: Any, *, shipped: bool) -> ReleaseRow:
     note = raw.get("note", "")
     if not isinstance(note, str):
         raise ValueError('"note" must be a string')
+    pin_only = raw.get("pin_only", False)
+    if not isinstance(pin_only, bool):
+        raise ValueError('"pin_only" must be true or false')
     plat = raw.get("platform")
     if not isinstance(plat, dict):
         raise ValueError('"platform" must be an object')
@@ -206,7 +221,7 @@ def _parse_row(raw: Any, *, shipped: bool) -> ReleaseRow:
         raise ValueError("platform.cc_min is above cc_max")
     return ReleaseRow(
         id=row_id, image=image, arch=arch, accel=accel,
-        cc_min=cc_min, cc_max=cc_max, note=note, shipped=shipped,
+        cc_min=cc_min, cc_max=cc_max, note=note, shipped=shipped, pin_only=pin_only,
     )
 
 
@@ -218,4 +233,62 @@ def _cc(value: Any, name: str) -> float | None:
     return float(value)
 
 
-__all__ = ["ReleaseRow", "load", "operator_path", "parse", "row", "select", "shipped_path"]
+# -- the operator's file ---------------------------------------------------------
+
+
+def add_operator_row(engine: str, raw: dict[str, Any], *, root: Path | None = None) -> ReleaseRow:
+    """Append one row to the operator's file and return it as read back.
+
+    ``ValueError`` (the sentence is the refusal) for a row that does not
+    parse, an id or image the engine already has (shipped or operator), or
+    an operator file that cannot be read -- it is never rewritten over a
+    draft that does not parse. Other top-level keys in the file are kept."""
+    path = operator_path(engine, root)
+    payload: dict[str, Any] = {"engine": engine, "rows": []}
+    if path.is_file():
+        try:
+            payload = json.loads(path.read_text())
+            parse(payload, engine, shipped=False)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"{path} cannot be added to: {exc}") from None
+    new = _parse_row(raw, shipped=False)
+    existing, _ = load(engine, root=root)
+    for r in existing:
+        if r.id == new.id:
+            raise ValueError(f"{engine} already has a release row with id {new.id!r}")
+        if r.image == new.image and r.arch == new.arch and r.accel == new.accel:
+            raise ValueError(f"{engine} already has {new.image} for that platform, as {r.id!r}")
+    payload["rows"] = [*payload.get("rows", []), raw]
+    _write(path, payload)
+    return new
+
+
+def remove_operator_row(engine: str, row_id: str, *, root: Path | None = None) -> None:
+    """Drop one of the operator's rows. ``LookupError`` when the operator's
+    file has no such row (a shipped row cannot be removed here)."""
+    path = operator_path(engine, root)
+    if not path.is_file():
+        raise LookupError(f"{engine} has no release row {row_id!r} of your own")
+    try:
+        payload = json.loads(path.read_text())
+        parse(payload, engine, shipped=False)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{path} cannot be changed: {exc}") from None
+    kept = [r for r in payload["rows"] if r.get("id") != row_id]
+    if len(kept) == len(payload["rows"]):
+        raise LookupError(f"{engine} has no release row {row_id!r} of your own")
+    payload["rows"] = kept
+    _write(path, payload)
+
+
+def _write(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2) + "\n")
+    os.replace(tmp, path)
+
+
+__all__ = [
+    "ReleaseRow", "add_operator_row", "load", "operator_path", "parse", "remove_operator_row",
+    "row", "select", "shipped_path",
+]

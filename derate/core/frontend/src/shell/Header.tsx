@@ -2,18 +2,18 @@ import { useEffect } from 'react'
 import { Icon } from '../components/Icon'
 import { useAuth } from '../state/auth'
 import { plainClick, useRouter, type Dest } from '../state/router'
-import { useCluster, useRouting, useSettings } from '../state/resources'
+import { useSettings } from '../state/resources'
 import { useMetrics } from '../state/metrics'
 import { usePhone } from '../state/usePhone'
 import { applyTheme, loadTheme } from '../theme'
 import { DESTS } from './destinations'
-import { StatusButton, rosterLine, type Roster } from './StatusButton'
+import { StatusButton } from './StatusButton'
 
 interface Props {
   dest: Dest
 }
 
-/** The wordmark, the roster pill, and the destination tabs -- everything
+/** The wordmark, the destination tabs and the log-out button -- everything
  *  mockups-next/derate.html puts in `<header>`. A dropped metrics stream
  *  turns the bar's own rule line red (see .stream-fault in derate.css)
  *  instead of a separate lamp. The theme control that used to live here
@@ -22,26 +22,12 @@ interface Props {
 export function Header({ dest }: Props) {
   useTheme()
   const { linkTo, navigate } = useRouter()
-  const cluster = useCluster()
   const settings = useSettings()
   const { stream } = useMetrics()
   const { state: auth, logout } = useAuth()
   const stale = stream.status === 'stale'
   const phone = usePhone()
 
-  const nodes = cluster.data?.nodes ?? []
-  const healthy = nodes.filter((n) => n.healthy).length
-  const deployments = cluster.data?.deployments ?? []
-  const serving = deployments.filter(
-    (d) => d.state === 'ready' || d.state === 'degraded',
-  ).length
-  // Served names with a healthy target, provider-served ones included; the
-  // deployments count stands in only until routing has answered.
-  const routing = useRouting()
-  const servingNames = routing.data
-    ? routing.data.filter((c) => c.targets.some((t) => t.healthy)).length
-    : null
-  const roster: Roster | null = cluster.data ? { nodes: nodes.length, healthy, serving: servingNames ?? serving } : null
 
   return (
     <header className={stale ? 'stream-fault' : undefined}>
@@ -56,11 +42,7 @@ export function Header({ dest }: Props) {
         derate
       </span>
 
-      {phone ? (
-        <StatusButton roster={roster} />
-      ) : roster ? (
-        <span className="pill mono">{rosterLine(roster)}</span>
-      ) : null}
+      {phone ? <StatusButton /> : null}
       {settings.data?.local_only ? <span className="pill mono">cloud off</span> : null}
 
       {/* Anchors, not buttons. Each destination has a real URL now, and a real
@@ -89,8 +71,8 @@ export function Header({ dest }: Props) {
         </nav>
       )}
 
-      {/* Who is signed in, and the way out. The session is a cookie the page
-          cannot read, so the name comes from /api/auth/state. */}
+      {/* The way out; the tooltip says who is signed in. The session is a
+          cookie the page cannot read, so the name comes from /api/auth/state. */}
       {auth?.username && !phone ? (
         <button
           type="button"
@@ -98,8 +80,7 @@ export function Header({ dest }: Props) {
           onClick={() => void logout()}
           title={`Signed in as ${auth.username}`}
         >
-          <Icon name="log-out" size={14} decorative /> Sign out{' '}
-          <span className="mono">{auth.username}</span>
+          <Icon name="log-out" size={14} decorative /> Log out
         </button>
       ) : null}
     </header>

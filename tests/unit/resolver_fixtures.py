@@ -140,7 +140,9 @@ class FilesRangeClient:
         from types import SimpleNamespace
 
         self.info_calls += 1
-        return SimpleNamespace(tags=self._tags, siblings=(*self._files, *self._extra))
+        return SimpleNamespace(
+            tags=self._tags, siblings=(*self._files, *self._extra), pipeline_tag=None
+        )
 
     def search(self, query: str, limit: int = 20, **_kw):
         """A hub where nobody else publishes a build of this model."""

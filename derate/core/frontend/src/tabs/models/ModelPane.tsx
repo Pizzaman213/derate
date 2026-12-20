@@ -118,7 +118,7 @@ export function ModelPane({
     diskWord(
       s.cacheKnown && !s.loadingLadder,
       variant ? s.cache.complete(variant.repo_id, variant.file_bytes) : null,
-      s.cache.nodes(variant?.repo_id ?? modelId).length > 0,
+      s.cache.whole(variant?.repo_id ?? modelId).length > 0,
     ),
   ]
     .filter(Boolean)

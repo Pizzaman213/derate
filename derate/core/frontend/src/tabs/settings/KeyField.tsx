@@ -3,12 +3,14 @@ import { keyFieldWarning, type KeyMode } from './keyfield'
 
 export interface KeyFieldProps {
   /** Unique per instance. Two of these are on screen at once -- the add form
-   *  and whichever row is having its key set -- and a shared radio `name`
-   *  would make them one group, so choosing "Paste a key" in the row would
-   *  silently switch the form above it. */
+   *  and whichever row is having its key set -- so their input ids must
+   *  differ. */
   idPrefix: string
   mode: KeyMode
-  onMode: (mode: KeyMode) => void
+  /** Unused while the field shows no mode switch: pasting a key is the one
+   *  way in from the UI. Kept so the reference path can return without
+   *  re-plumbing both callers. */
+  onMode?: (mode: KeyMode) => void
   apiKey: string
   onApiKey: (value: string) => void
   apiKeyRef: string
@@ -43,7 +45,6 @@ export function KeyField(props: KeyFieldProps) {
   const {
     idPrefix,
     mode,
-    onMode,
     apiKey,
     onApiKey,
     apiKeyRef,
@@ -62,28 +63,6 @@ export function KeyField(props: KeyFieldProps) {
   return (
     <>
       <label htmlFor={mode === 'key' ? keyId : refId}>{label}</label>
-      <div style={{ display: 'flex', gap: 'var(--space-12)', marginBottom: 'var(--space-2)' }}>
-        {(
-          [
-            ['key', 'Paste a key'],
-            ['ref', 'Name a reference'],
-          ] as const
-        ).map(([option, text]) => (
-          <label
-            key={option}
-            style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', cursor: 'pointer' }}
-          >
-            <input
-              type="radio"
-              name={`${idPrefix}-mode`}
-              style={{ padding: 0, margin: 0 }}
-              checked={mode === option}
-              onChange={() => onMode(option)}
-            />
-            {text}
-          </label>
-        ))}
-      </div>
       {mode === 'key' ? (
         <input
           id={keyId}

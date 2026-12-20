@@ -33,6 +33,8 @@ export type Runtime = 'vllm' | 'sglang' | 'tts' | 'llamacpp' | 'ds4' | 'ollama'
 
 export interface RuntimeOption {
   value: Runtime
+  /** Its own name, in a sentence or a filter. */
+  name: string
   /** What the picker shows.
    *
    *  `(CPU)` appears twice and means two different strengths of thing. On
@@ -53,15 +55,20 @@ export interface RuntimeOption {
 
 /** One list, so the model inspector and the dashboard cannot drift. */
 export const RUNTIME_OPTIONS: RuntimeOption[] = [
-  { value: 'vllm', label: 'vllm', pool: 'gpu', shards: true },
-  { value: 'sglang', label: 'sglang', pool: 'gpu', shards: true },
-  { value: 'tts', label: 'tts (speech)', pool: 'gpu' },
-  { value: 'llamacpp', label: 'llamacpp (CPU)', pool: 'host', ggufOnly: true },
-  { value: 'ds4', label: 'ds4 (DwarfStar 4)', pool: 'gpu', ggufOnly: true },
-  { value: 'ollama', label: 'ollama (CPU)', pool: 'gpu' },
+  { value: 'vllm', name: 'vLLM', label: 'vllm', pool: 'gpu', shards: true },
+  { value: 'sglang', name: 'SGLang', label: 'sglang', pool: 'gpu', shards: true },
+  { value: 'tts', name: 'derate tts', label: 'tts (speech)', pool: 'gpu' },
+  { value: 'llamacpp', name: 'llama.cpp', label: 'llamacpp (CPU)', pool: 'host', ggufOnly: true },
+  { value: 'ds4', name: 'ds4', label: 'ds4 (DwarfStar 4)', pool: 'gpu', ggufOnly: true },
+  { value: 'ollama', name: 'Ollama', label: 'ollama (CPU)', pool: 'gpu' },
 ]
 
 const option = (runtime: Runtime) => RUNTIME_OPTIONS.find((o) => o.value === runtime)
+
+/** An engine's own name, or the word it was given when this build has none. */
+export function runtimeName(runtime: string): string {
+  return RUNTIME_OPTIONS.find((o) => o.value === runtime)?.name ?? runtime
+}
 
 /** Which pool of memory this runtime places a model in.
  *

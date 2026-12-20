@@ -2,35 +2,43 @@
 
 | File | Lines | What it owns |
 |---|---|---|
-| `rows.ts` | 1038 | the row model: facets, bands, the joins, sorting, search |
-| `useModelList.ts` | 446 | the list's data: registry, capacity, hub search, auto-check, the four views |
-| `query.ts` | 234 | the search box: Hugging Face links, typed filters, suggestions |
-| `ModelToolbar.tsx` | 355 | view select, search combobox, filter chips, sort, Downloads, Provider |
-| `ModelRows.tsx` | 352 | the fit-banded row list (fits, cluster and providers views), caption, empty note |
-| `HubCards.tsx` | 133 | the Hugging Face view: task chips and cards |
+| `rows.ts` | 978 | the row model: facets, bands, the joins, search |
+| `SearchBox.tsx` | 304 | the box in the bar: chips, words, keyboard, the suggestion list |
+| `suggest.ts` | 236 | what the box offers: recent searches, filters a word could mean, models |
+| `useModelSearch.ts` | 71 | the query, kept in `?q=` and in recent searches |
+| `useModelList.ts` | 472 | the list's data: registry, capacity, hub search, auto-check |
+| `views.ts` | 221 | which rows a view, its words and its filters draw, for the list and every count |
+| `sorts.ts` | 228 | the seven sorts and their headings, and the hub's own orders |
+| `rowView.ts` | 120 | what one row says: the muted facts, its speed, its memory |
+| `kinds.ts` | 18 | the words for what a model is for, and the hub tag each is searched by |
+| `query.ts` | 334 | the search box as data: Hugging Face links, typed filters, chips, the Filters menu |
+| `ModelToolbar.tsx` | 128 | the bar: view select, the search box, Filters, sort, Downloads, Provider |
+| `FilterMenu.tsx` | 120 | the Filters menu: one aligned column per question |
+| `ModelRows.tsx` | 447 | the row list (fits, cluster and providers views), caption, empty note |
+| `HubCards.tsx` | 157 | the Hugging Face view: task chips and cards |
 | `WorthTrying.tsx` | 57 | undownloaded models that fit now, above the fits view |
-| `DownloadsPanel.tsx` | 103 | launches and pulls in flight, read-only, plus the pull form |
-| `SplitHandle.tsx` | 94 | the resizable split between list and detail |
-| `useModelSession.ts` | 1047 | the ONE owner of everything the plan request and the launch request share |
+| `DownloadsPanel.tsx` | 169 | launches and pulls in flight, read-only, plus the pull form |
+| `SplitHandle.tsx` | 107 | the resizable split between list and detail |
+| `useModelSession.ts` | 1049 | the ONE owner of everything the plan request and the launch request share |
 | `ModelPane.tsx` | 354 | one model: header, Serve / Advanced / History / Hugging Face, sticky footer |
-| `VerdictBox.tsx` | 328 | the verdict word, where, per-node GiB, the primary button, both budgets |
-| `NodeBars.tsx` | 254 | "Where it runs": one row per machine (tick, name, free/left/short), the split select, Why X? |
-| `QuantSection.tsx` | 244 | Recommended picks, precision tiers, format filter; selecting re-plans |
-| `LivePanel.tsx` | 143 | a running deployment's engine metrics and log tail |
-| `AdvancedTab.tsx` | 449 | engine, speed, memory, context, parallelism, API name, custom flags |
+| `VerdictBox.tsx` | 405 | the verdict word, where, per-node GiB, the primary button, both budgets |
+| `NodeBars.tsx` | 351 | "Where it runs": one row per machine (tick, name, free/left/short), the split select, Why X? |
+| `QuantSection.tsx` | 290 | Recommended picks, precision tiers, format filter; selecting re-plans |
+| `LivePanel.tsx` | 147 | a running deployment's engine metrics and log tail |
+| `AdvancedTab.tsx` | 436 | engine, speed, memory, context, parallelism, API name, custom flags |
 | `SizeChoices.tsx` | 49 | the sizes the planner offers, one box each, on the Serve tab |
 | `SizeSection.tsx` | 102 | Advanced → Size: the memory bar, the two number boxes, and why |
 | `sizes.ts` | 102 | conversation length and requests at once in words, and whose they and the machines are |
 | `memoryDrift.ts` | 44 | when free memory has moved enough to ask again, and what a plan leaves on a machine |
 | `useReplan.ts` | 52 | taking the same plan again because the machine moved |
-| `HistoryTab.tsx` | 130 | this model's deployments, their events, "Serve again with these settings" |
-| `HubTab.tsx` | 223 | hub stats, the repos on the hub, About, the quantization table |
-| `gates.ts` | 118 | launch permissions: `gatesOf`, `canServeWith`, `claimFor`, `refusalCode` |
-| `verdictView.ts` | 89 | the words a verdict is drawn with: `bandWord`, `planWord`, `formatParams`, `gib` |
-| `quantPicks.ts` | 180 | tiers, formats and picks over server-judged ladder rows |
-| `ladder.ts` | 81 | the ladder's two pure derivations, out where a verifier can reach them |
-| `board.ts` | 331 | the machine board's arithmetic, with no DOM in it |
-| `owner.ts` | 230 | publisher accent, initials, and the avatar lookup through the coordinator |
+| `HistoryTab.tsx` | 142 | this model's deployments, their events, "Serve again with these settings" |
+| `HubTab.tsx` | 234 | hub stats, the repos on the hub, About, the quantization table |
+| `gates.ts` | 110 | launch permissions: `gatesOf`, `canServeWith`, `claimFor`, `refusalCode` |
+| `verdictView.ts` | 117 | the words a verdict is drawn with: `bandWord`, `planWord`, `formatParams`, `gib` |
+| `quantPicks.ts` | 207 | tiers, formats and picks over server-judged ladder rows |
+| `ladder.ts` | 161 | the ladder's two pure derivations, out where a verifier can reach them |
+| `board.ts` | 481 | the machine board's arithmetic, with no DOM in it |
+| `owner.ts` | 218 | publisher accent, initials, and the avatar lookup through the coordinator |
 | `OwnerMark.tsx` | 70 | the publisher mark, drawn from `owner.ts` |
 | `dominant.ts` | 103 | the accent taken from the avatar's own pixels |
 | `support.ts` | 125 | the red dot: whether any runtime here loads the format at all |
@@ -39,28 +47,31 @@
 | `PullCard.tsx` | 204 | putting a model on a server derate does not launch |
 | `pullTargets.ts` | 42 | which providers can be told to fetch weights, from the server's kind table |
 | `ProviderPicker.tsx` | 94 | which machine a pull lands on |
-| `ollamaTarget.ts` | 129 | `hf.co/<repo>:<tag>`, and the ladder partition that goes with it |
+| `ollamaTarget.ts` | 136 | `hf.co/<repo>:<tag>`, and the ladder partition that goes with it |
 | `UnchosenBanner.tsx` | 105 | a provider serving its whole catalogue, and the one click that ends it |
 | `CapabilityChips.tsx` | 104 | MoE, MLA, GQA, sliding window, vision, MTP, context — as tags |
-| `ParamBreakdownTable.tsx` | 82 | where the parameters are, and why two totals differ |
+| `ParamBreakdownTable.tsx` | 85 | where the parameters are, and why two totals differ |
 | `QuantTableCard.tsx` | 86 | the quantization table exactly as the gateway reports it |
-| `DegreeFields.tsx` | 78 | TP and PP, owned as a pair; `null` means the planner picks |
+| `DegreeFields.tsx` | 79 | TP and PP, owned as a pair; `null` means the planner picks |
+| `MachinesSplit.tsx` | 146 | Advanced → Machines & split: the plan's reason, TP/PP, links the plan crosses |
+| `speculative.ts` | 330 | the speculative field's pure decisions |
+| `SpeculativeField.tsx` | 784 | which speculative method to serve with; `null` means one token per step |
 | `EngineFunctions.tsx` | 79 | Advanced → Functions: what this engine can be told to do, and what it cannot, with reasons |
 | `engineFunctions.ts` | 176 | the decisions behind it, and which of vLLM's own controls an engine takes |
-| `MachinesSplit.tsx` | 120 | Advanced → Machines & split: the plan's reason, TP/PP, links the plan crosses |
-| `speculative.ts` | 180 | the speculative field's pure decisions |
-| `SpeculativeField.tsx` | 697 | which speculative method to serve with; `null` means one token per step |
 | `CustomServes.tsx` | 59 | replaying a hand-written launch command |
-| `rows.check.mjs` | 947 | the browser-side fold against the live coordinator's real payloads |
-| `registry.check.mjs` | 215 | `GET /api/models`, the fold that moved to the server, and the boundary |
+| `rows.check.mjs` | 937 | the browser-side fold against the live coordinator's real payloads |
+| `registry.check.mjs` | 218 | `GET /api/models`, the fold that moved to the server, and the boundary |
 | `serve.check.mjs` | 123 | launch permissions from `gates.ts`, including branches a live cluster cannot reach |
+| `sorts.check.mjs` | 95 | one heading per model in every sort, what each heading claims, what folds |
+| `rowView.check.mjs` | 62 | a row's speed, memory and facts, and which headings fold |
+| `bar.check.mjs` | 182 | in a browser: chips, keyboard, the address, every count against the rows drawn |
+| `query.check.mjs` | 236 | link parsing, typed filters, the kind tags, suggestions, ways out and profiles, every count against the rows drawn |
+| `quantPicks.check.mjs` | 405 | tiers, picks and the default variant against a trimmed live ladder |
 | `openRow.check.mjs` | 76 | a click on a model sends no size, and the size boxes say and do what they show |
-| `query.check.mjs` | 55 | link parsing, typed filters, suggestion sections |
-| `quantPicks.check.mjs` | 310 | tiers, picks and the default variant against a trimmed live ladder |
-| `verdictView.check.mjs` | 35 | every `planWord` rule, every band, `formatParams` |
-| `speculative.check.mjs` | 205 | the speculative field's decisions |
+| `verdictView.check.mjs` | 51 | every `planWord` rule, every band, `formatParams` |
+| `speculative.check.mjs` | 294 | the speculative field's decisions |
+| `ollamaTarget.check.mjs` | 176 | the target string and the ladder partition |
 | `engineFunctions.check.mjs` | 92 | the Functions section's rows, reasons and heading |
-| `ollamaTarget.check.mjs` | 150 | the target string and the ladder partition |
 
 ## `rows.ts`
 
@@ -71,7 +82,7 @@ which is why it could never badge fit, sort by size, or say what was on disk.
 
 `Facet` is where a model was found and `FACET_ORDER` is the order the six are
 canonicalised into: `running`, `ondisk`, `catalog`, `provider`, `offered`,
-`hub`. `Band` is the verdict — `running`, `fits`, `degraded`, `notnow`,
+`hub`. `Band` is the verdict — `running`, `fits`, `degraded`, `smaller`, `notnow`,
 `unchecked`, `wont`, `elsewhere`, `unserved` — and `band()` reads reality before prediction:
 on this cluster `openai/gpt-oss-120b` is serving right now and the capacity walk
 at 8192/1 refuses it, because the live budget already has that deployment's own
@@ -82,6 +93,20 @@ machine. `notnow` ("Fits after freeing a node") is a live `wont_fit` whose
 static verdict fits, read through `CapacityIndex.staticRow`; it sits right after
 `degraded`. `ModelRow` also carries `staticVerdict`, `needBytes`, `fitContext`
 and `fitSeqs` off the same capacity row `withFit` picks.
+
+`smaller` is a fit the gate reached by stepping down to a format the model is not
+published in (`requantized`). That is arithmetic, and maybe no such file exists,
+so it is not counted as fitting (`fitsNow`), and neither `fits` nor `quant:` with
+the smaller format finds it; `formats(row)` is what the model comes in. One that
+an idle machine holds as published is `notnow`: the remedy is memory, not another
+file.
+
+`cachedOn` is where a folder exists and `weightsOn` is where the weights do, or
+where the node could not tell. A sixth of one real cache was folders holding a config and nothing else, and
+"Downloaded" over those was false, so headings and `on:` read `weightsOn`
+(`machines(row)`), as does the "On this cluster" view. Until the disks answer, the
+registry's own list stands (`CacheIndex.known`). Sizes come from the node's `model_bytes`, because the hub
+library can keep the weights outside the model's folder.
 
 `capacityIndex(...reports)` is variadic because verdicts arrive from two places
 — the 20s cluster-wide poll and the targeted batches the auto-check fires — and
@@ -122,22 +147,45 @@ exported for the same reason `TERMINAL` is — `ModelRows` must not disagree wit
 band's heading text is written.
 
 `isCollapsibleBand` is pure and lives here rather than in a component so the
-verifier can hold it to the rule: exactly one band hides itself, and it is
-`unserved`, the one with no local verdict in it. `bandSubtitle` names the
+verifier can hold it to the rule: only the bands with no local verdict in them
+fold. `bandSubtitle` names the
 publishers rather than counting them — "428 from OpenRouter" is checkable and
-"428 from your providers" is not. `compare()` sorts inside a band and never
-across one; on `size` it never compares a parameter count against a byte count,
-because falling back to `bytesOnDisk` put a 120e9 parameter count and a 195e9
-byte count in one comparison as though they were one quantity. `bytesOnDisk`
-survives only as the tie-break among rows that have no measured parameter count
-at all.
+"428 from your providers" is not.
+
+## `sorts.ts`
+
+The list sorts by seven plain questions, and the headings are the answers. It
+opens on "Does it fit?", whose headings are the bands. `headingFor(row, sort)`
+puts a model under exactly one heading, which `sorts.check.mjs` holds for every
+row shape, and a model only a provider has keeps its own heading at the end of
+every sort. Where the heading is not the verdict (`band: null`, which is the
+other six sorts), each row says its own.
+
+A heading must be true of every row under it, so a running model is never
+"Bigger than what's free" (its own memory is already out of that figure), a
+failed launch does not put a model under "Use now", and a model that would fit
+once a machine is freed is "Free some memory first" and not "Won't run here".
+"Bigger than what's free" is said only of a figure read from the machine now;
+against the idle ceiling it is "Bigger than an idle machine can hold".
+"Slow" is the fit gate's own line: `SLOW_BELOW_TPS` copies
+`DEGRADED_TPS_THRESHOLD` and the check compares the two. Memory is ordered
+against memory only; a size on disk orders just the models with nothing else.
+
+`HUB_SORTS` are Hugging Face's own orders, offered on that view because it shows
+one page of the hub's listing and only the hub knows what comes first in all of
+it.
+
+Headings with no answer yet fold. A long answer shows its first 8 rows and "Show
+all", so the next answer is on the page too, and pressing it moves the focus to
+the first row it brought. A search, a filter or a heading that is alone on the
+page shows everything, and so does "Does it fit?".
 
 ## `useModelList.ts`
 
 The list's data, moved out of `ModelsTab.tsx` unchanged in behaviour: the
 registry, providers, kinds, catalogues and storage hooks; the debounced capacity
 numbers; the hub search; `decorate`; the auto-check batch; `problems` and
-`fatal`. `useModelList(query, sort, view, showWont, hubFilters?)` returns the
+`fatal`. `useModelList(query, sort, view, showWont, hub)` returns the
 decorated rows, the view's `groups`, `pinnedGroup`, `hubOnlyGroup`, per-view
 `counts` (unjudged rows counted apart from "Fits here"), `worthTrying`, `wontCount`, `pins` (a set, from `GET /api/pins`),
 `profiles` (every profile, `GET /api/profiles`) and the payloads the panes need.
@@ -145,7 +193,7 @@ decorated rows, the view's `groups`, `pinnedGroup`, `hubOnlyGroup`, per-view
 
 The query goes through `parseQuery` first. Only its `words` reach the hub search
 and `matches` — the hub never gets the raw text, so `fits` is not searched for on
-Hugging Face — and the typed filters are applied with `rowPasses`. `ListView` is
+Hugging Face — and the typed filters are applied with `passes`. `ListView` (`views.ts`) is
 `fits | cluster | hub | providers | profiles`; `derate.models.view` stores one, and an old
 `cards`/`rows` value falls back to `fits`. In the fits view a query pulls hub-only
 rows out into `hubOnlyGroup` ("On Hugging Face"), so a search never mixes
@@ -154,7 +202,7 @@ Pinned rows (every view but hub) leave their band for `pinnedGroup`, drawn first
 under "Pinned"; each row's pin toggle (`aria-pressed`, a sibling of the row
 button) `PUT`s the whole list. On the hub view, `HubCards`' Source (Original
 repos / Unsloth quants = `author=unsloth`) and task chips become the search's
-`author`/`task` (`hubFilters`), and search even with an empty box. The
+`author`/`task`, and search even with an empty box. The
 `profiles` view is `ProfilesList`: Load opens the model and hands the request to
 the pane as `initialRequest`, which the session applies once its ladder lands.
 The toolbar's Provider button opens `components/ProviderAddDialog`.
@@ -165,18 +213,66 @@ The toolbar's Provider button opens `components/ProviderAddDialog`.
 The search box, as data. `parseHfLink` accepts `huggingface.co/<owner>/<repo>`
 and `hf.co/<owner>/<repo>:<QUANT>` and rejects the `models`, `datasets` and
 `spaces` paths. `parseQuery` splits typed filters (`fits`, `pinned`, `on:`, `quant:`,
-`task:`) from words; an unknown `key:value` stays a word and an empty `key:` is
-dropped. `pinned` needs the pin set, passed as `rowPasses(row, f, { pins })`.
-`suggest` returns sections and no closures — "From this link", "Finish
-the filter", "Filters", "Models matching" — so the toolbar renders and applies
-them and `query.check.mjs` asserts them without a DOM.
+`task:`, `engine:`) from words; an unknown `key:value` stays a word and an empty `key:` is
+dropped. `passes(row, filters, ctx)` takes the pin set and `wholeNames`: a typed
+value matches part of a name, so `on:26af` works, but a value that is a whole
+name means only that one, or `on:spark-1` took in spark-10.
 
-## `ModelToolbar.tsx`, `ModelRows.tsx`, `HubCards.tsx`, `WorthTrying.tsx`
+**Two filters of one key widen, two keys narrow.** `task:text task:vision` is
+either kind; `task:text on:a` is text models on a. Requiring every filter made a
+second pick in a group empty the list, because no model is two quants.
+`task:text` is exactly the kind text: by prefix it took in text-to-speech.
+
+`filterMenu(ctx, count)` is the Filters menu as data. `count` is the list's own
+`countShown` (`views.ts`), so a number in the menu is the number of rows picking
+it draws; `query.check.mjs` picks every choice for real and compares. A choice
+worth nothing is left out unless it is ticked.
+
+**Every word has to match, in any order**, each inside one field (`matches` in
+`rows.ts`); rows whose name has them all come first (`nameMatches`). The phrase
+used to be one needle, so `qwen 8b` missed Qwen3-8B, and the gateway's own
+filter on hub hits did the same. `Hits.tsx` marks the matched words.
+
+## `suggest.ts`, `SearchBox.tsx`
+
+"Show only" offers the filter a plain word
+could mean ("vision", "q4", "4d38") and never applies it by itself, because the
+word may be the model's name. Its number is `countQuery`'s, so it is what picking
+it shows in the open view, saved profiles included. There is no number when only
+Hugging Face can answer the words that are left.
+
+`suggest` returns sections and no closures — "Recent searches", "From this link",
+"Finish the filter", "Filters", "Show only", "Models matching" — so `SearchBox`
+renders and applies them and `query.check.mjs` asserts them without a DOM.
+
+## `ModelToolbar.tsx`, `FilterMenu.tsx`, `ModelRows.tsx`, `HubCards.tsx`, `WorthTrying.tsx`
 
 The list pane. The toolbar is one bar: view select with counts, the search
-combobox (`#mdl-suggest` listbox, ↑↓/Enter/Tab/Esc), Clear, the syntax help
-toggle, Sort, Downloads with its badge, Provider. Filter chips sit under it and
-each one rewrites the query without its token.
+combobox (`#mdl-suggest` listbox, ↑↓/Enter/Tab/Esc) with the filter chips in it,
+Clear, Filters, Sort, Downloads with its badge, Provider. The query string is the
+one place a filter lives: `splitBar` reads it as chips plus the text still being
+typed, and `joinBar` is its inverse. A space or Enter finishes a typed filter
+into its chip (not while the caret is still on it, or `on:s` typed in front of
+other words was already one), and Backspace in an empty box takes the last filter off. There is
+one chip per key ("Text or Embedding"), because filters of one key widen.
+
+`FilterMenu.tsx` draws `filterMenu` as one grid. Each column takes the grid's own
+three rows (name, note, choices) by `subgrid`, so the headers line up when the
+columns wrap too. It and the suggestions both hang from the bar
+(`.mdl-bar-panel`). Unticking a choice that now shows nothing removes its row, so
+the menu takes the focus back rather than dropping it on the page.
+
+`useModelSearch.ts` holds the query: in state while it is typed, in `?q=` once
+typing pauses (written with `replace`, so it is not a trail of Back steps) or a
+model is opened, and in up to five recent searches once it was used, by opening a model or pressing
+Enter. When the address changes from outside, the address wins. `/` goes to the
+bar from anywhere on the page except a field, a menu or a dialog.
+
+An empty list says what to change. `waysOut` (`views.ts`) tries taking off each
+chip, the words, the Hugging Face view's own two controls, then everything, then
+the other views, and offers what shows something, with the count it will show.
+`countQuery` is null where only Hugging Face can say. A step like that has no
+number and is a try: it asks the hub something new. Taking one moves the focus to the list, because the button is gone.
 
 `ModelRows` is the row list. Rows are real `<button>`s rather than
 `role="button"` divs with hand-rolled key handling — that was two bugs waiting,
@@ -184,12 +280,27 @@ since Enter and Space were reimplemented per call site and the focus ring
 `base.css` gives every native control never reached them. Every fact on a row is
 read, not derived: the lamp is the fit gate's verdict and a row with no verdict
 draws a hollow lamp. A `checking` row keeps the shape "unchecked" draws and
-changes only the word — it is a state, not a fourth verdict. `rowFacts` prints an
-offer's price as "not priced" when either side is null, never as `$0`. Exactly
-one band collapses (`isCollapsibleBand`: `unserved`), and a query forces it open
-without touching what the person clicked — a needle that matched inside a
-collapsed band has to show what it matched. The count is on the heading, because
-a band that does not say its size reads as a short one. `ListCaption` and
+changes only the word — it is a state, not a fourth verdict. The verdict is the
+heading's to say, with its lamp; a row repeats it only where no heading does
+(`sayVerdict`: pinned rows, Hugging Face finds, and
+every sort but the first), or when the model is still starting or stopping,
+which "Running here" would not be true of.
+
+The two bands with no local verdict fold (`isCollapsibleBand`: `unchecked`,
+`unserved`), so 400 downloaded models nobody has checked are one line and not a
+claim that they fit. A search or a filter opens them without touching what the
+person clicked, because a match inside a closed band has to show, and
+`unchecked` stays open when it is the only group on the page. The count is on the heading, because a band that
+does not say its size reads as a short one. "Fits here · N" counts `fitsNow`,
+not every row the view lists.
+
+`rowView.ts` is what a row says, as data. Speed is the measured rate, or the
+gate's prediction marked "est."; a speech or embedding model shows none, because
+a tok/s beside either is a number about nothing. Memory is the need against the
+budget that same verdict used (`needBytes + headroom`), called "free" only when
+the basis is live. No verdict, no bar: the row says what it takes on disk.
+`rowFacts` says each fact once, and an offer's price as "not priced" when either
+side is null, never as `$0`. `ListCaption` and
 `emptyNote` live here too.
 
 `ModelRows`, `HubCards` and `WorthTrying` each call `useAvatars()` **once for the
@@ -798,8 +909,8 @@ What it holds: no row without a verdict carries an invented number; every verdic
 on the list is one the capacity report contains; a hub hit the walk never resolved
 bands as `unchecked`; a serving model bands as `running` whatever the walk says at
 those numbers; a finished deployment does not claim that band; `checking` and a
-verdict are never both set; banding loses no row and no sort crosses a band under
-any of the four sorts; an empty cache directory is not a cached model; the board
+verdict are never both set; banding loses no row and no hub order crosses a
+band; an empty cache directory is not a cached model; the board
 withholds the tick from a machine with no addressable memory and says why; an
 unpolled machine has `allocatable === null` and not a zero; two tick orders
 produce one node list; an unmeasured pair among the ticked machines is reported.

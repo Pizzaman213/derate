@@ -11,7 +11,7 @@ import { shareStream } from './sharedStream'
 import { scrub } from './redact'
 import { createThinkSplitter } from './think'
 import type { UpdateStatus } from './updateTypes'
-import type { EnginesReport, PinJob } from './enginesTypes'
+import type { EnginesReport, EngineVersions, PinJob, ReleaseRow } from './enginesTypes'
 import { appsBackend, type AppsBackend } from './appsClient'
 import type { ThinkSplit } from './think'
 import type {
@@ -452,6 +452,11 @@ export interface Backend extends AppsBackend {
   pinEngine(engine: string, id: string): Promise<{ job: PinJob }>
   rollbackEngine(engine: string): Promise<{ job: PinJob }>
   engineJob(engine: string): Promise<{ job: PinJob | null }>
+  /** Find versions: the engine's registry, newest first (cached 10 min server-side). */
+  engineVersions(engine: string, q: string, nightlies: boolean): Promise<EngineVersions>
+  /** Add a published tag as a pin_only release row; the server looks it up itself. */
+  addEngineRelease(engine: string, tag: string): Promise<{ row: ReleaseRow }>
+  removeEngineRelease(engine: string, id: string): Promise<{ removed: string }>
   addProvider(spec: ProviderSpec): Promise<Provider>
   /** Whether remote authorization was revoked. Claude returns false (local
    *  removal only); key-based providers return null. */
@@ -1542,6 +1547,14 @@ export const httpBackend: Backend = {
   pinEngine: (engine, id) => req<{ job: PinJob }>(`/api/engines/${encodeURIComponent(engine)}/pin`, { method: 'POST', body: JSON.stringify({ id }) }),
   rollbackEngine: (engine) => req<{ job: PinJob }>(`/api/engines/${encodeURIComponent(engine)}/rollback`, { method: 'POST' }),
   engineJob: (engine) => req<{ job: PinJob | null }>(`/api/engines/${encodeURIComponent(engine)}/job`),
+  engineVersions: (engine, q, nightlies) =>
+    req<EngineVersions>(
+      `/api/engines/${encodeURIComponent(engine)}/versions?q=${encodeURIComponent(q)}&nightlies=${nightlies ? 'true' : 'false'}`,
+    ),
+  addEngineRelease: (engine, tag) =>
+    req<{ row: ReleaseRow }>(`/api/engines/${encodeURIComponent(engine)}/releases`, { method: 'POST', body: JSON.stringify({ tag }) }),
+  removeEngineRelease: (engine, id) =>
+    req<{ removed: string }>(`/api/engines/${encodeURIComponent(engine)}/releases/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   addProvider: (spec) =>
     req<Provider>('/api/providers', { method: 'POST', body: JSON.stringify(spec) }),
   removeProvider: (providerId) =>

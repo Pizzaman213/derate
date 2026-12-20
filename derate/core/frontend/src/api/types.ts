@@ -2152,6 +2152,11 @@ export interface RowOffer {
  *  about this cluster. */
 export type ModelFacet = 'running' | 'ondisk' | 'catalog' | 'provider' | 'offered'
 
+/** What a model is for, from its files and the hub's tag, never its name
+ *  (`derate/core/backend/models/resolver/kind.py`). Not `Modality`: that is the
+ *  endpoint family, which has no vision and never admits it does not know. */
+export type ModelKind = 'text' | 'vision' | 'speech' | 'transcription' | 'embedding'
+
 /** One row of `GET /api/models`.
  *
  *  Carries no fit answer. `verdict`, `reason`, `basis`, `predicted_decode_tps`,
@@ -2162,6 +2167,8 @@ export interface RegistryModel {
   model_id: string
   label: string
   detail: string
+  /** Null when nothing says. Absent from a coordinator that predates it. */
+  kind?: ModelKind | null
   /** Deduplicated, in canonical order, never empty. */
   where: ModelFacet[]
   served_names: string[]
@@ -2418,6 +2425,7 @@ export interface ModelHit {
   downloads?: number | null
   likes?: number | null
   pipeline_tag?: string | null
+  kind?: ModelKind | null
   /** ISO-8601 as the hub sends it. */
   last_modified?: string | null
   /** The hub's own trending score; null when the listing omitted it. */
@@ -2487,6 +2495,12 @@ export interface CachedModel {
   folder: string
   repo_id: string
   bytes: number
+  /** How big the model is: the hub library can keep the weights in a store
+   *  shared by every folder, and `bytes` is then a few links. Absent from a
+   *  node that predates it, as is `evidence`. */
+  model_bytes?: number
+  /** `weights` is null when a node cannot judge the format. */
+  evidence?: { weights?: boolean | null } | null
   blob_count: number
   revisions: string[]
   last_modified: number | null

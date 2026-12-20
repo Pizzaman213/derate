@@ -84,4 +84,18 @@ check(M.versionText(null) === 'no pin' && M.versionText('unpinned') === 'no pin'
 check(M.driftLine('d-615d0e05', null, '0.27.1') === 'd-615d0e05: launched before any pin; now pinned 0.27.1', 'a pre-pin launch drift line')
 check(M.driftLine('d-615d0e05', 'unpinned', '0.27.1') === 'd-615d0e05: launched before any pin; now pinned 0.27.1', 'the recorded sentinel is a pre-pin launch too')
 check(M.driftLine('d-615d0e05', '0.26.0', '0.27.1') === 'd-615d0e05: launched on 0.26.0; now pinned 0.27.1', 'a versioned drift line')
+
+// Find versions: "could run on" matches the architecture only, and an
+// unstated one matches nothing; a CUDA image needs a CUDA machine.
+const nodes = [
+  { node_id: 'spark-01', platform: 'linux/arm64/cuda/12.1', refusal: null },
+  { node_id: 'box-3090', platform: 'linux/amd64/cuda/8.6', refusal: null },
+  { node_id: 'pi', platform: 'linux/arm64/cpu', refusal: null },
+  { node_id: 'gone', platform: null, refusal: 'unreachable' },
+]
+check(M.machinesFor({ arches: ['amd64', 'arm64'], accel: 'cuda' }, nodes).join() === 'spark-01,box-3090', 'a multi-arch CUDA image could run on both CUDA machines')
+check(M.machinesFor({ arches: ['arm64'], accel: 'cpu' }, nodes).join() === 'spark-01,pi', 'a CPU image runs on any machine of its arch')
+check(M.machinesFor({ arches: null, accel: 'cuda' }, nodes).length === 0, 'an unstated architecture matches nothing')
+check(M.downloadText(11_513_885_988) === '11.5 GB' && M.downloadText(null) === null, 'download size, or nothing when not stated')
+check(M.engineState({ ...base, rows: [{ ...row('mine'), shipped: false }] }).rows[0].shipped === false, 'an operator row is not shipped')
 done()

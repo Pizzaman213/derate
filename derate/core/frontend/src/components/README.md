@@ -17,17 +17,17 @@ few components' own neighbours — `CacheTable.tsx` takes two, and `Select.tsx`/
 
 | File | Lines | What it owns |
 |---|---|---|
-| `Verbatim.tsx` | 70 | planner and fit-gate strings, rendered exactly as received |
+| `Verbatim.tsx` | 73 | planner and fit-gate strings, rendered exactly as received |
 | `Readout.tsx` | 56 | the fixed-width mono numeric readout, and what it does when the stream stops |
 | `Lamp.tsx` | 38 | the one indicator lamp: live / warn / fault / idle, filled or hollow |
-| `Bars.tsx` | 301 | `SegmentBar` (the memory breakdown against the line the verdict used), its `SegmentKey`, and `ProportionBar` |
+| `Bars.tsx` | 307 | `SegmentBar` (the memory breakdown against the line the verdict used), its `SegmentKey`, and `ProportionBar` |
 | `segmentAt.ts` | 45 | which SegmentBar term the pointer names, slivers under a pixel included (pure; `segmentAt.check.mjs`) |
-| `OverrideGate.tsx` | 73 | a refusal the operator may overrule, and the sentence they read first |
-| `CacheTable.tsx` | 140 | one node's downloaded weights, largest first, deletable only where deletion is allowed |
-| `Copyable.tsx` | 86 | a command block with a copy button that works on a plain-HTTP LAN address |
-| `Panel.tsx` | 72 | `Section` and `Disclosure` — rules, not gaps and shadows |
-| `Popover.tsx` | 90 | a field-sized disclosure that hands `close` to its children |
-| `Select.tsx` | 205 | a closed-choice dropdown, styled to replace a plain `<select>` |
+| `OverrideGate.tsx` | 76 | a refusal the operator may overrule, and the sentence they read first |
+| `CacheTable.tsx` | 156 | one node's downloaded weights, largest first, deletable only where deletion is allowed |
+| `Copyable.tsx` | 46 | a command block with a copy button that works on a plain-HTTP LAN address |
+| `Panel.tsx` | 75 | `Section` and `Disclosure` — rules, not gaps and shadows |
+| `Popover.tsx` | 93 | a field-sized disclosure that hands `close` to its children |
+| `Select.tsx` | 237 | a closed-choice dropdown, styled to replace a plain `<select>` |
 | `Combobox.tsx` | 158 | free text with filtered suggestions, styled to replace `<input list>` + `<datalist>` |
 | `SubTabs.tsx` | 61 | a pane's tab bar; past four on a phone, a `Select` |
 | `StackTable.tsx` | 44 | a table whose rows become labelled blocks on a phone |
@@ -197,7 +197,8 @@ The read/write split is carried by optional props rather than a flag.
 No caller passes `node` alone any more (the Models tab's read-only installed
 card was replaced by its "On this cluster" view); the read-only case still
 renders no actions column rather than a disabled delete.
-`tabs/storage/ModelCacheCard.tsx` passes all four. `inUse` is
+`tabs/storage/DisksCard.tsx` passes all four, plus `bare`, which drops the
+node-name header because the card's row already names the node. `inUse` is
 `servedFolders?.has(m.folder) ?? false`, and a repo that is serving shows the
 word `serving` in `--live` instead of a greyed button: marked, not merely
 disabled, because the server refuses that delete with a 409 and the reason is
@@ -361,7 +362,7 @@ Every consumer is a screen module, and it imports by path — there is no
 | `Bars` | 8 | the roster, activity, two storage cards, the deployment inspector, containers, key detail, spend overview |
 | `Panel` | 5 | plan section, models advanced tab, chat transcript, key create, providers card |
 | `OverrideGate` | 2 | `tabs/models/VerdictBox.tsx`, `tabs/cluster/blocks/ModelBlock.tsx` |
-| `CacheTable` | 1 | `tabs/storage/ModelCacheCard.tsx` |
+| `CacheTable` | 1 | `tabs/storage/DisksCard.tsx` |
 | `Combobox` | 2 | `tabs/settings/KeyField.tsx`, `tabs/settings/ProviderBackupPanel.tsx` (x2) |
 | `Copyable` | 1 | `tabs/settings/AddNodeCard.tsx` |
 | `Popover` | 0 | — |

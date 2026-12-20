@@ -97,7 +97,7 @@ function ServeButton({ s }: { s: ModelSession }) {
   const { onCluster, loadable } = headOf(s)
   const cached = variant
     ? s.cache.complete(variant.repo_id, variant.file_bytes) === true
-    : s.cache.nodes(s.subjectId).length > 0
+    : s.cache.whole(s.subjectId).length > 0
 
   if (s.routing) return null
   if (running) {

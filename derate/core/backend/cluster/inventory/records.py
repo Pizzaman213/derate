@@ -45,6 +45,7 @@ class RowDeployment:
     runtime: str
     node_ids: list[str] = field(default_factory=list)
     last_error: str | None = None
+    modality: str | None = None
 
 
 @dataclass
@@ -87,6 +88,8 @@ class RowCache:
     folder: str
     bytes: int
     blob_count: int | None = None
+    #: What the files on that node say this model is for, or None.
+    kind: str | None = None
 
 
 @dataclass
@@ -125,6 +128,26 @@ class ModelRecord:
         if not self.cached:
             return None
         return max(c.bytes for c in self.cached)
+
+    #: What the resolver already worked out, from its cache. Set per read by
+    #: ``api.py``, never stored: it is the resolver's fact, with its own expiry.
+    resolved_kind: str | None = None
+
+    @property
+    def kind(self) -> str | None:
+        """What this model is for, or None when nothing here says.
+
+        A deployment naming something other than text is believed first. Text
+        is not asked of one at all: it is what a launch records when nothing
+        told it otherwise, so only the files may say it.
+
+        A provider's modality is not asked. No provider publishes one, so
+        ``catalog/discovery.py`` reads it off the model's name, which routes a
+        request well enough and is no evidence of what a model is for.
+        """
+        stated = [d.modality for d in self.deployments if d.modality not in (None, "text")]
+        on_disk = [c.kind for c in self.cached if c.kind]
+        return next(iter((*stated, *on_disk)), self.resolved_kind)
 
     @property
     def cached_on(self) -> list[str]:
