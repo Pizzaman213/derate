@@ -46,41 +46,38 @@ export function ProviderSignInView({
     display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)',
     minHeight: 'var(--space-24)', color: 'inherit', textDecoration: 'underline',
   } as const
+  // What signing in with a Claude subscription risks, set apart as one
+  // warning rather than loose lines of prose.
+  const claudeNotice = (
+    <div className="unit signin-notice">
+      <div>
+        Unofficial: Anthropic does not permit third-party use of Claude subscriptions and may restrict your account.
+        {' '}<a href={CLAUDE_POLICY_URL} target="_blank" rel="noopener noreferrer" style={link}>
+          Anthropic policy<Icon name="external-link" size={12} decorative />
+        </a>
+      </div>
+      <div>No API-key fallback; extra usage may still be billed. Uses compatibility headers; derate is not Anthropic’s CLI.</div>
+    </div>
+  )
   return (
     <div
       role="group"
       aria-label={reauth ? `Sign in to ${name} again` : `Sign in with ${name}`}
       style={{ display: 'grid', gap: 'var(--space-8)' }}
     >
-      {claude && (step === 'start' || step === 'done') ? (
-        <>
-          <div className="unit">
-            Unofficial connection. Anthropic does not permit third-party routing with Claude subscription credentials and may restrict your account.
-            {' '}<a href={CLAUDE_POLICY_URL} target="_blank" rel="noopener noreferrer" style={link}>
-              Anthropic policy<Icon name="external-link" size={12} decorative />
-            </a>
-          </div>
-          <div className="unit">
-            derate will not fall back to an API key. Account-level extra usage may still be billed by Anthropic.
-            This unofficial connection uses compatibility headers and an agent identity prefix; derate is not Anthropic’s CLI.
-          </div>
-        </>
-      ) : null}
       {step === 'start' ? (
         <>
-          <div className="unit">
-            {reauth
-              ? `Sign in with the same ${name} account this provider uses.`
-              : claude
-                ? 'Sign in with your Claude subscription. Tokens stay on the coordinator, not in this browser.'
-                : 'Sign in with your ChatGPT account and this provider serves your plan’s models. No key is pasted or stored.'}
-          </div>
+          {/* The button sits in the add form's row like any other field. */}
           <div style={row}>
             <button type="button" onClick={onContinue} disabled={busy}>
               {busy ? 'Opening…' : `Continue with ${name}`}
             </button>
-            <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
+            {/* Adding has its own Cancel on the panel; only signing an
+                existing provider in again needs one here. */}
+            {reauth ? <button type="button" className="ghost" onClick={onCancel}>Cancel</button> : null}
           </div>
+          {reauth ? <div className="unit">{`Use the same ${name} account this provider uses.`}</div> : null}
+          {claude ? claudeNotice : null}
         </>
       ) : step === 'paste' ? (
         <>
@@ -133,6 +130,7 @@ export function ProviderSignInView({
             <button type="button" onClick={onDone}>Got it</button>
             <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
           </div>
+          {claude ? claudeNotice : null}
         </>
       )}
       {error ? (

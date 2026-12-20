@@ -11,7 +11,6 @@ datasheet figure -- a datasheet is not this machine.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 from dataclasses import dataclass
 
@@ -52,10 +51,13 @@ class ComputeResult:
 
 
 def resolved_image() -> str:
-    """The serving image, resolved exactly as the collective probe resolves it."""
+    """The first vLLM image that runs on this machine's CPU, whatever its card
+    serves from: one key for what the probes measure and what reads it back."""
+    from backend.cluster.registry.probe import local_arch
     from backend.models.Drate_infrince.engines import spec_for
+    from backend.models.Drate_infrince.images import image_for
 
-    return os.environ.get("DERATE_VLLM_IMAGE") or spec_for("vllm").default_image
+    return image_for(spec_for("vllm"), local_arch())
 
 
 def docker_argv(image: str) -> list[str]:

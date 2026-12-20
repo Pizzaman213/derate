@@ -811,7 +811,7 @@ class _CountingRangeClient:
         from types import SimpleNamespace
 
         self.calls += 1
-        return SimpleNamespace(tags=(), siblings=())
+        return SimpleNamespace(tags=(), siblings=(), pipeline_tag=None)
 
     def config(self, model_id: str, revision: str = "main"):
         raise AssertionError("GGUF resolution must not fetch config.json")
@@ -1234,23 +1234,6 @@ class TestSpeechModels:
 
         for name in TTS_ARCHITECTURES:
             assert modality_for((name,)) == "speech", name
-
-    def test_modality_of_reads_the_cache_and_says_text_when_it_is_cold(self, resolver):
-        """`modality_of` reaches back into the shape cache, exactly as
-        `supported_by` does, so a shape the cache has never seen reports text.
-
-        That is the safe reading -- the model stays on the routes it was always
-        offered on -- but it is also why the launch path does **not** use this:
-        it takes the modality from the resolution in hand, so a cold cache
-        cannot silently record a speech model as text. See
-        `internal_api._modality_of`.
-        """
-        res = offline(resolver, "whisper-large-v3", "openai/whisper-large-v3")
-        # resolve_config is documented "no network, no cache", so nothing was
-        # written and the lookup has nothing to find.
-        assert resolver.modality_of(res.shape) == "text"
-        # The architectures the launch path actually uses say otherwise.
-        assert modality_for(res.architectures) == "transcription"
 
 
 class TestRuntimeSupport:

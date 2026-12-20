@@ -119,7 +119,11 @@ from .types import (
 #: dense layers as expert ones, and drops a theta no launch can be given.
 #: 20 labels a GGUF that declares no type by the one its tensors are stored
 #: in: an entry from 19 calls GLM-5.3-Flash-Q2 bf16.
-SCHEMA_VERSION = 20
+#: 21 adds what a model is for (`pipeline_tag`, `pools`, `vision`). An entry
+#: from 20 decodes them to nothing, which reads Qwen3-Embedding as a text
+#: model by its class and launches it labelled that way -- so those are
+#: re-read rather than kept.
+SCHEMA_VERSION = 21
 
 DEFAULT_TTL_SECONDS = float(os.environ.get("DERATE_RESOLVER_TTL", 24 * 3600))
 
@@ -196,6 +200,9 @@ def to_dict(res: Resolution) -> dict[str, Any]:
         "draft_block_size": res.draft_block_size,
         "resolved_at": res.resolved_at,
         "remote_code": res.remote_code,
+        "pipeline_tag": res.pipeline_tag,
+        "pools": res.pools,
+        "vision": res.vision,
     }
 
 
@@ -206,6 +213,7 @@ def from_dict(data: dict[str, Any]) -> Resolution:
     # number (another line's store also reached 14 without them).
     shape["base_model_type"] = shape["base_model_type"]
     config_model_type = data["config_model_type"]
+    pools, vision = bool(data["pools"]), bool(data["vision"])
     shape["qwen4_cache"] = from_json(shape.get("qwen4_cache"), shape["num_layers"])
     shape["cache_layout"] = layout_from_json(shape.get("cache_layout"), shape["num_layers"])
     if shape["qwen4_cache"] is None and (
@@ -251,6 +259,9 @@ def from_dict(data: dict[str, Any]) -> Resolution:
         ),
         resolved_at=data.get("resolved_at", 0.0),
         remote_code=bool(data.get("remote_code", False)),
+        pipeline_tag=data["pipeline_tag"],
+        pools=pools,
+        vision=vision,
         draft_block_size=int(data.get("draft_block_size", 0) or 0),
     )
 

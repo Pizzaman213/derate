@@ -3099,6 +3099,25 @@
         "derate/core/frontend/src/shell/screens.check.mjs"
       ]
     },
+    "kind_of_hub_tag": {
+      "canonical": "backend.models.resolver.kind:KIND_OF_TAG",
+      "value": {
+        "text-generation": "text",
+        "image-text-to-text": "vision",
+        "image-to-text": "vision",
+        "any-to-any": "vision",
+        "text-to-speech": "speech",
+        "automatic-speech-recognition": "transcription",
+        "feature-extraction": "embedding",
+        "sentence-similarity": "embedding",
+        "text-ranking": "embedding"
+      },
+      "why": "the resolver decides what a model is for, and the page asks Hugging Face for each kind by one of its tags; query.check.mjs compares the two",
+      "copies": [],
+      "restated_at": [
+        "derate/core/frontend/src/tabs/models/kinds.ts"
+      ]
+    },
     "login_lock_username_cap": {
       "canonical": "backend.contracts.auth:LOGIN_LOCK_USERNAME_MAX_S",
       "value": 300,
@@ -3214,6 +3233,82 @@
         "backend.models.resolver.support:RUNTIMES"
       ],
       "restated_at": []
+    },
+    "searchable_engines": {
+      "canonical": "backend.models.Drate_infrince.upstream:UPSTREAM",
+      "value": {
+        "vllm": {
+          "registry": "dockerhub",
+          "repo": "vllm/vllm-openai",
+          "tags": [
+            [
+              "re.compile('v\\\\d+\\\\.\\\\d+\\\\.\\\\d+(rc\\\\d+)?(-cu\\\\d+)?')",
+              "release",
+              "cuda"
+            ],
+            [
+              "re.compile('(cu\\\\d+-)?nightly-[0-9a-f]{40}')",
+              "nightly",
+              "cuda"
+            ]
+          ],
+          "hub_names": {
+            "release": "v",
+            "nightly": "nightly-"
+          }
+        },
+        "sglang": {
+          "registry": "dockerhub",
+          "repo": "lmsysorg/sglang",
+          "tags": [
+            [
+              "re.compile('v\\\\d+\\\\.\\\\d+\\\\.\\\\d+(\\\\.post\\\\d+)?(-cu\\\\d+)?')",
+              "release",
+              "cuda"
+            ],
+            [
+              "re.compile('nightly-dev-(cu\\\\d+-)?\\\\d{8}-[0-9a-f]{8}')",
+              "nightly",
+              "cuda"
+            ]
+          ],
+          "hub_names": {
+            "release": "v",
+            "nightly": "nightly-dev-"
+          }
+        },
+        "llamacpp": {
+          "registry": "ghcr",
+          "repo": "ggml-org/llama.cpp",
+          "tags": [
+            [
+              "re.compile('server-cuda(13)?-b\\\\d+')",
+              "release",
+              "cuda"
+            ],
+            [
+              "re.compile('server-b\\\\d+')",
+              "release",
+              "cpu"
+            ]
+          ],
+          "hub_names": null
+        }
+      },
+      "why": "Find versions offers the engines that have a published upstream; engines.check.mjs compares the two",
+      "copies": [],
+      "restated_at": [
+        "derate/core/frontend/src/tabs/settings/engines.ts"
+      ]
+    },
+    "slow_decode_line": {
+      "canonical": "backend.contracts.constants:DEGRADED_TPS_THRESHOLD",
+      "value": 10.0,
+      "why": "the fit gate calls a fit degraded below it, and the models list puts its \"Slow\" heading on the same line; sorts.check.mjs compares the two",
+      "copies": [],
+      "restated_at": [
+        "derate/core/frontend/src/tabs/models/sorts.ts"
+      ]
     }
   },
   "env": {

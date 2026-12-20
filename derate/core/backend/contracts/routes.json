@@ -419,6 +419,18 @@
       "methods": [
         "POST"
       ],
+      "path": "/api/engines/{engine}/releases"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/engines/{engine}/releases/{row_id}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
       "path": "/api/engines/{engine}/rollback"
     },
     {
@@ -426,6 +438,12 @@
         "POST"
       ],
       "path": "/api/engines/{engine}/verify"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/engines/{engine}/versions"
     },
     {
       "methods": [

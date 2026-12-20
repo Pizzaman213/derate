@@ -310,7 +310,7 @@ def test_planner_places_qwen4_only_where_the_proved_image_is(tmp_path, monkeypat
     from backend.models.resolver import support
     from backend.models.resolver.imageprobe import ImageProbe
     from backend.models.resolver.stub import StubResolver
-    from backend.models.fit.qwen4_cache import QWEN4_IMAGE_ID, QWEN4_NIGHTLY
+    from backend.models.fit.qwen4_cache import QWEN4_IMAGE_ID
     from tests.unit.test_gateway import make_node_profile
     from tests.unit.test_plan_preview import _preview_client
 
@@ -342,47 +342,7 @@ def test_planner_places_qwen4_only_where_the_proved_image_is(tmp_path, monkeypat
             out = result.json()
             assert out["plan"]["node_ids"] == ["spark-01"], out["plan"]
             warnings = out["placement"]["warnings"]
-            assert any("spark-00" in w and QWEN4_NIGHTLY in w for w in warnings), warnings
-
-
-@pytest.mark.parametrize("image_id", [
-    # The upstream f8d35134 nightly an x86 machine (an RTX 5090) can actually
-    # hold: config digest under overlay2, index digest under containerd.
-    "sha256:f465c95474dafc03b91911e938bb9feb0b2f58b1c31e9fd62b9e95ac133129ad",
-    "sha256:962500dbd74500dcedbb3fa25ade51912e33fe06794fb2dc58b2432acf5ae344",
-])
-def test_the_upstream_nightly_at_the_same_commit_qualifies(image_id):
-    from backend.models.fit.qwen4_cache import require_qwen4_launch
-
-    dep = qualified_deployment()
-    require_qwen4_launch(
-        dep.shape, dep.plan, dep.runtime, image_id, dep.kv_dtype, dep.engine_options,
-        None, 0, (), (),
-    )
-
-
-def test_any_other_image_is_refused_with_what_to_pin():
-    from backend.models.fit.qwen4_cache import QWEN4_NIGHTLY, require_qwen4_launch
-
-    dep = qualified_deployment()
-    with pytest.raises(ValueError) as caught:
-        require_qwen4_launch(
-            dep.shape, dep.plan, dep.runtime, "sha256:vllm-v0.34.0", dep.kv_dtype,
-            dep.engine_options, None, 0, (), (),
-        )
-    message = str(caught.value)
-    assert "image_id is sha256:vllm-v0.34.0" in message
-    assert "upstream-nightly-f8d35134" in message and QWEN4_NIGHTLY in message
-
-
-def test_the_catalogue_offers_the_qwen4_nightly_on_x86_but_never_by_default(tmp_path):
-    from backend.models.Drate_infrince import catalog
-    from backend.models.fit.qwen4_cache import QWEN4_NIGHTLY
-
-    rows, errors = catalog.load("vllm", root=tmp_path)
-    assert not errors
-    assert [r.arch for r in rows if r.image == QWEN4_NIGHTLY] == ["amd64"]
-    assert rows[-1].image == QWEN4_NIGHTLY
+            assert any("spark-00" in w and "vllm-gguf-gb10" in w for w in warnings), warnings
 
 
 def test_vllm_qwen4_defaults_name_both_parsers_and_the_build_accepts_them():
@@ -605,22 +565,35 @@ def test_table_bytes_are_read_from_a_local_directorys_headers(tmp_path):
     assert local_table_bytes(tmp_path) is None
     assert local_table_bytes(tmp_path / "empty") is None
 
-def test_a_discrete_card_reads_the_tables_from_disk_and_a_spark_does_not():
+
+@pytest.mark.parametrize("tables", [TABLES, None])
+def test_each_machine_is_told_to_keep_the_tables_where_the_gate_charged_them(tables):
+    """On a Spark vLLM's own default pins a power-of-two host copy in the same
+    pool: 77-82 GiB used against a 58.1 GiB charge (bed, 2026-12-11). That does
+    not depend on derate having read the tables' size."""
     from tests.unit.test_launcher import _launcher, IMAGE
     dep = qualified_deployment()
-    shape = replace(dep.shape, host_table_bytes=TABLES)
+    shape = replace(dep.shape, host_table_bytes=tables)
     kw = dict(kv_dtype="fp8", engine_options=dep.engine_options,
               kv_cache_memory_bytes=dep.fit.breakdown.kv_cache)
-    for profile, plan, expected in ((fx.WS_3090, fx.single_node_plan("ws-3090"), True),
-                                    (fx.SPARK_01, dep.plan, False)):
+    for profile, plan, expected in (
+        (fx.WS_3090, fx.single_node_plan("ws-3090"), ['{"disk_offload": true}'] if tables else []),
+        (fx.SPARK_01, dep.plan, ['{"cpu_offload": false}']),
+    ):
         launcher, agent = _launcher(profile)
         image = launcher.image_for("vllm", list(plan.node_ids)) or IMAGE
         agent.script[f"GET {profile.node_id} /agent/images"] = (
             200, {image: {"present": True, "image_id": dep.image_id}})
         argv = launcher.preview(plan, shape, "vllm", dep.context_length, 1, **kw)[0].argv
-        assert ("--engram-config" in argv) is expected
-        if expected:
-            assert argv[argv.index("--engram-config") + 1] == '{"disk_offload": true}'
+        assert [argv[i + 1] for i, a in enumerate(argv) if a == "--engram-config"] == expected
+
+
+def test_a_model_without_the_tables_gets_no_engram_flag():
+    """vLLM refuses to start with the flag on a model that has none."""
+    from tests.unit.test_launcher import _launcher
+    launcher, _ = _launcher(fx.SPARK_01)
+    argv = launcher.preview(fx.single_node_plan(), fx.LLAMA_3_3_70B, "vllm", 4096, 4)[0].argv
+    assert "--engram-config" not in argv
 
 
 def test_an_unreadable_table_header_is_charged_to_the_card_not_guessed_away():

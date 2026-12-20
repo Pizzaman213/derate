@@ -37,6 +37,8 @@ from dataclasses import astuple
 from pathlib import Path
 from typing import Any
 
+from backend.models.resolver.kind import kind_from_evidence
+
 from . import db as _db
 from .build import build
 from .records import (
@@ -53,6 +55,13 @@ log = logging.getLogger(__name__)
 #: The feeds named in the payload's ``sources``. A screen that used to notice
 #: a failed fetch per feed now has only this to go on.
 FAST_SOURCES = ("deployments", "providers", "catalog")
+
+
+def model_bytes(repo: dict):
+    """How big the model is. ``bytes`` is what its folder holds, which is a few
+    links when the weights sit in the hub library's shared store; a node too
+    old to tell the two apart sends only that."""
+    return repo.get("model_bytes") or repo.get("bytes")
 
 
 class ModelInventory:
@@ -195,7 +204,8 @@ class ModelInventory:
         )
         self._conn.executemany(
             "INSERT OR REPLACE INTO model_deployments(deployment_id, model_id, "
-            "served_name, state, runtime, node_ids, last_error) VALUES(?,?,?,?,?,?,?)",
+            "served_name, state, runtime, node_ids, last_error, modality) "
+            "VALUES(?,?,?,?,?,?,?,?)",
             [
                 (
                     d.deployment_id,
@@ -205,6 +215,7 @@ class ModelInventory:
                     d.runtime,
                     json.dumps(d.node_ids),
                     d.last_error,
+                    d.modality,
                 )
                 for d in record.deployments
             ],
@@ -331,13 +342,14 @@ class ModelInventory:
                                 repo_id,
                                 node_id,
                                 repo.get("folder") or repo_id,
-                                int(repo.get("bytes") or 0),
+                                int(model_bytes(repo) or 0),
                                 repo.get("blob_count"),
+                                kind_from_evidence(repo.get("evidence")),
                             )
                         )
                     self._conn.executemany(
                         "INSERT OR REPLACE INTO model_cache(model_id, node_id, folder, "
-                        "bytes, blob_count) VALUES(?,?,?,?,?)",
+                        "bytes, blob_count, kind) VALUES(?,?,?,?,?,?)",
                         rows,
                     )
                     self._conn.execute(
@@ -428,6 +440,7 @@ class ModelInventory:
                         runtime=row["runtime"],
                         node_ids=_load_list(row["node_ids"]),
                         last_error=row["last_error"],
+                        modality=row["modality"],
                     )
                 )
             for row in self._conn.execute("SELECT * FROM model_provider_rows"):
@@ -469,6 +482,7 @@ class ModelInventory:
                         folder=row["folder"],
                         bytes=row["bytes"],
                         blob_count=row["blob_count"],
+                        kind=row["kind"],
                     )
                 )
 
@@ -644,7 +658,16 @@ def _cache_digest(nodes: Sequence[Mapping[str, Any]]) -> str:
         h.update(str(node.get("node_id")).encode())
         h.update(repr((bool(models.get("available")), models.get("reason"))).encode())
         repos = [
-            (r.get("repo_id"), r.get("folder"), r.get("bytes"), r.get("blob_count"))
+            (
+                r.get("repo_id"),
+                r.get("folder"),
+                model_bytes(r),
+                r.get("blob_count"),
+                # The evidence, not the kind read off it, is what a node sends;
+                # both are stored facts, so both must move the digest.
+                repr(r.get("evidence")),
+                kind_from_evidence(r.get("evidence")),
+            )
             for r in models.get("repos") or []
             if r.get("repo_id") and r.get("blob_count") != 0
         ]

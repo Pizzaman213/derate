@@ -17,6 +17,8 @@
 //   the QUERY names what is selected    ?node= ?link= ?dep= ?open= ?ctx= ?seq=
 //   ...and, on a model, the shape it is    ?on= ?tp= ?pp= ?ep=
 //   being planned at
+//   ...and what the models list is         ?q=task:vision qwen
+//   narrowed to
 //
 // A model id carries slashes (`meta-llama/Llama-3.1-8B`) and they are kept as
 // real path separators: `/models/meta-llama/Llama-3.1-8B` is the URL somebody
@@ -135,6 +137,9 @@ export interface Route {
   section: SettingsSub | null
   /** The model open in the models tab's detail pane. Only on `/models`. */
   model: string | null
+  /** What the models list is narrowed to, as typed in its bar: words and filter
+   *  tokens (`task:vision qwen`). Only on `/models`. */
+  q: string | null
   /** The key whose detail page is open. Only on `/usage/keys`. */
   key: string | null
   node: string | null
@@ -417,6 +422,7 @@ export function parse(url: string): Route {
     sub,
     section,
     model,
+    q: dest === 'models' ? params.get('q')?.trim() || null : null,
     key,
     node: params.get('node') || null,
     link: params.get('link') || null,
@@ -465,6 +471,7 @@ export function href(route: Route): string {
   const put = (key: string, value: string | null) => {
     if (value) query.push(`${key}=${enc(value)}`)
   }
+  if (route.dest === 'models') put('q', route.q)
   put('node', route.node)
   put('link', route.link)
   put('dep', route.dep)

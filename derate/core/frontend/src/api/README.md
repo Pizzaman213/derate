@@ -22,13 +22,13 @@ by running the Python.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `types.ts` | 2285 | every wire shape, mirrored from the frozen Python contracts; `Modality`, `isAudio`, `ENDPOINT_FOR_MODALITY`, `SPEECH_FORMATS` |
-| `client.ts` | 1113 | the `Backend` interface and `httpBackend`: every HTTP call, the chat stream, the metrics SSE stream, `ApiError`, `StreamState` |
+| `types.ts` | 3698 | every wire shape, mirrored from the frozen Python contracts; `Modality`, `isAudio`, `ENDPOINT_FOR_MODALITY`, `SPEECH_FORMATS` |
+| `client.ts` | 1684 | the `Backend` interface and `httpBackend`: every HTTP call, the chat stream, the metrics SSE stream, `ApiError`, `StreamState` |
 | `origin.ts` | 240 | where this browser tab sends `/api` and `/v1` — `apiUrl`, `wsUrl`, `normalizeBase`, `describeBase`, `probeCoordinator`, `setCoordinatorBase` |
-| `redact.ts` | 56 | `scrub()`: key-shaped material stripped from every response on the way in |
-| `keyshape.ts` | 52 | `looksLikeSecret` / `looksLikeRefName`, a port of the server's `looks_like_secret` |
+| `redact.ts` | 72 | `scrub()`: key-shaped material stripped from every response on the way in |
+| `keyshape.ts` | 65 | `looksLikeSecret` / `looksLikeRefName`, a port of the server's `looks_like_secret` |
 | `modelcache.ts` | 31 | `folderFor` and `repoIdIsUnambiguous`, mirroring `registry/modelcache.py` |
-| `contracts.check.mjs` | 211 | the verifier that runs the Python and diffs it against `types.ts` |
+| `contracts.check.mjs` | 216 | the verifier that runs the Python and diffs it against `types.ts` |
 
 ## `types.ts`
 
@@ -153,7 +153,7 @@ server accepts or stay quiet about input it refuses.
 
 `folderFor(modelId)` is the HuggingFace cache folder encoder — `models--` plus
 the id with `/` replaced by `--` — mirroring `registry/modelcache.py::folder_for`.
-It moved out of `tabs/storage/ModelCacheCard.tsx` so there is one copy.
+It moved out of the storage tab's model-cache card (now `tabs/storage/DisksCard.tsx`) so there is one copy.
 
 `repoIdIsUnambiguous` is the interesting half, and it records a test that does
 *not* work: re-encoding the decoded repo id and comparing it to the folder. Both
@@ -229,7 +229,7 @@ The rest of the imports are narrow. `state/useMetrics.ts` takes `StreamState`;
 operator's Test-and-save needs — `describeBase`, `normalizeBase`,
 `probeCoordinator`, `setCoordinatorBase`, plus the `ProbeResult` type — and
 never `apiUrl`. `tabs/settings/keyfield.ts` takes `keyshape`,
-`tabs/storage/ModelCacheCard.tsx` takes `folderFor`. Nine files in all reach
+`tabs/storage/DisksCard.tsx` takes `folderFor`. Ten files in all reach
 past `api/types`; the other 76 import types only.
 
 `toNodeState` is exported for one reason: `tabs/models/rows.check.mjs` drives

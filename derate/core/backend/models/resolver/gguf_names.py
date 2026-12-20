@@ -90,6 +90,18 @@ def is_weight_file(filename: str) -> bool:
     return True
 
 
+def cache_ids(model_id: str) -> tuple[str, ...]:
+    """Every spelling a resolution of this model may be cached under.
+
+    A hub GGUF is resolved as ``hf://org/repo/file.gguf``, and its shape and
+    its deployment carry the id with the scheme gone. Asking by that id alone
+    missed every one: no architecture on record, refused on every runtime.
+    """
+    if is_hub_gguf_blob(model_id):
+        return (model_id, "hf://" + model_id)
+    return (model_id,)
+
+
 def is_mmproj(filename: str) -> bool:
     """A vision projector. Excluded from variants, but worth naming separately:
     its presence is the honest signal that a repo's model is multimodal."""

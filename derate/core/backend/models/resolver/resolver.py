@@ -45,6 +45,7 @@ from .hf import (
     read_local_header,
 )
 from . import weight_index
+from .kind import HUB_RECORD_UNREAD, kind_for_tag, kind_on_record
 from .params import ParamBreakdown, analytic_breakdown, reconcile
 from .types import (
     QuantVariant,
@@ -343,7 +344,7 @@ class ModelResolver:
             revision="local",
             measured_total=measured,
             weight_bytes=weight_bytes,
-            files=tuple(p.name for p in path.glob("*.py")),
+            files=tuple(p.name for p in (*path.glob("*.py"), *path.glob("modules.json"))),
             host_table_bytes=weight_index.local_table_bytes(path),
             load_file_bytes=max(
                 (f.stat().st_size for n in loaded_shards(p.name for p in path.glob("*.safetensors"))
@@ -392,10 +393,7 @@ class ModelResolver:
             )
 
         if info is None and not model_id.startswith("/"):
-            warnings.append(
-                "the hub's model record could not be read; parameter counts come "
-                "from the config rather than from the weight index"
-            )
+            warnings.append(HUB_RECORD_UNREAD)
 
         sidecar = quant_detect.sidecar(self.client, config, info, revision)
         dtype, quant_source, quant_warnings = quant_detect.detect(
@@ -479,6 +477,9 @@ class ModelResolver:
             draft_block_size=_dflash_block_size(mapped.architectures, config),
             resolved_at=time.time(),
             remote_code=bool(remote_code),
+            pipeline_tag=info.pipeline_tag if info is not None else None,
+            pools="modules.json" in (files or (info.siblings if info is not None else ())),
+            vision=vision_config(config) is not None,
         )
 
     def _measure_params(
@@ -670,7 +671,8 @@ class ModelResolver:
         res = _resolution_from_gguf(header, name, dtype)
         if path.startswith("hf://"):
             try:
-                base, projector = self._gguf_repo_facts(repo, filename)
+                base, projector, res.pipeline_tag = self._gguf_repo_facts(repo, filename)
+                res.vision = projector is not None
             except ResolverError as exc:  # the size is read; a missing base is vLLM's refusal, not a failed resolve
                 log.warning("could not read %s's tags for its base model: %s", repo, exc)
                 base, projector = None, None
@@ -723,18 +725,20 @@ class ModelResolver:
             log.warning("%s's config.json names no usable model_type", base)
         return found
 
-    def _gguf_repo_facts(self, repo: str, filename: str) -> tuple[str | None, str | None]:
+    def _gguf_repo_facts(
+        self, repo: str, filename: str
+    ) -> tuple[str | None, str | None, str | None]:
         """What a GGUF on vLLM needs from its repository, from one hub read:
         `hf.base_model` of its tags -- None when they name no single base,
         which vLLM then refuses rather than guesses at, and a repo that names
         ITSELF has no config.json to give `--tokenizer` and is no base -- and
-        `gguf_names.projector_beside` of its files. Raises `ResolverError`
-        when the hub cannot be asked."""
+        `gguf_names.projector_beside` of its files. Then the publisher's tag.
+        Raises `ResolverError` when the hub cannot be asked."""
         info = self.client.model_info(repo)
         base = hub_base_model(info.tags)
         if base is not None and base.lower() == repo.lower():
             base = None
-        return base, gguf_names.projector_beside(filename, info.siblings)
+        return base, gguf_names.projector_beside(filename, info.siblings), info.pipeline_tag
 
     # ---- support ---------------------------------------------------------
 
@@ -763,16 +767,10 @@ class ModelResolver:
             return True, f"{reason}; {'; '.join(problems)}"
         return True, reason
 
-    def modality_of(self, shape: ModelShape) -> str:
-        """Which endpoint family this model answers on: "text" for anything
-        this build does not recognise as speech.
-
-        Same architecture lookup as ``supported_by``, and the same limitation:
-        a shape that was never resolved here reports no architecture and
-        therefore reads as text, which is the safe default -- it means the
-        model is offered on the routes it always was.
-        """
-        return support.modality_for(self._architectures_for(shape))
+    def known_kind(self, model_id: str) -> str | None:
+        """What a model is for, if it was ever resolved. Never asks the hub."""
+        cached = (self.cache.get(i, "main", None) for i in gguf_names.cache_ids(model_id))
+        return next((kind_on_record(c) for c in cached if c is not None), None)
 
     def support_verdict(self, shape: ModelShape) -> SupportVerdict:
         return support.build_verdict(
@@ -787,14 +785,7 @@ class ModelResolver:
         no architecture, and the support check says unverified rather than
         inventing a verdict.
         """
-        # A hub GGUF is cached under the ``hf://`` spelling it was resolved by,
-        # and its shape carries the id with the scheme gone -- so asking only
-        # by `model_id` missed every one, and each read "no architecture on
-        # record" and was refused on every runtime, llama.cpp included.
-        ids = [shape.model_id]
-        if gguf_names.is_hub_gguf_blob(shape.model_id):
-            ids.append("hf://" + shape.model_id)
-        for model_id in ids:
+        for model_id in gguf_names.cache_ids(shape.model_id):
             for dtype in (None, shape.dtype):
                 cached = self.cache.get(model_id, "main", dtype)
                 if cached is not None and cached.architectures:
@@ -949,6 +940,7 @@ class ModelResolver:
                     "downloads": hit.get("downloads"),
                     "likes": hit.get("likes"),
                     "pipeline_tag": hit.get("pipeline_tag"),
+                    "kind": kind_for_tag(hit.get("pipeline_tag")),
                     "last_modified": hit.get("lastModified"),
                     "trending_score": hit.get("trendingScore"),
                     "gated": hit.get("gated"),
@@ -1643,6 +1635,7 @@ def _resolution_from_gguf(
             "embedding": header.embedding_params(),
         },
         resolved_at=time.time(),
+        pools=bool(architecture and header.get("pooling_type")),
     )
 
 

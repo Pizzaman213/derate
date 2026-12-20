@@ -1,61 +1,52 @@
-import type { HubFilters } from './useModelList'
+import type { ModelKind } from '../../api/types'
+import type { ReactNode } from 'react'
+import type { HubSource } from './useModelList'
 import { Lamp } from '../../components/Lamp'
+import { KINDS, kindLabel } from './kinds'
 import { OwnerMark, useAvatars } from './OwnerMark'
 import { ownerOf, repoOf } from './owner'
-import { band } from './rows'
+import { describeQuery, parseQuery } from './query'
+import { band, fitsNow } from './rows'
 import type { ModelRow } from './rows'
 import { bandWord, formatParams } from './verdictView'
 
 export interface HubCardsProps {
   rows: ModelRow[]
   query: string
+  /** How many Hugging Face sent, before this page narrowed them. */
+  listed: number
+  /** Listed models with no verdict, which "only what fits" cannot show. */
+  unchecked: ModelRow[]
+  /** The box holds a key, so nothing was asked. */
+  holdsKey: boolean
+  /** Why Hugging Face could not answer, in its own words. */
+  failure: string | null
   selectedId: string | null
   onOpen(row: ModelRow): void
   loading: boolean
+  /** What to change when nothing matched. */
+  ways: ReactNode
   onlyFits: boolean
   onOnlyFits(v: boolean): void
   source: HubSource
   onSource(v: HubSource): void
-  kind: string
-  onKind(v: string): void
+  kind: ModelKind | 'all'
+  onKind(v: ModelKind | 'all'): void
 }
 
-/** Where hub results come from: original publishers, or Unsloth's quants. */
-export type HubSource = 'original' | 'unsloth'
-
-/** The hub's own pipeline tags, matched exactly. A kind is a set of tags
- *  because the hub files one kind of model under several names; `task` is the
- *  one the hub search is asked for. */
-export const KINDS: { id: string; label: string; task?: string; tags: string[] }[] = [
-  { id: 'all', label: 'All', tags: [] },
-  { id: 'text', label: 'Text', task: 'text-generation', tags: ['text-generation'] },
-  {
-    id: 'vision',
-    label: 'Vision',
-    task: 'image-text-to-text',
-    tags: ['image-text-to-text', 'image-to-text'],
-  },
-  {
-    id: 'speech',
-    label: 'Speech',
-    task: 'text-to-speech',
-    tags: ['text-to-speech', 'automatic-speech-recognition'],
-  },
-  {
-    id: 'embedding',
-    label: 'Embedding',
-    task: 'feature-extraction',
-    tags: ['feature-extraction', 'sentence-similarity', 'text-ranking'],
-  },
-]
-
-/** What the hub search is asked for, from the view's controls. */
-export function hubFilters(source: HubSource, kind: string): HubFilters {
-  const task = KINDS.find((k) => k.id === kind)?.task
-  return {
-    ...(source === 'unsloth' ? { author: 'unsloth' } : {}),
-    ...(task ? { task } : {}),
-  }
+/** Only the words are asked of Hugging Face. Everything else narrows the page it
+ *  sent, so with a page in hand that is what came up empty. */
+function hubNote(query: string, listed: number, kind: ModelKind | 'all', onlyFits: boolean): string {
+  if (!listed)
+    return query.trim()
+      ? `Nothing on Hugging Face matches ${describeQuery(query)}.`
+      : 'Hugging Face sent nothing for this source and kind.'
+  const asked = [
+    kind === 'all' ? '' : kindLabel(kind),
+    onlyFits ? 'what fits this cluster' : '',
+    describeQuery(query),
+  ].filter(Boolean)
+  return `None of the ${listed} models listed from Hugging Face match ${asked.join(' and ')}.`
 }
 
 /** The hub view: cards to browse, because a search across the hub is
@@ -65,9 +56,14 @@ export function hubFilters(source: HubSource, kind: string): HubFilters {
 export function HubCards({
   rows,
   query,
+  listed,
+  unchecked,
+  holdsKey,
+  failure,
   selectedId,
   onOpen,
   loading,
+  ways,
   onlyFits,
   onOnlyFits,
   source,
@@ -76,17 +72,9 @@ export function HubCards({
   onKind,
 }: HubCardsProps) {
   useAvatars()
-  const tags = KINDS.find((k) => k.id === kind)?.tags ?? []
-  const shown = rows.filter((r) => {
-    if (tags.length && !(r.pipelineTag && tags.includes(r.pipelineTag))) return false
-    if (onlyFits) {
-      const b = band(r)
-      if (b !== 'running' && b !== 'fits' && b !== 'degraded') return false
-    }
-    return true
-  })
-  const q = query.trim()
 
+  const hidden = unchecked.filter((r) => !fitsNow(r))
+  const needsVerdict = onlyFits || parseQuery(query).filters.some((f) => f.key === 'fits')
   return (
     <div className="mdl-hub">
       <div className="mdl-hub-filters">
@@ -109,7 +97,7 @@ export function HubCards({
             : 'Repos from the publishers themselves'}
         </span>
         <div className="chips mdl-chips" role="group" aria-label="Kind of model">
-          {KINDS.map((k) => (
+          {[{ id: 'all' as const, label: 'All' }, ...KINDS].map((k) => (
             <button
               key={k.id}
               type="button"
@@ -123,14 +111,15 @@ export function HubCards({
         <label className="mdl-check unit">
           <input type="checkbox" checked={onlyFits} onChange={(e) => onOnlyFits(e.target.checked)} />
           Only what fits this cluster
+          {onlyFits && hidden.length ? ` (${hidden.length} not judged)` : ''}
         </label>
       </div>
 
-      {shown.length ? (
+      {rows.length ? (
         <div className="mdl-hub-grid">
-          {shown.map((row) => {
+          {rows.map((row) => {
             const owner = ownerOf(row.model_id)
-            const word = bandWord(band(row), row.checking)
+            const word = bandWord(band(row), row.checking, row.reason != null)
             const params = formatParams(row.total_params)
             return (
               <button
@@ -147,12 +136,10 @@ export function HubCards({
                     {owner ? <span className="unit mdl-ellipsis">{owner}</span> : null}
                   </span>
                 </span>
-                {row.pipelineTag || params ? (
-                  <span className="mdl-pills">
-                    {row.pipelineTag ? <span className="mdl-pill">{row.pipelineTag}</span> : null}
-                    {params ? <span className="mdl-pill">{params}</span> : null}
-                  </span>
-                ) : null}
+                <span className="mdl-pills">
+                  <span className="mdl-pill">{kindLabel(row.kind)}</span>
+                  {params ? <span className="mdl-pill">{params}</span> : null}
+                </span>
                 <span className="unit mono">
                   {row.downloads?.toLocaleString() ?? '—'} dl · {row.likes?.toLocaleString() ?? '—'}{' '}
                   likes
@@ -170,13 +157,22 @@ export function HubCards({
           })}
         </div>
       ) : (
-        <p className="unit">
-          {loading
-            ? 'Asking Hugging Face…'
-            : q
-              ? `Nothing on the hub matches ${q}.`
-              : 'Hugging Face sent nothing for this source and kind.'}
-        </p>
+        <div>
+          <p className="unit">
+            {holdsKey
+              ? 'That looks like a key, so it was not sent to Hugging Face or saved.'
+              : failure
+              ? `Hugging Face could not be read: ${failure}`
+              : loading
+              ? 'Asking Hugging Face…'
+              : needsVerdict && hidden.some((r) => r.checking)
+                ? 'Checking which of these fit…'
+                : needsVerdict && hidden.length
+                  ? `None of these is known to fit this cluster: ${hidden.length} not judged.`
+                  : hubNote(query, listed, kind, onlyFits)}
+          </p>
+          {loading ? null : ways}
+        </div>
       )}
     </div>
   )

@@ -1439,6 +1439,10 @@ svg text.m {
   box-shadow: var(--shadow-raised);
   padding: 4px;
 }
+.ddpanel.up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
 .ddpanel .ddopt {
   display: flex;
   align-items: center;
@@ -1618,33 +1622,85 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   }
 }
 
-/* Toolbar: one bordered bar whose children stretch to its height, so the
- * controls share one centre at every width. */
+/* Toolbar: one bordered bar. It grows by whole rows when the chips need them,
+ * and the controls keep their own height at the top of it. */
 .mdl-toolbar {
   display: grid;
   gap: var(--space-8);
 }
 .mdl-search {
+  position: relative;
   display: flex;
-  align-items: stretch;
+  flex-wrap: wrap;
+  align-items: start;
   gap: var(--space-6);
-  height: calc(var(--control-h) + var(--space-6));
   padding: var(--space-2);
   background: var(--panel-raised);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
 }
-.mdl-search > * {
-  height: auto;
+/* One text size along the bar, and a view name never breaks in two. */
+.mdl-search .ddtrigger {
+  font-size: var(--size-unit);
+  white-space: nowrap;
+}
+.mdl-search:has(.mdl-bar-panel) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 .mdl-search-box {
-  position: relative;
-  flex: 1 1 auto;
+  flex: 1 1 240px;
   min-width: 0;
+  min-height: var(--control-h);
   display: flex;
-  align-items: center;
+  align-items: start;
   gap: var(--space-6);
   padding: 0 var(--space-6);
+}
+/* Only the chips and the words wrap: the clear button stays at the end of the
+   first line, whatever the chips need. The padding centres that first line on
+   the controls beside it, wrapped or not. */
+.mdl-search-text {
+  --mdl-chip-h: calc(var(--space-24) + 2px);
+  padding-block: calc((var(--control-h) - var(--mdl-chip-h)) / 2);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--control-h);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-6);
+}
+/* `main` clips what leaves it, and a short list makes it shorter than an open
+   panel: the foot of the Filters menu was cut off with Clear all in it. */
+main:has(.mdl-bar-panel) {
+  overflow: visible;
+}
+/* What opens from the bar hangs from it: same width, no gap, one outline. */
+.mdl-bar-panel {
+  position: absolute;
+  top: 100%;
+  left: -1px;
+  right: -1px;
+  z-index: var(--popover-z);
+  max-height: 60vh;
+  overflow-y: auto;
+  background: var(--panel-raised);
+  border: 1px solid var(--rule);
+  border-radius: 0 0 var(--radius) var(--radius);
+  box-shadow: var(--popover-shadow);
+}
+.mdl-pane:focus,
+.mdl-bar-panel:focus {
+  outline: none;
+}
+/* One line of the bar tall, so they sit on its first line. */
+.mdl-search-icon,
+.mdl-search-box > .mdl-search-clear,
+.mdl-search-box > .mdl-slash {
+  flex: none;
+  height: var(--space-24);
+  margin-top: calc((var(--control-h) - var(--space-24)) / 2);
 }
 .mdl-search-icon {
   display: inline-flex;
@@ -1652,9 +1708,9 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   color: var(--ink-muted);
 }
 .mdl-search-input {
-  flex: 1 1 auto;
+  flex: 1 1 calc(var(--space-16) * 8);
   min-width: 0;
-  height: 100%;
+  height: var(--mdl-chip-h);
   border: 0;
   background: transparent;
   color: var(--ink);
@@ -1664,15 +1720,31 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 .mdl-search-input:focus {
   outline: none;
 }
+.mdl-search-box:has(.mdl-search-input:focus-visible) {
+  outline: 2px solid var(--focus);
+  border-radius: var(--radius-sm);
+}
 .mdl-search-input::placeholder {
   color: var(--input-placeholder);
+}
+.mdl-slash {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-6);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  color: var(--ink-muted);
+  font-size: var(--size-badge);
 }
 .mdl-search-clear,
 .mdl-filter-remove {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-2);
+  width: var(--space-24);
+  height: var(--space-24);
+  min-height: 0;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--ink-muted);
@@ -1689,8 +1761,12 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   white-space: nowrap;
   font-size: var(--size-unit);
 }
+/* Hover is named too: base.css's `button:hover` outranks the plain selector and
+   put the light label on a light ground. */
 .mdl-search-btn[aria-pressed='true'],
-.mdl-search-btn[aria-expanded='true'] {
+.mdl-search-btn[aria-pressed='true']:hover:not(:disabled),
+.mdl-search-btn[aria-expanded='true'],
+.mdl-search-btn[aria-expanded='true']:hover:not(:disabled) {
   background: var(--toggle-on-bg);
   color: var(--toggle-on-fg);
   border-color: var(--toggle-on-bg);
@@ -1714,21 +1790,6 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   color: var(--toggle-on-bg);
 }
 
-/* Suggestions: under the input, over the list. */
-.mdl-suggest {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  z-index: var(--popover-z);
-  margin-top: var(--space-4);
-  background: var(--panel-raised);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  box-shadow: var(--popover-shadow);
-  max-height: 60vh;
-  overflow-y: auto;
-}
 .mdl-suggest-section {
   padding: var(--space-4) 0;
   border-bottom: 1px solid var(--rule);
@@ -1759,9 +1820,12 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--size-label);
+  color: var(--ink);
+}
+.mdl-suggest-id {
   font-family: var(--font-mono);
   font-size: var(--size-mono-label);
-  color: var(--ink);
 }
 .mdl-suggest-note {
   flex: none;
@@ -1783,7 +1847,6 @@ main:has(> section:not([hidden]) > .mdl-tab) {
 }
 
 /* Filter chips, link note. */
-.mdl-filters,
 .mdl-linknote {
   display: flex;
   align-items: center;
@@ -1794,72 +1857,66 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-6);
+  padding: 0 0 0 var(--space-6);
   border: 1px solid var(--chip-border);
   border-radius: var(--chip-radius);
   background: var(--chip-bg);
   color: var(--chip-fg);
-  font-size: var(--size-mono-label);
+  font-size: var(--size-unit);
+  overflow-wrap: anywhere;
 }
 .mdl-linknote {
   color: var(--ink-muted);
 }
-/* The filter dropdown: a panel of categories under the "fits: on: quant:"
-   button, right-aligned to it because the button sits at the bar's right. */
-.mdl-fmenu {
-  position: relative;
-  display: flex;
-}
-.mdl-fmenu > .mdl-search-btn {
-  width: 100%;
-}
-.mdl-fmenu-panel {
-  position: absolute;
-  top: calc(100% + var(--space-4));
-  right: 0;
-  z-index: 6;
-  width: max-content;
-  max-width: 92vw;
-  max-height: 70vh;
-  overflow-y: auto;
-  padding: var(--space-6);
-  background: var(--panel-raised);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-raised);
-}
+/* The Filters menu. Every column borrows the grid's three rows -- name, note,
+   choices -- so the headers and the first choices line up across columns, on
+   every row the columns wrap into. */
 .mdl-fmenu-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: var(--space-10) var(--space-12);
-  width: min(820px, 88vw);
+  grid-template-columns: repeat(auto-fit, minmax(168px, 240px));
+  column-gap: var(--space-16);
+  padding: var(--space-10) var(--space-12) 0;
 }
 .mdl-fmenu-group {
   display: grid;
-  align-content: start;
-  gap: var(--space-1);
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  padding-bottom: var(--space-12);
 }
-/* The token on one line, its note under it: a long kind
-   (task:automatic-speech-recognition) or a machine's free memory never has to
-   share a line, so neither is cut off or runs into the next column. */
+.mdl-fmenu-title {
+  font-size: var(--size-label);
+  font-weight: 500;
+}
+.mdl-fmenu-note {
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--size-unit);
+  color: var(--ink-muted);
+}
+.mdl-fmenu-items {
+  display: grid;
+  align-content: start;
+  padding-top: var(--space-4);
+}
 .mdl-fmenu-item {
   display: grid;
-  grid-template-columns: var(--space-14) minmax(0, 1fr);
+  grid-template-columns: var(--space-14) minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--space-6);
   width: 100%;
-  padding: var(--space-4) var(--space-6);
+  height: auto;
+  padding: var(--space-4) 0;
   border: none;
   border-radius: var(--radius);
   background: none;
   text-align: left;
-  font-size: var(--size-unit);
+  font-size: var(--size-label);
 }
 .mdl-fmenu-item:hover,
 .mdl-fmenu-item:focus-visible {
-  background: var(--hover);
+  background: var(--row-hover);
 }
-.mdl-fmenu-item[aria-checked='true'] .mdl-fmenu-token {
+.mdl-fmenu-item[aria-checked='true'] .mdl-fmenu-label {
   font-weight: 500;
 }
 .mdl-fmenu-check {
@@ -1867,31 +1924,94 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   align-items: center;
   justify-content: center;
 }
-.mdl-fmenu-token {
-  font-size: var(--size-mono-label);
+.mdl-fmenu-label {
   overflow-wrap: anywhere;
 }
-.mdl-fmenu-note {
-  grid-column: 2;
+.mdl-fmenu-count {
+  font-size: var(--size-unit);
+  font-variant-numeric: tabular-nums;
   color: var(--ink-muted);
+}
+.mdl-fmenu-foot {
+  position: sticky;
+  bottom: 0;
+  background: var(--panel-raised);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+  padding: var(--space-6) var(--space-12);
+  border-top: 1px solid var(--rule);
+  font-size: var(--size-unit);
+  color: var(--ink-muted);
+}
+.mdl-fmenu-foot > :first-child {
+  color: var(--ink);
+  font-weight: 500;
+}
+.mdl-fmenu-foot > button {
+  margin-left: auto;
 }
 
 /* The row list. */
 .mdl-list {
   display: grid;
   gap: var(--space-8);
+  container-type: inline-size;
+  /* The pin sits beside the last column, never over its figure. */
+  --mdl-pin-gutter: calc(var(--space-16) * 2);
 }
 .mdl-row-grid {
   display: grid;
-  grid-template-columns: 108px minmax(0, 1fr) 64px 84px 104px 84px;
+  grid-template-columns: minmax(0, 1fr) 104px 112px 148px;
   align-items: center;
-  column-gap: var(--space-8);
+  column-gap: var(--space-16);
+}
+/* No room for four columns: the name takes a line, the facts the next. */
+@container (max-width: 620px) {
+  .mdl-row-grid {
+    grid-template-columns: 96px minmax(0, 1fr) 132px;
+    row-gap: var(--space-4);
+  }
+  .mdl-row-grid > :first-child {
+    grid-column: 1 / -1;
+  }
+  .mdl-thead {
+    display: none;
+  }
+  /* With no heading over it, a dash is a dash about nothing. */
+  .mdl-none {
+    visibility: hidden;
+  }
+}
+/* No room for speed beside memory either: memory has a line of its own, which
+   says what it is, and is not there at all when there is no figure. */
+@container (max-width: 400px) {
+  .mdl-row-grid {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .mdl-cell-mem {
+    grid-column: 1 / -1;
+  }
+  .mdl-cell-mem.mdl-none {
+    display: none;
+  }
+  .mdl-cell-mem .sr-only {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
+  }
 }
 .mdl-thead {
   position: sticky;
-  top: 0;
+  /* Over the pane's own padding, or the rows show through above it. */
+  top: calc(-1 * var(--space-15));
   z-index: var(--z-sticky);
-  padding: var(--space-6);
+  padding: var(--space-6) var(--mdl-pin-gutter) var(--space-6) var(--space-6);
   background: var(--panel-recessed);
   border-bottom: 1px solid var(--rule-strong);
   font-size: var(--size-micro);
@@ -1908,9 +2028,8 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
-  padding: var(--space-12) var(--space-6) var(--space-6);
-  font-size: var(--size-micro);
-  font-weight: 500;
+  padding: var(--space-12) var(--mdl-pin-gutter) var(--space-6) var(--space-6);
+  font-size: var(--size-unit);
   color: var(--ink-muted);
 }
 .mdl-group-toggle {
@@ -1921,19 +2040,27 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   text-align: left;
   cursor: pointer;
 }
+.mdl-group-lamp {
+  display: inline-flex;
+}
 .mdl-group-title {
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  font-size: var(--size-micro);
+  font-size: var(--size-label);
   font-weight: 500;
+  color: var(--ink);
+}
+.mdl-group-note {
+  font-size: var(--size-unit);
+  font-weight: 400;
   color: var(--ink-muted);
 }
 .mdl-row {
   width: 100%;
   min-height: 0;
   height: auto;
-  padding: var(--space-8) var(--space-6);
+  padding: var(--space-8) var(--mdl-pin-gutter) var(--space-8) var(--space-6);
   border: 0;
   border-bottom: 1px solid var(--rule);
   border-radius: 0;
@@ -1983,9 +2110,24 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   overflow-wrap: anywhere;
 }
 .mdl-facts {
+  display: flex;
+  gap: var(--space-8);
+  min-width: 0;
   color: var(--ink-muted);
 }
-.mdl-hubgroup {
+/* The facts give way, never the verdict. */
+.mdl-facts > .mdl-cell-verdict {
+  flex: none;
+}
+.mdl-cell-mem {
+  display: grid;
+  gap: var(--space-3);
+}
+.mdl-unknown {
+  color: var(--ink-muted);
+}
+/* Alone on the page it has nothing above it to be divided from. */
+.mdl-hubgroup:not(.mdl-thead + .mdl-hubgroup) {
   margin-top: var(--space-8);
   border-top: 1px dashed var(--rule-strong);
 }
@@ -2005,6 +2147,18 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   font-size: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+.mdl-ways {
+  display: grid;
+  gap: var(--space-6);
+  margin: var(--space-8) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--size-label);
+}
+.mdl-more {
+  padding: var(--space-8) var(--space-6);
+  font-size: var(--size-unit);
 }
 .mdl-fatal {
   font-weight: 400;
@@ -2193,6 +2347,11 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   flex-direction: column;
   gap: var(--space-12);
   min-height: 100%;
+}
+
+/* The plain sentences here name an engine image too: `Verbatim`'s wrap, for them. */
+.mdl-detail :is(p, li) {
+  overflow-wrap: anywhere;
 }
 .mdl-detail > .subs {
   margin: 0;
@@ -2703,6 +2862,10 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   font-size: var(--size-badge);
   font-weight: 500;
 }
+.mdl-tile-sm {
+  width: var(--space-22);
+  height: var(--space-22);
+}
 .mdl-tile img {
   width: 70%;
   height: 70%;
@@ -2782,6 +2945,267 @@ main:has(> section:not([hidden]) > .mdl-tab) {
   grid-template-columns: auto minmax(0, 1fr) var(--space-48) minmax(0, 1fr);
   align-items: center;
   gap: var(--space-8);
+}
+/* Settings → Providers: one row per provider, the panel under it holds the
+   key, the models and the provider's own actions. */
+.prov-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  border: 0;
+  background: none;
+  padding: var(--space-4) 0;
+  min-height: var(--space-24);
+  cursor: pointer;
+  text-align: left;
+}
+.prov-chevron {
+  color: var(--ink-muted);
+  width: 1ch;
+}
+/* Engines: the row's cells share a text baseline, and a flex button takes
+   its baseline from its first item -- here the caret, which has no text. So
+   the name sets it, and the caret and the logo tile centre on the line. */
+.eng-toggle {
+  align-items: baseline;
+}
+.eng-toggle > .eng-chevron,
+.eng-toggle > .mdl-tile {
+  align-self: center;
+}
+/* Engines: the caret is drawn, not a glyph, so it centres on the logo tile
+   beside it exactly (a text triangle sits on the font's baseline). A 22px
+   box like the tile, holding a 12px-wide triangle; open turns it down. */
+.eng-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: var(--space-22);
+  height: var(--space-22);
+}
+.eng-chevron::before {
+  content: '';
+  border-style: solid;
+  border-color: transparent transparent transparent var(--ink-muted);
+  border-width: var(--space-7) 0 var(--space-7) var(--space-12);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.eng-chevron[data-open]::before {
+  transform: rotate(90deg);
+}
+.prov-btn {
+  padding: var(--space-3) var(--space-9);
+  font-size: var(--size-label);
+}
+.prov-row {
+  cursor: pointer;
+}
+/* The whole row is the click target, so the toggle inside it is not shaded
+   on its own. */
+.prov-toggle:hover:not(:disabled),
+.prov-toggle:active:not(:disabled) {
+  background: none;
+}
+/* Every cell keeps to one line. The one column that holds free text (State
+   on the row, Upstream error in the panel) takes the width that is left and
+   clips, with the full sentence as its tooltip. */
+.prov-table > thead th,
+.prov-row > td,
+.prov-models th,
+.prov-models td {
+  white-space: nowrap;
+}
+.prov-row > .prov-fill,
+.prov-models .prov-fill {
+  width: 100%;
+  max-width: 0;
+}
+/* The panel adds nothing to the table's minimum width (width 0) and then
+   fills the row (min-width 100%), so a long model table cannot push the
+   row's buttons off the card. */
+.prov-panel-row > td > .prov-panel {
+  width: 0;
+  min-width: 100%;
+}
+.prov-models {
+  width: 100%;
+}
+.signin-notice {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--warn);
+  border-left: 2px solid var(--warn);
+  padding-left: var(--space-8);
+}
+/* Settings -> Engines. */
+.eng-machines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+.eng-machine {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  max-width: 100%;
+  padding: var(--space-3) var(--space-8);
+  border: 1px solid var(--rule);
+  background: var(--panel-raised);
+  font-size: var(--size-unit);
+  white-space: nowrap;
+}
+.eng-find-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: center;
+}
+.eng-find-bar > input {
+  flex: 1 1 180px;
+  height: var(--space-30);
+  font-size: var(--size-label);
+}
+.eng-find-chips {
+  display: flex;
+  gap: var(--space-4);
+}
+.eng-find-chips > button[aria-pressed='true'] {
+  background: var(--fill);
+  color: var(--on-fill);
+  border-color: var(--fill);
+}
+.eng-find-nightly {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.eng-version {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.prov-models .eng-fits {
+  max-width: 260px;
+}
+.prov-clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prov-row[data-open] > td {
+  border-bottom: 0;
+}
+.prov-panel-row > td {
+  padding-top: 0;
+}
+.prov-panel {
+  display: grid;
+  gap: var(--space-14);
+  padding: var(--space-12) var(--space-14);
+  margin-left: var(--space-16);
+  background: var(--panel-recessed);
+  border-left: 2px solid var(--rule);
+}
+.prov-sec > h4 {
+  margin: 0 0 var(--space-6);
+}
+.prov-kv {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-12);
+}
+.prov-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  margin-top: var(--space-8);
+}
+.prov-remove {
+  margin-left: auto;
+}
+.prov-editor {
+  margin-top: var(--space-8);
+}
+.prov-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+}
+.prov-head > h3 {
+  margin: 0;
+}
+.prov-head > button {
+  margin-left: auto;
+}
+.prov-add {
+  margin: var(--space-14) 0 0;
+}
+/* One height for every box in the add row -- select, inputs and the button --
+   and labels on one line, so the boxes start and end level. */
+.prov-add .fld > label {
+  min-height: var(--space-18);
+  line-height: var(--space-18);
+}
+/* The card reads at label size (13px), like the provider panels above it, so
+   the add row and its dropdown do too, at the panels' button height. */
+.prov-add input:not([type='radio']),
+.prov-add .ddtrigger,
+.prov-add .fld > button,
+.prov-add .fld button {
+  box-sizing: border-box;
+  height: var(--space-30);
+  font-size: var(--size-label);
+}
+.prov-add .ddpanel .ddopt {
+  font-size: var(--size-label);
+  padding: var(--space-4) var(--space-8);
+}
+/* Settings → Storage → Disks: one row per node. Closed, it is the node's
+   name and its free-space bar; the summary is the whole bar, so the marker
+   sits beside the name rather than taking a column of its own. */
+.disk-node,
+.disk-node-flat {
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.disk-node > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.disk-node > summary::-webkit-details-marker {
+  display: none;
+}
+.disk-node-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  margin-bottom: var(--space-4);
+}
+.disk-node-title::before {
+  content: '▸';
+  color: var(--ink-muted);
+}
+.disk-node[open] .disk-node-title::before {
+  content: '▾';
+}
+.disk-node-title > .unit {
+  margin-left: auto;
+}
+.disk-fs + .disk-fs {
+  margin-top: var(--space-8);
+}
+.disk-fs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-8);
+  margin-bottom: var(--space-4);
+}
+.disk-node-body {
+  margin-top: var(--space-8);
 }
 .mdl-subdetails > summary {
   cursor: pointer;

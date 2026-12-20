@@ -3,9 +3,10 @@ import { Dialog } from '../components/Dialog'
 import { Lamp } from '../components/Lamp'
 import { Sidebar } from '../sidebar/Sidebar'
 import { useAlertRows } from '../sidebar/useAlertRows'
+import { useCluster, useRouting } from '../state/resources'
 import { useRouter } from '../state/router'
 
-export interface Roster {
+interface Roster {
   nodes: number
   healthy: number
   serving: number
@@ -13,14 +14,29 @@ export interface Roster {
 
 const nodeCount = (r: Roster) => `${r.nodes} node${r.nodes === 1 ? '' : 's'}`
 
-/** The pill's sentence, the header's and the sheet's. */
-export const rosterLine = (r: Roster): string => `${nodeCount(r)} · ${r.healthy} healthy · ${r.serving} serving`
+/** The pill's sentence, its label's and the sheet's. */
+const rosterLine = (r: Roster): string => `${nodeCount(r)} · ${r.healthy} healthy · ${r.serving} serving`
+
+/** Null until the cluster has been read. */
+function useRoster(): Roster | null {
+  const cluster = useCluster()
+  const routing = useRouting()
+  if (!cluster.data) return null
+  const { nodes, deployments } = cluster.data
+  // Served names with a healthy target, provider-served ones included; the
+  // deployments count stands in only until routing has answered.
+  const serving = routing.data
+    ? routing.data.filter((c) => c.targets.some((t) => t.healthy)).length
+    : deployments.filter((d) => d.state === 'ready' || d.state === 'degraded').length
+  return { nodes: nodes.length, healthy: nodes.filter((n) => n.healthy).length, serving }
+}
 
 /** The roster pill on a phone, where there is no room for a sidebar: tap it for
  *  the whole sidebar as a sheet. It counts what is wrong, so an alert is seen
  *  without opening anything. It stays when the cluster could not be read
  *  (`null`): the alerts are behind it. */
-export function StatusButton({ roster }: { roster: Roster | null }) {
+export function StatusButton() {
+  const roster = useRoster()
   const [open, setOpen] = useState(false)
   const { route } = useRouter()
   const alerts = useAlertRows()

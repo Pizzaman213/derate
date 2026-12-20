@@ -1,72 +1,72 @@
 {
   "engine": "vllm",
   "_": "What tests/Drate_infrince.py --live --record saw each function do.",
-  "image": "ghcr.io/pizzaman213/derate/vllm-gguf:latest",
-  "version": "981b5a0b7094",
+  "image": "ghcr.io/pizzaman213/derate/vllm-gguf:gb10@sha256:011deb92ae13b2694c4126927ed14a91cccb8ca45fa9af7c0004093e69907edf",
+  "version": "e10b42ec939b",
   "seen": {
     "chat": {
       "model": "Qwen3-0.6B",
-      "on": "2026-12-16",
+      "on": "2026-12-20",
       "what": "named the capital of France"
     },
     "concurrency": {
       "model": "Qwen3-0.6B",
-      "on": "2026-12-16",
+      "on": "2026-12-20",
       "what": "two answers written side by side"
     },
     "drafting": {
       "model": "Qwen3-0.6B",
-      "on": "2026-12-16",
-      "what": "236 drafted tokens accepted"
+      "on": "2026-12-20",
+      "what": "230 drafted tokens accepted"
     },
     "images": {
       "model": "Qwen3-VL-2B-Instruct",
-      "on": "2026-12-16",
+      "on": "2026-12-20",
       "what": "named the colour of a red square"
     },
     "json_schema": {
       "model": "Qwen3-0.6B",
-      "on": "2026-12-16",
+      "on": "2026-12-20",
       "what": "kept to a schema the message contradicted"
     },
     "key": {
       "model": "Qwen3-0.6B",
-      "on": "2026-12-16",
+      "on": "2026-12-20",
       "what": "401 without a key and with a wrong one"
     },
     "prompt_reuse": {
       "model": "Qwen3-0.6B",
-      "on": "2026-12-16",
-      "what": "3504 of 3527 tokens reused by a follow-up"
+      "on": "2026-12-20",
+      "what": "3456 of 3527 tokens reused by a follow-up"
     },
     "stop": {
       "model": "Qwen3-0.6B",
-      "on": "2026-12-16",
+      "on": "2026-12-20",
       "what": "stopped before the word it was given"
     },
     "streaming": {
       "model": "Qwen3-0.6B",
-      "on": "2026-12-16",
+      "on": "2026-12-20",
       "what": "a reply in 201 pieces"
     },
     "thinking": {
       "model": "Qwen3-0.6B",
-      "on": "2026-12-16",
+      "on": "2026-12-20",
       "what": "thought, and stopped when told to"
     },
     "too_long": {
       "model": "Qwen3-0.6B",
-      "on": "2026-12-16",
+      "on": "2026-12-20",
       "what": "a prompt far past the window answered 400"
     },
     "tools": {
       "model": "Qwen3-0.6B",
-      "on": "2026-12-16",
+      "on": "2026-12-20",
       "what": "called the tool and used its answer"
     },
     "usage": {
       "model": "Qwen3-0.6B",
-      "on": "2026-12-16",
+      "on": "2026-12-20",
       "what": "counted both ways, streamed and not"
     }
   }

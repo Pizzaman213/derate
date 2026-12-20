@@ -144,7 +144,7 @@ spark-4d38: start 116.6 GiB available, trough 106.3 (+234s), used at trough 10.4
 ## Results so far
 
 Recorded 2026-12-10, planner rewrite (PR #102), no engine named, through the
-default image `vllm-gguf:latest`:
+default image of that day, `vllm-gguf:latest`:
 
 - **Sparks:**
   - Qwen3-4B, one GPU: READY in ~5 min.

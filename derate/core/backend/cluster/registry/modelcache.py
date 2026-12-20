@@ -36,10 +36,15 @@ delete of a directory tree gets all three.
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import time
 from pathlib import Path
+
+from . import evidence
+
+log = logging.getLogger(__name__)
 
 #: The cache's own naming convention: ``org/name`` becomes ``models--org--name``.
 FOLDER_PREFIX = "models--"
@@ -91,12 +96,13 @@ def _blob_bytes(repo: Path, *, follow_symlinks: bool = False) -> tuple[int, int,
     """(bytes, blob count, newest mtime) for one repository.
 
     Only ``blobs/`` is measured, and it is a flat directory, so this is one
-    ``scandir`` per repository however many revisions are cached. Measured at
-    6 ms for 51 repositories holding 894 GiB.
+    ``scandir`` however many revisions are cached. Measured at 6 ms for 51
+    repositories holding 894 GiB; ``scan`` asks for both sizes below.
 
-    ``follow_symlinks`` is for a progress reading of one repo: huggingface_hub
-    1.x can land a finished blob as a link into a shared ``hub/blobs/`` store,
-    and a download measured by lstat then reads ~0 bytes once it completes.
+    ``follow_symlinks`` is for how big the model is, and lstat for what
+    deleting this folder gives back: huggingface_hub 1.x can land a finished
+    blob as a link into a shared ``hub/blobs/`` store, and a download measured
+    by lstat then reads ~0 bytes once it completes.
     """
     blobs = repo / "blobs"
     if not blobs.is_dir():
@@ -127,9 +133,30 @@ def _revisions(repo: Path) -> list[str]:
     if not snapshots.is_dir():
         return []
     try:
-        return sorted(d.name for d in snapshots.iterdir() if d.is_dir())
+        return sorted(
+            d.name for d in snapshots.iterdir() if d.name.isascii() and d.is_dir()
+        )
     except OSError:
         return []
+
+
+def _repo(entry: Path) -> dict | None:
+    """One cached repository, or None for anything else in the cache folder."""
+    if not entry.name.startswith(FOLDER_PREFIX) or entry.is_symlink() or not entry.is_dir():
+        return None
+    entry.name.encode()
+    size, blob_count, newest = _blob_bytes(entry)
+    revisions = _revisions(entry)
+    return {
+        "folder": entry.name,
+        "repo_id": repo_from_folder(entry.name),
+        "bytes": size,
+        "model_bytes": _blob_bytes(entry, follow_symlinks=True)[0],
+        "blob_count": blob_count,
+        "revisions": revisions,
+        "evidence": evidence.read(entry, revisions),
+        "last_modified": newest,
+    }
 
 
 def scan(directory: Path | str | None = None) -> dict:
@@ -177,21 +204,15 @@ def scan(directory: Path | str | None = None) -> dict:
         }
 
     for entry in entries:
-        if not entry.name.startswith(FOLDER_PREFIX) or not entry.is_dir():
+        try:
+            found = _repo(entry)
+        except (OSError, UnicodeEncodeError) as exc:
+            # A folder this user may not open, or one whose name no response
+            # can carry. It is not counted, and the others still are.
+            log.warning("skipped %r in the model cache: %s", entry.name, exc)
             continue
-        if entry.is_symlink():
-            continue
-        size, blob_count, newest = _blob_bytes(entry)
-        repos.append(
-            {
-                "folder": entry.name,
-                "repo_id": repo_from_folder(entry.name),
-                "bytes": size,
-                "blob_count": blob_count,
-                "revisions": _revisions(entry),
-                "last_modified": newest,
-            }
-        )
+        if found is not None:
+            repos.append(found)
 
     repos.sort(key=lambda r: -r["bytes"])
     return {

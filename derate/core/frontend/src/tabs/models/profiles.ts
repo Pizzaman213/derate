@@ -3,6 +3,25 @@
  *  can pin it. */
 
 import type { DeploymentDTO, LaunchRequest, PlanRequest, Profile } from '../../api/types'
+import { passes, type FilterContext, type QueryFilter } from './query'
+import { wordsOf, type ModelRow } from './rows'
+
+/** The setups the bar keeps: every word in the setup's or the model's name, and
+ *  a model the filters keep. */
+export function profilesShown(
+  profiles: Profile[],
+  rows: ModelRow[],
+  words: string,
+  filters: QueryFilter[],
+  fctx: FilterContext,
+): Profile[] {
+  const kept = new Set(rows.filter((r) => passes(r, filters, fctx)).map((r) => r.model_id))
+  return profiles.filter(
+    (p) =>
+      (!filters.length || kept.has(p.model_id)) &&
+      wordsOf(words).every((w) => `${p.name} ${p.model_id}`.toLowerCase().includes(w)),
+  )
+}
 
 /** A label per launch key, in the order "Changed:" lists them. Engine options
  *  are compared per field, under `engine_options.<field>`. */

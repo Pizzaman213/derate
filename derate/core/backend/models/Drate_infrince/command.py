@@ -491,14 +491,13 @@ class LaunchContext:
     #: (function, where its own file is) for everything turned on that loads
     #: one (``engines/functions.py::files``), set at the same moment.
     function_paths: tuple[tuple[str, str], ...] = ()
-    #: Qwen4 on a discrete card: the n-gram PLE tables stay off the device,
-    #: which is what the fit gate assumed when it left them off the card's
-    #: bill (``fit/calculator.device_weight_bytes``). vLLM reads them from the
-    #: checkpoint (``--engram-config {"disk_offload": true}``: its pinned-RAM
-    #: default did not fit a 30 GB host); SGLang keeps them in pinned host RAM
-    #: (``--ple-offload-embedding``). Set by the launcher from the head node's
-    #: device class; never by an operator.
-    engram_disk_offload: bool = False
+    #: Where Qwen4's n-gram PLE tables go, as the fit gate charged them
+    #: (`fit/qwen4_cache.ple_tables_at`); never set by an operator. "host", on a
+    #: discrete card: vLLM reads them from the checkpoint (its pinned-RAM default
+    #: did not fit a 30 GB host), SGLang keeps them in pinned host RAM. "device",
+    #: where the GPU shares the machine's memory: vLLM's default would pin a
+    #: larger copy of them in that same pool (models/fit/README.md).
+    ple_tables: str | None = None
     deployment_id: str = ""
     workload_id: str = ""
 

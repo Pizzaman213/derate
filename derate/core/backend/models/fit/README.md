@@ -20,14 +20,16 @@ which is the largest of them".
 `qwen4_cache.py` owns the verified Qwen4 baseline as well as its physical
 allocation. `/api/models/detail` adds `supported_launch` only when the resolved
 shape carries validated Qwen4 cache geometry; other shapes return `null`.
-The metadata contains a label, the required image digest, and a complete launch
+The metadata contains a label, the Spark default's image id, and a complete launch
 request: vLLM, single-rank degrees, FP8 KV, context 4096, concurrency 1, prefix
 caching off, batched tokens 2048, `qwen4` reasoning parser, and an explicit
 `trust_remote_code` opt-in. This is API metadata only; the UI uses ordinary
 controls and does not apply it automatically or rewrite saved profiles.
-It does not select or verify an image. The launch guard still requires the selected image's
-exact digest to be one of `QWEN4_IMAGES` and refuses incompatible requests, naming the fields
-that disagree.
+It does not select or verify an image. The launch guard still requires the selected node's
+image to be one of `QWEN4_IMAGES` and refuses incompatible requests, naming the fields
+that disagree. A node that does not hold the image yet is judged by the digest in its
+reference, which is what the launch pulls, and the id the pull brought is checked again
+before the engine starts. A tag without a digest is refused there, naming the row to pin.
 
 `QWEN4_IMAGES` is every image ID the recipe may run on, and all of them are vLLM
 0.35.0rc1.dev290 at commit f8d35134, so the allocator here is one piece of code in each:
@@ -35,10 +37,19 @@ the arm64 `derate-local/qwen4-dflash:f8d35134` it was measured on, which adds on
 patch that this recipe's no-speculation rule never exercises, and the upstream
 `vllm/vllm-openai:nightly-f8d35134...` it was built from. The nightly is listed by config
 digest (the classic overlay2 store's `Id`) and by index digest (the containerd store's).
-An x86 machine such as an RTX 5090 can hold only the nightly. The vLLM catalogue
-offers it as row `upstream-nightly-f8d35134`, last so that it is never the default, and the
-refusal tells the operator to pin it. Qwen4 is measured on GB10 only; on any other card
-the first launch is the evidence.
+derate's own GB10 image, the default there (row `vllm-gguf-gb10`), is the measured build plus
+the audio layer and vllm-gguf-plugin, so a Spark serves Qwen4 with nothing pinned. An x86
+machine such as an RTX 5090 gets the nightly by default (row `upstream-nightly-f8d35134`), by
+digest because Docker Hub dropped the tag. An RTX 3090-class card does not: its default is
+vLLM 0.35.0, which changed the block pool and the cache coordinator, so it is not approved. Qwen4 is measured
+on GB10 only; on any other card the first launch is the evidence.
+
+On a Spark the launcher adds `--engram-config {"cpu_offload": false}`
+(`ple_tables_at`). vLLM's default holds the n-gram tables in pinned host
+memory, rounded up to a power of two (19.1 GiB becomes 32), and there that is the GPU's own
+pool: Qwen4 FP8 used 77-82 GiB against a 58.1 GiB charge. With the flag it held 63.4 GiB
+on the device against the 63.2 GiB that day's gate charged (2026-12-11), and today's gate
+charges 66.0 at 4096 x 1: the tables cost their stored size, once.
 
 What a request leaves to the planner is filled, not refused: `qwen4_defaults`
 gives an absent `kv_dtype` FP8 and absent `prefix_caching` /
@@ -46,8 +57,8 @@ gives an absent `kv_dtype` FP8 and absent `prefix_caching` /
 preview and launch see one request. A value the caller named is kept and
 refused by field. A contrary `kv_dtype` is refused there, before planning,
 because the gate cannot price this pool at any other width. When there are
-several candidate machines, the planner keeps only those whose own Docker
-holds one of `QWEN4_IMAGES` and says which it left out. The catalogue
+several candidate machines, the planner keeps only those whose image is one of
+`QWEN4_IMAGES`, held or to be pulled by digest, and says which it left out. The catalogue
 (`capacity.py`) judges a Qwen4 row at FP8 through `qwen4_kv_dtype`, whatever the
 request's default width.
 

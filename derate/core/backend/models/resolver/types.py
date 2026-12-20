@@ -247,6 +247,12 @@ class Resolution:
     #: The repository ships Python (``auto_map`` in config.json, or a ``.py``
     #: file) that ``--trust-remote-code`` would execute inside the container.
     remote_code: bool = False
+    #: What the model is for, as evidence: the hub's own tag, whether the repo
+    #: says its output is pooled into one vector, whether it has a vision
+    #: tower. ``kind`` reads them.
+    pipeline_tag: str | None = None
+    pools: bool = False
+    vision: bool = False
     elapsed_ms: float = 0.0
 
     @property
@@ -258,6 +264,9 @@ class Resolution:
         """Which endpoint family this model answers on: text, embedding,
         speech or transcription.
 
+        A reranker's kind is embedding, and its route is not: it scores pairs
+        on ``/v1/rerank``, so it keeps the text family it always had.
+
         Derived rather than stored, so nothing has to be re-cached when a new
         architecture joins the audio table -- and so a resolution written by
         an older build reports the current answer rather than a stale one.
@@ -265,7 +274,21 @@ class Resolution:
         """
         from .support import modality_for
 
+        if self.kind == "embedding" and self.pipeline_tag != "text-ranking":
+            return "embedding"
         return modality_for(self.architectures)
+
+    @property
+    def kind(self) -> str | None:
+        """What this model is for, or None. See ``kind.kind_for``."""
+        from .kind import kind_for
+
+        return kind_for(
+            self.architectures,
+            pipeline_tag=self.pipeline_tag,
+            pools=self.pools,
+            vision=self.vision,
+        )
 
     def effective_weight_bytes(self) -> int:
         """Bytes to charge for weights. Never smaller than the dtype figure."""

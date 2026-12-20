@@ -33,14 +33,14 @@ would be a promise the launch path never agreed to.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `SetupTab.tsx` | 1269 | first run: five steps, a launch watcher, and the join command |
-| `ModelsTab.tsx` | 711 | one list folded over five sources, banded by the fit gate's verdict |
-| `AppsTab.tsx` | 135 | `/apps`: one card per app in both catalogs, Add app and Reload catalog, and the definitions that did not load |
-| `ChatTab.tsx` | 305 | a client for `/v1/models` and the three endpoints `send` posts to; the transcript is React state and nothing else |
+| `SetupTab.tsx` | 1596 | first run: five steps, a launch watcher, and the join command |
+| `ModelsTab.tsx` | 412 | one list folded over five sources, banded by the fit gate's verdict |
+| `AppsTab.tsx` | 179 | `/apps`: one card per app in both catalogs, Add app and Reload catalog, and the definitions that did not load |
+| `ChatTab.tsx` | 375 | a client for `/v1/models` and the three endpoints `send` posts to; the transcript is React state and nothing else |
 | `UsageTab.tsx` | — | `/usage`: the Overview · Requests · Keys tablist; the active pane is the URL's `Route.sub`, and all three stay mounted |
-| `ClusterTab.tsx` | 237 | the machine floor, the link rail beneath it, and the saved arrangement |
-| `SettingsTab.tsx` | 156 | seven sub-tabs; the composition root for `settings/` and `storage/` |
-| `DashboardTab.tsx` | 94 | three sub-tabs; it does the fetching and hands the data down as props |
+| `ClusterTab.tsx` | 734 | the machine floor, the link rail beneath it, and the saved arrangement |
+| `SettingsTab.tsx` | 208 | seven sub-tabs; the composition root for `settings/` and `storage/` |
+| `DashboardTab.tsx` | 91 | three sub-tabs; it does the fetching and hands the data down as props |
 
 Each destination's parts live in a folder beside it:
 
@@ -168,7 +168,7 @@ is a fact about a query and not about this cluster.
 Rows band by the fit gate's verdict, from `GET /api/capacity`, polled at 20s.
 `models/rows.ts` holds the whole of it: `Band` is seven members wide and
 `BAND_TITLE` names them — "Running here", "Fits here", "Loads, but decode is
-slow", "Not checked", "Needs more memory", "Runs on a provider, not here" and
+slow", "Not judged", "Needs more memory", "Runs on a provider, not here" and
 "Not served", drawn in that order and only the last one collapsed. Nothing here
 recomputes a fit.
 
@@ -342,8 +342,8 @@ section is empty until the address in it is right. Its panel pairs
 right — an address that resolves reports a cluster id back.
 
 **Storage is why `tabs/storage/` has no tab file.** It is the same job as Nodes —
-reading facts off the machines behind this coordinator — so the four cards moved
-in unchanged rather than keeping a destination of their own. Appearance moved for
+reading facts off the machines behind this coordinator — so its three cards live
+there rather than keeping a destination of their own. Appearance moved for
 the mirror reason: the dark-mode select used to sit in the header, which put a
 local-only preference in the bar every screen shares.
 
