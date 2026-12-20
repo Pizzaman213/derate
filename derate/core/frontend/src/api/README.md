@@ -22,13 +22,13 @@ by running the Python.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `types.ts` | 2285 | every wire shape, mirrored from the frozen Python contracts; `Modality`, `isAudio`, `ENDPOINT_FOR_MODALITY`, `SPEECH_FORMATS` |
-| `client.ts` | 1113 | the `Backend` interface and `httpBackend`: every HTTP call, the chat stream, the metrics SSE stream, `ApiError`, `StreamState` |
+| `types.ts` | 3698 | every wire shape, mirrored from the frozen Python contracts; `Modality`, `isAudio`, `ENDPOINT_FOR_MODALITY`, `SPEECH_FORMATS` |
+| `client.ts` | 1684 | the `Backend` interface and `httpBackend`: every HTTP call, the chat stream, the metrics SSE stream, `ApiError`, `StreamState` |
 | `origin.ts` | 240 | where this browser tab sends `/api` and `/v1` — `apiUrl`, `wsUrl`, `normalizeBase`, `describeBase`, `probeCoordinator`, `setCoordinatorBase` |
-| `redact.ts` | 56 | `scrub()`: key-shaped material stripped from every response on the way in |
-| `keyshape.ts` | 52 | `looksLikeSecret` / `looksLikeRefName`, a port of the server's `looks_like_secret` |
+| `redact.ts` | 72 | `scrub()`: key-shaped material stripped from every response on the way in |
+| `keyshape.ts` | 60 | `looksLikeSecret` / `looksLikeRefName`, a port of the server's `looks_like_secret` |
 | `modelcache.ts` | 31 | `folderFor` and `repoIdIsUnambiguous`, mirroring `registry/modelcache.py` |
-| `contracts.check.mjs` | 211 | the verifier that runs the Python and diffs it against `types.ts` |
+| `contracts.check.mjs` | 216 | the verifier that runs the Python and diffs it against `types.ts` |
 
 ## `types.ts`
 

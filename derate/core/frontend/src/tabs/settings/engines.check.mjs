@@ -2,7 +2,9 @@
 // while pinning, the platform text for the three cc shapes, the one date
 // format and the drift sentence. Hermetic: the payloads below are built to
 // the `GET /api/engines` contract.
-import { load, report } from '../../check/harness.mjs'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { load, report, PY_ROOT } from '../../check/harness.mjs'
 
 const M = await load(import.meta.url, './engines.ts')
 const { check, done } = report()
@@ -98,4 +100,10 @@ check(M.machinesFor({ arches: ['arm64'], accel: 'cpu' }, nodes).join() === 'spar
 check(M.machinesFor({ arches: null, accel: 'cuda' }, nodes).length === 0, 'an unstated architecture matches nothing')
 check(M.downloadText(11_513_885_988) === '11.5 GB' && M.downloadText(null) === null, 'download size, or nothing when not stated')
 check(M.engineState({ ...base, rows: [{ ...row('mine'), shipped: false }] }).rows[0].shipped === false, 'an operator row is not shipped')
+// Find versions offers exactly the engines the server has an upstream for.
+const upstream = readFileSync(join(PY_ROOT, 'backend/models/Drate_infrince/upstream.py'), 'utf8')
+const table = upstream.slice(upstream.indexOf('UPSTREAM: dict'))
+const served = [...table.slice(0, table.indexOf('\n}')).matchAll(/^ {4}"(\w+)": Upstream\(/gm)].map((x) => x[1])
+check(served.length > 0 && [...M.SEARCHABLE].sort().join() === served.sort().join(), `Find versions searches ${served.join(', ')}`)
+
 done()

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { StackTable } from '../../components/StackTable'
 import type { EngineNode, EngineRow } from '../../api/enginesTypes'
-import { ENGINE_MARK, EngineMark } from '../../components/EngineMark'
+import { EngineMark } from '../../components/EngineMark'
+import { runtimeName } from '../../state/runtime'
 import { Lamp } from '../../components/Lamp'
 import { Verbatim } from '../../components/Verbatim'
 import { useBackend } from '../../state/backend'
@@ -162,7 +163,7 @@ function EngineRows({
           <button type="button" className="prov-toggle eng-toggle" aria-expanded={open} aria-controls={panelId} onClick={onToggle}>
             <span className="eng-chevron" data-open={open || undefined} aria-hidden="true" />
             <EngineMark engine={engine.name} small />
-            <span>{ENGINE_MARK[engine.name]?.name ?? engine.name}</span>
+            <span>{runtimeName(engine.name)}</span>
           </button>
         </td>
         <td className="mono">{engine.pinned ? engine.pinned.id : <span className="unit">not pinned</span>}</td>

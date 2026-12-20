@@ -20,7 +20,7 @@ appear on screen.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `DisksCard.tsx` | 207 | one collapsible row per node: free space per filesystem closed, its downloaded weights and the only delete that reaches them open |
+| `DisksCard.tsx` | 209 | one collapsible row per node: free space per filesystem closed, its downloaded weights and the only delete that reaches them open |
 | `EstateCard.tsx` | 167 | what derate itself stores, itemised, plus the retention horizons and the resolver-cache clear |
 | `CollectionCard.tsx` | 132 | whether the durable telemetry record is actually durable |
 
@@ -34,7 +34,7 @@ bottom, after every measured node, in the server's order otherwise.
 
 **Closed**, a row is the node's name, `N models · size` from its model cache,
 and one `FsBar` per filesystem: free space as the `Readout` (`width={6}`,
-`size="readout"`, unit `GB free`) with `used / (used + free) GB · used_pct%
+`size="readout"`, unit `GiB free`) with `used / (used + free) GiB · used_pct%
 used` beside it, and a `ProportionBar` under both. The summary is the whole
 bar, so how much is left on every node reads without opening anything. A
 filesystem appears **once** however many of our paths sit on it: the data root
@@ -46,7 +46,7 @@ what `df` reports and what a launch can actually allocate into.
 
 **Open**, it names every one of our paths on each filesystem
 (`fs.mount_paths.join(' · ')`), which is what shows an operator that two things
-they think are separate are not, plus `GB reserved for root` when
+they think are separate are not, plus `GiB reserved for root` when
 `fs.reserved > 0` (the blocks `used + free` is short of `total` by). Then
 `node.unreadable` in `var(--warn)`, then `CacheTable` with `bare`, which drops
 the table's own node-name header because the row already names the node.
@@ -66,13 +66,13 @@ place of the button for a match. Deleting calls
 names the size and says it cannot be undone, then `invalidate()`.
 
 The table is `components/CacheTable.tsx`; this card is its only caller, and
-the size formatter is `CacheTable`'s exported `sizeLabel`, so the confirm, the
+the size formatter is `format.ts`'s `sizeLabel`, so the confirm, the
 freed line and the table print one unit.
 
 ## `EstateCard.tsx`
 
 Every file this product writes under its data root, measured, with the horizons
-that bound it. The local `bytesLabel` steps GB → MB → KB → B because, in the
+that bound it. The local `bytesLabel` steps GiB → MiB → KiB → B because, in the
 file's words, the estate spans four orders of magnitude — "a 69-byte
 cluster.json next to a 16 GiB archive" — so a single fixed unit renders most
 rows as `0.0`. Rows sort largest first; a component that does not exist keeps
@@ -182,14 +182,14 @@ merely disabled, because the reason is the useful half.
 
 **Each card carries its own byte formatter, and the two are not one function
 under two names.** `EstateCard` and `CollectionCard` call theirs `bytesLabel`;
-`DisksCard` imports `CacheTable`'s exported `sizeLabel`, and grepping for the
+`DisksCard` imports `format.ts`'s `sizeLabel`, and grepping for the
 wrong one finds nothing. `EstateCard`'s is the only one that steps down to raw
-bytes, because a `cluster.json` is 69 of them; `CollectionCard`'s stops at KB
-and gives GB two decimals; `sizeLabel` stops at KB with one decimal at GB,
+bytes, because a `cluster.json` is 69 of them; `CollectionCard`'s stops at KiB
+and gives GiB two decimals; `sizeLabel` stops at KiB with one decimal at GiB,
 where the smallest interesting object is a blob. `format.ts`'s `gbytes()` is not
 a fourth: it divides by 1024³ and returns a bare number with no unit, so every
-caller appends its own `GB` — `DisksCard`'s captions and its readout
-`title`, and the GB branch inside `EstateCard`'s `bytesLabel`. The `Readout`
+caller appends its own `GiB` — `DisksCard`'s captions and its readout
+`title`, and the GiB branch inside `EstateCard`'s `bytesLabel`. The `Readout`
 itself does not call it; it is handed `fs.free / 1024 ** 3` with
 `decimals={0}`.
 

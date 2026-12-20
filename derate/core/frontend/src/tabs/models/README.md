@@ -4,10 +4,10 @@
 |---|---|---|
 | `rows.ts` | 978 | the row model: facets, bands, the joins, search |
 | `SearchBox.tsx` | 304 | the box in the bar: chips, words, keyboard, the suggestion list |
-| `suggest.ts` | 236 | what the box offers: recent searches, filters a word could mean, models |
-| `useModelSearch.ts` | 71 | the query, kept in `?q=` and in recent searches |
-| `useModelList.ts` | 472 | the list's data: registry, capacity, hub search, auto-check |
-| `views.ts` | 221 | which rows a view, its words and its filters draw, for the list and every count |
+| `suggest.ts` | 244 | what the box offers: recent searches, filters a word could mean, models |
+| `useModelSearch.ts` | 73 | the query, kept in `?q=` and in recent searches |
+| `useModelList.ts` | 473 | the list's data: registry, capacity, hub search, auto-check |
+| `views.ts` | 230 | which rows a view, its words and its filters draw, for the list and every count |
 | `sorts.ts` | 228 | the seven sorts and their headings, and the hub's own orders |
 | `rowView.ts` | 120 | what one row says: the muted facts, its speed, its memory |
 | `kinds.ts` | 18 | the words for what a model is for, and the hub tag each is searched by |
@@ -65,7 +65,7 @@
 | `sorts.check.mjs` | 95 | one heading per model in every sort, what each heading claims, what folds |
 | `rowView.check.mjs` | 62 | a row's speed, memory and facts, and which headings fold |
 | `bar.check.mjs` | 182 | in a browser: chips, keyboard, the address, every count against the rows drawn |
-| `query.check.mjs` | 236 | link parsing, typed filters, the kind tags, suggestions, ways out and profiles, every count against the rows drawn |
+| `query.check.mjs` | 246 | link parsing, typed filters, the kind tags, suggestions, ways out and profiles, every count against the rows drawn |
 | `quantPicks.check.mjs` | 405 | tiers, picks and the default variant against a trimmed live ladder |
 | `openRow.check.mjs` | 76 | a click on a model sends no size, and the size boxes say and do what they show |
 | `verdictView.check.mjs` | 51 | every `planWord` rule, every band, `formatParams` |

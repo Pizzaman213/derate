@@ -4,17 +4,17 @@ import ollamaLogo from '../../../../../.omp/design/logos/ollama.svg'
 import sglangLogo from '../../../../../.omp/design/logos/sglang.png'
 import vllmLogo from '../../../../../.omp/design/logos/vllm.svg'
 
-/** Each engine's mark and its name as its project writes it. The logos are
- *  the projects' own, from `.omp/design/logos/`; the TTS server is derate's
+/** Each engine's mark; its name is `runtimeName`. The logos are the projects'
+ *  own, from `.omp/design/logos/`; the TTS server is derate's
  *  own and has none, so it keeps its initials. One table, so Models ->
  *  Advanced and Settings -> Engines cannot draw an engine two ways. */
-export const ENGINE_MARK: Record<string, { name: string; tile: string; logo?: string }> = {
-  vllm: { name: 'vLLM', tile: 'vL', logo: vllmLogo },
-  sglang: { name: 'SGLang', tile: 'SG', logo: sglangLogo },
-  tts: { name: 'TTS', tile: 'TT' },
-  llamacpp: { name: 'llama.cpp', tile: 'LC', logo: llamacppLogo },
-  ds4: { name: 'ds4', tile: 'DS', logo: ds4Logo },
-  ollama: { name: 'Ollama', tile: 'OL', logo: ollamaLogo },
+const ENGINE_MARK: Record<string, { tile: string; logo?: string }> = {
+  vllm: { tile: 'vL', logo: vllmLogo },
+  sglang: { tile: 'SG', logo: sglangLogo },
+  tts: { tile: 'TT' },
+  llamacpp: { tile: 'LC', logo: llamacppLogo },
+  ds4: { tile: 'DS', logo: ds4Logo },
+  ollama: { tile: 'OL', logo: ollamaLogo },
 }
 
 /** The tile: the logo when there is one, else the initials. Decorative --

@@ -25,11 +25,11 @@ to pin, never an image a launch picks up unproved.
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from backend.core.fsutil import write_private_atomic
 from backend.core.paths import data_dir
 
 from .command import IMAGE_REF_RE
@@ -259,7 +259,7 @@ def add_operator_row(engine: str, raw: dict[str, Any], *, root: Path | None = No
         if r.image == new.image and r.arch == new.arch and r.accel == new.accel:
             raise ValueError(f"{engine} already has {new.image} for that platform, as {r.id!r}")
     payload["rows"] = [*payload.get("rows", []), raw]
-    _write(path, payload)
+    write_private_atomic(path, json.dumps(payload, indent=2) + "\n")
     return new
 
 
@@ -278,14 +278,7 @@ def remove_operator_row(engine: str, row_id: str, *, root: Path | None = None) -
     if len(kept) == len(payload["rows"]):
         raise LookupError(f"{engine} has no release row {row_id!r} of your own")
     payload["rows"] = kept
-    _write(path, payload)
-
-
-def _write(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, indent=2) + "\n")
-    os.replace(tmp, path)
+    write_private_atomic(path, json.dumps(payload, indent=2) + "\n")
 
 
 __all__ = [

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { StackTable } from '../../components/StackTable'
 import type { EngineNode, EngineRow, EngineVersion, EngineVersions } from '../../api/enginesTypes'
-import { ENGINE_MARK, EngineMark } from '../../components/EngineMark'
+import { EngineMark } from '../../components/EngineMark'
+import { runtimeName } from '../../state/runtime'
 import { Verbatim } from '../../components/Verbatim'
 import { useBackend } from '../../state/backend'
 import { downloadText, machinesFor, SEARCHABLE } from './engines'
@@ -40,7 +41,7 @@ export function FindVersions({
       asked.map((e) =>
         backend.engineVersions(e, query, nightlies).catch(
           (err: unknown): EngineVersions => ({
-            engine: e, source: ENGINE_MARK[e]?.name ?? e, results: [],
+            engine: e, source: runtimeName(e), results: [],
             error: err instanceof Error ? err.message : String(err),
           }),
         ),
@@ -74,7 +75,7 @@ export function FindVersions({
   const known = new Set(engines.map((e) => e.name))
   const choices: Array<['all' | (typeof SEARCHABLE)[number], string]> = [
     ['all', 'All'],
-    ...SEARCHABLE.filter((e) => known.has(e)).map((e): [(typeof SEARCHABLE)[number], string] => [e, ENGINE_MARK[e]?.name ?? e]),
+    ...SEARCHABLE.filter((e) => known.has(e)).map((e): [(typeof SEARCHABLE)[number], string] => [e, runtimeName(e)]),
   ]
 
   return (

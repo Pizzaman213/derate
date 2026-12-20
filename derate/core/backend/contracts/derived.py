@@ -92,6 +92,16 @@ FACTS: tuple[DerivedFact, ...] = (
         compare="members",
     ),
     DerivedFact(
+        name="searchable_engines",
+        canonical="backend.models.Drate_infrince.upstream:UPSTREAM",
+        why=(
+            "Find versions offers the engines that have a published upstream; "
+            "engines.check.mjs compares the two"
+        ),
+        copies=(),
+        restated_at=("derate/core/frontend/src/tabs/settings/engines.ts",),
+    ),
+    DerivedFact(
         name="kind_of_hub_tag",
         canonical="backend.models.resolver.kind:KIND_OF_TAG",
         why=(

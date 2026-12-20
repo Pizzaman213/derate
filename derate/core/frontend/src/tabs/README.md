@@ -33,14 +33,14 @@ would be a promise the launch path never agreed to.
 
 | File | Lines | What it owns |
 |---|---|---|
-| `SetupTab.tsx` | 1269 | first run: five steps, a launch watcher, and the join command |
-| `ModelsTab.tsx` | 711 | one list folded over five sources, banded by the fit gate's verdict |
-| `AppsTab.tsx` | 135 | `/apps`: one card per app in both catalogs, Add app and Reload catalog, and the definitions that did not load |
-| `ChatTab.tsx` | 305 | a client for `/v1/models` and the three endpoints `send` posts to; the transcript is React state and nothing else |
+| `SetupTab.tsx` | 1596 | first run: five steps, a launch watcher, and the join command |
+| `ModelsTab.tsx` | 404 | one list folded over five sources, banded by the fit gate's verdict |
+| `AppsTab.tsx` | 179 | `/apps`: one card per app in both catalogs, Add app and Reload catalog, and the definitions that did not load |
+| `ChatTab.tsx` | 375 | a client for `/v1/models` and the three endpoints `send` posts to; the transcript is React state and nothing else |
 | `UsageTab.tsx` | — | `/usage`: the Overview · Requests · Keys tablist; the active pane is the URL's `Route.sub`, and all three stay mounted |
-| `ClusterTab.tsx` | 237 | the machine floor, the link rail beneath it, and the saved arrangement |
-| `SettingsTab.tsx` | 156 | seven sub-tabs; the composition root for `settings/` and `storage/` |
-| `DashboardTab.tsx` | 94 | three sub-tabs; it does the fetching and hands the data down as props |
+| `ClusterTab.tsx` | 734 | the machine floor, the link rail beneath it, and the saved arrangement |
+| `SettingsTab.tsx` | 208 | seven sub-tabs; the composition root for `settings/` and `storage/` |
+| `DashboardTab.tsx` | 91 | three sub-tabs; it does the fetching and hands the data down as props |
 
 Each destination's parts live in a folder beside it:
 

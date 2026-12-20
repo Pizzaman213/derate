@@ -746,6 +746,12 @@ the canonical value.
 - **Why not in `contracts/`**: the engine table owns which runtimes exist, because a runtime without an EngineSpec cannot be launched whatever else claims to know it
 - **Checked copies**: `backend.models.resolver.support:RUNTIMES`
 
+### `searchable_engines`
+
+- **Canonical**: `backend.models.Drate_infrince.upstream:UPSTREAM` = `{'vllm': {'registry': 'dockerhub', 'repo': 'vllm/vllm-openai', 'tags': [["re.compile('v\\\\d+\\\\.\\\\d+\\\\.\\\\d+(rc\\\\d+)?(-cu\\\\d+)?')", 'release', 'cuda'], ["re.compile('(cu\\\\d+-)?nightly-[0-9a-f]{40}')", 'nightly', 'cuda']], 'hub_names': {'release': 'v', 'nightly': 'nightly-'}}, 'sglang': {'registry': 'dockerhub', 'repo': 'lmsysorg/sglang', 'tags': [["re.compile('v\\\\d+\\\\.\\\\d+\\\\.\\\\d+(\\\\.post\\\\d+)?(-cu\\\\d+)?')", 'release', 'cuda'], ["re.compile('nightly-dev-(cu\\\\d+-)?\\\\d{8}-[0-9a-f]{8}')", 'nightly', 'cuda']], 'hub_names': {'release': 'v', 'nightly': 'nightly-dev-'}}, 'llamacpp': {'registry': 'ghcr', 'repo': 'ggml-org/llama.cpp', 'tags': [["re.compile('server-cuda(13)?-b\\\\d+')", 'release', 'cuda'], ["re.compile('server-b\\\\d+')", 'release', 'cpu']], 'hub_names': None}}`
+- **Why not in `contracts/`**: Find versions offers the engines that have a published upstream; engines.check.mjs compares the two
+- **Restated (not checkable)**: `derate/core/frontend/src/tabs/settings/engines.ts`
+
 ### `slow_decode_line`
 
 - **Canonical**: `backend.contracts.constants:DEGRADED_TPS_THRESHOLD` = `10.0`
