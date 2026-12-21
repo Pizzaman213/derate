@@ -4,6 +4,7 @@ import type { SafeMetricsFrame } from '../../state/useMetrics'
 import { Icon } from '../../components/Icon'
 import { Lamp } from '../../components/Lamp'
 import { Chart } from '../../tabs/dashboard/Chart'
+import { useBackend } from '../../state/backend'
 import { useSelection } from '../../state/selection'
 import { useTelemetrySeries } from '../../state/telemetry'
 import {
@@ -34,6 +35,7 @@ export function ServingBlock({
   window: HistoryWindow
 }) {
   const selection = useSelection()
+  const { backend, invalidate } = useBackend()
   const live = useTelemetrySeries()
   const history = useRequestHistory(dep.served_name, window)
 
@@ -54,6 +56,33 @@ export function ServingBlock({
   const totals = requestTotals(h)
 
   const [open, setOpen] = useState(false)
+  const [stopping, setStopping] = useState(false)
+  const [stopError, setStopError] = useState<string | null>(null)
+  // Read the disabled state off the wire, not off local `stopping`, so a
+  // reload part-way through a stop still shows the truth -- the sheet's rule.
+  const alreadyStopping = dep.state === 'stopping' || dep.state === 'stopped'
+
+  const stop = async () => {
+    if (
+      // The `window` prop shadows the global, so this reads through
+      // `globalThis` the way SearchBox reads KeyboardEvent.
+      !globalThis.window.confirm(
+        `Stop ${dep.served_name}? It stops accepting new requests immediately; ` +
+          `requests already in flight finish.`,
+      )
+    )
+      return
+    setStopping(true)
+    setStopError(null)
+    try {
+      await backend.stopDeployment(dep.deployment_id)
+      invalidate()
+    } catch (e) {
+      setStopError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setStopping(false)
+    }
+  }
 
   return (
     <div style={{ marginBottom: 'var(--space-16)' }}>
@@ -149,6 +178,33 @@ export function ServingBlock({
                 frame instead.
               </div>
             </>
+          ) : null}
+
+          {/* The kill switch this surface was missing: the Models pane, the
+              dashboard strip and the deployment sheet all stop a deployment
+              from here too. It sits in the opened details -- under the
+              graphs -- so a collapsed card stays compact. */}
+          {!alreadyStopping ? (
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                alignItems: 'center',
+                gap: 'var(--space-8)',
+                marginTop: 'var(--space-8)',
+                paddingTop: 'var(--space-8)',
+                borderTop: '1px solid var(--rule)',
+              }}
+            >
+              {stopError ? (
+                <span className="unit" style={{ color: 'var(--fault)', marginRight: 'auto' }}>
+                  {stopError}
+                </span>
+              ) : null}
+              <button type="button" className="ghost" disabled={stopping} onClick={() => void stop()}>
+                {stopping ? 'Stopping…' : 'Stop'}
+              </button>
+            </div>
           ) : null}
         </>
       ) : null}
