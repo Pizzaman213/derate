@@ -156,8 +156,9 @@ export function ServingBlock({
           {/* The kill switch this surface was missing: the Models pane, the
               dashboard strip and the deployment sheet all stop a deployment
               from here too. It sits in the opened details, between the
-              graphs and the request totals -- a collapsed card stays
-              compact. */}
+              graphs and the request totals. The rule runs under the button:
+              the button reads above the line, the line closes the card. A
+              collapsed card stays compact. */}
           {!alreadyStopping ? (
             <div
               style={{
@@ -167,7 +168,7 @@ export function ServingBlock({
                 gap: 'var(--space-8)',
                 marginTop: 'var(--space-8)',
                 paddingTop: 'var(--space-8)',
-                borderTop: '1px solid var(--rule)',
+                borderBottom: '1px solid var(--rule)',
               }}
             >
               {stopError ? (
