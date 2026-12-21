@@ -4,6 +4,7 @@ import type { SafeMetricsFrame } from '../../state/useMetrics'
 import { Icon } from '../../components/Icon'
 import { Lamp } from '../../components/Lamp'
 import { Chart } from '../../tabs/dashboard/Chart'
+import { useBackend } from '../../state/backend'
 import { useSelection } from '../../state/selection'
 import { useTelemetrySeries } from '../../state/telemetry'
 import {
@@ -34,6 +35,7 @@ export function ServingBlock({
   window: HistoryWindow
 }) {
   const selection = useSelection()
+  const { backend, invalidate } = useBackend()
   const live = useTelemetrySeries()
   const history = useRequestHistory(dep.served_name, window)
 
@@ -43,6 +45,11 @@ export function ServingBlock({
 
   const degraded = dep.state === 'degraded'
   const serving = dep.state === 'ready' || degraded
+  // Arriving is amber, not red -- the deployment inspector's allowlist, the
+  // same one /api/activity uses. A launch draws the fault lamp for its whole
+  // startup otherwise: a model doing what it was asked, for up to half an
+  // hour, reported as broken. Stopping is leaving, not failing either.
+  const arriving = dep.state === 'planned' || dep.state === 'launching'
 
   const fromLive = window === 'live'
   const h = history.data
@@ -54,12 +61,42 @@ export function ServingBlock({
   const totals = requestTotals(h)
 
   const [open, setOpen] = useState(false)
+  const [stopping, setStopping] = useState(false)
+  const [stopError, setStopError] = useState<string | null>(null)
+  // Read the disabled state off the wire, not off local `stopping`, so a
+  // reload part-way through a stop still shows the truth -- the sheet's rule.
+  const alreadyStopping = dep.state === 'stopping' || dep.state === 'stopped'
+
+  const stop = async () => {
+    if (
+      // The `window` prop shadows the global, so this reads through
+      // `globalThis` the way SearchBox reads KeyboardEvent.
+      !globalThis.window.confirm(
+        `Stop ${dep.served_name}? It stops accepting new requests immediately; ` +
+          `requests already in flight finish.`,
+      )
+    )
+      return
+    setStopping(true)
+    setStopError(null)
+    try {
+      await backend.stopDeployment(dep.deployment_id)
+      invalidate()
+    } catch (e) {
+      setStopError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setStopping(false)
+    }
+  }
 
   return (
     <div style={{ marginBottom: 'var(--space-16)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 'var(--space-8)' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
-          <Lamp signal={degraded ? 'warn' : serving ? 'live' : 'fault'} label={dep.state} />
+          <Lamp
+            signal={degraded || arriving || dep.state === 'stopping' ? 'warn' : serving ? 'live' : 'fault'}
+            label={dep.state}
+          />
           <button
             type="button"
             className="ghost mono"
@@ -115,6 +152,48 @@ export function ServingBlock({
               note={note(third.length)}
             />
           </div>
+
+          {/* The kill switch this surface was missing: the Models pane, the
+              dashboard strip and the deployment sheet all stop a deployment
+              from here too. The button IS the box: no padding of its own,
+              stretched edge to edge, so the hover highlight and the click
+              cover the whole strip and the rule only draws the frame. A
+              collapsed card stays compact. */}
+          {!alreadyStopping ? (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                margin: 'var(--space-10) 0 0',
+                border: '1px solid var(--rule)',
+                borderRadius: 'var(--radius)',
+                overflow: 'hidden',
+              }}
+            >
+              <button
+                type="button"
+                className="ghost"
+                disabled={stopping}
+                onClick={() => void stop()}
+                style={{
+                  alignSelf: 'stretch',
+                  padding: 0,
+                  minHeight: 'var(--space-24)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {stopping ? 'Stopping…' : 'Stop'}
+              </button>
+              {stopError ? (
+                <span className="unit" style={{ color: 'var(--fault)', padding: 'var(--space-2) var(--space-8)' }}>
+                  {stopError}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
 
           {totals ? (
             <>

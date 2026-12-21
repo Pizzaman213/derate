@@ -27,7 +27,7 @@ bottom, then the right.
 | `HardwareRows.tsx` | 117 | what the machine is, and what of it is actually available |
 | `Interconnect.tsx` | 95 | this machine's links to every peer, and the button that measures one |
 | `RenameNode.tsx` | 95 | the caption, and the id that does not move |
-| `ServingBlock.tsx` | 144 | one model this machine is serving, as this machine experiences it |
+| `ServingBlock.tsx` | 222 | one model this machine is serving, as this machine experiences it, with its Stop bar |
 | `RequestsTable.tsx` | 129 | the requests that actually ran here |
 | `ResidentProcesses.tsx` | 108 | what is holding the GPU, whether or not derate launched it |
 | `NodeRuntimeCard.tsx` | 296 | a runtime already listening here, and the one click that makes it a target |
@@ -211,7 +211,17 @@ on a refusal, because it is the thing that knows the limit.
 
 One model this machine is serving: lamp, the served name as a button, the plan
 line, four readouts, three charts, and — on an archived window — request totals
-and real percentiles.
+and real percentiles. The lamp follows the deployment sheet's allowlist:
+degraded, arriving (`planned`/`launching`) and `stopping` are amber; only
+ready is green. A launch that takes half an hour drew a red fault lamp for
+exactly that long before, reporting a model doing what it was asked as broken.
+Inside the opened details, between the charts and the request totals, sits the
+Stop bar: the same drain-then-stop call (`backend.stopDeployment`) the Models
+pane, the dashboard strip and the deployment sheet make, with the server's
+refusal rendered if it refuses, so a model can be killed from this surface
+without opening the sheet first. It is hidden once the deployment is
+`stopping` or `stopped` -- the wire's state, not local click state, decides
+that -- and a collapsed card stays compact.
 
 **Everything about routing stays in the deployment inspector.** Which targets
 exist, their shares, their circuit state, what each costs: this block is about

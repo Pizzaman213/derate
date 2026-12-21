@@ -1152,9 +1152,13 @@
       "kind": "screen",
       "path": "derate/core/frontend/src/inspectors/node/ServingBlock.tsx",
       "tokens": [
+        "fault",
+        "radius",
+        "rule",
         "space-10",
         "space-16",
         "space-2",
+        "space-24",
         "space-8"
       ],
       "icons": []
