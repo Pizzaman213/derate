@@ -211,7 +211,11 @@ on a refusal, because it is the thing that knows the limit.
 
 One model this machine is serving: lamp, the served name as a button, the plan
 line, four readouts, three charts, and — on an archived window — request totals
-and real percentiles. Inside the opened details, under the graphs, sits the
+and real percentiles. The lamp follows the deployment sheet's allowlist:
+degraded, arriving (`planned`/`launching`) and `stopping` are amber; only
+ready is green. A launch that takes half an hour drew a red fault lamp for
+exactly that long before, reporting a model doing what it was asked as broken.
+Inside the opened details, between the charts and the request totals, sits the
 Stop bar: the same drain-then-stop call (`backend.stopDeployment`) the Models
 pane, the dashboard strip and the deployment sheet make, with the server's
 refusal rendered if it refuses, so a model can be killed from this surface

@@ -45,6 +45,11 @@ export function ServingBlock({
 
   const degraded = dep.state === 'degraded'
   const serving = dep.state === 'ready' || degraded
+  // Arriving is amber, not red -- the deployment inspector's allowlist, the
+  // same one /api/activity uses. A launch draws the fault lamp for its whole
+  // startup otherwise: a model doing what it was asked, for up to half an
+  // hour, reported as broken. Stopping is leaving, not failing either.
+  const arriving = dep.state === 'planned' || dep.state === 'launching'
 
   const fromLive = window === 'live'
   const h = history.data
@@ -88,7 +93,10 @@ export function ServingBlock({
     <div style={{ marginBottom: 'var(--space-16)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 'var(--space-8)' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
-          <Lamp signal={degraded ? 'warn' : serving ? 'live' : 'fault'} label={dep.state} />
+          <Lamp
+            signal={degraded || arriving || dep.state === 'stopping' ? 'warn' : serving ? 'live' : 'fault'}
+            label={dep.state}
+          />
           <button
             type="button"
             className="ghost mono"
@@ -145,6 +153,34 @@ export function ServingBlock({
             />
           </div>
 
+          {/* The kill switch this surface was missing: the Models pane, the
+              dashboard strip and the deployment sheet all stop a deployment
+              from here too. It sits in the opened details, between the
+              graphs and the request totals -- a collapsed card stays
+              compact. */}
+          {!alreadyStopping ? (
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'flex-end',
+                alignItems: 'center',
+                gap: 'var(--space-8)',
+                marginTop: 'var(--space-8)',
+                paddingTop: 'var(--space-8)',
+                borderTop: '1px solid var(--rule)',
+              }}
+            >
+              {stopError ? (
+                <span className="unit" style={{ color: 'var(--fault)', marginRight: 'auto' }}>
+                  {stopError}
+                </span>
+              ) : null}
+              <button type="button" className="ghost" disabled={stopping} onClick={() => void stop()}>
+                {stopping ? 'Stopping…' : 'Stop'}
+              </button>
+            </div>
+          ) : null}
+
           {totals ? (
             <>
               <div className="row" style={{ marginTop: 'var(--space-8)' }}>
@@ -178,33 +214,6 @@ export function ServingBlock({
                 frame instead.
               </div>
             </>
-          ) : null}
-
-          {/* The kill switch this surface was missing: the Models pane, the
-              dashboard strip and the deployment sheet all stop a deployment
-              from here too. It sits in the opened details -- under the
-              graphs -- so a collapsed card stays compact. */}
-          {!alreadyStopping ? (
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'flex-end',
-                alignItems: 'center',
-                gap: 'var(--space-8)',
-                marginTop: 'var(--space-8)',
-                paddingTop: 'var(--space-8)',
-                borderTop: '1px solid var(--rule)',
-              }}
-            >
-              {stopError ? (
-                <span className="unit" style={{ color: 'var(--fault)', marginRight: 'auto' }}>
-                  {stopError}
-                </span>
-              ) : null}
-              <button type="button" className="ghost" disabled={stopping} onClick={() => void stop()}>
-                {stopping ? 'Stopping…' : 'Stop'}
-              </button>
-            </div>
           ) : null}
         </>
       ) : null}
