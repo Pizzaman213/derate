@@ -1,5 +1,9 @@
 {
   "budget": {
+    "install-local-build.sh": {
+      "max": 441,
+      "reason": "per-container build manager: the picker over RUNNING containers only, each with the ports it serves on (PortBindings, then DERATE_PORT/DERATE_AGENT_PORT, then docker top pids matched against ss listeners, non-loopback preferred); faithful recreation of one container's config (env allow-list, mounts, GPUs, pid mode captured from docker inspect); and the build-before-destroy + health-wait sequence that make --update safe. Splitting would break the single operator entry point; the legacy install.sh path stays inside this file too"
+    },
     "derate/core/backend/serving/gateway/proxy.py": {"max": 1898, "reason": "live tok/s per client key for the Cluster tab's app wires: forward() and the provider path each read the request's key id (+1 each) and credit it at settle with what the frame count missed (+1 each). The window, its pruning and live_counter live in stats.py"},
     "derate/core/backend/cluster/registry/telemetry.py": {
       "max": 1069,
