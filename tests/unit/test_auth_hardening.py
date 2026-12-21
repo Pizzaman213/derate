@@ -209,10 +209,25 @@ def test_hsts_is_sent_over_plain_http_when_the_public_origin_is_https(tmp_path, 
 
 
 def test_every_answer_carries_the_new_policy_headers(app):
-    r = _client(app).get("/api/auth/state")
+    r = _client(app).get("/api/auth/state", headers={"host": "localhost"})
     assert r.headers["permissions-policy"] == "camera=(), microphone=(self), geolocation=()"
     assert r.headers["cross-origin-opener-policy"] == "same-origin"
     assert "strict-transport-security" not in r.headers
+
+
+def test_coop_is_not_sent_over_an_untrustworthy_origin(app):
+    """http://spark-01.lan:8088 is an untrustworthy origin: the browser
+    ignores COOP there and logs a console warning, so the gateway sends
+    nothing it would discard."""
+    r = _client(app).get("/api/auth/state", headers={"host": "spark-01.lan:8088"})
+    assert "cross-origin-opener-policy" not in r.headers
+
+
+def test_coop_is_sent_when_the_public_origin_is_https(tmp_path, monkeypatch):
+    monkeypatch.setenv("DERATE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DERATE_PUBLIC_ORIGIN", "https://derate.example")
+    r = _client(create_app()).get("/api/auth/state", headers={"host": "spark-01.lan:8088"})
+    assert r.headers["cross-origin-opener-policy"] == "same-origin"
 
 
 def test_the_cookie_is_host_prefixed_when_secure_and_is_read_back(tmp_path, monkeypatch):

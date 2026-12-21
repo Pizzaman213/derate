@@ -40,7 +40,9 @@ so a TLS terminator the gateway cannot see does not switch HSTS off.
 ``permissions-policy`` denies camera and geolocation and keeps the
 microphone for this origin (``tabs/chat`` records speech input);
 ``cross-origin-opener-policy`` cuts the window reference a page opened from
-here would hand back.
+here would hand back -- sent only when the browser would honour it (https,
+or a loopback Host), because plain http off localhost is an untrustworthy
+origin where the header is ignored with a console warning.
 """
 
 from __future__ import annotations
@@ -84,12 +86,33 @@ CSP_SVG = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 HSTS = b"max-age=31536000"
 
+#: Hosts a browser treats as a trustworthy origin even over plain http.
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _host_is_loopback(scope) -> bool:
+    """Whether the request's Host names the loopback interface -- the
+    ``localhost`` origin a browser trusts even on plain http."""
+    host = ""
+    for name, value in scope.get("headers") or ():
+        if name == b"host":
+            host = value.decode("latin-1")
+            break
+    if not host:
+        host = (scope.get("server") or ("",))[0] or ""
+    host = host.strip().lower()
+    if host.startswith("[") and "]" in host:
+        host = host[1 : host.index("]")]
+    elif ":" in host:
+        host = host.split(":", 1)[0]
+    return host in _LOOPBACK_HOSTS
+
+
 STATIC_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),
     (b"referrer-policy", b"same-origin"),
     (b"permissions-policy", b"camera=(), microphone=(self), geolocation=()"),
-    (b"cross-origin-opener-policy", b"same-origin"),
 )
 
 
@@ -142,6 +165,11 @@ class SecurityHeaders:
                 https = scope.get("scheme") == "https" or self._public_https
                 if https and b"strict-transport-security" not in present:
                     headers.append((b"strict-transport-security", HSTS))
+                # The browser ignores COOP on an untrustworthy origin -- plain
+                # http off localhost -- and logs a console warning, so it goes
+                # out only where it would be honoured.
+                if (https or _host_is_loopback(scope)) and b"cross-origin-opener-policy" not in present:
+                    headers.append((b"cross-origin-opener-policy", b"same-origin"))
                 message = {**message, "headers": headers}
             await send(message)
 
