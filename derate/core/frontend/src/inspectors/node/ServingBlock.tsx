@@ -156,29 +156,28 @@ export function ServingBlock({
           {/* The kill switch this surface was missing: the Models pane, the
               dashboard strip and the deployment sheet all stop a deployment
               from here too. It sits in the opened details, between the
-              graphs and the request totals. The rule runs under the button:
-              the button reads above the line, the line closes the card. A
-              collapsed card stays compact. */}
+              graphs and the request totals: a full-width box with the
+              button centred inside it, and the server's refusal under the
+              button when there is one. A collapsed card stays compact. */}
           {!alreadyStopping ? (
             <div
               style={{
                 display: 'flex',
-                justifyContent: 'flex-end',
+                flexDirection: 'column',
                 alignItems: 'center',
                 gap: 'var(--space-8)',
-                marginTop: 'var(--space-8)',
-                paddingTop: 'var(--space-8)',
-                borderBottom: '1px solid var(--rule)',
+                margin: 'var(--space-10) 0 0',
+                padding: 'var(--space-10) var(--space-12)',
+                border: '1px solid var(--rule)',
+                borderRadius: 'var(--radius)',
               }}
             >
-              {stopError ? (
-                <span className="unit" style={{ color: 'var(--fault)', marginRight: 'auto' }}>
-                  {stopError}
-                </span>
-              ) : null}
               <button type="button" className="ghost" disabled={stopping} onClick={() => void stop()}>
                 {stopping ? 'Stopping…' : 'Stop'}
               </button>
+              {stopError ? (
+                <span className="unit" style={{ color: 'var(--fault)' }}>{stopError}</span>
+              ) : null}
             </div>
           ) : null}
 
