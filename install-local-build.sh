@@ -1,9 +1,9 @@
 #!/bin/sh
 # Manage local-build derate node containers, one at a time.
 #
-#   ./install-local-build.sh                      # picker: choose a container, then
-#                                                 #   update / kill / stop / logs / remove
-#   ./install-local-build.sh --list               # just print the table and exit
+#   ./install-local-build.sh                      # picker: choose a RUNNING container,
+#                                                 #   then update / kill / stop / logs / remove
+#   ./install-local-build.sh --list               # just print the running table and exit
 #   ./install-local-build.sh --pattern derate-tb  # narrow the table (implies --list)
 #   ./install-local-build.sh --update derate      # scriptable: rebuild + recreate one
 #   ./install-local-build.sh --kill derate-tb-base
@@ -75,37 +75,92 @@ container_env() {
         | sed -n "s/^$2=//p" | head -n 1
 }
 
-# Containers matching $PATTERN, running first, each as "<n>) name image status".
-# Sets CONTAINER_LIST: the names in the same order, newline-separated, so the
-# menu can turn a number back into a name.
-CONTAINER_LIST=""
-list_containers() {
-    _out=$(docker ps -a --filter "name=$PATTERN" --format '{{.Names}}\t{{.Image}}\t{{.Status}}')
-    CONTAINER_LIST=""
-    if [ -z "$_out" ]; then
-        info "no containers match '$PATTERN'"
+# What a running container listens on. Published ports are docker's own
+# answer; host networking publishes nothing, so the answer comes from the
+# listening sockets themselves: docker top gives the container's pids and ss
+# attributes each socket to one. Node containers also state their ports in
+# DERATE_PORT/DERATE_AGENT_PORT, which is used when set. Observed, never
+# guessed: "-" when nothing is observed.
+container_ports() {
+    _name="$1"
+    # Bridge networking: what docker published.
+    _binds=$(docker inspect -f '{{range $p, $conf := .HostConfig.PortBindings}}{{range $conf}}{{.HostPort}} {{end}}{{end}}' "$_name" 2>/dev/null |
+        tr ' ' '\n' | grep -v '^$' | sort -un | tr '\n' ' ' | sed 's/ $//')
+    if [ -n "$_binds" ]; then
+        printf '%s' "$_binds"
         return 0
     fi
-    # The status is the third tab field, so the groups key off $3, not the
-    # line start (the line starts with the name).
-    _running=$(printf '%s\n' "$_out" | awk -F'\t' '$3 ~ /^Up/')
-    _rest=$(printf '%s\n' "$_out" | awk -F'\t' '$3 !~ /^Up/')
-    _all="$_running"
-    if [ -n "$_rest" ]; then
-        if [ -n "$_all" ]; then
-            _all="${_all}
-$_rest"
-        else
-            _all="$_rest"
-        fi
+    # Host networking: the node's own env states its ports.
+    _env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$_name" 2>/dev/null)
+    _p=$(printf '%s\n' "$_env" | sed -n 's/^DERATE_PORT=//p' | head -n 1)
+    _a=$(printf '%s\n' "$_env" | sed -n 's/^DERATE_AGENT_PORT=//p' | head -n 1)
+    if [ -n "$_p" ] || [ -n "$_a" ]; then
+        _ports=""
+        [ -n "$_p" ] && _ports="$_ports$_p "
+        [ -n "$_a" ] && _ports="$_ports$_a "
+        printf '%s' "${_ports% }"
+        return 0
     fi
-    CONTAINER_LIST=$(printf '%s\n' "$_all" | sed 's/\t.*//')
+    # Anything else: the listening sockets owned by the container's processes.
+    # Sockets for other users' processes are invisible to an unprivileged ss
+    # (their users: field stays empty), so "-" means "not observable", not
+    # "not listening". Loopback-only sockets (vLLM's EngineCore channels) are
+    # internal; a non-loopback listener is the port the container serves on,
+    # and a loopback-only container reports its loopback ports rather than "-".
+    command -v ss >/dev/null 2>&1 || { printf -- '-'; return 0; }
+    _pids=$(docker top "$_name" -o pid 2>/dev/null | tail -n +2 | tr '\n' ' ')
+    case "$(printf '%s' "$_pids" | tr -d ' ')" in
+        "") printf -- '-'; return 0 ;;
+    esac
+    _all=$(ss -tlnp 2>/dev/null) || _all=""
+    _svc=""
+    _loop=""
+    for _p in $_pids; do
+        # The trailing comma keeps pid=4842 from matching pid=48424.
+        _lp=$(printf '%s\n' "$_all" | awk -v pat="pid=${_p}," 'index($0, pat) {print $4}')
+        [ -n "$_lp" ] || continue
+        # One pattern per predicate: mawk 1.32 misreads a group followed by a
+        # literal (the alternation never matches).
+        _nonloop=$(printf '%s\n' "$_lp" |
+            awk '$1 !~ /^127\./ && $1 !~ /^::1:/ && $1 !~ /^\[::1\]/ &&
+                 $1 !~ /^0:0:0:0:0:0:0:1:/')
+        if [ -n "$_nonloop" ]; then
+            _svc="$_svc $(printf '%s\n' "$_nonloop" | sed 's/.*://')"
+        else
+            _loop="$_loop $(printf '%s\n' "$_lp" | sed 's/.*://')"
+        fi
+    done
+    _ports=$(printf '%s' "${_svc:-$_loop}" | tr ' ' '\n' | grep -v '^$' |
+        sort -un | tr '\n' ' ' | sed 's/ $//')
+    if [ -n "$_ports" ]; then
+        printf '%s' "$_ports"
+    else
+        printf -- '-'
+    fi
+}
+
+# Running containers matching $PATTERN, each as "<n>) name image status [ports]".
+# Sets CONTAINER_LIST: the names in the same order, newline-separated, so the
+# menu can turn a number back into a name. Stopped containers are not shown:
+# the picker exists to act on live containers.
+CONTAINER_LIST=""
+list_containers() {
+    _out=$(docker ps --filter "name=$PATTERN" --format '{{.Names}}\t{{.Image}}\t{{.Status}}')
+    CONTAINER_LIST=""
+    if [ -z "$_out" ]; then
+        info "no running containers match '$PATTERN'"
+        return 0
+    fi
+    CONTAINER_LIST=$(printf '%s\n' "$_out" | sed 's/\t.*//')
     i=0
-    while IFS= read -r line; do
+    while IFS= read -r _line; do
         i=$((i + 1))
-        printf '%d) %s\n' "$i" "$(printf '%s' "$line" | sed 's/\t/    /g')"
+        _name=$(printf '%s' "$_line" | cut -f1)
+        printf '%d) %s  [%s]\n' "$i" \
+            "$(printf '%s' "$_line" | sed 's/\t/    /g')" \
+            "$(container_ports "$_name")"
     done <<EOF
-$_all
+$_out
 EOF
 }
 
