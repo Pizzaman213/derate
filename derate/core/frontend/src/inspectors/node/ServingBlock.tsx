@@ -155,28 +155,42 @@ export function ServingBlock({
 
           {/* The kill switch this surface was missing: the Models pane, the
               dashboard strip and the deployment sheet all stop a deployment
-              from here too. It sits in the opened details, between the
-              graphs and the request totals: a full-width box with the
-              button centred inside it, and the server's refusal under the
-              button when there is one. A collapsed card stays compact. */}
+              from here too. The button IS the box: no padding of its own,
+              stretched edge to edge, so the hover highlight and the click
+              cover the whole strip and the rule only draws the frame. A
+              collapsed card stays compact. */}
           {!alreadyStopping ? (
             <div
               style={{
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
-                gap: 'var(--space-8)',
                 margin: 'var(--space-10) 0 0',
-                padding: 'var(--space-10) var(--space-12)',
                 border: '1px solid var(--rule)',
                 borderRadius: 'var(--radius)',
+                overflow: 'hidden',
               }}
             >
-              <button type="button" className="ghost" disabled={stopping} onClick={() => void stop()}>
+              <button
+                type="button"
+                className="ghost"
+                disabled={stopping}
+                onClick={() => void stop()}
+                style={{
+                  alignSelf: 'stretch',
+                  padding: 0,
+                  minHeight: 'var(--space-24)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
                 {stopping ? 'Stopping…' : 'Stop'}
               </button>
               {stopError ? (
-                <span className="unit" style={{ color: 'var(--fault)' }}>{stopError}</span>
+                <span className="unit" style={{ color: 'var(--fault)', padding: 'var(--space-2) var(--space-8)' }}>
+                  {stopError}
+                </span>
               ) : null}
             </div>
           ) : null}
