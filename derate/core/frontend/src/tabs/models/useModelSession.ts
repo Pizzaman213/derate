@@ -523,6 +523,7 @@ export function useModelSession(p: {
     runtime,
   )
   const { effectiveEngineOptions, engineJson } = engineState
+  const trustRemoteCode = Boolean((result ? result.remote_code : true) && engineState.controls.trustRemoteCode)
   const [lifecycle, setLifecycle] = useState<Partial<Lifecycle> | null>(null)
   const [activeProfile, setActiveProfile] = useState<Profile | null>(null)
   const [profileBase, setProfileBase] = useState<LaunchRequest | null>(null)
@@ -580,11 +581,12 @@ export function useModelSession(p: {
       // plan-derived flag and so could not carry either.
       ...(kvDtype && !usingCustomCommand ? { kv_dtype: kvDtype } : {}),
       ...(sentQuant && !usingCustomCommand ? { dtype: sentQuant } : {}),
+      ...(trustRemoteCode ? { trust_remote_code: true } : {}),
       // Several engine options size the fit (YaRN, text only, batched
       // tokens, the processor cache), so the plan sees what launch sends.
       ...(engine ? { engine_options: engine } : {}),
     }
-  }, [subjectId, runtime, context, concurrency, nodeIds, sentGpus, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson])
+  }, [subjectId, runtime, context, concurrency, nodeIds, sentGpus, degrees, speculative, kvDtype, sentQuant, usingCustomCommand, engineJson, trustRemoteCode])
 
   const noLocalVerdict = detailError != null && servedBy.length > 0
   const planSeq = useRef(0)
@@ -759,9 +761,7 @@ export function useModelSession(p: {
     forcedQuant: sentQuant,
     spec: result ? specFromRequest(result.speculative) : spec,
     speculativeTokens: 0,
-    // Sent only when the resolver said there is remote code AND the box is
-    // ticked; absent means false on the server.
-    trustRemoteCode: Boolean((result ? result.remote_code : true) && engineState.controls.trustRemoteCode),
+    trustRemoteCode,
     engineOptions: effectiveEngineOptions,
     lifecycle,
     envRows: engineState.controls.envRows,

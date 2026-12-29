@@ -1113,6 +1113,9 @@ export interface PlanRequest {
   /** The engine the verdict is for; absent means vllm. `/api/plan` and
    *  `/api/plan/command` both read it, and their refusals are per runtime. */
   runtime?: string
+  /** Opts into repository Python when the plan needs to check whether the
+   *  selected image can load the model without it. */
+  trust_remote_code?: boolean
 }
 
 /** Which endpoint family a served model answers on. Mirrors
