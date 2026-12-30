@@ -414,6 +414,11 @@ class ResponsesToChat:
                     "completion_tokens": completion,
                     "total_tokens": prompt + completion,
                 }
+                input_details = usage.get("input_tokens_details")
+                if isinstance(input_details, dict):
+                    cached = input_details.get("cached_tokens")
+                    if isinstance(cached, int) and not isinstance(cached, bool) and cached >= 0:
+                        self._usage["prompt_tokens_details"] = {"cached_tokens": cached}
                 details = usage.get("output_tokens_details")
                 if isinstance(details, dict) and isinstance(details.get("reasoning_tokens"), int):
                     self._usage["completion_tokens_details"] = {

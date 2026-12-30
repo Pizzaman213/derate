@@ -435,6 +435,22 @@ def test_reasoning_summaries_stream_as_delta_reasoning():
     assert usage["completion_tokens_details"] == {"reasoning_tokens": 6}
 
 
+@pytest.mark.parametrize("cached", [0, 4])
+@pytest.mark.parametrize("stream", [True, False])
+def test_responses_preserves_cached_input_tokens(cached, stream):
+    adapter = ResponsesToChat(stream=stream, model="m", now=0)
+    frames = adapter.feed(sse({
+        "type": "response.completed",
+        "response": {"id": "r", "usage": {"input_tokens": 10, "output_tokens": 2,
+                     "input_tokens_details": {"cached_tokens": cached}}},
+    }))
+    if stream:
+        usage = json.loads(frames[-2].decode().removeprefix("data: "))["usage"]
+    else:
+        usage = json.loads(adapter.finish())["usage"]
+    assert usage["prompt_tokens_details"] == {"cached_tokens": cached}
+
+
 def test_reasoning_effort_asks_for_a_summary_unless_reasoning_is_off():
     msgs = [{"role": "user", "content": "hi"}]
     assert chat_to_responses({"messages": msgs, "reasoning_effort": "high"}, "m")["reasoning"] == {
